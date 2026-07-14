@@ -1,0 +1,23 @@
+server:
+  host: 127.0.0.1
+  port: 8921
+
+mysql:
+  dsn: "wang:wangxuetao1314.!AAbcd@tcp(47.120.27.64:3306)/emis_auth?charset=utf8mb4&parseTime=true&loc=Local"
+  schema_file: migrations/001_init.sql
+  auto_migrate: true
+  max_open_conns: 10
+  max_idle_conns: 5
+  conn_max_lifetime_minutes: 60
+
+auth:
+  token_ttl_hours: 8
+  dev_password: admin123
+  dev_captcha: "0000"
+
+cors:
+  allowed_origins:
+    - http://localhost:9522
+    - http://127.0.0.1:9522
+    - http://localhost:9527
+    - http://127.0.0.1:9527

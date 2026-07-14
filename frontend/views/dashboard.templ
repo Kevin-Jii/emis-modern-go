@@ -1,0 +1,98 @@
+package views
+
+import "fmt"
+
+templ DashboardPage(data PortalPageData) {
+	@layout("EMIS 主身份认证平台", dashboardContent(data))
+}
+
+templ dashboardContent(data PortalPageData) {
+	<div class="portal-page" x-data={ dashboardAlpineData(len(data.ProjectPages)) }>
+		<header class="portal-header">
+			<div class="portal-brand">
+				<span class="portal-brand-mark" aria-hidden="true"><span>E</span></span>
+				<div><strong>EMIS</strong><span>主身份认证平台</span></div>
+			</div>
+			<div class="portal-header-meta">
+				<time class="portal-clock">{ data.CurrentTime }</time>
+				<span class="portal-status"><i></i>认证服务在线</span>
+				<span class="portal-user"><span class="portal-avatar">{ data.UserInitial }</span>{ data.User.RealName }</span>
+				<a class="portal-icon-button" href="/logout" title="退出登录" aria-label="退出登录"><i data-lucide="log-out" width="17" height="17"></i></a>
+			</div>
+		</header>
+
+		<main class="portal-main">
+			<section class="project-orbit" aria-label="已授权项目入口">
+				if len(data.ProjectPages) > 0 {
+					<div class="portal-project-pages">
+						for pageIndex, projectPage := range data.ProjectPages {
+							<div class="portal-project-page" x-show={ projectPageExpression(pageIndex) } x-cloak>
+								<div class="portal-project-rows">
+									for rowIndex, row := range projectPage.Rows {
+										<div class={ portalProjectRowClass(rowIndex) }>
+											for _, project := range row {
+												if project.Placeholder {
+													<span class="project-hex placeholder" style={ "--project-accent: " + project.Accent } aria-hidden="true"><span class="hex-inner"></span></span>
+												} else {
+											<a class="project-hex clickable" style={ "--project-accent: " + project.Accent } href={ project.EntryURL } target="_blank" rel="noopener noreferrer" aria-label={ "在新标签页打开" + project.Name }>
+														<span class="hex-inner"><span class="hex-project-icon"><i data-lucide={ project.Icon } width="32" height="32"></i></span><strong>{ project.Name }</strong></span>
+													</a>
+												}
+											}
+										</div>
+									}
+								</div>
+							</div>
+						}
+					</div>
+					if len(data.ProjectPages) > 1 {
+						<nav class="portal-pagination" aria-label="项目分页">
+							<button class="portal-page-button" type="button" x-on:click="page = Math.max(0, page - 1)" x-bind:disabled="page === 0" aria-label="上一页" title="上一页"><i data-lucide="chevron-left" width="18" height="18"></i></button>
+							<span aria-live="polite"><strong x-text="page + 1">1</strong><i>/</i>{ fmt.Sprintf("%d", len(data.ProjectPages)) }</span>
+							<button class="portal-page-button" type="button" x-on:click="page = Math.min(pages - 1, page + 1)" x-bind:disabled="page === pages - 1" aria-label="下一页" title="下一页"><i data-lucide="chevron-right" width="18" height="18"></i></button>
+						</nav>
+					}
+				} else {
+					<div class="portal-empty"><i data-lucide="boxes" width="24" height="24"></i><strong>暂无可访问项目</strong><span>项目需要先绑定院区，并为当前用户分配项目权限。</span></div>
+				}
+			</section>
+
+			if data.Error != "" {
+				<p class="portal-error">{ data.Error }</p>
+			}
+		</main>
+
+		<nav id="portal-menu" class="portal-menu-bar" aria-label="平台管理菜单" hx-get="/dashboard/menus" hx-trigger="load delay:120ms" hx-swap="innerHTML">
+			@PortalMenuGroups(data.MenuGroups)
+		</nav>
+		<footer class="portal-footer"><span>EMIS IDENTITY FABRIC</span><span>当前用户：{ data.User.EmployeeNo } · 权限范围已加载</span></footer>
+	</div>
+}
+
+templ PortalMenuGroups(groups []MenuGroup) {
+	for _, group := range groups {
+		<div class="portal-menu-group">
+			<span class="portal-menu-title"><span></span>{ group.Name }</span>
+			<div class="portal-menu-items">
+				for _, item := range group.Items {
+					<a href={ item.Path } class="portal-menu-button"><span class="portal-menu-icon"><i data-lucide={ item.Icon } width="16" height="16"></i></span><span>{ item.Name }</span></a>
+				}
+			</div>
+		</div>
+	}
+}
+
+func dashboardAlpineData(pageCount int) string {
+	return fmt.Sprintf("{ page: 0, pages: %d }", pageCount)
+}
+
+func projectPageExpression(index int) string {
+	return fmt.Sprintf("page === %d", index)
+}
+
+func portalProjectRowClass(index int) string {
+	if index == 0 {
+		return "project-row project-row-offset"
+	}
+	return "project-row"
+}

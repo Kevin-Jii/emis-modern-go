@@ -1,0 +1,261 @@
+package views
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"emis-unified-go/internal/model"
+)
+
+templ MenuPermissionTree(data MenuPermissionTreeData) {
+	<script>
+		window.roleMenuPermissionTree = window.roleMenuPermissionTree || function () {
+			return {
+				selectedCount: 0,
+				init() { this.$nextTick(() => this.sync()) },
+				maskText(mask) {
+					const binary = mask.toString(2)
+					return binary.padStart(Math.max(4, binary.length), "0")
+				},
+				toggleMenu(event) {
+					const checkbox = event.target
+					const branch = checkbox.closest(".permission-tree-branch")
+					if (checkbox.checked && branch) {
+						branch.querySelectorAll("input[data-menu-grant]").forEach((input) => { input.checked = true })
+					}
+					if (!checkbox.checked && branch) {
+						branch.querySelectorAll("input[data-menu-grant], input[data-permission-value]").forEach((input) => { input.checked = false })
+					}
+					if (checkbox.checked) {
+						let parent = branch?.parentElement?.closest(".permission-tree-branch")
+						while (parent) {
+							const parentCheckbox = parent.querySelector(":scope > .permission-tree-row input[data-menu-grant]")
+							if (parentCheckbox) parentCheckbox.checked = true
+							parent = parent.parentElement?.closest(".permission-tree-branch")
+						}
+					}
+					this.sync()
+				},
+				toggleAction(event) {
+					if (event.target.checked) {
+						const row = event.target.closest(".permission-tree-row")
+						const menuCheckbox = row?.querySelector("input[data-menu-grant]")
+						if (menuCheckbox) menuCheckbox.checked = true
+					}
+					this.sync()
+				},
+				selectAll() {
+					this.$root.querySelectorAll("input[data-menu-grant], input[data-permission-value]:not(:disabled)").forEach((input) => { input.checked = true })
+					this.sync()
+				},
+				clearAll() {
+					this.$root.querySelectorAll("input[data-menu-grant], input[data-permission-value]").forEach((input) => { input.checked = false })
+					this.sync()
+				},
+				sync() {
+					const grants = []
+					this.$root.querySelectorAll("input[data-menu-grant]").forEach((menu) => {
+						const row = menu.closest(".permission-tree-row")
+						let mask = 0n
+						row?.querySelectorAll("input[data-permission-value]:checked").forEach((action) => { mask |= BigInt(action.dataset.permissionValue) })
+						const output = row?.querySelector("[data-mask-output]")
+						if (output) output.textContent = this.maskText(mask) + " / " + mask.toString(10)
+						if (menu.checked) grants.push(menu.value + "|" + mask.toString(10))
+					})
+					this.selectedCount = grants.length
+					this.$refs.output.value = grants.join(",")
+				}
+			}
+		}
+	</script>
+	<div class="permission-tree" x-data="roleMenuPermissionTree()" x-init="init()">
+		<input type="hidden" name="menuGrants" x-ref="output" />
+		<div class="permission-tree-toolbar">
+			<div><strong>菜单与按钮权限</strong><span x-text="selectedCount + ' 个节点已选择'"></span></div>
+			<div class="permission-tree-actions">
+				<button type="button" x-on:click="selectAll()"><i data-lucide="check-check" width="14" height="14"></i>全选</button>
+				<button type="button" x-on:click="clearAll()"><i data-lucide="rotate-ccw" width="14" height="14"></i>清空</button>
+			</div>
+		</div>
+		<div class="permission-tree-legend"><span>权限位</span><code>查 0001</code><code>增 0010</code><code>改 0100</code><code>删 1000</code><code>导出 10000</code><code>导入 100000</code><code>审核 1000000</code></div>
+		if len(data.Nodes) == 0 {
+			<div class="permission-tree-empty"><i data-lucide="list-tree" width="24" height="24"></i><span>当前项目还没有可分配菜单</span></div>
+		} else {
+			<ul class="permission-tree-list">
+				for _, node := range data.Nodes {
+					@menuPermissionTreeNode(node, data)
+				}
+			</ul>
+		}
+	</div>
+}
+
+templ menuPermissionTreeNode(node MenuPermissionNode, data MenuPermissionTreeData) {
+	<li class="permission-tree-branch" x-data="{ open: true }">
+		<div class="permission-tree-row">
+			<div class="permission-tree-identity">
+				if len(node.Children) > 0 {
+					<button type="button" class="permission-tree-expand" x-on:click="open = !open" x-bind:aria-expanded="open" title="展开或收起"><i data-lucide="chevron-right" width="14" height="14" x-bind:class="{ 'is-open': open }"></i></button>
+				} else {
+					<span class="permission-tree-expand-spacer"></span>
+				}
+				<label class="permission-tree-check">
+					<input type="checkbox" data-menu-grant value={ strconv.FormatInt(node.Menu.ID, 10) } checked?={ menuPermissionSelected(data, node.Menu.ID) } x-on:change="toggleMenu($event)" />
+					<span></span>
+				</label>
+				<span class={ "permission-tree-type type-" + strings.ToLower(node.Menu.MenuType) }>{ projectMenuTypeLabel(node.Menu.MenuType) }</span>
+				<div class="permission-tree-name"><strong>{ node.Menu.Name }</strong><code>{ node.Menu.ModuleCode }</code></div>
+			</div>
+			if strings.EqualFold(node.Menu.MenuType, "C") {
+				<div class="permission-bit-options">
+					for _, action := range businessPermissionActions() {
+						<label title={ fmt.Sprintf("%s：1 << %d", action.Label, action.Bit) }><input type="checkbox" data-permission-value={ strconv.FormatUint(action.Value, 10) } checked?={ permissionActionSelected(menuPermissionMask(data, node.Menu.ID), action) } disabled?={ !permissionActionAvailable(data, node.Menu.ID, action) } x-on:change="toggleAction($event)" /><span>{ action.Label }</span></label>
+					}
+				</div>
+				<code class="permission-mask" data-mask-output>{ permissionMaskLabel(menuPermissionMask(data, node.Menu.ID)) }</code>
+			} else if strings.EqualFold(node.Menu.MenuType, "F") {
+				<code class="permission-custom-code">{ node.Menu.Permission }</code>
+			} else {
+				<span class="permission-menu-only">菜单入口</span>
+			}
+		</div>
+		if len(node.Children) > 0 {
+			<ul x-show="open">
+				for _, child := range node.Children {
+					@menuPermissionTreeNode(child, data)
+				}
+			</ul>
+		}
+	</li>
+}
+
+templ DepartmentPermissionTree(data DepartmentPermissionTreeData) {
+	<script>
+		window.roleDepartmentTree = window.roleDepartmentTree || function () {
+			return {
+				selectedCount: 0,
+				init() { this.$nextTick(() => this.sync()) },
+				selectAll() { this.$root.querySelectorAll("input[data-department-grant]:not(:disabled)").forEach((input) => { input.checked = true }); this.sync() },
+				clearAll() { this.$root.querySelectorAll("input[data-department-grant]").forEach((input) => { input.checked = false }); this.sync() },
+				sync() {
+					const ids = Array.from(this.$root.querySelectorAll("input[data-department-grant]:checked")).map((input) => input.value)
+					this.selectedCount = ids.length
+					this.$refs.output.value = ids.join(",")
+				}
+			}
+		}
+	</script>
+	<div class="permission-tree department-tree" x-data="roleDepartmentTree()" x-init="init()">
+		<input type="hidden" name="departmentIds" x-ref="output" />
+		<div class="permission-tree-toolbar">
+			<div><strong>适用部门</strong><span x-text="selectedCount + ' 个部门已绑定'"></span></div>
+			<div class="permission-tree-actions"><button type="button" x-on:click="selectAll()">全选</button><button type="button" x-on:click="clearAll()">清空</button></div>
+		</div>
+		if len(data.Nodes) == 0 {
+			<div class="permission-tree-empty"><span>当前项目还没有部门</span></div>
+		} else {
+			<ul class="department-tree-list">
+				for _, node := range data.Nodes {
+					@departmentPermissionTreeNode(node, data)
+				}
+			</ul>
+		}
+	</div>
+}
+
+templ departmentPermissionTreeNode(node DepartmentPermissionNode, data DepartmentPermissionTreeData) {
+	<li>
+		<label class="department-tree-row"><input type="checkbox" data-department-grant value={ strconv.FormatInt(node.Department.ID, 10) } checked?={ departmentPermissionSelected(data, node.Department.ID) } disabled?={ !departmentPermissionAvailable(data, node.Department.ID) } x-on:change="sync()" /><span><strong>{ node.Department.Name }</strong><code>{ node.Department.Code }</code></span></label>
+		if len(node.Children) > 0 {
+			<ul>
+				for _, child := range node.Children {
+					@departmentPermissionTreeNode(child, data)
+				}
+			</ul>
+		}
+	</li>
+}
+
+templ RoleAuthorizationFields(data ResourcePageData) {
+	<div class="role-authorization-fields" x-data={ roleAuthorizationAlpineData(data) }>
+		<div class="role-basic-fields">
+			<label for="role-name">角色名称</label>
+			<input id="role-name" name="roleName" type="text" value={ data.FormValues["roleName"] } placeholder="例如：急诊护士" required />
+			<label>角色编码</label>
+			<div class="role-generated-code">
+				if data.FormValues["roleKey"] != "" {
+					<code>{ data.FormValues["roleKey"] }</code>
+				} else {
+					<span>保存后由后端按项目 ID 和角色 ID 自动生成</span>
+				}
+			</div>
+			if data.IsSuperAdmin {
+				<label class="role-admin-toggle"><input type="checkbox" name="isAdmin" value="1" x-model="campusAdmin" checked?={ roleAdminSelected(data) } /><span><strong>项目管理员</strong><small>拥有当前项目全部菜单和管理权限，固定权限掩码为全选。</small></span></label>
+			}
+			<div class="role-policy-fields" x-show="!campusAdmin">
+				<label for="role-parent">上级授权角色</label>
+				<select id="role-parent" name="parentRoleId" required>
+					if data.IsSuperAdmin || data.User.ProjectAdmins[data.ProjectID] {
+						<option value="0" selected?={ data.FormValues["parentRoleId"] == "" || data.FormValues["parentRoleId"] == "0" }>项目授权根节点</option>
+					}
+					for _, role := range data.RoleParents {
+						if role.ID != data.FormID {
+							<option value={ strconv.FormatInt(role.ID, 10) } selected?={ data.FormValues["parentRoleId"] == strconv.FormatInt(role.ID, 10) }>{ roleHierarchyLabel(role) }</option>
+						}
+					}
+				</select>
+				<label for="role-data-scope">行级数据范围</label>
+				<select id="role-data-scope" name="dataScope">
+					<option value="SELF" selected?={ data.FormValues["dataScope"] == "SELF" }>仅本人数据</option>
+					<option value="DEPARTMENT" selected?={ data.FormValues["dataScope"] == "DEPARTMENT" }>所选部门</option>
+					<option value="DEPARTMENT_TREE" selected?={ data.FormValues["dataScope"] == "DEPARTMENT_TREE" }>所选部门及下级</option>
+					<option value="CUSTOM" selected?={ data.FormValues["dataScope"] == "CUSTOM" }>自定义部门集合</option>
+					if data.IsSuperAdmin || data.User.ProjectAdmins[data.ProjectID] {
+						<option value="ALL" selected?={ data.FormValues["dataScope"] == "ALL" }>项目全部数据</option>
+					}
+				</select>
+				<label class="role-delegate-toggle"><input type="checkbox" name="canDelegate" value="1" checked?={ roleCanDelegateSelected(data) } /><span><strong>允许向下委托</strong><small>该角色可以在自身权限和数据范围内维护下级角色。</small></span></label>
+			</div>
+			<div class="role-time-policy">
+				<div><label for="role-valid-from">生效时间</label><input id="role-valid-from" name="validFrom" type="datetime-local" value={ data.FormValues["validFrom"] } /></div>
+				<div><label for="role-valid-until">失效时间</label><input id="role-valid-until" name="validUntil" type="datetime-local" value={ data.FormValues["validUntil"] } /></div>
+			</div>
+			<label for="role-status">状态</label>
+			<select id="role-status" name="status"><option value="0" selected?={ data.FormValues["status"] != "1" }>正常</option><option value="1" selected?={ data.FormValues["status"] == "1" }>停用</option></select>
+			<label for="role-remark">说明</label>
+			<textarea id="role-remark" name="remark" rows="2" placeholder="角色用途和适用范围">{ data.FormValues["remark"] }</textarea>
+		</div>
+		<div class="role-admin-summary" x-show="campusAdmin" x-cloak><i data-lucide="shield-check" width="19" height="19"></i><div><strong>项目全部权限</strong><span>仅作用于当前项目，自动包含全部菜单、自定义按钮、标准权限位和全部行数据；不包含认证平台权限。</span></div><code>1111111 / 127</code></div>
+		<div class="role-authorization-grid" x-show="!campusAdmin">
+			@MenuPermissionTree(data.RoleMenuTree)
+			@DepartmentPermissionTree(data.RoleDepartmentTree)
+		</div>
+	</div>
+}
+
+func roleAdminSelected(data ResourcePageData) bool {
+	value := strings.ToLower(strings.TrimSpace(data.FormValues["isAdmin"]))
+	return value == "1" || value == "true" || value == "on"
+}
+
+func roleCanDelegateSelected(data ResourcePageData) bool {
+	value := strings.ToLower(strings.TrimSpace(data.FormValues["canDelegate"]))
+	return value == "1" || value == "true" || value == "on"
+}
+
+func roleHierarchyLabel(role model.Role) string {
+	return strings.Repeat("— ", role.RoleLevel) + role.Name + " · " + role.Key
+}
+
+func roleAuthorizationAlpineData(data ResourcePageData) string {
+	return "{ campusAdmin: " + strconv.FormatBool(roleAdminSelected(data)) + " }"
+}
+
+func permissionMaskLabel(mask uint64) string {
+	binary := strconv.FormatUint(mask, 2)
+	if len(binary) < 4 {
+		binary = strings.Repeat("0", 4-len(binary)) + binary
+	}
+	return binary + " / " + strconv.FormatUint(mask, 10)
+}

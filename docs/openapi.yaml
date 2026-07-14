@@ -1,0 +1,541 @@
+openapi: 3.0.3
+info:
+  title: EMIS Unified Identity Platform API
+  version: 1.0.0
+  description: |
+    EMIS 统一身份认证、院区与项目目录、管理资源 API。
+    管理资源由分层 RBAC 执行。系统级权限使用 system:{resource}:{action}，
+    项目管理权限使用 project:{resource}:{action}；业务权限码由后端按
+    {project_id}:{module_code}:{permission_mask} 生成。
+servers:
+  - url: /api
+    description: 当前 EMIS Go 服务
+tags:
+  - name: Auth
+  - name: Portal
+  - name: Campuses
+    description: 超级管理员专属的院区与项目绑定配置。
+  - name: Projects
+    description: 项目接入、项目菜单按钮与登录用户项目权限接口。
+  - name: Admin Resources
+  - name: Patients
+    description: 院区作用域的急诊患者列表查询与字段元数据。
+paths:
+  /v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: 登录并创建 Bearer Token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+  /v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: 获取当前用户、角色与权限
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: 注销当前 Token
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /v1/portal/menus:
+    get:
+      tags: [Portal]
+      summary: 获取当前用户可见的平台菜单
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /v1/admin/campuses:
+    get:
+      tags: [Campuses]
+      summary: 查询院区及其绑定项目
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/PagedSuccess' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Campuses]
+      summary: 创建院区并绑定项目
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CampusInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/admin/campuses/{campusId}:
+    parameters:
+      - in: path
+        name: campusId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Campuses]
+      summary: 查询院区详情
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Campuses]
+      summary: 更新院区及项目绑定
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CampusInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Campuses]
+      summary: 删除院区及其项目绑定
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects:
+    get:
+      tags: [Projects]
+      summary: 当前用户可访问的项目列表
+      description: 拥有平台项目读取权限的账号返回全部项目；其他用户仅返回其拥有角色或菜单授权的项目。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    post:
+      tags: [Projects]
+      summary: 创建项目
+      description: 需要 system:projects:create。项目编码与系统标识由后端自动生成，客户端无需也不能指定。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    put:
+      tags: [Projects]
+      summary: 更新项目
+      description: 需要 system:projects:update。只能更新名称、说明、访问地址和状态，项目编码与系统标识保持不变。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Projects]
+      summary: 删除项目
+      description: 需要 system:projects:delete。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/menus:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Projects]
+      summary: 项目菜单列表
+      description: 需要系统级 project-menus 权限；用于平台开发者维护项目菜单与按钮目录。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    post:
+      tags: [Projects]
+      summary: 创建项目菜单
+      description: 完整权限码由后端根据 projectId、moduleCode 和菜单类型生成。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MenuInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+  /v1/projects/{projectId}/session:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Projects]
+      summary: 获取登录用户在项目内的权限上下文
+      description: 项目必须已绑定到启用院区，且当前用户拥有该项目角色或菜单授权。返回用户、角色、菜单、路由、按钮权限码和数据范围。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/menus/{menuId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/MenuId' }
+    put:
+      tags: [Projects]
+      summary: 更新项目菜单
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MenuInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    delete:
+      tags: [Projects]
+      summary: 删除项目菜单
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /v1/projects/{projectId}/patients:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Patients]
+      summary: 查询项目患者列表
+      description: |
+        需要当前项目生成的 PATIENT 查询位权限。权限码为
+        {project_id}:PATIENT:{permission_mask}，查询位为 1 << 0。
+        查询结果同时受角色 data_scope 和 department_id/owner_user_id 行级范围限制。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/StartTime' }
+        - { $ref: '#/components/parameters/EndTime' }
+        - { in: query, name: condition, schema: { type: string }, description: 姓名或就诊卡模糊查询。 }
+        - { in: query, name: cstNam, schema: { type: string }, description: 患者姓名。 }
+        - { in: query, name: vstCad, schema: { type: string }, description: 就诊卡号。 }
+        - { in: query, name: cstDspCod, schema: { type: string }, description: 首诊/转归编码。 }
+        - { in: query, name: emgDepCod, schema: { type: string }, description: 急诊分级编码。 }
+        - { in: query, name: emgFkCode, schema: { type: string }, description: 分科编码。 }
+        - { in: query, name: arvChlCod, schema: { type: string }, description: 送入方式编码。 }
+        - { in: query, name: ageType, schema: { type: string, enum: ['1', '2', '3', '4', '5', '6'] }, description: 年龄比较符，依次为 <、>、=、<=、>=、区间。 }
+        - { in: query, name: ageOne, schema: { type: number }, description: 年龄比较值。 }
+        - { in: query, name: ageTwo, schema: { type: number }, description: ageType=6 时的第二个年龄值。 }
+        - { in: query, name: usingBed, schema: { type: string }, description: 传 1 仅返回已占用床位患者。 }
+        - { in: query, name: noWriteWs, schema: { type: string }, description: 传 1 仅返回未写病历患者。 }
+        - { in: query, name: shenqianStatus, schema: { type: string }, description: 审签状态。 }
+        - { in: query, name: lssyFlag, schema: { type: string }, description: 临时输液标识。 }
+        - { in: query, name: classiFication, schema: { type: string }, description: 患者分类编码。 }
+      responses:
+        '200':
+          description: 患者列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatientListResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/patients/fields:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Patients]
+      summary: 获取患者列表字段元数据
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 字段元数据
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatientFieldsResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/admin/resources:
+    get:
+      tags: [Admin Resources]
+      summary: 获取管理资源与当前用户操作能力
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /v1/admin/{resource}:
+    parameters:
+      - { $ref: '#/components/parameters/Resource' }
+      - { $ref: '#/components/parameters/ProjectScope' }
+    get:
+      tags: [Admin Resources]
+      summary: 查询资源列表
+      description: resource 可选 campuses、users、roles、departments、dictionaries、dictionary-items、files、configs、logs。campuses 仅超级管理员可读写，projectIds 为院区绑定的项目 ID 数组或逗号分隔值。departments 使用 parentId 维护项目内的三级部门树，0 表示一级部门，不能创建第四级或把部门挂到自身/子孙节点下。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/PagedSuccess' }
+    post:
+      tags: [Admin Resources]
+      summary: 创建资源
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, additionalProperties: true } }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+  /v1/admin/{resource}/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Resource' }
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Admin Resources]
+      summary: 查询单条资源
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    put:
+      tags: [Admin Resources]
+      summary: 更新资源
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, additionalProperties: true } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    delete:
+      tags: [Admin Resources]
+      summary: 删除资源
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Token
+  parameters:
+    ProjectId:
+      in: path
+      name: projectId
+      required: true
+      description: 项目 ID，对应 projects.project_id。
+      schema: { type: integer, format: int64, minimum: 1 }
+    MenuId:
+      in: path
+      name: menuId
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+    ProjectScope:
+      in: query
+      name: project_id
+      required: false
+      description: roles、departments 等项目资源必须传入项目 ID。
+      schema: { type: integer, format: int64, minimum: 1 }
+    Resource:
+      in: path
+      name: resource
+      required: true
+      schema:
+        type: string
+        enum: [campuses, users, roles, departments, dictionaries, dictionary-items, files, configs, logs]
+    PageNum:
+      in: query
+      name: pageNum
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      in: query
+      name: pageSize
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    StartTime:
+      in: query
+      name: startTime
+      schema: { type: string, example: '2026-07-01' }
+    EndTime:
+      in: query
+      name: endTime
+      schema: { type: string, example: '2026-07-14' }
+  responses:
+    Success:
+      description: 请求成功
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SuccessResponse' }
+    PagedSuccess:
+      description: 列表请求成功
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                properties:
+                  data: { type: array, items: { type: object, additionalProperties: true } }
+                  total: { type: integer }
+    PatientListResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data, page, total]
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/Patient' }
+            page:
+              type: object
+              properties:
+                pageNum: { type: integer }
+                pageSize: { type: integer }
+                total: { type: integer }
+            total: { type: integer }
+    PatientFieldsResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                moduleCode: { type: string, example: PATIENT }
+                fields:
+                  type: array
+                  items: { $ref: '#/components/schemas/PatientField' }
+    Forbidden:
+      description: 当前用户不是超级管理员或没有执行该操作的权限
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SuccessResponse' }
+  schemas:
+    SuccessResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: integer, example: 200 }
+        message: { type: string, example: success }
+        data: {}
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, example: admin }
+        password: { type: string, format: password }
+    CampusInput:
+      type: object
+      description: 院区编码由后端随机生成，为唯一的 8 位纯数字；创建和更新请求均不能指定或覆盖。
+      required: [name]
+      properties:
+        name: { type: string, example: 东院区 }
+        description: { type: string }
+        projectIds:
+          type: array
+          items: { type: integer, format: int64, minimum: 1 }
+          description: 绑定到该院区的项目 ID；空数组表示暂不绑定项目。
+        enabled: { type: boolean, default: true }
+    ProjectInput:
+      type: object
+      description: 项目可编辑字段。code 与 systemId 由服务端生成且不可通过该对象写入。
+      required: [name, baseUrl]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        baseUrl: { type: string, format: uri }
+        enabled: { type: boolean, default: true }
+    MenuInput:
+      type: object
+      required: [menuName, path, moduleCode]
+      properties:
+        parentId: { type: integer, format: int64, default: 0 }
+        menuName: { type: string }
+        path: { type: string }
+        component: { type: string }
+        moduleCode: { type: string, example: PATIENT }
+        customAction: { type: string, description: menuType=F 时必填，例如 PRINT。 }
+        menuType: { type: string, enum: [M, C, F], default: C }
+        orderNum: { type: integer, default: 0 }
+        status: { type: string, enum: ['0', '1'], default: '0' }
+    PatientField:
+      type: object
+      required: [key, label, type, queryable, sensitive]
+      properties:
+        key: { type: string, example: cstNam }
+        label: { type: string, example: 患者姓名 }
+        type: { type: string, example: string }
+        queryable: { type: boolean }
+        sensitive: { type: boolean }
+        description: { type: string }
+    Patient:
+      type: object
+      description: 患者列表行。完整字段及其旧 Vue 映射见 docs/patient-list.md；身份证号、电话和地址标记为敏感字段。
+      properties:
+        patientId: { type: integer, format: int64 }
+        projectId: { type: integer, format: int64 }
+        emgSeq: { type: integer, format: int64 }
+        bingrenid: { type: string }
+        vstCad: { type: string }
+        mzh: { type: string }
+        binganhao: { type: string }
+        sqlInpatientNum: { type: string }
+        cstNam: { type: string }
+        cstSexCod: { type: string }
+        cstSexCodName: { type: string }
+        idNbr: { type: string, format: sensitive }
+        pheNbr: { type: string, format: sensitive }
+        cstAdr: { type: string, format: sensitive }
+        bthDat: { type: string }
+        cstAge: { type: string }
+        cstAgeCod: { type: string }
+        cstAgeCodeNam: { type: string }
+        emgDat: { type: string }
+        emgDepCod: { type: string }
+        emgDepCodName: { type: string }
+        emgAreCodName: { type: string }
+        emgFkCode: { type: string }
+        emgFkCodName: { type: string }
+        preDgnCod: { type: string }
+        hisYsZd: { type: string }
+        cstDspCod: { type: string }
+        cstDspCodName: { type: string }
+        cstDspCodNameNew: { type: string }
+        cstHzqx: { type: string }
+        cstHzqxName: { type: string }
+        classiFication: { type: string }
+        classiFicationName: { type: string }
+        arvChlCod: { type: string }
+        arvChlCodName: { type: string }
+        grnChl: { type: string }
+        grnChlName: { type: string }
+        hlNum: { type: string }
+        wsNum: { type: string }
+        rqDate: { type: string }
+        rgDate: { type: string }
+        sqlDat: { type: string }
+        hzqxDat: { type: string }
+        jhsj: { type: string }
+        jzsj: { type: string }
+        docDat: { type: string }
+        rcsj: { type: string }
+        lgZlsjStr: { type: string }
+        lqZlsjStr: { type: string }
+        lqBedNam: { type: string }
+        fssBedNam: { type: string }
+        lgBedNam: { type: string }
+        frlgBedNam: { type: string }
+        cyBed: { type: string }
+        bedNum: { type: string }
+        emgBed: { type: string }
+        preUsrNam: { type: string }
+        doctorName: { type: string }
+        modUsrNam: { type: string }
+        shenqianrName: { type: string }
+        shenqianStatus: { type: string }
+        szStatus: { type: string }
+        noWriteWs: { type: string }
+        lssyFlag: { type: string }
+        newEmisFlag: { type: string }
+        state: { type: string }

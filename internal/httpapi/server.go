@@ -1,0 +1,1019 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/swaggest/swgui/v5emb"
+
+	"emis-unified-go/docs"
+	"emis-unified-go/frontend"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/config"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/store"
+)
+
+type Server struct {
+	config  config.Config
+	store   *store.Store
+	swagger http.Handler
+}
+
+func New(cfg config.Config, dataStore *store.Store) http.Handler {
+	return &Server{
+		config:  cfg,
+		store:   dataStore,
+		swagger: v5emb.New("EMIS Unified Identity Platform API", "/docs/openapi.yaml", "/swagger/"),
+	}
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.writeCORS(w, r)
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Printf("panic handling %s %s: %v", r.Method, r.URL.Path, recovered)
+			s.writeMessage(w, 500, "服务器内部错误")
+		}
+	}()
+	if r.Method == http.MethodPost {
+		if projectID, menuID, action, ok := uiProjectMenuActionPath(r.URL.Path); ok {
+			s.pageProjectMenuAction(w, r, projectID, menuID, action)
+			return
+		}
+		if resource, action, id, ok := uiResourceActionPath(r.URL.Path); ok {
+			s.pageResourceAction(w, r, resource, action, id)
+			return
+		}
+	}
+
+	switch {
+	case r.URL.Path == "/swagger":
+		http.Redirect(w, r, "/swagger/", http.StatusTemporaryRedirect)
+	case strings.HasPrefix(r.URL.Path, "/swagger/"):
+		s.swagger.ServeHTTP(w, r)
+	case r.URL.Path == "/docs/openapi.yaml":
+		s.openAPIDocument(w, r)
+	case strings.HasPrefix(r.URL.Path, "/static/"):
+		http.FileServer(http.FS(frontend.Assets)).ServeHTTP(w, r)
+	case r.URL.Path == "/" || r.URL.Path == "/dashboard":
+		s.pageDashboard(w, r)
+	case r.URL.Path == "/dashboard/menus":
+		s.pagePortalMenus(w, r)
+	case r.URL.Path == "/project-menus" && r.Method == http.MethodGet:
+		s.pageProjectMenus(w, r)
+	case r.URL.Path == "/api/v1/portal/menus":
+		s.apiPortalMenus(w, r)
+	case r.Method == http.MethodGet && uiResourcePath(r.URL.Path) != "":
+		s.pageResource(w, r, uiResourcePath(r.URL.Path))
+	case r.URL.Path == "/login" && r.Method == http.MethodGet:
+		s.pageLogin(w, r)
+	case r.URL.Path == "/login" && r.Method == http.MethodPost:
+		s.pageLoginPost(w, r)
+	case r.URL.Path == "/logout":
+		s.pageLogout(w, r)
+	case r.URL.Path == "/healthz":
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "status": "ok", "service": "emis-auth-platform"})
+	case r.URL.Path == "/api/v1/auth/login":
+		s.apiLogin(w, r)
+	case r.URL.Path == "/api/v1/auth/me":
+		s.apiMe(w, r)
+	case r.URL.Path == "/api/v1/auth/logout":
+		s.apiLogout(w, r)
+	case r.URL.Path == "/api/v1/projects":
+		s.apiProjects(w, r)
+	case isProjectPatientPath(r.URL.Path):
+		s.apiProjectPatients(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api/v1/projects/"):
+		s.apiProjectDetail(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api/v1/admin/"):
+		s.apiAdmin(w, r)
+	case r.URL.Path == "/code":
+		s.code(w)
+	case r.URL.Path == "/auth/login":
+		s.ruoyiLogin(w, r)
+	case r.URL.Path == "/auth/refresh":
+		s.refresh(w, r)
+	case r.URL.Path == "/auth/logout":
+		s.logout(w, r)
+	case r.URL.Path == "/system/user/getInfo":
+		s.ruoyiUserInfo(w, r)
+	case r.URL.Path == "/system/menu/getRouters":
+		s.ruoyiRouters(w, r)
+	case strings.HasPrefix(r.URL.Path, "/cdr/emis/") || strings.HasPrefix(r.URL.Path, "/cdr/firstaid/"):
+		s.legacyEMIS(w, r)
+	case strings.HasPrefix(r.URL.Path, "/emis/") || strings.HasPrefix(r.URL.Path, "/firstaid/"):
+		s.legacyEMIS(w, r)
+	case strings.HasPrefix(r.URL.Path, "/auth/auth2/") || strings.HasPrefix(r.URL.Path, "/auth/oauth/"):
+		s.legacyEMIS(w, r)
+	default:
+		s.writeMessage(w, 404, "接口不存在")
+	}
+}
+
+func (s *Server) openAPIDocument(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
+		return
+	}
+	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(docs.OpenAPI)
+	}
+}
+
+func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
+	payload, err := parsePayload(r)
+	if err != nil {
+		s.writeMessage(w, 400, "请求参数格式错误")
+		return
+	}
+	user, token, err := s.authenticate(r.Context(), payload)
+	if err != nil {
+		s.writeMessage(w, 401, "用户名或密码错误")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
+		"accessToken": token.Value, "tokenType": "Bearer", "expiresIn": int(time.Until(token.ExpiresAt).Seconds()), "user": publicUser(user),
+	}})
+}
+
+func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		s.writeMessage(w, 401, "登录已失效")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": publicUser(user)})
+}
+
+func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
+	if token := bearerToken(r); token != "" {
+		_ = s.store.RevokeToken(r.Context(), token)
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success"})
+}
+
+func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		s.writeMessage(w, 401, "登录已失效")
+		return
+	}
+	if r.Method != http.MethodGet && !s.requirePermission(w, r, user, "projects", actionForMethod(r.Method)) {
+		return
+	}
+	if r.Method == http.MethodPost {
+		payload, err := parsePayload(r)
+		if err != nil {
+			s.writeMessage(w, 400, "请求参数格式错误")
+			return
+		}
+		project, err := s.store.CreateProject(r.Context(), projectFromPayload(payload))
+		if err != nil {
+			s.writeMessage(w, 500, "创建项目失败")
+			return
+		}
+		s.audit(r, user, "projects", "create", "创建项目")
+		s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": project})
+		return
+	}
+	if r.Method != http.MethodGet {
+		s.writeMessage(w, 405, "请求方法不允许")
+		return
+	}
+	projects, err := s.store.ListProjects(r.Context())
+	if err != nil {
+		s.writeMessage(w, 500, "查询项目失败")
+		return
+	}
+	if !resourcePermissionAllowedForProject(user, "projects", "read", 0) {
+		projects = accessibleProjects(user, projects)
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": projects})
+}
+
+func (s *Server) apiProjectDetail(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		s.writeMessage(w, 401, "登录已失效")
+		return
+	}
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/projects/"), "/"), "/")
+	if len(parts) == 2 && parts[1] == "session" {
+		if r.Method != http.MethodGet {
+			s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
+			return
+		}
+		projectID, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil || projectID <= 0 {
+			s.writeMessage(w, 400, "项目 ID 无效")
+			return
+		}
+		project, err := s.store.BoundProjectByID(r.Context(), projectID)
+		if err != nil {
+			s.writeMessage(w, 404, "项目未绑定到启用院区")
+			return
+		}
+		if !userCanAccessProject(user, projectID) {
+			s.writeMessage(w, http.StatusForbidden, "没有该项目的访问权限")
+			return
+		}
+		menus, err := s.store.ProjectMenus(r.Context(), projectID)
+		if err != nil {
+			s.writeMessage(w, 500, "查询项目权限失败")
+			return
+		}
+		menus = authorizedProjectMenus(user, projectID, menus)
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
+			"project": project, "user": publicUser(user), "roles": user.ProjectRoles[projectID], "menus": menus,
+			"routes": buildRuoYiRoutes(menus), "buttonPermissions": projectPermissionCodes(user, projectID, menus),
+			"permissions": user.ProjectPermissions[projectID], "dataScopes": user.ProjectDataScopes[projectID],
+		}})
+		return
+	}
+	if len(parts) >= 2 && parts[1] == "menus" {
+		projectID, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil {
+			s.writeMessage(w, 400, "项目 ID 无效")
+			return
+		}
+		if !s.requirePermissionForProject(w, r, user, "menus", actionForMethod(r.Method), projectID) {
+			return
+		}
+		if len(parts) == 2 && r.Method == http.MethodGet {
+			menus, err := s.store.ProjectMenus(r.Context(), projectID)
+			if err != nil {
+				s.writeMessage(w, 500, "查询项目菜单失败")
+				return
+			}
+			s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": menus})
+			return
+		}
+		if len(parts) == 2 && r.Method == http.MethodPost {
+			payload, parseErr := parsePayload(r)
+			if parseErr != nil {
+				s.writeMessage(w, 400, "请求参数格式错误")
+				return
+			}
+			menu := menuFromPayload(payload)
+			menu.ProjectID = projectID
+			created, createErr := s.store.CreateMenu(r.Context(), menu)
+			if createErr != nil {
+				s.writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "创建菜单失败", "detail": createErr.Error()})
+				return
+			}
+			s.audit(r, user, "menus", "create", "创建项目菜单")
+			s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "创建成功", "data": created})
+			return
+		}
+		if len(parts) == 3 {
+			menuID, parseErr := strconv.ParseInt(parts[2], 10, 64)
+			if parseErr != nil || menuID <= 0 {
+				s.writeMessage(w, 400, "菜单 ID 无效")
+				return
+			}
+			switch r.Method {
+			case http.MethodPut:
+				payload, parseErr := parsePayload(r)
+				if parseErr != nil {
+					s.writeMessage(w, 400, "请求参数格式错误")
+					return
+				}
+				menu := menuFromPayload(payload)
+				menu.ID, menu.ProjectID = menuID, projectID
+				if err := s.store.UpdateMenu(r.Context(), menu); err != nil {
+					s.writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "更新菜单失败", "detail": err.Error()})
+					return
+				}
+				s.audit(r, user, "menus", "update", fmt.Sprintf("更新项目菜单 %d", menuID))
+				s.writeMessage(w, 200, "更新成功")
+			case http.MethodDelete:
+				if err := s.store.DeleteMenu(r.Context(), projectID, menuID); err != nil {
+					s.writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "删除菜单失败", "detail": err.Error()})
+					return
+				}
+				s.audit(r, user, "menus", "delete", fmt.Sprintf("删除项目菜单 %d", menuID))
+				s.writeMessage(w, 200, "删除成功")
+			default:
+				s.writeMessage(w, 405, "请求方法不允许")
+			}
+			return
+		}
+	}
+	if len(parts) == 1 {
+		if !s.requirePermission(w, r, user, "projects", actionForMethod(r.Method)) {
+			return
+		}
+		projectID, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil {
+			s.writeMessage(w, 400, "项目 ID 无效")
+			return
+		}
+		switch r.Method {
+		case http.MethodPut:
+			payload, parseErr := parsePayload(r)
+			if parseErr != nil {
+				s.writeMessage(w, 400, "请求参数格式错误")
+				return
+			}
+			project := projectFromPayload(payload)
+			project.ID = projectID
+			if err := s.store.UpdateProject(r.Context(), project); err != nil {
+				s.writeMessage(w, 500, "更新项目失败")
+				return
+			}
+			s.audit(r, user, "projects", "update", fmt.Sprintf("更新项目 %d", projectID))
+			s.writeMessage(w, 200, "项目更新成功")
+			return
+		case http.MethodDelete:
+			if err := s.store.DeleteProject(r.Context(), projectID); err != nil {
+				s.writeMessage(w, 500, "删除项目失败")
+				return
+			}
+			s.audit(r, user, "projects", "delete", fmt.Sprintf("删除项目 %d", projectID))
+			s.writeMessage(w, 200, "项目删除成功")
+			return
+		}
+	}
+	s.writeMessage(w, 501, "项目维护接口暂不支持该请求")
+}
+
+func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		s.writeMessage(w, 401, "登录已失效")
+		return
+	}
+	resource := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/admin/"), "/")
+	parts := strings.Split(resource, "/")
+	resource = parts[0]
+	if resource == "resources" && r.Method == http.MethodGet {
+		s.apiAdminResources(w, r, user)
+		return
+	}
+	info, exists := store.AdminResource(resource)
+	if !exists {
+		s.writeMessage(w, 404, "管理资源不存在")
+		return
+	}
+	action := actionForMethod(r.Method)
+	if action == "" || (info.ReadOnly && action != "read") {
+		return
+	}
+	var rolePayload url.Values
+	if resourceUsesCampusScope(resource) && r.Method != http.MethodGet {
+		var err error
+		rolePayload, err = parsePayload(r)
+		if err != nil {
+			s.writeMessage(w, http.StatusBadRequest, "请求参数格式错误")
+			return
+		}
+	}
+	projectID := int64(0)
+	if resourceUsesCampusScope(resource) {
+		if rolePayload != nil {
+			projectID = int64Value(firstValue(rolePayload, "projectId", "project_id"))
+		} else {
+			projectID = int64Value(firstValue(r.URL.Query(), "project_id", "projectId"))
+		}
+		if !s.requirePermissionForProject(w, r, user, info.Permission, action, projectID) {
+			return
+		}
+	} else if !s.requirePermission(w, r, user, info.Permission, action) {
+		return
+	}
+	if len(parts) == 1 && r.Method == http.MethodGet {
+		var rows []map[string]any
+		var err error
+		if resourceUsesCampusScope(resource) && projectID > 0 {
+			rows, err = s.store.ListTableForProject(r.Context(), resourceTable(resource), projectID)
+		} else {
+			rows, err = s.store.ListTable(r.Context(), resourceTable(resource))
+		}
+		if err != nil {
+			s.writeMessage(w, 500, "查询管理资源失败")
+			return
+		}
+		for _, row := range rows {
+			delete(row, "password_hash")
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": rows, "total": len(rows)})
+		return
+	}
+	if len(parts) == 1 && r.Method == http.MethodPost {
+		var values map[string]string
+		if rolePayload != nil {
+			values = formValuesFromPayload(rolePayload)
+		} else {
+			var err error
+			values, err = payloadValues(r)
+			if err != nil {
+				s.writeMessage(w, 400, "请求参数格式错误")
+				return
+			}
+		}
+		if resource == "roles" {
+			if err := s.prepareRoleMutation(r.Context(), user, projectID, "create", 0, values); err != nil {
+				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
+				return
+			}
+		}
+		id, err := s.store.CreateAdminResource(r.Context(), resource, values)
+		if err != nil {
+			s.writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "创建失败", "detail": err.Error()})
+			return
+		}
+		s.audit(r, user, resource, "create", "创建资源")
+		s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "创建成功", "data": map[string]any{"id": id}})
+		return
+	}
+	if len(parts) != 2 {
+		s.writeMessage(w, 404, "资源路径无效")
+		return
+	}
+	id, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || id <= 0 {
+		s.writeMessage(w, 400, "资源 ID 无效")
+		return
+	}
+	if r.Method == http.MethodGet {
+		var rows []map[string]any
+		var listErr error
+		if resourceUsesCampusScope(resource) && projectID > 0 {
+			rows, listErr = s.store.ListTableForProject(r.Context(), resourceTable(resource), projectID)
+		} else {
+			rows, listErr = s.store.ListTable(r.Context(), resourceTable(resource))
+		}
+		if listErr != nil {
+			s.writeMessage(w, 500, "查询管理资源失败")
+			return
+		}
+		key := resourceIDField(resource)
+		for _, row := range rows {
+			if fmt.Sprint(row[key]) == strconv.FormatInt(id, 10) {
+				delete(row, "password_hash")
+				s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": row})
+				return
+			}
+		}
+		s.writeMessage(w, 404, "资源不存在")
+		return
+	}
+	switch r.Method {
+	case http.MethodPut:
+		var values map[string]string
+		if rolePayload != nil {
+			values = formValuesFromPayload(rolePayload)
+		} else {
+			var parseErr error
+			values, parseErr = payloadValues(r)
+			if parseErr != nil {
+				s.writeMessage(w, 400, "请求参数格式错误")
+				return
+			}
+		}
+		if resource == "roles" {
+			if err := s.prepareRoleMutation(r.Context(), user, projectID, "update", id, values); err != nil {
+				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
+				return
+			}
+		}
+		if err := s.store.UpdateAdminResource(r.Context(), resource, id, values); err != nil {
+			s.writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "更新失败", "detail": err.Error()})
+			return
+		}
+		s.audit(r, user, resource, "update", fmt.Sprintf("更新资源 %d", id))
+		s.writeMessage(w, 200, "更新成功")
+	case http.MethodDelete:
+		var deleteErr error
+		if resource == "roles" {
+			if err := s.prepareRoleMutation(r.Context(), user, projectID, "delete", id, map[string]string{}); err != nil {
+				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
+				return
+			}
+			deleteErr = s.store.DeleteRole(r.Context(), projectID, id)
+		} else if resource == "departments" {
+			deleteErr = s.store.DeleteDepartment(r.Context(), projectID, id)
+		} else {
+			deleteErr = s.store.DeleteAdminResource(r.Context(), resource, id)
+		}
+		if deleteErr != nil {
+			s.writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "删除失败", "detail": deleteErr.Error()})
+			return
+		}
+		s.audit(r, user, resource, "delete", fmt.Sprintf("删除资源 %d", id))
+		s.writeMessage(w, 200, "删除成功")
+	default:
+		s.writeMessage(w, 405, "请求方法不允许")
+	}
+}
+
+func (s *Server) apiAdminResources(w http.ResponseWriter, r *http.Request, user model.User) {
+	resources := make([]map[string]any, 0)
+	for _, key := range []string{"campuses", "users", "roles", "departments", "dictionaries", "dictionary-items", "files", "configs", "logs"} {
+		info, _ := store.AdminResource(key)
+		read, create, update, remove := false, false, false, false
+		if key == "campuses" {
+			read = isSuperAdmin(user)
+			create, update, remove = read, read, read
+		} else if resourceUsesCampusScope(key) {
+			object := authorizationObject(key, 1)
+			read, _ = authz.AuthorizeInAnyProject(user, object, "read")
+			create, _ = authz.AuthorizeInAnyProject(user, object, "create")
+			update, _ = authz.AuthorizeInAnyProject(user, object, "update")
+			remove, _ = authz.AuthorizeInAnyProject(user, object, "delete")
+		} else {
+			object := authorizationObject(key, 0)
+			read, _ = authz.Authorize(user, object, "read")
+			create, _ = authz.Authorize(user, object, "create")
+			update, _ = authz.Authorize(user, object, "update")
+			remove, _ = authz.Authorize(user, object, "delete")
+		}
+		resources = append(resources, map[string]any{"key": info.Key, "label": info.Label, "readOnly": info.ReadOnly, "permissions": map[string]bool{"read": read, "create": create, "update": update, "delete": remove}})
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": resources})
+}
+
+func (s *Server) code(w http.ResponseWriter) {
+	captcha := s.config.Auth.DevCaptcha
+	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#eef3f8"/><text x="60" y="27" text-anchor="middle" font-size="20" fill="#34495e">%s</text></svg>`, captcha)
+	img := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "img": img, "uuid": "dev-code", "captchaEnabled": true})
+}
+
+func (s *Server) ruoyiLogin(w http.ResponseWriter, r *http.Request) {
+	payload, err := parsePayload(r)
+	if err != nil {
+		s.writeMessage(w, 400, "请求参数格式错误")
+		return
+	}
+	_, token, err := s.authenticate(r.Context(), payload)
+	if err != nil {
+		s.writeMessage(w, 500, "用户名或密码错误")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": map[string]any{"access_token": token.Value, "expires_in": int(time.Until(token.ExpiresAt).Seconds())}})
+}
+
+func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.currentUser(r); !ok {
+		s.writeMessage(w, 401, "登录状态已过期")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": int((time.Duration(s.config.Auth.TokenTTLHours) * time.Hour).Seconds())})
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if token := bearerToken(r); token != "" {
+		_ = s.store.RevokeToken(r.Context(), token)
+	}
+	s.writeMessage(w, 200, "退出成功")
+}
+
+func (s *Server) ruoyiUserInfo(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		s.writeMessage(w, 401, "登录状态已过期")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "user": publicUser(user), "roles": user.Roles, "permissions": user.Permissions, "posts": []string{}})
+}
+
+func (s *Server) ruoyiRouters(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		s.writeMessage(w, 401, "登录状态已过期")
+		return
+	}
+	project, err := s.store.ProjectBySystemID(r.Context(), "manager")
+	if err != nil {
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": []any{}})
+		return
+	}
+	if !userCanAccessProject(user, project.ID) {
+		s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "msg": "没有该项目菜单权限", "data": []any{}})
+		return
+	}
+	menus, err := s.store.ProjectMenus(r.Context(), project.ID)
+	if err != nil {
+		s.writeMessage(w, 500, "查询菜单失败")
+		return
+	}
+	menus = authorizedProjectMenus(user, project.ID, menus)
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": buildRuoYiRoutes(menus), "userId": user.ID})
+}
+
+func (s *Server) legacyEMIS(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/cdr")
+	path = strings.TrimPrefix(path, "/")
+	path = strings.TrimSuffix(path, ".json")
+	path = strings.TrimPrefix(path, "emis/")
+	path = strings.TrimPrefix(path, "firstaid/")
+	path = strings.TrimPrefix(path, "auth/")
+	payload, err := parsePayload(r)
+	if err != nil {
+		s.writeMessage(w, 400, "请求参数格式错误")
+		return
+	}
+	switch path {
+	case "sso/getToken", "sso/freeLogin", "emrbase/freeLogin", "auth2/login", "oauth/token":
+		s.legacyLogin(r.Context(), w, payload, path)
+	case "sso/check":
+		_, ok := s.currentUserFromToken(r.Context(), payload.Get("access_token"))
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "flag": ok})
+	case "sso/exit":
+		if token := firstValue(payload, "access_token", "token"); token != "" {
+			_ = s.store.RevokeToken(r.Context(), token)
+		}
+		s.writeMessage(w, 200, "退出成功")
+	case "sso/getSystemPermission", "sso/getSsoSystemByEmpidAndSystemidDtoWbXt":
+		s.legacyMenus(r.Context(), w, payload)
+	case "zgxx/queryZgxx":
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"level": "admin", "zgid": firstValue(payload, "zgid", "empid")}})
+	case "nrsconsent/getEmpType":
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": []string{"ROLE_HSZ"}})
+	case "ca/sign/createAuth":
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"authCode": "dev-auth-code", "status": "PENDING"}})
+	case "ca/sign/authVerify":
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"verified": true}})
+	case "ca/sign/saveAuthResult":
+		s.writeMessage(w, 200, "操作成功")
+	case "emg/getemplistbypage", "emg/getemplistbypageEmgDatAsc", "emg/getLqEmgListByPageAndConditons", "emg/pageLgLqPatient":
+		s.legacyPatientList(w, r, payload, path)
+	case "emrbase/getHzxxByVstCad":
+		s.writeMessage(w, 501, "患者 MPI 接口需要接入医院业务数据库")
+	default:
+		s.writeMessage(w, 501, "该业务接口属于急诊子平台，尚未接入身份认证平台")
+	}
+}
+
+func (s *Server) legacyLogin(ctx context.Context, w http.ResponseWriter, payload url.Values, path string) {
+	if strings.HasSuffix(path, "freeLogin") || path == "auth2/login" {
+		if s.config.Auth.DevPassword != "" {
+			if _, err := s.store.UserByLogin(ctx, firstValue(payload, "ygid", "empid", "username", "userName")); err == nil {
+				s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]string{"password": s.config.Auth.DevPassword}})
+				return
+			}
+		}
+	}
+	user, token, err := s.authenticate(ctx, payload)
+	if err != nil {
+		s.writeMessage(w, 401, "用户名或密码错误")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "access_token": token.Value, "userName": user.Username, "empname": user.RealName, "deptid": user.DeptID, "deptName": user.DeptName, "hosrdn": user.HospitalRDN, "hospitalName": user.HospitalName, "hospitalCode": user.HospitalCode, "expires_in": int(time.Until(token.ExpiresAt).Seconds())})
+}
+
+func (s *Server) legacyMenus(ctx context.Context, w http.ResponseWriter, payload url.Values) {
+	token := firstValue(payload, "access_token", "token")
+	user, ok := s.currentUserFromToken(ctx, token)
+	if !ok {
+		s.writeMessage(w, 401, "登录状态已过期")
+		return
+	}
+	systemID := firstValue(payload, "systemid", "systemId")
+	project, err := s.store.ProjectBySystemID(ctx, systemID)
+	if err != nil {
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"menuDTO": map[string]any{"buttonList": []string{}, "menuList": []any{}}}})
+		return
+	}
+	if !userCanAccessProject(user, project.ID) {
+		s.writeMessage(w, http.StatusForbidden, "没有该项目菜单权限")
+		return
+	}
+	menus, err := s.store.ProjectMenus(ctx, project.ID)
+	if err != nil {
+		s.writeMessage(w, 500, "查询项目菜单失败")
+		return
+	}
+	menus = authorizedProjectMenus(user, project.ID, menus)
+	buttons := projectPermissionCodes(user, project.ID, menus)
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"menuDTO": map[string]any{"buttonList": buttons, "menuList": buildLegacyMenus(menus)}}})
+}
+
+func (s *Server) authenticate(ctx context.Context, payload url.Values) (model.User, model.Token, error) {
+	username := firstValue(payload, "username", "userName", "empid", "ygid")
+	password := firstValue(payload, "password")
+	if password == "" && s.config.Auth.DevPassword != "" {
+		password = s.config.Auth.DevPassword
+	}
+	user, err := s.store.Authenticate(ctx, username, password)
+	if err != nil {
+		return model.User{}, model.Token{}, err
+	}
+	token, err := s.store.CreateToken(ctx, user.ID, time.Duration(s.config.Auth.TokenTTLHours)*time.Hour)
+	return user, token, err
+}
+
+func (s *Server) currentUser(r *http.Request) (model.User, bool) {
+	return s.currentUserFromToken(r.Context(), bearerToken(r))
+}
+
+func (s *Server) currentUserFromToken(ctx context.Context, token string) (model.User, bool) {
+	if token == "" {
+		return model.User{}, false
+	}
+	user, err := s.store.TokenUser(ctx, token)
+	return user, err == nil
+}
+
+func publicUser(user model.User) map[string]any {
+	return map[string]any{"userId": user.ID, "userName": user.Username, "employeeNo": user.EmployeeNo, "empName": user.RealName, "nickName": user.NickName, "deptId": user.DeptID, "deptName": user.DeptName, "phonenumber": user.Phone, "email": user.Email, "avatar": user.Avatar, "sex": user.Sex, "status": user.Status, "hospitalCode": user.HospitalCode, "hospitalRdn": user.HospitalRDN, "hospitalName": user.HospitalName, "projectRoles": user.ProjectRoles, "projectDataScopes": user.ProjectDataScopes}
+}
+
+func buildLegacyMenus(menus []model.Menu) []map[string]any {
+	byParent := make(map[int64][]model.Menu)
+	for _, menu := range menus {
+		byParent[menu.ParentID] = append(byParent[menu.ParentID], menu)
+	}
+	var build func(int64) []map[string]any
+	build = func(parent int64) []map[string]any {
+		result := make([]map[string]any, 0)
+		for _, menu := range byParent[parent] {
+			if strings.EqualFold(menu.MenuType, "F") {
+				continue
+			}
+			item := map[string]any{"path": menu.Path, "name": menu.Name, "hidden": false, "alwaysShow": menu.MenuType == "M", "componentType": "Layout", "componentPath": menu.Component, "meta": map[string]any{"title": menu.Name, "icon": menu.Icon, "role": menu.Permission, "affix": "0", "keepAlive": "0"}}
+			if menu.Component != "Layout" {
+				item["componentType"] = "Import"
+			}
+			if children := build(menu.ID); len(children) > 0 {
+				item["children"] = children
+			}
+			result = append(result, item)
+		}
+		return result
+	}
+	return build(0)
+}
+
+func buildRuoYiRoutes(menus []model.Menu) []map[string]any {
+	legacy := buildLegacyMenus(menus)
+	return legacy
+}
+
+func userCanAccessProject(user model.User, projectID int64) bool {
+	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+		return true
+	}
+	return len(user.ProjectRoles[projectID]) > 0 || len(user.ProjectMenuGrants[projectID]) > 0
+}
+
+func authorizedProjectMenus(user model.User, projectID int64, menus []model.Menu) []model.Menu {
+	return menusAssignableByUser(user, projectID, menus)
+}
+
+func projectPermissionCodes(user model.User, projectID int64, menus []model.Menu) []string {
+	administrator := user.ProjectAdmins[0] || user.ProjectAdmins[projectID]
+	grants := user.ProjectMenuGrants[projectID]
+	codes := make([]string, 0)
+	for _, menu := range menus {
+		if strings.EqualFold(menu.MenuType, "M") || strings.TrimSpace(menu.ModuleCode) == "" {
+			continue
+		}
+		mask, selected := grants[menu.ID]
+		if administrator {
+			selected = true
+			mask = authz.StandardPermissionMask
+		}
+		if !selected {
+			continue
+		}
+		if strings.EqualFold(menu.MenuType, "F") {
+			codes = append(codes, authz.BusinessCode(projectID, menu.ModuleCode, menu.CustomAction))
+			continue
+		}
+		codes = append(codes, authz.BusinessCode(projectID, menu.ModuleCode, authz.PermissionMaskCode(mask)))
+	}
+	return codes
+}
+
+func parsePayload(r *http.Request) (url.Values, error) {
+	values := r.URL.Query()
+	body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	if len(strings.TrimSpace(string(body))) == 0 {
+		return values, nil
+	}
+	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
+		var payload map[string]any
+		if err := json.Unmarshal(body, &payload); err != nil {
+			return nil, err
+		}
+		for key, value := range payload {
+			if items, ok := value.([]any); ok {
+				values.Del(key)
+				for _, item := range items {
+					values.Add(key, fmt.Sprint(item))
+				}
+				continue
+			}
+			values.Set(key, fmt.Sprint(value))
+		}
+		return values, nil
+	}
+	form, err := url.ParseQuery(string(body))
+	if err != nil {
+		return nil, err
+	}
+	for key, value := range form {
+		values[key] = value
+	}
+	return values, nil
+}
+
+func firstValue(values url.Values, keys ...string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(values.Get(key)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func projectFromPayload(payload url.Values) model.Project {
+	enabled, err := strconv.ParseBool(firstValue(payload, "enabled"))
+	if err != nil {
+		enabled = true
+	}
+	payload.Del("code")
+	payload.Del("systemId")
+	payload.Del("system_id")
+	return model.Project{Code: firstValue(payload, "code"), Name: firstValue(payload, "name"), Description: firstValue(payload, "description"), BaseURL: firstValue(payload, "baseUrl", "base_url"), SystemID: firstValue(payload, "systemId", "system_id"), Enabled: enabled}
+}
+
+func menuFromPayload(payload url.Values) model.Menu {
+	return model.Menu{
+		ParentID:     int64Value(firstValue(payload, "parentId", "parent_id")),
+		Name:         firstValue(payload, "menuName", "menu_name"),
+		Path:         firstValue(payload, "path"),
+		Component:    firstValue(payload, "component"),
+		MenuType:     defaultString(firstValue(payload, "menuType", "menu_type"), "C"),
+		ModuleCode:   firstValue(payload, "moduleCode", "module_code"),
+		CustomAction: firstValue(payload, "customAction", "custom_action"),
+		Icon:         firstValue(payload, "icon"),
+		OrderNum:     int(int64Value(firstValue(payload, "orderNum", "order_num"))),
+		Visible:      defaultString(firstValue(payload, "visible"), "0"),
+		Status:       defaultString(firstValue(payload, "status"), "0"),
+	}
+}
+
+func int64Value(value string) int64 {
+	parsed, _ := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+	return parsed
+}
+
+func defaultString(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return value
+}
+
+func payloadValues(r *http.Request) (map[string]string, error) {
+	payload, err := parsePayload(r)
+	if err != nil {
+		return nil, err
+	}
+	values := make(map[string]string, len(payload))
+	for key, items := range payload {
+		values[key] = strings.Join(items, ",")
+	}
+	return values, nil
+}
+
+func resourceTable(resource string) string {
+	return map[string]string{
+		"campuses": "campuses", "projects": "projects", "users": "users", "roles": "roles", "departments": "departments", "dictionaries": "dict_types",
+		"dictionary-items": "dict_data", "files": "files", "configs": "configs", "logs": "audit_logs",
+	}[resource]
+}
+
+func resourceIDField(resource string) string {
+	return map[string]string{
+		"campuses": "campus_id", "projects": "project_id", "users": "user_id", "roles": "role_id", "departments": "dept_id", "dictionaries": "dict_id",
+		"dictionary-items": "dict_code", "files": "file_id", "configs": "config_id", "logs": "log_id",
+	}[resource]
+}
+
+func actionForMethod(method string) string {
+	switch method {
+	case http.MethodGet:
+		return "read"
+	case http.MethodPost:
+		return "create"
+	case http.MethodPut:
+		return "update"
+	case http.MethodDelete:
+		return "delete"
+	default:
+		return ""
+	}
+}
+
+func (s *Server) requirePermission(w http.ResponseWriter, r *http.Request, user model.User, resource, action string) bool {
+	if action == "" {
+		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
+		return false
+	}
+	object := authorizationObject(resource, 0)
+	if resource == "campuses" {
+		if isSuperAdmin(user) {
+			return true
+		}
+		s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": "院区配置仅限超级管理员操作", "permission": authz.ScopedPermission("system", resource, action)})
+		return false
+	}
+	allowed, err := authz.Authorize(user, object, action)
+	if err != nil {
+		log.Printf("authorize %s %s: %v", resource, action, err)
+		s.writeMessage(w, http.StatusInternalServerError, "权限检查失败")
+		return false
+	}
+	if !allowed {
+		s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": "没有执行该操作的权限", "permission": authz.ScopedPermission(strings.SplitN(object, ":", 2)[0], resource, action)})
+		return false
+	}
+	return true
+}
+
+func (s *Server) requirePermissionForProject(w http.ResponseWriter, r *http.Request, user model.User, resource, action string, projectID int64) bool {
+	if action == "" {
+		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
+		return false
+	}
+	object := authorizationObject(resource, projectID)
+	allowed, err := authz.AuthorizeForProject(user, projectID, object, action)
+	if err != nil {
+		log.Printf("authorize project %d %s %s: %v", projectID, resource, action, err)
+		s.writeMessage(w, http.StatusInternalServerError, "权限检查失败")
+		return false
+	}
+	if !allowed {
+		parts := strings.SplitN(object, ":", 2)
+		s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": "没有执行该项目操作的权限", "projectId": projectID, "permission": authz.ScopedPermission(parts[0], parts[1], action)})
+		return false
+	}
+	return true
+}
+
+func (s *Server) audit(r *http.Request, user model.User, module, action, detail string) {
+	if err := s.store.WriteAuditLog(r.Context(), user, module, action, r.Method, r.URL.Path, detail, r.RemoteAddr); err != nil {
+		log.Printf("write audit log: %v", err)
+	}
+}
+
+func bearerToken(r *http.Request) string {
+	if token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")); token != "" {
+		return token
+	}
+	if token := strings.TrimSpace(r.URL.Query().Get("access_token")); token != "" {
+		return token
+	}
+	if cookie, err := r.Cookie("emis_access_token"); err == nil {
+		return strings.TrimSpace(cookie.Value)
+	}
+	return ""
+}
+
+func (s *Server) writeCORS(w http.ResponseWriter, r *http.Request) {
+	origin := r.Header.Get("Origin")
+	for _, allowed := range s.config.CORS.AllowedOrigins {
+		if allowed == origin && origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			break
+		}
+	}
+	w.Header().Set("Vary", "Origin")
+	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+}
+
+func (s *Server) writeMessage(w http.ResponseWriter, code int, message string) {
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": code, "message": message, "msg": message})
+}
+
+func (s *Server) writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		log.Printf("write response: %v", err)
+	}
+}

@@ -1,0 +1,625 @@
+package views
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"emis-unified-go/internal/model"
+)
+
+type MenuGroup struct {
+	Key   string             `json:"groupKey"`
+	Name  string             `json:"groupName"`
+	Items []model.PortalMenu `json:"items"`
+}
+
+type ProjectCard struct {
+	Name        string
+	SystemID    string
+	EntryURL    string
+	Icon        string
+	Accent      string
+	Placeholder bool
+}
+
+type ProjectPage struct {
+	Rows [][]ProjectCard
+}
+
+type PortalPageData struct {
+	User         model.User
+	UserInitial  string
+	ProjectPages []ProjectPage
+	Projects     []ProjectCard
+	MenuGroups   []MenuGroup
+	CurrentTime  string
+	Error        string
+}
+
+type ResourceColumn struct {
+	Key   string
+	Label string
+	Type  string
+}
+
+type ResourceOption struct {
+	Value string
+	Label string
+}
+
+func projectMenuIconOptions(current string) []ResourceOption {
+	options := []ResourceOption{
+		{Value: "layout-grid", Label: "网格"},
+		{Value: "list-tree", Label: "菜单树"},
+		{Value: "activity", Label: "活动"},
+		{Value: "stethoscope", Label: "医疗"},
+		{Value: "users", Label: "用户"},
+		{Value: "user-round", Label: "人员"},
+		{Value: "shield-check", Label: "安全"},
+		{Value: "building-2", Label: "机构"},
+		{Value: "network", Label: "网络"},
+		{Value: "book-open", Label: "文档"},
+		{Value: "folder-open", Label: "文件"},
+		{Value: "sliders-horizontal", Label: "配置"},
+		{Value: "scroll-text", Label: "日志"},
+		{Value: "database", Label: "数据"},
+		{Value: "calendar-days", Label: "日历"},
+		{Value: "clipboard-list", Label: "清单"},
+		{Value: "file-chart-column", Label: "报表"},
+		{Value: "settings-2", Label: "设置"},
+	}
+	for _, option := range options {
+		if option.Value == strings.TrimSpace(current) {
+			return options
+		}
+	}
+	if strings.TrimSpace(current) != "" {
+		options = append([]ResourceOption{{Value: current, Label: current + "（当前）"}}, options...)
+	}
+	return options
+}
+
+type ResourceField struct {
+	Key            string
+	RowKey         string
+	Label          string
+	Type           string
+	Placeholder    string
+	Required       bool
+	CreateRequired bool
+	Rows           int
+	Options        []ResourceOption
+}
+
+type ResourcePermissions struct {
+	Read   bool
+	Create bool
+	Update bool
+	Delete bool
+}
+
+type PermissionAction struct {
+	Label string
+	Bit   uint
+	Value uint64
+}
+
+type MenuPermissionNode struct {
+	Menu     model.Menu
+	Children []MenuPermissionNode
+}
+
+type MenuPermissionTreeData struct {
+	Nodes     []MenuPermissionNode
+	Selected  map[int64]uint64
+	Available map[int64]uint64
+}
+
+type DepartmentPermissionNode struct {
+	Department model.Department
+	Children   []DepartmentPermissionNode
+}
+
+type DepartmentPermissionTreeData struct {
+	Nodes     []DepartmentPermissionNode
+	Selected  map[int64]bool
+	Available map[int64]bool
+}
+
+type DepartmentSelectNode struct {
+	Department model.Department
+	Depth      int
+	Children   []DepartmentSelectNode
+}
+
+type ResourcePageData struct {
+	User               model.User
+	UserInitial        string
+	Title              string
+	Description        string
+	Resource           string
+	MenuGroups         []MenuGroup
+	Projects           []model.Project
+	ProjectID          int64
+	IsSuperAdmin       bool
+	Permissions        ResourcePermissions
+	Columns            []ResourceColumn
+	Fields             []ResourceField
+	Rows               []map[string]any
+	Query              string
+	FormMode           string
+	FormID             int64
+	FormValues         map[string]string
+	FormError          string
+	Error              string
+	RoleMenuTree       MenuPermissionTreeData
+	RoleDepartmentTree DepartmentPermissionTreeData
+	RoleParents        []model.Role
+	DepartmentOptions  []model.Department
+}
+
+type ProjectMenusPageData struct {
+	User                model.User
+	UserInitial         string
+	MenuGroups          []MenuGroup
+	Projects            []model.Project
+	ProjectID           int64
+	SelectedProjectName string
+	Permissions         ResourcePermissions
+	Menus               []model.Menu
+	ParentOptions       []model.Menu
+	Query               string
+	FormMode            string
+	FormID              int64
+	FormValues          map[string]string
+	FormError           string
+	Error               string
+}
+
+func resourceDisplay(value any) string {
+	if value == nil {
+		return "—"
+	}
+	text := strings.TrimSpace(fmt.Sprint(value))
+	if text == "" || text == "<nil>" {
+		return "—"
+	}
+	return text
+}
+
+func resourceStatus(value any) (string, string) {
+	text := strings.TrimSpace(strings.ToLower(fmt.Sprint(value)))
+	if text == "0" || text == "true" {
+		return "正常", "success"
+	}
+	return "停用", "neutral"
+}
+
+func resourceOptionSelected(current, option string) bool {
+	return strings.TrimSpace(current) == strings.TrimSpace(option)
+}
+
+func resourceMultiValueSelected(current, option string) bool {
+	for value := range strings.SplitSeq(current, ",") {
+		if strings.TrimSpace(value) == strings.TrimSpace(option) {
+			return true
+		}
+	}
+	return false
+}
+
+func resourceNavClass(path, resource string) string {
+	if path == "/"+resource {
+		return "resource-nav-link active"
+	}
+	return "resource-nav-link"
+}
+
+func resourcePath(resource string) string {
+	return "/" + resource
+}
+
+func resourcePagePath(data ResourcePageData) string {
+	if resourceUsesProjectScope(data.Resource) && data.ProjectID > 0 {
+		return resourcePath(data.Resource) + "?project_id=" + strconv.FormatInt(data.ProjectID, 10)
+	}
+	return resourcePath(data.Resource)
+}
+
+func resourceFormPagePath(data ResourcePageData, mode string) string {
+	path := resourcePagePath(data)
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	return path + separator + "form=" + mode
+}
+
+func resourceEditPathForData(data ResourcePageData, id any) string {
+	path := resourcePath(data.Resource) + "?form=edit&id=" + strconv.FormatInt(resourceID(id), 10)
+	if resourceUsesProjectScope(data.Resource) && data.ProjectID > 0 {
+		path += "&project_id=" + strconv.FormatInt(data.ProjectID, 10)
+	}
+	return path
+}
+
+func resourceDeletePathForData(data ResourcePageData, id any) string {
+	path := resourceDeletePath(data.Resource, id)
+	if resourceUsesProjectScope(data.Resource) && data.ProjectID > 0 {
+		path += "?project_id=" + strconv.FormatInt(data.ProjectID, 10)
+	}
+	return path
+}
+
+func resourceUsesProjectScope(resource string) bool {
+	return resource == "roles" || resource == "departments"
+}
+
+func resourceRowManageable(resource string, row map[string]any) bool {
+	if resource != "roles" {
+		return true
+	}
+	value := strings.ToLower(strings.TrimSpace(fmt.Sprint(row["_manageable"])))
+	return value == "1" || value == "true"
+}
+
+func resourceDrawerClass(data ResourcePageData) string {
+	if data.Resource == "roles" {
+		return "resource-drawer role-permission-drawer"
+	}
+	return "resource-drawer"
+}
+
+func businessPermissionActions() []PermissionAction {
+	return []PermissionAction{
+		{Label: "查询", Bit: 0, Value: 1 << 0},
+		{Label: "新增", Bit: 1, Value: 1 << 1},
+		{Label: "修改", Bit: 2, Value: 1 << 2},
+		{Label: "删除", Bit: 3, Value: 1 << 3},
+		{Label: "导出", Bit: 4, Value: 1 << 4},
+		{Label: "导入", Bit: 5, Value: 1 << 5},
+		{Label: "审核", Bit: 6, Value: 1 << 6},
+	}
+}
+
+func permissionActionSelected(mask uint64, action PermissionAction) bool {
+	return mask&action.Value != 0
+}
+
+func permissionActionAvailable(data MenuPermissionTreeData, menuID int64, action PermissionAction) bool {
+	if data.Available == nil {
+		return true
+	}
+	return data.Available[menuID]&action.Value != 0
+}
+
+func menuPermissionSelected(data MenuPermissionTreeData, menuID int64) bool {
+	_, selected := data.Selected[menuID]
+	return selected
+}
+
+func menuPermissionMask(data MenuPermissionTreeData, menuID int64) uint64 {
+	return data.Selected[menuID]
+}
+
+func departmentPermissionSelected(data DepartmentPermissionTreeData, departmentID int64) bool {
+	return data.Selected[departmentID]
+}
+
+func departmentPermissionAvailable(data DepartmentPermissionTreeData, departmentID int64) bool {
+	return data.Available == nil || data.Available[departmentID]
+}
+
+func BuildMenuPermissionTree(menus []model.Menu, selected map[int64]uint64) MenuPermissionTreeData {
+	if selected == nil {
+		selected = make(map[int64]uint64)
+	}
+	byParent := make(map[int64][]model.Menu)
+	known := make(map[int64]bool, len(menus))
+	for _, menu := range menus {
+		known[menu.ID] = true
+	}
+	for _, menu := range menus {
+		parentID := menu.ParentID
+		if parentID != 0 && !known[parentID] {
+			parentID = 0
+		}
+		byParent[parentID] = append(byParent[parentID], menu)
+	}
+	visited := make(map[int64]bool, len(menus))
+	var build func(int64) []MenuPermissionNode
+	build = func(parentID int64) []MenuPermissionNode {
+		nodes := make([]MenuPermissionNode, 0, len(byParent[parentID]))
+		for _, menu := range byParent[parentID] {
+			if visited[menu.ID] {
+				continue
+			}
+			visited[menu.ID] = true
+			nodes = append(nodes, MenuPermissionNode{Menu: menu, Children: build(menu.ID)})
+		}
+		return nodes
+	}
+	nodes := build(0)
+	for _, menu := range menus {
+		if !visited[menu.ID] {
+			visited[menu.ID] = true
+			nodes = append(nodes, MenuPermissionNode{Menu: menu, Children: build(menu.ID)})
+		}
+	}
+	return MenuPermissionTreeData{Nodes: nodes, Selected: selected}
+}
+
+func BuildDepartmentPermissionTree(departments []model.Department, selected map[int64]bool) DepartmentPermissionTreeData {
+	if selected == nil {
+		selected = make(map[int64]bool)
+	}
+	byParent := make(map[int64][]model.Department)
+	known := make(map[int64]bool, len(departments))
+	for _, department := range departments {
+		known[department.ID] = true
+	}
+	for _, department := range departments {
+		parentID := department.ParentID
+		if parentID != 0 && !known[parentID] {
+			parentID = 0
+		}
+		byParent[parentID] = append(byParent[parentID], department)
+	}
+	visited := make(map[int64]bool, len(departments))
+	var build func(int64) []DepartmentPermissionNode
+	build = func(parentID int64) []DepartmentPermissionNode {
+		nodes := make([]DepartmentPermissionNode, 0, len(byParent[parentID]))
+		for _, department := range byParent[parentID] {
+			if visited[department.ID] {
+				continue
+			}
+			visited[department.ID] = true
+			nodes = append(nodes, DepartmentPermissionNode{Department: department, Children: build(department.ID)})
+		}
+		return nodes
+	}
+	return DepartmentPermissionTreeData{Nodes: build(0), Selected: selected}
+}
+
+func BuildDepartmentSelectTree(departments []model.Department, excludedID int64) []DepartmentSelectNode {
+	byParent := make(map[int64][]model.Department)
+	known := make(map[int64]bool, len(departments))
+	for _, department := range departments {
+		known[department.ID] = true
+	}
+	for _, department := range departments {
+		parentID := department.ParentID
+		if parentID != 0 && !known[parentID] {
+			parentID = 0
+		}
+		byParent[parentID] = append(byParent[parentID], department)
+	}
+	blocked := make(map[int64]bool)
+	var blockSubtree func(int64)
+	blockSubtree = func(parentID int64) {
+		for _, department := range byParent[parentID] {
+			if blocked[department.ID] {
+				continue
+			}
+			blocked[department.ID] = true
+			blockSubtree(department.ID)
+		}
+	}
+	if excludedID > 0 {
+		blocked[excludedID] = true
+		blockSubtree(excludedID)
+	}
+	visited := make(map[int64]bool, len(departments))
+	var build func(int64, int) []DepartmentSelectNode
+	build = func(parentID int64, depth int) []DepartmentSelectNode {
+		nodes := make([]DepartmentSelectNode, 0, len(byParent[parentID]))
+		for _, department := range byParent[parentID] {
+			if blocked[department.ID] || visited[department.ID] {
+				continue
+			}
+			visited[department.ID] = true
+			node := DepartmentSelectNode{Department: department, Depth: depth}
+			if depth < 3 {
+				node.Children = build(department.ID, depth+1)
+			} else {
+				blockSubtree(department.ID)
+			}
+			nodes = append(nodes, node)
+		}
+		return nodes
+	}
+	nodes := build(0, 1)
+	for _, department := range departments {
+		if blocked[department.ID] || visited[department.ID] {
+			continue
+		}
+		visited[department.ID] = true
+		nodes = append(nodes, DepartmentSelectNode{Department: department, Depth: 1, Children: build(department.ID, 2)})
+	}
+	return nodes
+}
+
+func departmentTreeSelectData(data ResourcePageData) string {
+	selected := strings.TrimSpace(data.FormValues["parentId"])
+	if selected == "" {
+		selected = "0"
+	}
+	label := "无上级部门（一级部门）"
+	for _, department := range data.DepartmentOptions {
+		if strconv.FormatInt(department.ID, 10) == selected {
+			label = department.Name
+			break
+		}
+	}
+	encoded, _ := json.Marshal(map[string]any{"open": false, "selected": selected, "label": label})
+	return string(encoded)
+}
+
+func departmentSelectAction(department model.Department) string {
+	return fmt.Sprintf("selected = '%d'; label = %s; open = false", department.ID, strconv.Quote(department.Name))
+}
+
+func resourceCreatePath(resource string) string {
+	return resourcePath(resource) + "/create"
+}
+
+func resourceUpdatePath(resource string, id any) string {
+	return resourcePath(resource) + "/" + strconv.FormatInt(resourceID(id), 10) + "/update"
+}
+
+func resourceDeletePath(resource string, id any) string {
+	return resourcePath(resource) + "/" + strconv.FormatInt(resourceID(id), 10) + "/delete"
+}
+
+func resourceFormAction(data ResourcePageData) string {
+	if data.FormMode == "create" {
+		return resourceCreatePath(data.Resource)
+	}
+	return resourceUpdatePath(data.Resource, data.FormID)
+}
+
+func projectMenuProjectID(id int64) string {
+	return strconv.FormatInt(id, 10)
+}
+
+func projectMenuPath(projectID int64) string {
+	return "/project-menus?project_id=" + projectMenuProjectID(projectID)
+}
+
+func projectMenuCreatePath(projectID int64) string {
+	return "/project-menus/" + projectMenuProjectID(projectID) + "/create"
+}
+
+func projectMenuEditPath(projectID, menuID int64) string {
+	return projectMenuPath(projectID) + "&form=edit&id=" + strconv.FormatInt(menuID, 10)
+}
+
+func projectMenuUpdatePath(projectID, menuID int64) string {
+	return "/project-menus/" + projectMenuProjectID(projectID) + "/" + strconv.FormatInt(menuID, 10) + "/update"
+}
+
+func projectMenuDeletePath(projectID, menuID int64) string {
+	return "/project-menus/" + projectMenuProjectID(projectID) + "/" + strconv.FormatInt(menuID, 10) + "/delete"
+}
+
+func projectMenuFormAction(data ProjectMenusPageData) string {
+	if data.FormMode == "create" {
+		return projectMenuCreatePath(data.ProjectID)
+	}
+	return projectMenuUpdatePath(data.ProjectID, data.FormID)
+}
+
+func projectMenuTypeLabel(menuType string) string {
+	switch strings.ToUpper(strings.TrimSpace(menuType)) {
+	case "M":
+		return "目录"
+	case "F":
+		return "按钮"
+	default:
+		return "菜单"
+	}
+}
+
+func projectMenuStatusLabel(status string) string {
+	if strings.TrimSpace(status) == "1" {
+		return "停用"
+	}
+	return "启用"
+}
+
+func projectMenuStatusTone(status string) string {
+	if strings.TrimSpace(status) == "1" {
+		return "neutral"
+	}
+	return "success"
+}
+
+func projectMenuVisibleLabel(visible string) string {
+	if strings.TrimSpace(visible) == "1" {
+		return "隐藏"
+	}
+	return "显示"
+}
+
+func projectMenuNameClass(menu model.Menu) string {
+	if menu.ParentID > 0 {
+		return "project-menu-name is-child"
+	}
+	return "project-menu-name"
+}
+
+func projectMenuParentLabel(menu model.Menu) string {
+	if menu.ParentID == 0 {
+		return "根菜单"
+	}
+	return "父级 #" + strconv.FormatInt(menu.ParentID, 10)
+}
+
+func resourceID(value any) int64 {
+	parsed, _ := strconv.ParseInt(fmt.Sprint(value), 10, 64)
+	return parsed
+}
+
+func resourceStatusText(key string, value any) string {
+	if key == "enabled" {
+		text := strings.ToLower(strings.TrimSpace(fmt.Sprint(value)))
+		if text == "1" || text == "true" {
+			return "启用"
+		}
+		return "停用"
+	}
+	text, _ := resourceStatus(value)
+	return text
+}
+
+func resourceStatusTone(key string, value any) string {
+	if key == "enabled" {
+		text := strings.ToLower(strings.TrimSpace(fmt.Sprint(value)))
+		if text == "1" || text == "true" {
+			return "success"
+		}
+		return "neutral"
+	}
+	_, tone := resourceStatus(value)
+	return tone
+}
+
+func resourceEmptyTitle(data ResourcePageData) string {
+	if data.Query != "" {
+		return "没有匹配记录"
+	}
+	return "暂无" + resourceEntityLabel(data) + "数据"
+}
+
+func resourceEmptyDescription(data ResourcePageData) string {
+	if data.Query != "" {
+		return "换一个关键词试试。"
+	}
+	return "创建第一条" + resourceEntityLabel(data) + "记录，数据会出现在这里。"
+}
+
+func resourceEntityLabel(data ResourcePageData) string {
+	if data.Resource == "campuses" {
+		return "院区"
+	}
+	if data.Resource == "projects" {
+		return "项目"
+	}
+	return data.Title
+}
+
+func resourceFormEyebrow(data ResourcePageData) string {
+	if data.FormMode == "create" {
+		return "NEW RESOURCE"
+	}
+	return "EDIT RESOURCE"
+}
+
+func resourceFormHeading(data ResourcePageData) string {
+	if data.FormMode == "create" {
+		return "新增" + resourceEntityLabel(data)
+	}
+	return "编辑" + resourceEntityLabel(data)
+}

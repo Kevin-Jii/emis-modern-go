@@ -1,0 +1,27 @@
+module emis-unified-go
+
+go 1.26
+
+require (
+	github.com/a-h/templ v0.3.1020
+	github.com/casbin/casbin/v2 v2.120.0
+	github.com/go-sql-driver/mysql v1.9.3
+	github.com/swaggest/swgui v1.8.9
+	golang.org/x/crypto v0.52.0
+	gopkg.in/yaml.v3 v3.0.1
+)
+
+require (
+	filippo.io/edwards25519 v1.1.0 // indirect
+	github.com/bmatcuk/doublestar/v4 v4.6.1 // indirect
+	github.com/casbin/govaluate v1.3.0 // indirect
+	github.com/gabriel-vasile/mimetype v1.4.13 // indirect
+	github.com/go-playground/locales v0.14.1 // indirect
+	github.com/go-playground/universal-translator v0.18.1 // indirect
+	github.com/go-playground/validator/v10 v10.30.3 // indirect
+	github.com/leodido/go-urn v1.4.0 // indirect
+	github.com/samber/lo v1.53.0 // indirect
+	github.com/vearutop/statigz v1.4.0 // indirect
+	golang.org/x/sys v0.45.0 // indirect
+	golang.org/x/text v0.37.0 // indirect
+)

@@ -1,0 +1,228 @@
+package views
+
+import "fmt"
+
+templ ProjectMenusPage(data ProjectMenusPageData) {
+	@layout("菜单管理 · EMIS", projectMenusContent(data))
+}
+
+templ projectMenusContent(data ProjectMenusPageData) {
+	<div class="resource-page project-menu-page" x-data="{ sidebarOpen: false }">
+		<div class="resource-mobile-backdrop" x-show="sidebarOpen" x-on:click="sidebarOpen = false" x-cloak></div>
+		<aside class="resource-sidebar" x-bind:class="{ 'is-open': sidebarOpen }">
+			<div class="resource-brand">
+				<a href="/dashboard" class="resource-brand-link">
+					<span class="portal-brand-mark" aria-hidden="true"><span>E</span></span>
+					<span><strong>EMIS</strong><small>主身份认证平台</small></span>
+				</a>
+				<button class="resource-close-button" type="button" title="关闭菜单" aria-label="关闭菜单" x-on:click="sidebarOpen = false"><i data-lucide="x" width="17" height="17"></i></button>
+			</div>
+			<nav class="resource-nav" aria-label="平台管理菜单">
+				<a href="/dashboard" class="resource-nav-link resource-nav-home" x-on:click="sidebarOpen = false"><span class="resource-nav-icon"><i data-lucide="layout-dashboard" width="16" height="16"></i></span><span>工作台</span></a>
+				for _, group := range data.MenuGroups {
+					<div class="resource-nav-group">
+						<p class="resource-nav-label">{ group.Name }</p>
+						for _, item := range group.Items {
+							<a href={ item.Path } class={ resourceNavClass(item.Path, "project-menus") } x-on:click="sidebarOpen = false">
+								<span class="resource-nav-icon"><i data-lucide={ item.Icon } width="16" height="16"></i></span>
+								<span>{ item.Name }</span>
+							</a>
+						}
+					</div>
+				}
+			</nav>
+			<div class="resource-sidebar-foot"><span class="status-dot success-dot"></span><span>认证服务在线</span></div>
+		</aside>
+
+		<section class="resource-shell">
+			<header class="resource-topbar">
+				<div class="resource-topbar-left">
+					<button class="resource-menu-button" type="button" title="打开菜单" aria-label="打开菜单" x-on:click="sidebarOpen = true"><i data-lucide="menu" width="18" height="18"></i></button>
+					<div class="resource-breadcrumb"><span>身份平台</span><i data-lucide="chevron-right" width="14" height="14"></i><strong>菜单管理</strong></div>
+				</div>
+				<div class="resource-topbar-meta">
+					<span class="resource-online"><i></i>认证服务在线</span>
+					<span class="resource-user"><span class="resource-avatar">{ data.UserInitial }</span>{ data.User.RealName }</span>
+					<a class="resource-icon-button" href="/logout" title="退出登录" aria-label="退出登录"><i data-lucide="log-out" width="17" height="17"></i></a>
+				</div>
+			</header>
+
+			<main class="resource-main">
+				<section class="resource-heading">
+					<div>
+						<p class="resource-eyebrow">PROJECT ASSET / MENU ROUTES</p>
+						<h1>菜单管理</h1>
+						<p>平台开发者维护当前项目的路由节点和业务模块编码，完整权限码由后端生成。</p>
+					</div>
+					<div class="resource-heading-actions">
+						<span class="resource-permission-note"><i data-lucide="shield-check" width="14" height="14"></i>{ resourcePermissionSummary(data.Permissions) }</span>
+						if data.ProjectID > 0 && data.Permissions.Create {
+							<a class="resource-primary-button" href={ projectMenuPath(data.ProjectID) + "&form=create" }><i data-lucide="plus" width="16" height="16"></i>新增菜单</a>
+						}
+					</div>
+				</section>
+
+				if data.Error != "" {
+					<p class="resource-alert error"><i data-lucide="circle-alert" width="16" height="16"></i>{ data.Error }</p>
+				}
+				if data.FormError != "" && data.FormMode == "" {
+					<p class="resource-alert warning"><i data-lucide="triangle-alert" width="16" height="16"></i>{ data.FormError }</p>
+				}
+
+				<section class="project-menu-toolbar">
+					<form method="get" action="/project-menus" class="project-selector">
+						<label for="project-menu-project">当前项目</label>
+						<select id="project-menu-project" name="project_id" onchange="this.form.submit()" aria-label="选择项目">
+							for _, project := range data.Projects {
+								<option value={ projectMenuProjectID(project.ID) } selected?={ project.ID == data.ProjectID }>{ project.Name } · { project.Code }</option>
+							}
+						</select>
+					</form>
+					<form method="get" action="/project-menus" class="resource-search project-menu-search">
+						<input type="hidden" name="project_id" value={ projectMenuProjectID(data.ProjectID) } />
+						<i data-lucide="search" width="16" height="16"></i>
+						<input type="search" name="q" value={ data.Query } placeholder="搜索菜单名称、路径或权限标识" aria-label="搜索项目菜单" />
+						if data.Query != "" {
+							<a href={ projectMenuPath(data.ProjectID) } class="resource-clear-search" title="清除搜索" aria-label="清除搜索"><i data-lucide="x" width="14" height="14"></i></a>
+						}
+					</form>
+					<div class="resource-toolbar-meta"><span>{ fmt.Sprintf("%d 个节点", len(data.Menus)) }</span><a href={ projectMenuPath(data.ProjectID) } class="resource-refresh-button" title="刷新菜单" aria-label="刷新菜单"><i data-lucide="refresh-cw" width="16" height="16"></i></a></div>
+				</section>
+
+				<section class="resource-table-panel project-menu-table-panel">
+					if len(data.Menus) > 0 {
+						<div class="resource-table-wrap">
+							<table class="resource-table project-menu-table">
+								<thead><tr><th>菜单名称</th><th>路由路径</th><th>组件</th><th>模块编码</th><th>后端权限码</th><th>类型</th><th>显示</th><th>状态</th><th>排序</th><th class="resource-actions-heading">操作</th></tr></thead>
+								<tbody>
+									for _, menu := range data.Menus {
+										<tr>
+											<td><div class={ projectMenuNameClass(menu) }><span class="project-menu-tree-mark">{ projectMenuParentLabel(menu) }</span><strong>{ menu.Name }</strong></div></td>
+											<td><code>{ menu.Path }</code></td>
+											<td><span class="muted-cell">{ resourceDisplay(menu.Component) }</span></td>
+											<td><code>{ resourceDisplay(menu.ModuleCode) }</code></td>
+											<td><code>{ resourceDisplay(menu.Permission) }</code></td>
+											<td><span class="project-menu-type">{ projectMenuTypeLabel(menu.MenuType) }</span></td>
+											<td><span class="project-menu-visible">{ projectMenuVisibleLabel(menu.Visible) }</span></td>
+											<td><span class={ "resource-status " + projectMenuStatusTone(menu.Status) }><i></i>{ projectMenuStatusLabel(menu.Status) }</span></td>
+											<td><span class="project-menu-order">{ fmt.Sprintf("%d", menu.OrderNum) }</span></td>
+											<td class="resource-actions-cell"><div class="resource-row-actions">
+												if data.Permissions.Update {
+													<a class="resource-icon-button" href={ projectMenuEditPath(data.ProjectID, menu.ID) } title="编辑菜单" aria-label="编辑菜单"><i data-lucide="pencil" width="16" height="16"></i></a>
+												}
+												if data.Permissions.Delete {
+													<form method="post" action={ projectMenuDeletePath(data.ProjectID, menu.ID) } onsubmit="return confirm('确定删除这个菜单节点吗？')"><button class="resource-icon-button danger" type="submit" title="删除菜单" aria-label="删除菜单"><i data-lucide="trash-2" width="16" height="16"></i></button></form>
+												}
+											</div></td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					} else {
+						<div class="resource-empty">
+							<i data-lucide="list-tree" width="32" height="32"></i>
+							<strong>{ projectMenuEmptyTitle(data) }</strong>
+							<span>{ projectMenuEmptyDescription(data) }</span>
+							if data.ProjectID > 0 && data.Query == "" && data.Permissions.Create {
+								<a class="resource-secondary-button" href={ projectMenuPath(data.ProjectID) + "&form=create" }><i data-lucide="plus" width="15" height="15"></i>新增菜单</a>
+							}
+						</div>
+					}
+				</section>
+			</main>
+		</section>
+
+		if data.FormMode != "" && data.ProjectID > 0 {
+			<div class="resource-drawer-backdrop">
+				<aside class="resource-drawer" aria-labelledby="project-menu-form-title">
+					<div class="resource-drawer-header">
+						<div><p class="resource-eyebrow">{ projectMenuFormEyebrow(data) }</p><h2 id="project-menu-form-title">{ projectMenuFormHeading(data) }</h2><small class="project-menu-drawer-project">{ data.SelectedProjectName }</small></div>
+						<a class="resource-icon-button" href={ projectMenuPath(data.ProjectID) } title="关闭" aria-label="关闭"><i data-lucide="x" width="18" height="18"></i></a>
+					</div>
+					<form method="post" action={ projectMenuFormAction(data) } class="resource-form">
+						<label for="project-menu-name">菜单名称</label>
+						<input id="project-menu-name" name="menuName" type="text" value={ data.FormValues["menuName"] } placeholder="例如：患者列表" required />
+						<label for="project-menu-parent">父级菜单</label>
+						<select id="project-menu-parent" name="parentId">
+							<option value="0" selected?={ data.FormValues["parentId"] == "0" }>根菜单</option>
+							for _, parent := range data.ParentOptions {
+								if parent.ID != data.FormID {
+									<option value={ projectMenuProjectID(parent.ID) } selected?={ data.FormValues["parentId"] == projectMenuProjectID(parent.ID) }>{ parent.Name } · #{ projectMenuProjectID(parent.ID) }</option>
+								}
+							}
+						</select>
+						<label for="project-menu-path">路由路径</label>
+						<input id="project-menu-path" name="path" type="text" value={ data.FormValues["path"] } placeholder="例如：patients" required />
+						<label for="project-menu-component">组件路径</label>
+						<input id="project-menu-component" name="component" type="text" value={ data.FormValues["component"] } placeholder="例如：menu-patient/list" />
+							<label for="project-menu-module-code">业务模块编码</label>
+							<input id="project-menu-module-code" name="moduleCode" type="text" value={ data.FormValues["moduleCode"] } placeholder="例如：PATIENT" required />
+							<label for="project-menu-custom-action">自定义按钮编码</label>
+							<input id="project-menu-custom-action" name="customAction" type="text" value={ data.FormValues["customAction"] } placeholder="按钮类型时填写，例如：PRINT" />
+							<p class="project-menu-code-note"><i data-lucide="binary" width="14" height="14"></i>完整权限码由后端按“项目 ID : 模块编码 : 权限位/按钮编码”生成。</p>
+						<label for="project-menu-icon">菜单图标</label>
+						<select id="project-menu-icon" name="icon">
+							for _, option := range projectMenuIconOptions(data.FormValues["icon"]) {
+								<option value={ option.Value } selected?={ data.FormValues["icon"] == option.Value }>{ option.Label }</option>
+							}
+						</select>
+						<label for="project-menu-order">排序</label>
+						<input id="project-menu-order" name="orderNum" type="number" min="0" value={ data.FormValues["orderNum"] } />
+						<label for="project-menu-type">菜单类型</label>
+						<select id="project-menu-type" name="menuType">
+							<option value="M" selected?={ data.FormValues["menuType"] == "M" }>目录</option>
+							<option value="C" selected?={ data.FormValues["menuType"] == "C" }>菜单</option>
+							<option value="F" selected?={ data.FormValues["menuType"] == "F" }>按钮</option>
+						</select>
+						<label for="project-menu-visible">显示状态</label>
+						<select id="project-menu-visible" name="visible">
+							<option value="0" selected?={ data.FormValues["visible"] == "0" }>显示</option>
+							<option value="1" selected?={ data.FormValues["visible"] == "1" }>隐藏</option>
+						</select>
+						<label for="project-menu-status">启用状态</label>
+						<select id="project-menu-status" name="status">
+							<option value="0" selected?={ data.FormValues["status"] == "0" }>启用</option>
+							<option value="1" selected?={ data.FormValues["status"] == "1" }>停用</option>
+						</select>
+						if data.FormError != "" {
+							<p class="resource-form-error"><i data-lucide="circle-alert" width="15" height="15"></i>{ data.FormError }</p>
+						}
+						<div class="resource-form-actions"><a class="resource-secondary-button" href={ projectMenuPath(data.ProjectID) }>取消</a><button class="resource-primary-button" type="submit"><i data-lucide="save" width="16" height="16"></i>保存菜单</button></div>
+					</form>
+				</aside>
+			</div>
+		}
+	</div>
+}
+
+func projectMenuFormEyebrow(data ProjectMenusPageData) string {
+	if data.FormMode == "create" {
+		return "NEW PROJECT MENU"
+	}
+	return "EDIT PROJECT MENU"
+}
+
+func projectMenuFormHeading(data ProjectMenusPageData) string {
+	if data.FormMode == "create" {
+		return "新增菜单"
+	}
+	return "编辑菜单"
+}
+
+func projectMenuEmptyTitle(data ProjectMenusPageData) string {
+	if data.Query != "" {
+		return "没有匹配菜单"
+	}
+	if data.ProjectID == 0 {
+		return "暂无可管理项目"
+	}
+	return "暂无项目菜单"
+}
+
+func projectMenuEmptyDescription(data ProjectMenusPageData) string {
+	if data.Query != "" {
+		return "换一个菜单名称、路径或权限标识试试。"
+	}
+	return "为当前项目创建第一个路由节点，角色授权树和项目权限接口会同步读取。"
+}

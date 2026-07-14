@@ -1,0 +1,72 @@
+package views
+
+import "fmt"
+
+templ DepartmentTreeSelect(data ResourcePageData, field ResourceField) {
+	<div class="department-tree-select" x-data={ departmentTreeSelectData(data) } x-on:click.outside="open = false" x-on:keydown.escape.window="open = false">
+		<label id="department-parent-label" for="department-parent-trigger">{ field.Label }</label>
+		<input type="hidden" name={ field.Key } x-model="selected" />
+		<button id="department-parent-trigger" class="department-tree-trigger" type="button" x-on:click="open = !open" x-bind:aria-expanded="open" aria-haspopup="tree" aria-labelledby="department-parent-label department-parent-value">
+			<span id="department-parent-value"><i data-lucide="network" width="16" height="16"></i><span x-text="label">无上级部门（一级部门）</span></span>
+			<i data-lucide="chevron-down" width="16" height="16" x-bind:class="{ 'is-open': open }"></i>
+		</button>
+		<div class="department-tree-popover" x-show="open" x-cloak>
+			<button class="department-tree-option root-option" type="button" role="treeitem" x-on:click="selected = '0'; label = '无上级部门（一级部门）'; open = false" x-bind:class="{ 'is-selected': selected === '0' }">
+				<span class="department-tree-node-icon"><i data-lucide="building-2" width="15" height="15"></i></span>
+				<span><strong>无上级部门</strong><small>创建一级部门</small></span>
+				<i data-lucide="check" width="15" height="15" x-show="selected === '0'"></i>
+			</button>
+			if len(data.DepartmentOptions) == 0 {
+				<div class="department-tree-select-empty"><i data-lucide="folder-tree" width="20" height="20"></i><span>当前项目还没有部门</span></div>
+			} else {
+				<ul class="department-tree-select-list" role="tree" aria-label="上级部门">
+					for _, node := range BuildDepartmentSelectTree(data.DepartmentOptions, data.FormID) {
+						@departmentTreeSelectNode(node)
+					}
+				</ul>
+			}
+		</div>
+	</div>
+}
+
+templ departmentTreeSelectNode(node DepartmentSelectNode) {
+	<li role="none">
+		<button class="department-tree-option" style={ fmt.Sprintf("--department-depth: %d", node.Depth) } type="button" role="treeitem" disabled?={ node.Depth >= 3 } title={ departmentTreeNodeTitle(node) } x-on:click={ departmentSelectAction(node.Department) } x-bind:class={ fmt.Sprintf("{ 'is-selected': selected === '%d' }", node.Department.ID) }>
+			<span class="department-tree-node-icon"><i data-lucide={ departmentTreeNodeIcon(node.Depth) } width="15" height="15"></i></span>
+			<span><strong>{ node.Department.Name }</strong><small>{ departmentTreeNodeMeta(node) }</small></span>
+			if node.Depth < 3 {
+				<i data-lucide="check" width="15" height="15" x-show={ fmt.Sprintf("selected === '%d'", node.Department.ID) }></i>
+			} else {
+				<em>三级</em>
+			}
+		</button>
+		if len(node.Children) > 0 {
+			<ul role="group">
+				for _, child := range node.Children {
+					@departmentTreeSelectNode(child)
+				}
+			</ul>
+		}
+	</li>
+}
+
+func departmentTreeNodeIcon(depth int) string {
+	if depth == 1 {
+		return "building-2"
+	}
+	return "folder"
+}
+
+func departmentTreeNodeMeta(node DepartmentSelectNode) string {
+	if node.Depth >= 3 {
+		return "三级部门，不能继续添加下级"
+	}
+	return fmt.Sprintf("%d 级部门 · 可添加下级", node.Depth)
+}
+
+func departmentTreeNodeTitle(node DepartmentSelectNode) string {
+	if node.Depth >= 3 {
+		return "三级部门不能作为上级部门"
+	}
+	return "选择 " + node.Department.Name
+}

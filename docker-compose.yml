@@ -1,0 +1,16 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: emis-auth-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: emis_auth
+      TZ: Asia/Shanghai
+    ports:
+      - "3306:3306"
+    volumes:
+      - emis-auth-mysql:/var/lib/mysql
+
+volumes:
+  emis-auth-mysql:

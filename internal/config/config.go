@@ -1,0 +1,114 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	Server ServerConfig `yaml:"server"`
+	MySQL  MySQLConfig  `yaml:"mysql"`
+	Auth   AuthConfig   `yaml:"auth"`
+	CORS   CORSConfig   `yaml:"cors"`
+}
+
+type ServerConfig struct {
+	Host string `yaml:"host"`
+	Port int    `yaml:"port"`
+}
+
+type MySQLConfig struct {
+	DSN             string `yaml:"dsn"`
+	SchemaFile      string `yaml:"schema_file"`
+	AutoMigrate     bool   `yaml:"auto_migrate"`
+	MaxOpenConns    int    `yaml:"max_open_conns"`
+	MaxIdleConns    int    `yaml:"max_idle_conns"`
+	ConnMaxLifetime int    `yaml:"conn_max_lifetime_minutes"`
+}
+
+type AuthConfig struct {
+	TokenTTLHours int    `yaml:"token_ttl_hours"`
+	DevPassword   string `yaml:"dev_password"`
+	DevCaptcha    string `yaml:"dev_captcha"`
+}
+
+type CORSConfig struct {
+	AllowedOrigins []string `yaml:"allowed_origins"`
+}
+
+func Load() (Config, error) {
+	configPath := envString("EMIS_AUTH_CONFIG", "config/config.yaml")
+	path, content, err := readConfig(configPath)
+	if err != nil {
+		return Config{}, err
+	}
+	var cfg Config
+	if err := yaml.Unmarshal(content, &cfg); err != nil {
+		return Config{}, err
+	}
+	if value := os.Getenv("EMIS_AUTH_PORT"); value != "" {
+		if port, err := strconv.Atoi(value); err == nil && port > 0 {
+			cfg.Server.Port = port
+		}
+	}
+	if cfg.Server.Host == "" {
+		cfg.Server.Host = "127.0.0.1"
+	}
+	if cfg.Server.Port == 0 {
+		cfg.Server.Port = 8080
+	}
+	if cfg.Auth.TokenTTLHours == 0 {
+		cfg.Auth.TokenTTLHours = 8
+	}
+	if cfg.Auth.DevCaptcha == "" {
+		cfg.Auth.DevCaptcha = "0000"
+	}
+	if cfg.MySQL.MaxOpenConns == 0 {
+		cfg.MySQL.MaxOpenConns = 10
+	}
+	if cfg.MySQL.MaxIdleConns == 0 {
+		cfg.MySQL.MaxIdleConns = 5
+	}
+	if !filepath.IsAbs(cfg.MySQL.SchemaFile) {
+		projectRoot := filepath.Dir(filepath.Dir(path))
+		cfg.MySQL.SchemaFile = filepath.Join(projectRoot, cfg.MySQL.SchemaFile)
+	}
+	return cfg, nil
+}
+
+func readConfig(configPath string) (string, []byte, error) {
+	candidates := []string{configPath}
+	if !filepath.IsAbs(configPath) {
+		candidates = append(candidates,
+			filepath.Join("..", configPath),
+			filepath.Join("..", "..", configPath),
+		)
+	}
+	var lastErr error
+	for _, candidate := range candidates {
+		content, err := os.ReadFile(candidate)
+		if err == nil {
+			absolute, absErr := filepath.Abs(candidate)
+			if absErr != nil {
+				return candidate, content, nil
+			}
+			return absolute, content, nil
+		}
+		lastErr = err
+	}
+	return "", nil, lastErr
+}
+
+func (c Config) Address() string {
+	return c.Server.Host + ":" + strconv.Itoa(c.Server.Port)
+}
+
+func envString(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}

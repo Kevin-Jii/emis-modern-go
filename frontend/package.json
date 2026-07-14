@@ -1,0 +1,13 @@
+{
+  "name": "emis-auth-platform-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "css:build": "tailwindcss -i static/tailwind.css -o static/app.css --minify",
+    "css:watch": "tailwindcss -i static/tailwind.css -o static/app.css --watch"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.2",
+    "tailwindcss": "^4.3.2"
+  }
+}
