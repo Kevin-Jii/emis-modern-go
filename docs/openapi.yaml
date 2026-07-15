@@ -18,13 +18,24 @@ tags:
   - name: Projects
     description: 项目接入、项目菜单按钮与登录用户项目权限接口。
   - name: Admin Resources
+  - name: Dictionaries
+    description: 项目级业务参考字典；与平台管理端系统字典隔离。
+  - name: Users
+    description: 项目成员的非敏感目录与真实角色查询。
   - name: Patients
     description: 院区作用域的急诊患者列表查询与字段元数据。
+  - name: Registrations
+    description: 按院区隔离的犬伤、普通患者、发热和传染病登记 REST 资源。
+  - name: Triage
+    description: 项目级预检分诊配置与后续分诊业务资源。
+  - name: Equipment
+    description: 项目设备台账、租借和维修生命周期资源。
 paths:
   /v1/auth/login:
     post:
       tags: [Auth]
       summary: 登录并创建 Bearer Token
+      description: username 字段可填写登录账号或唯一工号，密码校验规则相同。
       requestBody:
         required: true
         content:
@@ -207,6 +218,74 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         '200': { $ref: '#/components/responses/Success' }
+  /v1/projects/{projectId}/dictionaries/items:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Dictionaries]
+      summary: 按类型编码批量查询项目业务字典
+      description: |
+        typeCodes 为 1 至 100 个逗号分隔编码。响应按编码分组，并为没有数据的请求编码返回空数组。
+        该接口是业务页面共享的非敏感参考数据，只要求用户在同一项目任一业务模块拥有 Query 位；
+        不授予业务字典的新增、修改或删除权限，也不读取其他项目的数据。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: typeCodes
+          required: true
+          schema: { type: string, example: 'CST_SEX_COD,CST_AGE_COD' }
+          description: 字母、数字、下划线、点、冒号或连字符组成的字典类型编码。
+      responses:
+        '200':
+          description: 按请求类型分组的项目业务字典
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DictionaryItemsResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/users:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Users]
+      summary: 检索项目内在岗人员
+      description: |
+        按工号、登录账号或姓名检索当前项目的有效角色成员，最多返回 50 条。
+        仅返回人员选择器需要的非敏感字段；需要同一项目任一业务模块的 Query 位。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: queryLike
+          schema: { type: string, maxLength: 100 }
+          description: 工号、账号或姓名的包含匹配；空值返回前 50 名在岗人员。
+      responses:
+        '200':
+          description: 项目人员分页结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserDirectoryResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/users/roles:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Users]
+      summary: 查询项目成员的有效角色编码
+      description: employeeNo 省略时查询当前登录用户；角色和用户绑定的时间策略在 SQL 查询中生效。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: employeeNo
+          schema: { type: string, maxLength: 64 }
+      responses:
+        '200':
+          description: 当前项目的有效角色编码
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectUserRolesResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /v1/projects/{projectId}/patients:
     parameters: [{ $ref: '#/components/parameters/ProjectId' }]
     get:
@@ -229,6 +308,7 @@ paths:
         - { in: query, name: emgDepCod, schema: { type: string }, description: 急诊分级编码。 }
         - { in: query, name: emgFkCode, schema: { type: string }, description: 分科编码。 }
         - { in: query, name: arvChlCod, schema: { type: string }, description: 送入方式编码。 }
+        - { in: query, name: grnChl, schema: { type: string }, description: 绿色通道编码；绿色通道专用列表由服务端固定筛选为 1。 }
         - { in: query, name: ageType, schema: { type: string, enum: ['1', '2', '3', '4', '5', '6'] }, description: 年龄比较符，依次为 <、>、=、<=、>=、区间。 }
         - { in: query, name: ageOne, schema: { type: number }, description: 年龄比较值。 }
         - { in: query, name: ageTwo, schema: { type: number }, description: ageType=6 时的第二个年龄值。 }
@@ -237,6 +317,7 @@ paths:
         - { in: query, name: shenqianStatus, schema: { type: string }, description: 审签状态。 }
         - { in: query, name: lssyFlag, schema: { type: string }, description: 临时输液标识。 }
         - { in: query, name: classiFication, schema: { type: string }, description: 患者分类编码。 }
+        - { in: query, name: twiceTriage, schema: { type: string, enum: ['0', '1'] }, description: 传 1 仅返回二次分诊患者。 }
       responses:
         '200':
           description: 患者列表
@@ -257,6 +338,824 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PatientFieldsResponse' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/triage-room/emg-inf-list-by-grn-chl:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Patients]
+      summary: 查询绿色通道患者列表
+      description: |
+        需要当前项目 PATIENT 查询位权限。服务端固定按 grnChl=1 查询，
+        仅返回统一患者表已有字段；旧版绿色通道开始/结束时间和类别编辑字段不属于当前统一患者写契约。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/StartTime' }
+        - { $ref: '#/components/parameters/EndTime' }
+        - { in: query, name: cstNam, schema: { type: string }, description: 患者姓名。 }
+        - { in: query, name: vstCad, schema: { type: string }, description: 就诊卡号。 }
+      responses:
+        '200':
+          description: 绿色通道患者列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatientListResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/pre-triage/outtimelist:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Triage]
+      summary: 查询预检分诊候诊超时患者
+      description: |
+        需要 PRE_TRIAGE_REMINDER 或 TRIAGE_ROOM_REMINDER 的 Query 位。
+        服务端按项目分诊超时规则、患者收治时间和未转归状态计算结果；确认提醒与实时推送不属于当前接口。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/StartTime' }
+        - { $ref: '#/components/parameters/EndTime' }
+        - { in: query, name: cstNam, schema: { type: string }, description: 患者姓名。 }
+        - { in: query, name: vstCad, schema: { type: string }, description: 就诊卡号。 }
+        - { in: query, name: emgDepCod, schema: { type: string }, description: 分诊等级编码。 }
+      responses:
+        '200':
+          description: 候诊超时患者分页列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TriageTimeoutReminderPage' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/triage-room/outtimelist:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Triage]
+      summary: 查询分诊室候诊超时患者
+      description: 与预检分诊候诊超时列表共享项目规则和患者数据边界。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/StartTime' }
+        - { $ref: '#/components/parameters/EndTime' }
+        - { in: query, name: cstNam, schema: { type: string }, description: 患者姓名。 }
+        - { in: query, name: vstCad, schema: { type: string }, description: 就诊卡号。 }
+        - { in: query, name: emgDepCod, schema: { type: string }, description: 分诊等级编码。 }
+      responses:
+        '200':
+          description: 候诊超时患者分页列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TriageTimeoutReminderPage' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/triage/timeout-rules:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Triage]
+      summary: 查询项目分诊等级超时规则
+      description: |
+        返回同一项目共享的 0 至 4 级分诊超时值，不按院区页面或科室复制。
+        当前用户在 PRE_TRIAGE_REMINDER 或 TRIAGE_ROOM_REMINDER 模块拥有 Query 位即可读取。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 项目分诊超时规则
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TriageTimeoutRulesResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Triage]
+      summary: 原子更新项目分诊等级超时规则
+      description: |
+        当前用户在 PRE_TRIAGE_REMINDER 或 TRIAGE_ROOM_REMINDER 模块拥有 Update 位才可写入。
+        每个已有等级必须携带最近一次查询返回的 version；version=0 仅用于创建缺失等级。
+        批次内任一版本冲突或审计写入失败时全部回滚。省略的等级保持不变。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TriageTimeoutRulesRequest' }
+      responses:
+        '200':
+          description: 更新后的完整项目规则
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TriageTimeoutRulesResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/triage/mass-casualty-events:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Triage]
+      summary: 查询群伤事件分页列表
+      description: |
+        需要 PRE_TRIAGE_INJURY 或 TRIAGE_ROOM_INJURY 的 Query 位。
+        结果按 projectId 隔离，并应用角色的部门、部门树、自定义部门或本人数据范围。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - in: query
+          name: condition
+          schema: { type: string, maxLength: 200 }
+          description: 事件类型编码、地点或内容的模糊检索。
+      responses:
+        '200': { $ref: '#/components/responses/MassCasualtyEventPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Triage]
+      summary: 新增群伤事件
+      description: |
+        需要 PRE_TRIAGE_INJURY 或 TRIAGE_ROOM_INJURY 的 Create 位及可写数据范围。
+        projectId、部门、所有者、人数、批次、状态和初始 version 由后端写入；事件与审计日志同事务提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MassCasualtyEventInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/triage/mass-casualty-events/{eventId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: eventId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    put:
+      tags: [Triage]
+      summary: 完整更新群伤事件
+      description: 需要 Update 位和可见行范围；version 过期返回 409，更新和审计同事务提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MassCasualtyEventUpdate' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Triage]
+      summary: 软删除群伤事件
+      description: 需要 Delete 位和可见行范围；删除和审计同事务提交，记录保留为 DELETED 状态。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: version
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+          description: 最近一次列表查询返回的乐观锁版本。
+      responses:
+        '204': { description: 删除成功 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/triage/mass-casualty-events/{eventId}/coordinations:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: eventId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Triage]
+      summary: 查询群伤事件协调记录
+      description: 需要任一创伤登记模块的 Query 位，并通过父事件执行项目和行级范围校验。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 当前事件的有效协调记录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MassCasualtyCoordinationListResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Triage]
+      summary: 新增群伤事件协调记录
+      description: 需要 Create 位和父事件可见范围；协调记录与审计日志同事务提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MassCasualtyCoordinationInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/triage/mass-casualty-events/{eventId}/coordinations/{coordinationId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: eventId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - in: path
+        name: coordinationId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    put:
+      tags: [Triage]
+      summary: 完整更新群伤事件协调记录
+      description: 需要 Update 位和父事件可见范围；请求 version 过期返回 409。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MassCasualtyCoordinationUpdate' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Triage]
+      summary: 软删除群伤事件协调记录
+      description: 需要 Delete 位和父事件可见范围；软删除与审计日志同事务提交。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: version
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '204': { description: 删除成功 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/triage/mass-casualty-events/{eventId}/members:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: eventId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Triage]
+      summary: 查询群伤事件人员分页列表
+      description: 需要任一创伤登记模块 Query 位，并同时应用父事件和人员行级范围。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        '200': { $ref: '#/components/responses/MassCasualtyMemberPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/triage/mass-casualty-events/{eventId}/members/emergency-registration:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: eventId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    post:
+      tags: [Triage]
+      summary: 为群伤事件创建患者急诊就诊并关联人员
+      description: |
+        需要 Create 位和可写数据范围。后端先校验父事件，再通过 MPI 核验患者并调用 HIS 创建急诊就诊；
+        外部调用不占用数据库事务且 HIS 写操作不自动重试。上游成功后，本地人员、事件人数和审计同事务提交。
+        未配置外部系统返回 503；HIS 已成功而本地落库失败时按 externalEncounterId 人工对账。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MassCasualtyEmergencyInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+  /v1/projects/{projectId}/triage/mass-casualty-events/{eventId}/members/{memberId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: eventId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - in: path
+        name: memberId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    patch:
+      tags: [Triage]
+      summary: 局部更新群伤人员负责人
+      description: 需要 Update 位和可见行范围；只接受 principalName 和 version，更新与审计同事务提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MassCasualtyMemberPrincipalInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Triage]
+      summary: 软删除群伤人员
+      description: 需要 Delete 位和可见行范围；软删除、事件人数回算、事件 version 递增及审计同事务提交。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: version
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '204': { description: 删除成功 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/triage/mass-casualty-statistics:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Triage]
+      summary: 查询群伤突发事件人员统计
+      description: 需要任一创伤登记模块 Query 位；结果同时按事件和人员的项目、行级范围过滤。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+        - in: query
+          name: eventId
+          schema: { type: integer, format: int64, minimum: 1 }
+        - in: query
+          name: startDate
+          schema: { type: string, format: date }
+        - in: query
+          name: endDate
+          schema: { type: string, format: date }
+      responses:
+        '200': { $ref: '#/components/responses/MassCasualtyMemberPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/equipment/devices:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Equipment]
+      summary: 查询设备台账分页列表
+      description: |
+        BASIC_DEVICE 或 PRE_TRIAGE_LEASE 的 Query 位均可读取共享设备事实，结果按 projectId
+        隔离并应用部门、部门树、自定义部门或本人数据范围。PRE_TRIAGE_LEASE 页面最多请求 500 条卡片。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 500, default: 20 }
+        - in: query
+          name: deviceTypeCode
+          schema: { type: string, maxLength: 100 }
+        - in: query
+          name: deviceState
+          schema: { type: string, enum: [AVAILABLE, LOANED, REPAIRING] }
+      responses:
+        '200': { $ref: '#/components/responses/EquipmentDevicePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Equipment]
+      summary: 新增设备台账
+      description: |
+        需要 BASIC_DEVICE Create 位及可写数据范围。设备类型必须存在于项目 LEASE_DEVICE_TYPE 字典；
+        projectId、部门、所有者、AVAILABLE 状态、初始 version 和审计字段由后端生成。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EquipmentDeviceInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/equipment/devices/{deviceId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: deviceId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    put:
+      tags: [Equipment]
+      summary: 完整更新设备台账
+      description: 需要 BASIC_DEVICE Update 位和可见行范围；不改变设备业务状态，version 过期返回 409。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EquipmentDeviceUpdate' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Equipment]
+      summary: 软删除可用设备
+      description: 需要 BASIC_DEVICE Delete 位；借出或维修中的设备返回 409 EQUIPMENT_STATE_CONFLICT。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: version
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '204': { description: 删除成功 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/equipment/devices/{deviceId}/loans:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: deviceId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    post:
+      tags: [Equipment]
+      summary: 借出可用设备
+      description: |
+        需要 PRE_TRIAGE_LEASE Create 位。借出人员工号必须属于当前项目；设备状态、租借记录和审计日志
+        在同一事务写入，deviceVersion 过期或设备不再可用时返回 409。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EquipmentLoanInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/equipment/devices/{deviceId}/loans/{loanId}/return:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: deviceId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - in: path
+        name: loanId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    patch:
+      tags: [Equipment]
+      summary: 归还借出设备
+      description: |
+        需要 PRE_TRIAGE_LEASE Update 位。归还人员工号必须属于当前项目；Loan version、Device version、
+        设备释放和审计日志在同一事务校验并提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EquipmentLoanReturnInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/equipment/loans:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Equipment]
+      summary: 查询设备租借记录
+      description: 需要 PRE_TRIAGE_LEASE Query 位，应用项目和行级数据范围。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/StartDate' }
+        - { $ref: '#/components/parameters/EndDate' }
+        - in: query
+          name: loanState
+          schema: { type: string, enum: [BORROWED, RETURNED] }
+        - in: query
+          name: deviceTypeCode
+          schema: { type: string, maxLength: 100 }
+      responses:
+        '200': { $ref: '#/components/responses/EquipmentLoanPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/equipment/devices/{deviceId}/repairs:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: deviceId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    post:
+      tags: [Equipment]
+      summary: 送修可用设备
+      description: |
+        需要 PRE_TRIAGE_LEASE Create 位。送修人由当前登录用户生成；设备状态、维修记录和审计日志
+        在同一事务写入，deviceVersion 过期或设备不再可用时返回 409。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EquipmentRepairInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/equipment/devices/{deviceId}/repairs/{repairId}/complete:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: deviceId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - in: path
+        name: repairId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    patch:
+      tags: [Equipment]
+      summary: 完成设备维修
+      description: |
+        需要 PRE_TRIAGE_LEASE Update 位。确认人由当前登录用户生成；Repair version、Device version、
+        设备释放和审计日志在同一事务校验并提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EquipmentRepairCompleteInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/equipment/repairs:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Equipment]
+      summary: 查询设备维修记录
+      description: 需要 PRE_TRIAGE_LEASE Query 位，应用项目和行级数据范围。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - in: query
+          name: deviceTypeCode
+          schema: { type: string, maxLength: 100 }
+        - in: query
+          name: repairState
+          schema: { type: string, enum: [IN_PROGRESS, COMPLETED] }
+      responses:
+        '200': { $ref: '#/components/responses/EquipmentRepairPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/equipment/borrower-lookup:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Equipment]
+      summary: 通过 MPI 查询设备租借人
+      description: |
+        需要 PRE_TRIAGE_LEASE Query 位。该幂等查询应用 MPI 超时和有限重试；审计不记录就诊卡值。
+        MPI 未配置时返回 503，生产逻辑不会构造患者姓名或联系方式。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: visitCard
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        '200':
+          description: MPI 返回的最小租借人身份
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/SuccessResponse' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/EquipmentBorrower' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+  /v1/projects/{projectId}/registrations/{registrationResource}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/RegistrationResource' }
+    get:
+      tags: [Registrations]
+      summary: 查询挂号表单资源列表
+      description: GET 映射 Query 权限位，并应用项目、部门和记录创建人行级数据范围。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/StartDate' }
+        - { $ref: '#/components/parameters/EndDate' }
+        - { in: query, name: patientName, schema: { type: string }, description: 患者姓名模糊查询。 }
+        - { in: query, name: condition, schema: { type: string }, description: 姓名、身份证、就诊卡或病案号综合查询。 }
+        - { in: query, name: treatmentCount, schema: { type: string }, description: 犬伤门诊治疗次数。 }
+        - { in: query, name: vaccineType, schema: { type: string, enum: ['1', '2', '3'] }, description: 犬伤注射类型。 }
+        - { in: query, name: vaccineBatchNumber, schema: { type: string }, description: 疫苗批号模糊查询。 }
+        - { in: query, name: triageDestination, schema: { type: string }, description: 发热或传染病分诊去向。 }
+        - { in: query, name: visitType, schema: { type: string, enum: ['12', '13'] }, description: 发热首诊或复诊。 }
+      responses:
+        '200': { $ref: '#/components/responses/RegistrationPage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Registrations]
+      summary: 新增挂号表单记录
+      description: POST 映射 Create 权限位。projectId、部门、创建人和所有权由后端写入；业务数据与审计日志在同一事务提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { $ref: '#/components/schemas/DogVaccination' }
+                - { $ref: '#/components/schemas/DogInjuryRegistration' }
+                - { $ref: '#/components/schemas/GeneralRegistration' }
+                - { $ref: '#/components/schemas/FeverRegistration' }
+                - { $ref: '#/components/schemas/InfectiousRegistration' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/registrations/{registrationResource}/{registrationId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/RegistrationResource' }
+      - { $ref: '#/components/parameters/RegistrationId' }
+    get:
+      tags: [Registrations]
+      summary: 查询挂号表单记录详情
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Registrations]
+      summary: 完整更新挂号表单记录
+      description: PUT 映射 Update 权限位。请求体类型必须与路径资源一致，并携带最近一次查询返回的 version；更新与审计日志在同一事务提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { $ref: '#/components/schemas/DogVaccination' }
+                - { $ref: '#/components/schemas/DogInjuryRegistration' }
+                - { $ref: '#/components/schemas/GeneralRegistration' }
+                - { $ref: '#/components/schemas/FeverRegistration' }
+                - { $ref: '#/components/schemas/InfectiousRegistration' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Registrations]
+      summary: 删除挂号表单记录
+      description: DELETE 映射 Delete 权限位；删除与审计日志在同一事务提交。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: 删除成功 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/registrations/dog-injuries/{registrationId}/vaccinations:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/RegistrationId' }
+    get:
+      tags: [Registrations]
+      summary: 查询指定犬伤门诊登记的注射记录
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200': { $ref: '#/components/responses/RegistrationPage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Registrations]
+      summary: 为犬伤门诊登记新增一至三条注射记录
+      description: dogInjuryId 从路径写入，请求体中的同名字段会被覆盖。数组请求与审计日志在同一事务内全部写入，任一记录失败时全部回滚。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { $ref: '#/components/schemas/DogVaccination' }
+                - type: array
+                  minItems: 1
+                  maxItems: 3
+                  items: { $ref: '#/components/schemas/DogVaccination' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/registrations/fever-patients/{registrationId}/epidemiology:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/RegistrationId' }
+    get:
+      tags: [Registrations]
+      summary: 查询发热患者流行病学调查
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Registrations]
+      summary: 新增或完整更新流行病学调查
+      description: 一名发热患者只有一份流调，首次 PUT 创建；后续 PUT 必须携带最近一次查询返回的 version。流调与审计日志在同一事务提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EpidemiologySurvey' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /v1/admin/resources:
     get:
       tags: [Admin Resources]
@@ -332,6 +1231,19 @@ components:
       name: menuId
       required: true
       schema: { type: integer, format: int64, minimum: 1 }
+    RegistrationResource:
+      in: path
+      name: registrationResource
+      required: true
+      description: 五个挂号表单资源之一，每个资源对应独立业务权限模块。
+      schema:
+        type: string
+        enum: [dog-vaccinations, dog-injuries, general-patients, fever-patients, infectious-diseases]
+    RegistrationId:
+      in: path
+      name: registrationId
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
     ProjectScope:
       in: query
       name: project_id
@@ -361,6 +1273,14 @@ components:
       in: query
       name: endTime
       schema: { type: string, example: '2026-07-14' }
+    StartDate:
+      in: query
+      name: startDate
+      schema: { type: string, format: date, example: '2026-07-01' }
+    EndDate:
+      in: query
+      name: endDate
+      schema: { type: string, format: date, example: '2026-07-14' }
   responses:
     Success:
       description: 请求成功
@@ -382,18 +1302,27 @@ components:
       allOf:
         - { $ref: '#/components/schemas/SuccessResponse' }
         - type: object
-          required: [data, page, total]
+          required: [data]
           properties:
             data:
-              type: array
-              items: { $ref: '#/components/schemas/Patient' }
+              type: object
+              required: [rows, total, pageNum, pageSize]
+              properties:
+                rows:
+                  type: array
+                  items: { $ref: '#/components/schemas/Patient' }
+                total: { type: integer }
+                pageNum: { type: integer }
+                pageSize: { type: integer }
             page:
               type: object
+              deprecated: true
+              description: 旧 Vue 兼容分页字段；新调用统一读取 data。
               properties:
                 pageNum: { type: integer }
                 pageSize: { type: integer }
                 total: { type: integer }
-            total: { type: integer }
+            total: { type: integer, deprecated: true }
     PatientFieldsResponse:
       allOf:
         - { $ref: '#/components/schemas/SuccessResponse' }
@@ -406,11 +1335,205 @@ components:
                 fields:
                   type: array
                   items: { $ref: '#/components/schemas/PatientField' }
+    TriageTimeoutReminderPage:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [rows, total, pageNum, pageSize]
+              properties:
+                rows:
+                  type: array
+                  items: { $ref: '#/components/schemas/TriageTimeoutReminder' }
+                total: { type: integer }
+                pageNum: { type: integer }
+                pageSize: { type: integer }
+            page:
+              type: object
+              deprecated: true
+              properties:
+                pageNum: { type: integer }
+                pageSize: { type: integer }
+                total: { type: integer }
+            total: { type: integer, deprecated: true }
+    RegistrationPage:
+      description: 挂号表单分页列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [rows, total, pageNum, pageSize]
+                    properties:
+                      rows:
+                        type: array
+                        items:
+                          oneOf:
+                            - { $ref: '#/components/schemas/DogVaccination' }
+                            - { $ref: '#/components/schemas/DogInjuryRegistration' }
+                            - { $ref: '#/components/schemas/GeneralRegistration' }
+                            - { $ref: '#/components/schemas/FeverRegistration' }
+                            - { $ref: '#/components/schemas/InfectiousRegistration' }
+                      total: { type: integer }
+                      pageNum: { type: integer }
+                      pageSize: { type: integer }
+                  page:
+                    type: object
+                    deprecated: true
+                    description: 旧 Vue 兼容分页字段；新调用统一读取 data。
+                    properties:
+                      pageNum: { type: integer }
+                      pageSize: { type: integer }
+                      total: { type: integer }
+                  total: { type: integer, deprecated: true }
+    MassCasualtyEventPage:
+      description: 群伤事件分页列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [rows, total, pageNum, pageSize]
+                    properties:
+                      rows:
+                        type: array
+                        items: { $ref: '#/components/schemas/MassCasualtyEvent' }
+                      total: { type: integer }
+                      pageNum: { type: integer }
+                      pageSize: { type: integer }
+    MassCasualtyMemberPage:
+      description: 群伤人员或统计分页列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [rows, total, pageNum, pageSize]
+                    properties:
+                      rows:
+                        type: array
+                        items: { $ref: '#/components/schemas/MassCasualtyMember' }
+                      total: { type: integer }
+                      pageNum: { type: integer }
+                      pageSize: { type: integer }
+    EquipmentDevicePage:
+      description: 设备台账分页列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [rows, total, pageNum, pageSize]
+                    properties:
+                      rows:
+                        type: array
+                        items: { $ref: '#/components/schemas/EquipmentDevice' }
+                      total: { type: integer }
+                      pageNum: { type: integer }
+                      pageSize: { type: integer }
+    EquipmentLoanPage:
+      description: 设备租借记录分页列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [rows, total, pageNum, pageSize]
+                    properties:
+                      rows:
+                        type: array
+                        items: { $ref: '#/components/schemas/EquipmentLoan' }
+                      total: { type: integer }
+                      pageNum: { type: integer }
+                      pageSize: { type: integer }
+    EquipmentRepairPage:
+      description: 设备维修记录分页列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [rows, total, pageNum, pageSize]
+                    properties:
+                      rows:
+                        type: array
+                        items: { $ref: '#/components/schemas/EquipmentRepair' }
+                      total: { type: integer }
+                      pageNum: { type: integer }
+                      pageSize: { type: integer }
+    BadRequest:
+      description: 请求字段、JSON 或业务校验不通过
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SuccessResponse' }
     Forbidden:
       description: 当前用户不是超级管理员或没有执行该操作的权限
       content:
         application/json:
           schema: { $ref: '#/components/schemas/SuccessResponse' }
+    AuthenticationRequired:
+      description: Bearer Token 缺失或已失效
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: 记录不存在或不在当前用户数据范围内
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SuccessResponse' }
+    Conflict:
+      description: version 已过期、业务状态冲突或患者身份核验不一致，前端必须刷新或核对后再提交
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    BadGateway:
+      description: 外部系统返回失败或无效响应
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    ServiceUnavailable:
+      description: 外部系统未启用或未配置
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    GatewayTimeout:
+      description: 外部系统调用超时
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
   schemas:
     SuccessResponse:
       type: object
@@ -419,11 +1542,167 @@ components:
         code: { type: integer, example: 200 }
         message: { type: string, example: success }
         data: {}
+    ErrorResponse:
+      type: object
+      required: [code, message, errorCode]
+      properties:
+        code: { type: integer, example: 409 }
+        message: { type: string, example: 记录已被其他用户修改，请刷新后重试 }
+        errorCode:
+          type: string
+          example: CONCURRENT_MODIFICATION
+          enum: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, PERMISSION_DENIED, DATA_SCOPE_DENIED, RESOURCE_NOT_FOUND, METHOD_NOT_ALLOWED, CONCURRENT_MODIFICATION, EQUIPMENT_STATE_CONFLICT, EXTERNAL_SYSTEM_UNAVAILABLE, EXTERNAL_SYSTEM_TIMEOUT, EXTERNAL_SYSTEM_ERROR, INTERNAL_ERROR, NOT_IMPLEMENTED]
+    EquipmentActiveLoan:
+      type: object
+      readOnly: true
+      required: [id, borrowerName, borrowerPhone, lentAt, lenderName, version]
+      properties:
+        id: { type: integer, format: int64 }
+        borrowerName: { type: string }
+        borrowerPhone: { type: string, format: sensitive }
+        lentAt: { type: string, example: '2026-07-14 10:00:00' }
+        lenderName: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
+    EquipmentActiveRepair:
+      type: object
+      readOnly: true
+      required: [id, sentAt, senderName, version]
+      properties:
+        id: { type: integer, format: int64 }
+        sentAt: { type: string, example: '2026-07-14 10:00:00' }
+        senderName: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
+    EquipmentDevice:
+      type: object
+      required: [id, projectId, deviceTypeCode, deviceTypeName, deviceNumber, orderNumber, deviceState, departmentId, ownerUserId, status, version, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        deviceTypeCode: { type: string, maxLength: 100 }
+        deviceTypeName: { type: string, readOnly: true }
+        deviceNumber: { type: string, maxLength: 100 }
+        orderNumber: { type: integer, minimum: 1, maximum: 1000000 }
+        deviceState: { type: string, enum: [AVAILABLE, LOANED, REPAIRING], readOnly: true }
+        creatorName: { type: string, readOnly: true }
+        activeLoan:
+          allOf: [{ $ref: '#/components/schemas/EquipmentActiveLoan' }]
+          nullable: true
+        activeRepair:
+          allOf: [{ $ref: '#/components/schemas/EquipmentActiveRepair' }]
+          nullable: true
+        departmentId: { type: integer, format: int64, readOnly: true }
+        ownerUserId: { type: integer, format: int64, readOnly: true }
+        status: { type: string, enum: [ACTIVE, DELETED], readOnly: true }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    EquipmentDeviceInput:
+      type: object
+      additionalProperties: false
+      required: [deviceTypeCode, deviceNumber, orderNumber]
+      properties:
+        deviceTypeCode: { type: string, minLength: 1, maxLength: 100 }
+        deviceNumber: { type: string, minLength: 1, maxLength: 100 }
+        orderNumber: { type: integer, minimum: 1, maximum: 1000000 }
+    EquipmentDeviceUpdate:
+      allOf:
+        - { $ref: '#/components/schemas/EquipmentDeviceInput' }
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, format: int64, minimum: 1 }
+    EquipmentLoan:
+      type: object
+      required: [id, projectId, deviceId, deviceTypeCode, deviceTypeName, deviceNumber, borrowerName, borrowerPhone, lentAt, lenderName, returnedAt, receiverName, loanState, departmentId, ownerUserId, status, version, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        deviceId: { type: integer, format: int64, readOnly: true }
+        deviceTypeCode: { type: string, readOnly: true }
+        deviceTypeName: { type: string, readOnly: true }
+        deviceNumber: { type: string, readOnly: true }
+        borrowerName: { type: string, maxLength: 150 }
+        borrowerPhone: { type: string, maxLength: 50, format: sensitive }
+        lentAt: { type: string, example: '2026-07-14 10:00:00' }
+        lenderName: { type: string, readOnly: true }
+        returnedAt: { type: string, readOnly: true }
+        receiverName: { type: string, readOnly: true }
+        loanState: { type: string, enum: [BORROWED, RETURNED], readOnly: true }
+        departmentId: { type: integer, format: int64, readOnly: true }
+        ownerUserId: { type: integer, format: int64, readOnly: true }
+        status: { type: string, enum: [ACTIVE], readOnly: true }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    EquipmentLoanInput:
+      type: object
+      additionalProperties: false
+      required: [borrowerName, lentAt, lenderEmployeeNo, deviceVersion]
+      properties:
+        borrowerName: { type: string, minLength: 1, maxLength: 150 }
+        borrowerPhone: { type: string, maxLength: 50, format: sensitive }
+        lentAt: { type: string, example: '2026-07-14 10:00:00' }
+        lenderEmployeeNo: { type: string, minLength: 1, maxLength: 100 }
+        deviceVersion: { type: integer, format: int64, minimum: 1 }
+    EquipmentLoanReturnInput:
+      type: object
+      additionalProperties: false
+      required: [returnedAt, receiverEmployeeNo, version, deviceVersion]
+      properties:
+        returnedAt: { type: string, example: '2026-07-14 11:00:00' }
+        receiverEmployeeNo: { type: string, minLength: 1, maxLength: 100 }
+        version: { type: integer, format: int64, minimum: 1, description: 活动租借记录版本。 }
+        deviceVersion: { type: integer, format: int64, minimum: 1 }
+    EquipmentRepair:
+      type: object
+      required: [id, projectId, deviceId, deviceTypeCode, deviceTypeName, deviceNumber, sentAt, senderName, completedAt, confirmerName, repairState, departmentId, ownerUserId, status, version, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        deviceId: { type: integer, format: int64, readOnly: true }
+        deviceTypeCode: { type: string, readOnly: true }
+        deviceTypeName: { type: string, readOnly: true }
+        deviceNumber: { type: string, readOnly: true }
+        sentAt: { type: string, example: '2026-07-14 10:00:00' }
+        senderName: { type: string, readOnly: true }
+        completedAt: { type: string, readOnly: true }
+        confirmerName: { type: string, readOnly: true }
+        repairState: { type: string, enum: [IN_PROGRESS, COMPLETED], readOnly: true }
+        departmentId: { type: integer, format: int64, readOnly: true }
+        ownerUserId: { type: integer, format: int64, readOnly: true }
+        status: { type: string, enum: [ACTIVE], readOnly: true }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    EquipmentRepairInput:
+      type: object
+      additionalProperties: false
+      required: [sentAt, deviceVersion]
+      properties:
+        sentAt: { type: string, example: '2026-07-14 10:00:00' }
+        deviceVersion: { type: integer, format: int64, minimum: 1 }
+    EquipmentRepairCompleteInput:
+      type: object
+      additionalProperties: false
+      required: [completedAt, version, deviceVersion]
+      properties:
+        completedAt: { type: string, example: '2026-07-14 12:00:00' }
+        version: { type: integer, format: int64, minimum: 1, description: 活动维修记录版本。 }
+        deviceVersion: { type: integer, format: int64, minimum: 1 }
+    EquipmentBorrower:
+      type: object
+      readOnly: true
+      required: [patientId, name, phoneNumber, visitCard]
+      properties:
+        patientId: { type: string }
+        name: { type: string }
+        phoneNumber: { type: string, format: sensitive }
+        visitCard: { type: string, format: sensitive }
     LoginRequest:
       type: object
       required: [username, password]
       properties:
-        username: { type: string, example: admin }
+        username: { type: string, description: 登录账号或工号, example: admin }
         password: { type: string, format: password }
     CampusInput:
       type: object
@@ -459,6 +1738,429 @@ components:
         menuType: { type: string, enum: [M, C, F], default: C }
         orderNum: { type: integer, default: 0 }
         status: { type: string, enum: ['0', '1'], default: '0' }
+    DictionaryItem:
+      type: object
+      required: [id, projectId, typecode, infocode, info, parentcode, orderNum, status, version]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        typecode: { type: string, description: 兼容旧 Vue 的字典类型字段名。 }
+        infocode: { type: string, description: 兼容旧 Vue 的字典值字段名。 }
+        info: { type: string, description: 兼容旧 Vue 的显示文本字段名。 }
+        remark: { type: string }
+        parentcode: { type: string }
+        orderNum: { type: integer }
+        status: { type: string, enum: ['0'] }
+        version: { type: integer, format: int64, minimum: 1 }
+    DictionaryItemsResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [typeCodes, itemsByType]
+              properties:
+                typeCodes:
+                  type: array
+                  items: { type: string }
+                itemsByType:
+                  type: object
+                  additionalProperties:
+                    type: array
+                    items: { $ref: '#/components/schemas/DictionaryItem' }
+    UserDirectoryEntry:
+      type: object
+      required: [userId, employeeNo, userName, realName, departmentId, departmentName]
+      properties:
+        userId: { type: integer, format: int64 }
+        employeeNo: { type: string }
+        userName: { type: string }
+        realName: { type: string }
+        departmentId: { type: integer, format: int64 }
+        departmentName: { type: string }
+    UserDirectoryResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [rows, total, pageNum, pageSize]
+              properties:
+                rows:
+                  type: array
+                  items: { $ref: '#/components/schemas/UserDirectoryEntry' }
+                total: { type: integer }
+                pageNum: { type: integer, enum: [1] }
+                pageSize: { type: integer, enum: [50] }
+    ProjectUserRolesResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [employeeNo, roles]
+              properties:
+                employeeNo: { type: string }
+                roles:
+                  type: array
+                  items: { type: string }
+    TriageTimeoutRule:
+      type: object
+      required: [id, projectId, triageLevelCode, triageLevelName, departmentId, ownerUserId, status, version]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        triageLevelCode: { type: string, enum: ['0', '1', '2', '3', '4'] }
+        triageLevelName: { type: string, readOnly: true, example: 一级 }
+        timeoutMinutes: { type: integer, minimum: 1, maximum: 1440, nullable: true }
+        departmentId: { type: integer, format: int64, readOnly: true }
+        ownerUserId: { type: integer, format: int64, readOnly: true }
+        status: { type: string, enum: ['0'], readOnly: true }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    TriageTimeoutRuleInput:
+      type: object
+      required: [triageLevelCode, timeoutMinutes, version]
+      properties:
+        triageLevelCode: { type: string, enum: ['0', '1', '2', '3', '4'] }
+        timeoutMinutes: { type: integer, minimum: 1, maximum: 1440, nullable: true }
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 已有等级使用最近查询版本；仅创建缺失等级时为 0。
+    TriageTimeoutRulesRequest:
+      type: object
+      required: [rules]
+      properties:
+        rules:
+          type: array
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+          description: 等级编码不得重复，且批次内至少一个 timeoutMinutes 非空。
+          items: { $ref: '#/components/schemas/TriageTimeoutRuleInput' }
+    TriageTimeoutRulesResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/TriageTimeoutRule' }
+    MassCasualtyEvent:
+      type: object
+      required: [id, projectId, occurredAt, eventTypeCode, location, batchCount, peopleCount, departmentId, ownerUserId, status, version]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        occurredAt: { type: string, example: '2026-07-14 02:30:00' }
+        eventTypeCode: { type: string, maxLength: 64, example: TRAFFIC }
+        location: { type: string, maxLength: 255 }
+        content: { type: string, maxLength: 5000 }
+        batchCount: { type: integer, minimum: 0, readOnly: true }
+        peopleCount: { type: integer, minimum: 0, readOnly: true }
+        departmentId: { type: integer, format: int64, readOnly: true }
+        ownerUserId: { type: integer, format: int64, readOnly: true }
+        status: { type: string, enum: [ACTIVE, DELETED], readOnly: true }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    MassCasualtyEventInput:
+      type: object
+      required: [occurredAt, eventTypeCode, location]
+      properties:
+        occurredAt: { type: string, example: '2026-07-14 02:30:00' }
+        eventTypeCode: { type: string, minLength: 1, maxLength: 64 }
+        location: { type: string, minLength: 1, maxLength: 255 }
+        content: { type: string, maxLength: 5000 }
+        version: { type: integer, format: int64, minimum: 1, description: POST 忽略；PUT 必填。 }
+    MassCasualtyEventUpdate:
+      allOf:
+        - { $ref: '#/components/schemas/MassCasualtyEventInput' }
+        - type: object
+          required: [version]
+    MassCasualtyCoordination:
+      type: object
+      required: [id, projectId, eventId, participantTypeCodes, departmentId, ownerUserId, status, version]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        eventId: { type: integer, format: int64, readOnly: true }
+        participantTypeCodes:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items: { type: string, maxLength: 64 }
+        participantNames: { type: string, maxLength: 2000 }
+        existingIssues: { type: string, maxLength: 5000 }
+        improvementSuggestions: { type: string, maxLength: 5000 }
+        departmentId: { type: integer, format: int64, readOnly: true }
+        ownerUserId: { type: integer, format: int64, readOnly: true }
+        status: { type: string, enum: [ACTIVE, DELETED], readOnly: true }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    MassCasualtyCoordinationInput:
+      type: object
+      properties:
+        participantTypeCodes:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items: { type: string, pattern: '^[A-Za-z0-9_.:-]{1,64}$' }
+        participantNames: { type: string, maxLength: 2000 }
+        existingIssues: { type: string, maxLength: 5000 }
+        improvementSuggestions: { type: string, maxLength: 5000 }
+        version: { type: integer, format: int64, minimum: 1, description: POST 忽略；PUT 必填。 }
+      description: 参加人员类型、姓名、存在问题和改进意见至少填写一项。
+    MassCasualtyCoordinationUpdate:
+      allOf:
+        - { $ref: '#/components/schemas/MassCasualtyCoordinationInput' }
+        - type: object
+          required: [version]
+    MassCasualtyCoordinationListResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/MassCasualtyCoordination' }
+    MassCasualtyMember:
+      type: object
+      required: [id, projectId, eventId, externalEncounterId, patientName, triagedAt, departmentId, ownerUserId, status, version]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        eventId: { type: integer, format: int64, readOnly: true }
+        eventName: { type: string, readOnly: true, description: QSSJ_TYPE 字典标签，缺失时返回事件类型编码。 }
+        externalPatientId: { type: string, maxLength: 100, readOnly: true }
+        externalEncounterId: { type: string, maxLength: 100, readOnly: true }
+        visitCard: { type: string, maxLength: 100, format: sensitive, readOnly: true }
+        patientName: { type: string, maxLength: 150, readOnly: true }
+        sexCode: { type: string, maxLength: 32, readOnly: true }
+        ageValue: { type: string, maxLength: 32, readOnly: true }
+        ageUnitCode: { type: string, maxLength: 32, readOnly: true }
+        phone: { type: string, maxLength: 50, format: sensitive, readOnly: true }
+        familyAddress: { type: string, maxLength: 500, format: sensitive, readOnly: true }
+        preliminaryDiagnosis: { type: string, maxLength: 1000, readOnly: true }
+        principalName: { type: string, maxLength: 200 }
+        destinationCode: { type: string, maxLength: 100, readOnly: true }
+        destinationName: { type: string, maxLength: 200, readOnly: true }
+        triageLevelCode: { type: string, maxLength: 64, readOnly: true }
+        triageLevelName: { type: string, maxLength: 100, readOnly: true }
+        departmentCode: { type: string, maxLength: 100, readOnly: true }
+        departmentName: { type: string, maxLength: 200, readOnly: true }
+        bedNumber: { type: string, maxLength: 100, readOnly: true }
+        triageNurseName: { type: string, maxLength: 150, readOnly: true }
+        responsibleDoctorName: { type: string, maxLength: 150, readOnly: true }
+        remark: { type: string, maxLength: 1000, readOnly: true }
+        triagedAt: { type: string, example: '2026-07-15 09:30:00', readOnly: true }
+        departmentId: { type: integer, format: int64, readOnly: true }
+        ownerUserId: { type: integer, format: int64, readOnly: true }
+        status: { type: string, enum: [ACTIVE, DELETED], readOnly: true }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    MassCasualtyMemberPrincipalInput:
+      type: object
+      required: [principalName, version]
+      additionalProperties: false
+      properties:
+        principalName: { type: string, minLength: 1, maxLength: 200 }
+        version: { type: integer, format: int64, minimum: 1 }
+    MassCasualtyEmergencyInput:
+      type: object
+      required: [visitCard, patientName, sexCode, ageValue, departmentCode, temperature]
+      additionalProperties: false
+      properties:
+        visitCard: { type: string, minLength: 1, maxLength: 100, format: sensitive }
+        patientName: { type: string, minLength: 1, maxLength: 150 }
+        sexCode: { type: string, minLength: 1, maxLength: 32 }
+        ageValue: { type: string, pattern: '^\d+(?:\.\d{1,2})?$' }
+        ageUnitCode: { type: string, maxLength: 32 }
+        departmentCode: { type: string, minLength: 1, maxLength: 100 }
+        temperature: { type: string, pattern: '^\d+(?:\.\d{1,2})?$' }
+        heartRate: { type: string, pattern: '^\d+(?:\.\d{1,2})?$' }
+        respiratoryRate: { type: string, pattern: '^\d+(?:\.\d{1,2})?$' }
+        oxygenUnmeasurable: { type: boolean }
+        oxygenSaturation: { type: string, pattern: '^\d+(?:\.\d{1,2})?$' }
+        pressureUnmeasurable: { type: boolean }
+        systolicPressure: { type: string, pattern: '^\d+(?:\.\d{1,2})?$' }
+        diastolicPressure: { type: string, pattern: '^\d+(?:\.\d{1,2})?$' }
+        bloodGlucose: { type: string, pattern: '^\d+(?:\.\d{1,2})?$' }
+    RegistrationBase:
+      type: object
+      required: [patientName]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        registrationType: { type: string, readOnly: true }
+        patientName: { type: string, maxLength: 120 }
+        identityNumber: { type: string, pattern: '^(?:\d{15}|\d{17}[0-9Xx])$' }
+        visitCard: { type: string, maxLength: 64 }
+        medicalRecordNo: { type: string, maxLength: 64 }
+        sexCode: { type: string }
+        birthDate: { type: string, format: date }
+        age: { type: string, pattern: '^\d+$' }
+        ageUnit: { type: string, description: '0=岁，1=月，2=天。' }
+        phone: { type: string, format: sensitive }
+        currentAddress: { type: string, format: sensitive }
+        householdAddress: { type: string, format: sensitive }
+        registeredAt: { type: string, example: '2026-07-14 09:30:00' }
+        registeredByUserId: { type: integer, format: int64, readOnly: true }
+        registeredByName: { type: string, readOnly: true }
+        departmentId: { type: integer, format: int64, readOnly: true }
+        ownerUserId: { type: integer, format: int64, readOnly: true }
+        status: { type: string, enum: [ACTIVE, INACTIVE, CANCELLED], default: ACTIVE }
+        version: { type: integer, format: int64, minimum: 1, description: 更新时必填；新增时省略，由后端初始化。 }
+        remark: { type: string, maxLength: 1000 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    GeneralRegistration:
+      allOf:
+        - { $ref: '#/components/schemas/RegistrationBase' }
+        - type: object
+          properties:
+            emergencySequence: { type: integer, format: int64 }
+            patientSourceId: { type: string }
+            temperature: { type: string, pattern: '^\d{1,3}(?:\.\d)?$' }
+            pulse: { type: string }
+            respiratoryRate: { type: string }
+            systolicPressure: { type: string }
+            diastolicPressure: { type: string }
+            oxygenSaturation: { type: string }
+            symptoms: { type: string }
+            destinationCode: { type: string }
+    DogInjuryRegistration:
+      allOf:
+        - { $ref: '#/components/schemas/RegistrationBase' }
+        - type: object
+          required: [identityNumber, sexCode, workDate, hurtDate, hurtAnimalCode, hurtCountCode, woundTreatmentCode, workerName]
+          properties:
+            workDate: { type: string, format: date }
+            hurtDate: { type: string, format: date }
+            hurtSite: { type: string, description: 被伤地点。 }
+            hurtAnimalCode: { type: string }
+            hurtAnimalOther: { type: string }
+            hurtLocation: { type: string, description: 伤口部位。 }
+            professionCode: { type: string }
+            hurtCountCode: { type: string }
+            exposureGrade: { type: string, enum: ['1', '2', '3'] }
+            woundTreatmentCode: { type: string }
+            vaccineRequired: { type: boolean }
+            immunoglobulinNeeded: { type: boolean }
+            antiserumNeeded: { type: boolean }
+            treatmentCount: { type: string }
+            workerName: { type: string }
+    SymptomRegistration:
+      type: object
+      required: [respiratorySymptoms, gastrointestinalSymptoms, otherSymptoms, triageDestination, precheckEmployeeNo]
+      properties:
+        temperature: { type: string, pattern: '^\d{1,3}(?:\.\d)?$' }
+        respiratorySymptoms:
+          type: array
+          minItems: 1
+          items: { type: string }
+        gastrointestinalSymptoms:
+          type: array
+          minItems: 1
+          items: { type: string }
+        otherSymptoms:
+          type: array
+          minItems: 1
+          items: { type: string }
+        otherSymptomDescription: { type: string }
+        bodyPain: { type: boolean }
+        similarSymptomExposure: { type: boolean }
+        similarCaseContact: { type: boolean }
+        recentTravelAbroad: { type: boolean }
+        poultryContact: { type: boolean }
+        suspectedInfectious: { type: boolean }
+        triageDestination: { type: string }
+        otherTriageDestination: { type: string }
+        precheckEmployeeNo: { type: string }
+        precheckEmployeeName: { type: string }
+    FeverRegistration:
+      allOf:
+        - { $ref: '#/components/schemas/RegistrationBase' }
+        - { $ref: '#/components/schemas/SymptomRegistration' }
+        - type: object
+          required: [visitType]
+          properties:
+            visitType: { type: string, enum: ['12', '13'], description: '12=首诊，13=复诊。' }
+            fromRiskArea: { type: boolean }
+            healthCodeColor: { type: string }
+    InfectiousRegistration:
+      allOf:
+        - { $ref: '#/components/schemas/RegistrationBase' }
+        - { $ref: '#/components/schemas/SymptomRegistration' }
+        - type: object
+          properties:
+            occupation: { type: string }
+            workplace: { type: string }
+            vectorBiteExposure: { type: boolean }
+            maskWorn: { type: boolean }
+    DogVaccination:
+      type: object
+      required: [vaccinationDate, vaccineType, vaccineBatchNumber, nurseName]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        dogInjuryId: { type: integer, format: int64, minimum: 1 }
+        vaccinationDate: { type: string, format: date }
+        vaccineType: { type: string, enum: ['1', '2', '3'], description: '1=疫苗，2=免疫球蛋白，3=抗血清。' }
+        patientName: { type: string, readOnly: true }
+        sexCode: { type: string, readOnly: true }
+        professionCode: { type: string, readOnly: true }
+        phone: { type: string, format: sensitive, readOnly: true }
+        vaccineBatchNumber: { type: string }
+        nurseName: { type: string }
+        departmentId: { type: integer, format: int64, readOnly: true }
+        ownerUserId: { type: integer, format: int64, readOnly: true }
+        version: { type: integer, format: int64, minimum: 1, description: 更新时必填；新增时省略，由后端初始化。 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    EpidemiologySurvey:
+      type: object
+      properties:
+        feverRegistrationId: { type: integer, format: int64, readOnly: true }
+        version: { type: integer, format: int64, minimum: 1, description: 已有流调更新时必填；首次创建时省略。 }
+        patientName: { type: string }
+        temperature: { type: string }
+        phone: { type: string, format: sensitive }
+        currentAddress: { type: string, format: sensitive }
+        householdAddress: { type: string, format: sensitive }
+        domesticRiskTravel: { type: boolean }
+        overseasTravel: { type: boolean }
+        riskAreaContact: { type: boolean }
+        infectedPersonContact: { type: boolean }
+        clusterCase: { type: boolean }
+        cohabitantCase: { type: boolean }
+        coldChainFoodWorker: { type: boolean }
+        observationSiteWorker: { type: boolean }
+        covidCareWorker: { type: boolean }
+        borderContactWorker: { type: boolean }
+        communityHealthMonitoring: { type: boolean }
+        recentCovidSymptoms:
+          type: array
+          items: { type: string }
+        patientSignature: { type: string }
+        patientSignedAt: { type: string, nullable: true }
+        clinicianSignature: { type: string }
+        clinicianSignedAt: { type: string, nullable: true }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
     PatientField:
       type: object
       required: [key, label, type, queryable, sensitive]
@@ -538,4 +2240,13 @@ components:
         noWriteWs: { type: string }
         lssyFlag: { type: string }
         newEmisFlag: { type: string }
+        twiceTriage: { type: string, enum: ['0', '1'] }
         state: { type: string }
+    TriageTimeoutReminder:
+      allOf:
+        - { $ref: '#/components/schemas/Patient' }
+        - type: object
+          required: [outtime, timeoutMinutes]
+          properties:
+            outtime: { type: integer, minimum: 0, description: 已等待分钟数。 }
+            timeoutMinutes: { type: integer, minimum: 1, description: 当前分诊等级的超时阈值。 }

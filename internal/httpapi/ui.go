@@ -36,7 +36,7 @@ func (s *Server) pageLoginPost(w http.ResponseWriter, r *http.Request) {
 	}
 	user, token, err := s.authenticate(r.Context(), r.Form)
 	if err != nil {
-		writeComponent(w, http.StatusUnauthorized, views.LoginPage("账号或密码错误"), r)
+		writeComponent(w, http.StatusUnauthorized, views.LoginPage("账号、工号或密码错误"), r)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -124,9 +124,124 @@ func (s *Server) pageResource(w http.ResponseWriter, r *http.Request, resource s
 	}
 	data.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 	s.loadResourceRows(r.Context(), &data)
-	data.Rows = filterResourceRows(data.Rows, data.Query)
+	data.Rows = filterResourceRows(resource, data.Rows, data.Query)
 	s.loadResourceForm(r, &data)
 	writeComponent(w, http.StatusOK, views.ResourcePage(data), r)
+}
+
+func (s *Server) pageRegistration(w http.ResponseWriter, r *http.Request, resource string) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		http.Redirect(w, r, "/login?redirect="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+		return
+	}
+	projectID, _ := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("project_id")), 10, 64)
+	data := s.registrationPageData(r.Context(), user, resource, projectID)
+	if data.ProjectID == 0 || !data.Permissions.Read {
+		http.Error(w, "没有访问该登记资源的权限", http.StatusForbidden)
+		return
+	}
+	writeComponent(w, http.StatusOK, views.RegistrationPage(data), r)
+}
+
+type registrationPageDefinitionData struct {
+	Title       string
+	Description string
+}
+
+func registrationPageDefinition(resource string) registrationPageDefinitionData {
+	return map[string]registrationPageDefinitionData{
+		model.RegistrationVaccination: {Title: "犬伤注射登记", Description: "查看犬伤门诊关联的疫苗、免疫球蛋白和抗血清注射记录。"},
+		model.RegistrationDogInjury:   {Title: "犬伤门诊登记", Description: "登记伤人动物、暴露等级、伤口处置和后续注射安排。"},
+		model.RegistrationGeneral:     {Title: "普通患者登记", Description: "记录普通急诊患者的基本信息、生命体征和患者去向。"},
+		model.RegistrationFever:       {Title: "发热患者登记", Description: "记录发热预检症状、接触史、风险地区和分诊去向。"},
+		model.RegistrationInfectious:  {Title: "传染病登记", Description: "记录传染病预检症状、暴露因素、分诊去向和核查人员。"},
+	}[resource]
+}
+
+func (s *Server) registrationPageData(ctx context.Context, user model.User, resource string, selectedProjectID int64) views.RegistrationPageData {
+	definition := registrationPageDefinition(resource)
+	data := views.RegistrationPageData{
+		User:        user,
+		UserInitial: userInitial(user),
+		Title:       definition.Title,
+		Description: definition.Description,
+		Resource:    resource,
+	}
+	projects, err := s.store.ListProjects(ctx)
+	if err != nil {
+		data.Error = "项目列表加载失败，请检查数据库连接"
+		return data
+	}
+	for _, project := range accessibleProjects(user, projects) {
+		permissions := registrationPermissionsForProject(user, project.ID, resource)
+		if !permissions.Read {
+			continue
+		}
+		data.Projects = append(data.Projects, views.RegistrationProjectOption{Project: project, Permissions: permissions})
+		if project.ID == selectedProjectID {
+			data.ProjectID = project.ID
+			data.Permissions = permissions
+		}
+	}
+	if data.ProjectID == 0 && len(data.Projects) > 0 {
+		data.ProjectID = data.Projects[0].Project.ID
+		data.Permissions = data.Projects[0].Permissions
+	}
+	groups, menuErr := s.portalMenuGroups(ctx, user)
+	if menuErr != nil {
+		data.Error = "平台菜单加载失败，请稍后重试"
+	} else {
+		data.MenuGroups = groups
+		if registrationGroup, groupErr := s.registrationMenuGroup(ctx, user, data.ProjectID); groupErr == nil && len(registrationGroup.Items) > 0 {
+			data.MenuGroups = append(data.MenuGroups, registrationGroup)
+		}
+	}
+	return data
+}
+
+func registrationPermissionsForProject(user model.User, projectID int64, resource string) views.ResourcePermissions {
+	moduleCode, ok := registrationModules[resource]
+	if !ok {
+		return views.ResourcePermissions{}
+	}
+	return views.ResourcePermissions{
+		Read:   authz.HasBusinessPermission(user, projectID, moduleCode, authz.PermQuery),
+		Create: authz.HasBusinessPermission(user, projectID, moduleCode, authz.PermCreate),
+		Update: authz.HasBusinessPermission(user, projectID, moduleCode, authz.PermUpdate),
+		Delete: authz.HasBusinessPermission(user, projectID, moduleCode, authz.PermDelete),
+	}
+}
+
+func (s *Server) registrationMenuGroup(ctx context.Context, user model.User, projectID int64) (views.MenuGroup, error) {
+	group := views.MenuGroup{Key: "registration", Name: "挂号表单"}
+	if projectID <= 0 {
+		return group, nil
+	}
+	menus, err := s.store.ListProjectMenus(ctx, projectID)
+	if err != nil {
+		return group, err
+	}
+	for _, menu := range menus {
+		resource, ok := registrationResourceFromMenuPath(menu.Path)
+		if !ok || menu.MenuType != "C" || menu.Visible != "0" || menu.Status != "0" {
+			continue
+		}
+		if !authz.HasBusinessPermission(user, projectID, registrationModules[resource], authz.PermQuery) {
+			continue
+		}
+		group.Items = append(group.Items, model.PortalMenu{
+			ID:         menu.ID,
+			GroupKey:   group.Key,
+			GroupName:  group.Name,
+			Name:       menu.Name,
+			Path:       registrationPagePath(resource, projectID),
+			Permission: menu.Permission,
+			Icon:       menu.Icon,
+			OrderNum:   menu.OrderNum,
+		})
+	}
+	return group, nil
 }
 
 func (s *Server) pageProjectMenus(w http.ResponseWriter, r *http.Request) {
@@ -179,16 +294,14 @@ func (s *Server) pageProjectMenuAction(w http.ResponseWriter, r *http.Request, p
 		err = s.store.DeleteMenu(r.Context(), projectID, menuID)
 	}
 	if err != nil {
-		message := "保存菜单失败，请检查字段内容和数据库约束"
-		if action == "delete" {
-			message = "删除菜单失败，请检查菜单是否存在或仍被子菜单引用"
-		}
+		message := mutationFailureMessage(action, err)
 		s.renderProjectMenuActionError(w, r, user, projectID, menuID, action, payload, message)
 		return
 	}
 
 	s.audit(r, user, "projects", action, projectMenuActionLabel(action))
-	http.Redirect(w, r, "/project-menus?project_id="+strconv.FormatInt(projectID, 10), http.StatusSeeOther)
+	redirect := "/project-menus?project_id=" + strconv.FormatInt(projectID, 10)
+	http.Redirect(w, r, redirectWithNotice(redirect, mutationSuccessMessage(action)), http.StatusSeeOther)
 }
 
 func (s *Server) renderProjectMenuActionError(w http.ResponseWriter, r *http.Request, user model.User, projectID, menuID int64, action string, values url.Values, message string) {
@@ -251,7 +364,7 @@ func (s *Server) pageResourceAction(w http.ResponseWriter, r *http.Request, reso
 		}
 		if action != "delete" {
 			if err := s.store.ValidateDelegatedRolePolicy(r.Context(), user, projectID, values); err != nil {
-				s.renderResourceActionError(w, r, user, resource, action, id, projectID, stringValuesToURLValues(values), err.Error())
+				s.renderResourceActionError(w, r, user, resource, action, id, projectID, stringValuesToURLValues(values), mutationFailureMessage(action, err))
 				return
 			}
 		}
@@ -284,23 +397,17 @@ func (s *Server) pageResourceAction(w http.ResponseWriter, r *http.Request, reso
 		}
 	}
 	if err != nil {
-		message := "保存失败，请检查字段内容和数据库约束"
-		if resource == "departments" {
-			message = err.Error()
-		}
-		if action == "delete" {
-			message = "删除失败，请检查关联数据和数据库约束"
-		}
+		message := mutationFailureMessage(action, err)
 		s.renderResourceActionError(w, r, user, resource, action, id, projectID, stringValuesToURLValues(values), message)
 		return
 	}
 
 	s.audit(r, user, resource, action, resourceActionLabel(action))
 	redirect := "/" + resource
-	if resource == "roles" && projectID > 0 {
+	if resourceUsesCampusScope(resource) && projectID > 0 {
 		redirect += "?project_id=" + strconv.FormatInt(projectID, 10)
 	}
-	http.Redirect(w, r, redirect, http.StatusSeeOther)
+	http.Redirect(w, r, redirectWithNotice(redirect, mutationSuccessMessage(action)), http.StatusSeeOther)
 }
 
 func (s *Server) renderResourceActionError(w http.ResponseWriter, r *http.Request, user model.User, resource, action string, id, projectID int64, values url.Values, message string) {
@@ -314,7 +421,7 @@ func (s *Server) renderResourceActionError(w http.ResponseWriter, r *http.Reques
 	}
 	data.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 	s.loadResourceRows(r.Context(), &data)
-	data.Rows = filterResourceRows(data.Rows, data.Query)
+	data.Rows = filterResourceRows(resource, data.Rows, data.Query)
 	writeComponent(w, http.StatusBadRequest, views.ResourcePage(data), r)
 }
 
@@ -508,7 +615,7 @@ func (s *Server) loadProjectMenuForm(r *http.Request, data *views.ProjectMenusPa
 }
 
 func projectMenuFormDefaults() map[string]string {
-	return map[string]string{"parentId": "0", "menuType": "C", "orderNum": "0", "visible": "0", "status": "0"}
+	return map[string]string{"parentId": "0", "menuType": "C", "icon": "layout-grid", "orderNum": "0", "visible": "0", "status": "0"}
 }
 
 func projectMenuFormValues(menu model.Menu) map[string]string {
@@ -520,7 +627,7 @@ func projectMenuFormValues(menu model.Menu) map[string]string {
 		"menuType":     defaultString(menu.MenuType, "C"),
 		"moduleCode":   menu.ModuleCode,
 		"customAction": menu.CustomAction,
-		"icon":         menu.Icon,
+		"icon":         defaultString(menu.Icon, "layout-grid"),
 		"orderNum":     strconv.Itoa(menu.OrderNum),
 		"visible":      defaultString(menu.Visible, "0"),
 		"status":       defaultString(menu.Status, "0"),
@@ -859,21 +966,129 @@ func resourceFormValues(row map[string]any, fields []views.ResourceField) map[st
 	return values
 }
 
-func filterResourceRows(rows []map[string]any, query string) []map[string]any {
+func filterResourceRows(resource string, rows []map[string]any, query string) []map[string]any {
 	if strings.TrimSpace(query) == "" {
 		return rows
 	}
 	needle := strings.ToLower(strings.TrimSpace(query))
+	if resource == "departments" {
+		return filterDepartmentRows(rows, needle)
+	}
 	filtered := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		for _, value := range row {
-			if strings.Contains(strings.ToLower(fmt.Sprint(value)), needle) {
-				filtered = append(filtered, row)
-				break
-			}
+		if resourceRowMatches(row, needle) {
+			filtered = append(filtered, row)
 		}
 	}
 	return filtered
+}
+
+func filterDepartmentRows(rows []map[string]any, needle string) []map[string]any {
+	byID := make(map[int64]map[string]any, len(rows))
+	selected := make(map[int64]bool, len(rows))
+	for _, row := range rows {
+		if id := int64Value(fmt.Sprint(row["dept_id"])); id > 0 {
+			byID[id] = row
+		}
+	}
+	for _, row := range rows {
+		if !resourceRowMatches(row, needle) {
+			continue
+		}
+		id := int64Value(fmt.Sprint(row["dept_id"]))
+		for id > 0 && !selected[id] {
+			selected[id] = true
+			parent, exists := byID[id]
+			if !exists {
+				break
+			}
+			id = int64Value(fmt.Sprint(parent["parent_id"]))
+		}
+	}
+	filtered := make([]map[string]any, 0, len(selected))
+	for _, row := range rows {
+		if selected[int64Value(fmt.Sprint(row["dept_id"]))] {
+			filtered = append(filtered, row)
+		}
+	}
+	return filtered
+}
+
+func resourceRowMatches(row map[string]any, needle string) bool {
+	for key, value := range row {
+		if strings.HasPrefix(key, "_") {
+			continue
+		}
+		if strings.Contains(strings.ToLower(fmt.Sprint(value)), needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func redirectWithNotice(path, notice string) string {
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	return path + separator + "notice=" + url.QueryEscape(notice)
+}
+
+func mutationSuccessMessage(action string) string {
+	if action == "delete" {
+		return "删除成功"
+	}
+	return "保存成功"
+}
+
+func mutationFailureMessage(action string, err error) string {
+	prefix := "保存失败："
+	if action == "delete" {
+		prefix = "删除失败："
+	}
+	return prefix + mutationFailureReason(err)
+}
+
+func mutationFailureReason(err error) string {
+	if err == nil {
+		return "未知错误"
+	}
+	raw := strings.TrimSpace(err.Error())
+	lower := strings.ToLower(raw)
+	translations := map[string]string{
+		"record not found":                           "记录不存在或已被删除",
+		"module code is required":                    "业务模块编码不能为空",
+		"custom action is required for button menus": "按钮菜单必须填写自定义按钮编码",
+		"project administrator roles can only be changed by the platform administrator": "项目管理员角色只能由平台超级管理员修改",
+		"role cannot delegate to itself":                                                "上级角色不能选择当前角色",
+		"role delegation cannot contain a cycle":                                        "角色委托关系不能形成循环",
+		"role still has delegated child roles":                                          "当前角色仍有下级委托角色，请先调整下级角色",
+		"valid until must be after valid from":                                          "失效时间必须晚于生效时间",
+		"invalid data scope":                                                            "数据范围设置无效",
+		"invalid time policy":                                                           "角色生效时间设置无效",
+		"resource is read-only or unsupported":                                          "该资源不支持当前操作",
+		"password is required":                                                          "密码不能为空",
+		"project is required":                                                           "必须选择所属项目",
+	}
+	if translated, exists := translations[lower]; exists {
+		return translated
+	}
+	if strings.Contains(lower, "duplicate entry") || strings.Contains(lower, "error 1062") {
+		return "存在重复数据，请检查名称、账号、工号或唯一编码"
+	}
+	if strings.Contains(lower, "foreign key constraint") || strings.Contains(lower, "error 1451") || strings.Contains(lower, "error 1452") {
+		return "关联数据不存在，或当前记录仍被其他数据引用"
+	}
+	if strings.Contains(lower, "data too long") {
+		return "输入内容超过允许长度"
+	}
+	if strings.Contains(lower, "cannot be null") {
+		return "必填内容不能为空"
+	}
+	if strings.Contains(lower, "sql:") || strings.Contains(lower, "driver:") || strings.Contains(lower, "connection") || strings.HasPrefix(lower, "error ") {
+		return "数据不符合约束或服务暂时不可用"
+	}
+	return raw
 }
 
 func snakeCase(value string) string {
@@ -1016,6 +1231,45 @@ func uiResourcePath(path string) string {
 		"/campuses": "campuses", "/projects": "projects", "/users": "users", "/roles": "roles", "/departments": "departments",
 		"/dictionaries": "dictionaries", "/dictionary-items": "dictionary-items", "/files": "files", "/configs": "configs", "/logs": "logs",
 	}[path]
+}
+
+func registrationPageResource(path string) string {
+	return map[string]string{
+		"/registration/dog-injection":     model.RegistrationVaccination,
+		"/registration/dog-outpatient":    model.RegistrationDogInjury,
+		"/registration/general-patients":  model.RegistrationGeneral,
+		"/registration/triage-fever":      model.RegistrationFever,
+		"/registration/triage-infectious": model.RegistrationInfectious,
+	}[path]
+}
+
+func isRegistrationPagePath(path string) bool {
+	return registrationPageResource(path) != ""
+}
+
+func registrationResourceFromMenuPath(path string) (string, bool) {
+	resource := map[string]string{
+		"registration/dog-injection":     model.RegistrationVaccination,
+		"registration/dog-outpatient":    model.RegistrationDogInjury,
+		"registration/general-patients":  model.RegistrationGeneral,
+		"registration/triage-fever":      model.RegistrationFever,
+		"registration/triage-infectious": model.RegistrationInfectious,
+	}[strings.Trim(path, "/")]
+	return resource, resource != ""
+}
+
+func registrationPagePath(resource string, projectID int64) string {
+	pagePath := map[string]string{
+		model.RegistrationVaccination: "/registration/dog-injection",
+		model.RegistrationDogInjury:   "/registration/dog-outpatient",
+		model.RegistrationGeneral:     "/registration/general-patients",
+		model.RegistrationFever:       "/registration/triage-fever",
+		model.RegistrationInfectious:  "/registration/triage-infectious",
+	}[resource]
+	if projectID > 0 {
+		return pagePath + "?project_id=" + strconv.FormatInt(projectID, 10)
+	}
+	return pagePath
 }
 
 func uiProjectMenuActionPath(path string) (int64, int64, string, bool) {

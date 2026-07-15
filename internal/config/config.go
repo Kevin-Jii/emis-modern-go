@@ -9,10 +9,11 @@ import (
 )
 
 type Config struct {
-	Server ServerConfig `yaml:"server"`
-	MySQL  MySQLConfig  `yaml:"mysql"`
-	Auth   AuthConfig   `yaml:"auth"`
-	CORS   CORSConfig   `yaml:"cors"`
+	Server       ServerConfig       `yaml:"server"`
+	MySQL        MySQLConfig        `yaml:"mysql"`
+	Auth         AuthConfig         `yaml:"auth"`
+	CORS         CORSConfig         `yaml:"cors"`
+	Integrations IntegrationsConfig `yaml:"integrations"`
 }
 
 type ServerConfig struct {
@@ -37,6 +38,27 @@ type AuthConfig struct {
 
 type CORSConfig struct {
 	AllowedOrigins []string `yaml:"allowed_origins"`
+}
+
+// IntegrationsConfig groups external clinical system connection settings.
+// Empty or disabled entries never fall back to synthetic medical data.
+type IntegrationsConfig struct {
+	MPI   ExternalSystemConfig `yaml:"mpi"`
+	HIS   ExternalSystemConfig `yaml:"his"`
+	LIS   ExternalSystemConfig `yaml:"lis"`
+	PACS  ExternalSystemConfig `yaml:"pacs"`
+	CA    ExternalSystemConfig `yaml:"ca"`
+	Print ExternalSystemConfig `yaml:"print"`
+}
+
+// ExternalSystemConfig describes one upstream endpoint and its resilience
+// policy. Token values are read from deployment configuration, never logged.
+type ExternalSystemConfig struct {
+	Enabled        bool   `yaml:"enabled"`
+	BaseURL        string `yaml:"base_url"`
+	Token          string `yaml:"token"`
+	TimeoutSeconds int    `yaml:"timeout_seconds"`
+	RetryMax       int    `yaml:"retry_max"`
 }
 
 func Load() (Config, error) {
@@ -72,11 +94,26 @@ func Load() (Config, error) {
 	if cfg.MySQL.MaxIdleConns == 0 {
 		cfg.MySQL.MaxIdleConns = 5
 	}
+	applyIntegrationDefaults(&cfg.Integrations)
 	if !filepath.IsAbs(cfg.MySQL.SchemaFile) {
 		projectRoot := filepath.Dir(filepath.Dir(path))
 		cfg.MySQL.SchemaFile = filepath.Join(projectRoot, cfg.MySQL.SchemaFile)
 	}
 	return cfg, nil
+}
+
+func applyIntegrationDefaults(integrations *IntegrationsConfig) {
+	for _, system := range []*ExternalSystemConfig{
+		&integrations.MPI, &integrations.HIS, &integrations.LIS,
+		&integrations.PACS, &integrations.CA, &integrations.Print,
+	} {
+		if system.TimeoutSeconds <= 0 {
+			system.TimeoutSeconds = 5
+		}
+		if system.RetryMax < 0 {
+			system.RetryMax = 0
+		}
+	}
 }
 
 func readConfig(configPath string) (string, []byte, error) {

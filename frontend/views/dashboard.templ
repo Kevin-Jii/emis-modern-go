@@ -62,7 +62,7 @@ templ dashboardContent(data PortalPageData) {
 			}
 		</main>
 
-		<nav id="portal-menu" class="portal-menu-bar" aria-label="平台管理菜单" hx-get="/dashboard/menus" hx-trigger="load delay:120ms" hx-swap="innerHTML">
+		<nav id="portal-menu" class="portal-menu-bar" aria-label="平台管理菜单">
 			@PortalMenuGroups(data.MenuGroups)
 		</nav>
 		<footer class="portal-footer"><span>EMIS IDENTITY FABRIC</span><span>当前用户：{ data.User.EmployeeNo } · 权限范围已加载</span></footer>

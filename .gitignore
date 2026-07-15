@@ -2,3 +2,9 @@ tmp/
 build-errors.log
 frontend/node_modules/
 .DS_Store
+docs/*
+!docs/*.md
+!docs/diagrams/
+!docs/diagrams/*.mmd
+!docs/assets/
+!docs/assets/*.png

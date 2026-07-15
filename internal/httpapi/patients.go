@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-chi/chi/v5"
+
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 )
@@ -42,6 +44,39 @@ func (s *Server) apiProjectPatients(w http.ResponseWriter, r *http.Request) {
 	page, err := s.store.ListPatients(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeMessage(w, http.StatusInternalServerError, "查询患者列表失败")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, patientListResponse(page))
+}
+
+// apiProjectGreenWayPatients exposes the supported read-only portion of the
+// legacy green-channel list. Editing green-channel metadata remains a
+// separate contract because the normalized patient resource does not store
+// the legacy start/end and category fields.
+func (s *Server) apiProjectGreenWayPatients(w http.ResponseWriter, r *http.Request) {
+	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
+	if err != nil || projectID <= 0 {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "项目 ID 无效")
+		return
+	}
+	user, ok := s.currentUser(r)
+	if !ok {
+		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		s.writeAPIError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "请求方法不允许")
+		return
+	}
+	if !s.requirePatientPermission(w, r, user, projectID) {
+		return
+	}
+	query := patientQueryFromValues(r.URL.Query())
+	query.GrnChl = "1"
+	page, err := s.store.ListPatients(r.Context(), projectID, user, query)
+	if err != nil {
+		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询绿色通道患者失败")
 		return
 	}
 	s.writeJSON(w, http.StatusOK, patientListResponse(page))
@@ -174,6 +209,7 @@ func patientQueryFromValues(values url.Values) model.PatientListQuery {
 		EmgDepCod:      firstValue(values, "emgDepCod"),
 		EmgFkCode:      firstValue(values, "emgFkCode"),
 		ArvChlCod:      firstValue(values, "arvChlCod"),
+		GrnChl:         firstValue(values, "grnChl"),
 		UsingBed:       firstValue(values, "usingBed"),
 		NoWriteWs:      firstValue(values, "noWriteWs"),
 		SzStatus:       firstValue(values, "szStatus"),
@@ -198,7 +234,7 @@ func patientListResponse(page model.PatientPage) map[string]any {
 	return map[string]any{
 		"code":    200,
 		"message": "success",
-		"data":    page.Rows,
+		"data":    map[string]any{"rows": page.Rows, "total": page.Total, "pageNum": page.PageNum, "pageSize": page.PageSize},
 		"page":    map[string]any{"pageNum": page.PageNum, "pageSize": page.PageSize, "total": page.Total},
 		"total":   page.Total,
 	}
@@ -271,6 +307,7 @@ func patientFieldDefinitions() []model.PatientField {
 		{Key: "noWriteWs", Label: "未写病历标识", Type: "string", Queryable: true},
 		{Key: "lssyFlag", Label: "临时输液标识", Type: "string", Queryable: true},
 		{Key: "newEmisFlag", Label: "新 EMIS 标识", Type: "string", Queryable: false},
+		{Key: "twiceTriage", Label: "二次分诊标识", Type: "string", Queryable: true},
 		{Key: "state", Label: "患者状态", Type: "string", Queryable: false},
 	}
 }

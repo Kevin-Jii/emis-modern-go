@@ -169,6 +169,21 @@ func TestHasBusinessPermissionSupportsGlobalAdmin(t *testing.T) {
 	}
 }
 
+func TestHasAnyBusinessPermissionKeepsProjectBoundary(t *testing.T) {
+	user := model.User{ProjectPermissions: map[int64][]string{
+		101: {BusinessCode(101, "TRIAGE", PermissionMaskCode(PermQuery|PermUpdate))},
+	}}
+	if !HasAnyBusinessPermission(user, 101, PermQuery) {
+		t.Fatal("a project query grant must allow shared project reference data")
+	}
+	if HasAnyBusinessPermission(user, 202, PermQuery) {
+		t.Fatal("a grant from another project must not allow reference data")
+	}
+	if HasAnyBusinessPermission(user, 101, PermDelete) {
+		t.Fatal("operation bits must not be widened")
+	}
+}
+
 func TestCRUDMaskValidation(t *testing.T) {
 	for _, value := range []string{"0000", "1111", "0101"} {
 		if !IsCRUDMask(value) {

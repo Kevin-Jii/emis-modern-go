@@ -1,0 +1,74 @@
+package views
+
+import "fmt"
+
+templ DepartmentTable(data ResourcePageData) {
+	<div class="resource-table-wrap">
+		<table class="resource-table department-table">
+			<thead><tr>
+				for _, column := range data.Columns {
+					<th>{ column.Label }</th>
+				}
+				if data.Permissions.Update || data.Permissions.Delete {
+					<th class="resource-actions-heading">操作</th>
+				}
+			</tr></thead>
+			<tbody class="department-table-body" x-data={ departmentTableAlpineData(data.Rows) }>
+				for _, node := range BuildDepartmentTableTree(data.Rows) {
+					@departmentTableNode(node, data)
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ departmentTableNode(node DepartmentTableNode, data ResourcePageData) {
+	<tr class={ fmt.Sprintf("department-table-row department-level-%d", node.Depth) } x-show={ departmentTableVisibility(node) }>
+		for _, column := range data.Columns {
+			<td>
+				if column.Key == "dept_name" {
+					<div class="department-table-name" style={ fmt.Sprintf("--department-table-depth: %d", node.Depth) }>
+						if len(node.Children) > 0 {
+							<button class="department-row-toggle" type="button" x-on:click={ fmt.Sprintf("open[%d] = !open[%d]", node.ID, node.ID) } x-bind:aria-expanded={ fmt.Sprintf("open[%d]", node.ID) } aria-label={ "展开或收起" + resourceDisplay(node.Row["dept_name"]) } title="展开或收起">
+								<i data-lucide="chevron-right" width="15" height="15" x-bind:class={ fmt.Sprintf("{ 'is-open': open[%d] }", node.ID) }></i>
+							</button>
+						} else {
+							<span class="department-row-toggle-spacer"></span>
+						}
+						<span class="department-row-icon"><i data-lucide={ departmentTableIcon(node.Depth) } width="15" height="15"></i></span>
+						<strong>{ resourceDisplay(node.Row[column.Key]) }</strong>
+					</div>
+				} else if column.Type == "status" {
+					<span class={ "resource-status " + resourceStatusTone(column.Key, node.Row[column.Key]) }><i></i>{ resourceStatusText(column.Key, node.Row[column.Key]) }</span>
+				} else if column.Type == "code" {
+					<code>{ resourceDisplay(node.Row[column.Key]) }</code>
+				} else {
+					<span>{ resourceDisplay(node.Row[column.Key]) }</span>
+				}
+			</td>
+		}
+		if data.Permissions.Update || data.Permissions.Delete {
+			<td class="resource-actions-cell"><div class="resource-row-actions">
+				if data.Permissions.Update {
+					<a class="resource-icon-button" href={ resourceEditPathForData(data, node.Row[resourceIDKey(data.Resource)]) } title="编辑" aria-label="编辑"><i data-lucide="pencil" width="16" height="16"></i></a>
+				}
+				if data.Permissions.Delete {
+					<form method="post" action={ resourceDeletePathForData(data, node.Row[resourceIDKey(data.Resource)]) } onsubmit="return confirm('确定删除这个部门吗？')">
+						<input type="hidden" name="projectId" value={ projectMenuProjectID(data.ProjectID) } />
+						<button class="resource-icon-button danger" type="submit" title="删除" aria-label="删除"><i data-lucide="trash-2" width="16" height="16"></i></button>
+					</form>
+				}
+			</div></td>
+		}
+	</tr>
+	for _, child := range node.Children {
+		@departmentTableNode(child, data)
+	}
+}
+
+func departmentTableIcon(depth int) string {
+	if depth == 1 {
+		return "building-2"
+	}
+	return "folder"
+}

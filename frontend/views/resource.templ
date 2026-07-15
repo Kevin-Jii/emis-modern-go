@@ -96,6 +96,9 @@ templ resourceContent(data ResourcePageData) {
 
 					<section class="resource-table-panel">
 						if len(data.Rows) > 0 {
+							if data.Resource == "departments" {
+								@DepartmentTable(data)
+							} else {
 							<div class="resource-table-wrap">
 								<table class="resource-table">
 									<thead><tr>
@@ -140,6 +143,7 @@ templ resourceContent(data ResourcePageData) {
 									</tbody>
 								</table>
 							</div>
+							}
 										} else {
 											<div class="resource-empty">
 												<i data-lucide="database" width="32" height="32"></i>
@@ -158,13 +162,13 @@ templ resourceContent(data ResourcePageData) {
 		</section>
 
 		if data.FormMode != "" {
-			<div class="resource-drawer-backdrop">
-				<aside class={ resourceDrawerClass(data) } aria-labelledby="resource-form-title">
+			<div class="resource-drawer-backdrop" data-drawer-backdrop data-close-url={ resourcePagePath(data) }>
+				<aside class={ resourceDrawerClass(data) } data-drawer role="dialog" aria-modal="true" aria-labelledby="resource-form-title">
 					<div class="resource-drawer-header">
 						<div><p class="resource-eyebrow">{ resourceFormEyebrow(data) }</p><h2 id="resource-form-title">{ resourceFormHeading(data) }</h2></div>
-										<a class="resource-icon-button" href={ resourcePagePath(data) } title="关闭" aria-label="关闭"><i data-lucide="x" width="18" height="18"></i></a>
+										<a class="resource-icon-button" href={ resourcePagePath(data) } data-drawer-close title="关闭" aria-label="关闭"><i data-lucide="x" width="18" height="18"></i></a>
 									</div>
-					<form method="post" action={ resourceFormAction(data) } class="resource-form">
+					<form method="post" action={ resourceFormAction(data) } class="resource-form" data-drawer-form data-close-url={ resourcePagePath(data) }>
 					if resourceUsesProjectScope(data.Resource) {
 						<input type="hidden" name="projectId" value={ projectMenuProjectID(data.ProjectID) } />
 					}
@@ -205,7 +209,7 @@ templ resourceContent(data ResourcePageData) {
 						if data.FormError != "" {
 							<p class="resource-form-error"><i data-lucide="circle-alert" width="15" height="15"></i>{ data.FormError }</p>
 						}
-						<div class="resource-form-actions"><a class="resource-secondary-button" href={ resourcePagePath(data) }>取消</a><button class="resource-primary-button" type="submit"><i data-lucide="save" width="16" height="16"></i>保存</button></div>
+						<div class="resource-form-actions"><a class="resource-secondary-button" href={ resourcePagePath(data) } data-drawer-close>取消</a><button class="resource-primary-button" type="submit"><i data-lucide="save" width="16" height="16"></i>保存</button></div>
 					</form>
 				</aside>
 			</div>

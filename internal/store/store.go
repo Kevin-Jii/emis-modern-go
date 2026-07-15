@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -10,7 +11,9 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +27,9 @@ import (
 )
 
 var ErrNotFound = errors.New("record not found")
+
+// ErrConflict indicates that a versioned update used stale data.
+var ErrConflict = errors.New("concurrent modification")
 
 type Store struct {
 	db *sql.DB
@@ -82,14 +88,21 @@ func Open(cfg config.Config) (*Store, error) {
 	if cfg.MySQL.ConnMaxLifetime > 0 {
 		db.SetConnMaxLifetime(time.Duration(cfg.MySQL.ConnMaxLifetime) * time.Minute)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := db.PingContext(ctx); err != nil {
+	pingCtx, cancelPing := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := db.PingContext(pingCtx); err != nil {
+		cancelPing()
 		_ = db.Close()
 		return nil, err
 	}
+	cancelPing()
+	ctx, cancelStartup := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancelStartup()
 	s := &Store{db: db}
 	if cfg.MySQL.AutoMigrate {
+		if err := s.ensureMassCasualtyEventProjectIndex(ctx); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
 		if err := s.Migrate(ctx, cfg.MySQL.SchemaFile); err != nil {
 			_ = db.Close()
 			return nil, err
@@ -125,20 +138,75 @@ func Open(cfg config.Config) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) Migrate(ctx context.Context, path string) error {
-	content, err := os.ReadFile(path)
+	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		migration_name VARCHAR(255) PRIMARY KEY,
+		checksum CHAR(64) NOT NULL,
+		applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`); err != nil {
+		return fmt.Errorf("create schema migration ledger: %w", err)
+	}
+	paths, err := migrationPaths(path)
 	if err != nil {
 		return err
 	}
-	for statement := range strings.SplitSeq(string(content), ";") {
-		statement = strings.TrimSpace(statement)
-		if statement == "" {
+	for _, migrationPath := range paths {
+		content, err := os.ReadFile(migrationPath)
+		if err != nil {
+			return err
+		}
+		migrationName := filepath.Base(migrationPath)
+		checksum := fmt.Sprintf("%x", sha256.Sum256(content))
+		var appliedChecksum string
+		err = s.db.QueryRowContext(ctx, `SELECT checksum FROM schema_migrations WHERE migration_name=?`, migrationName).Scan(&appliedChecksum)
+		if err == nil {
+			if appliedChecksum != checksum {
+				return fmt.Errorf("migration %s checksum changed after it was applied", migrationName)
+			}
 			continue
 		}
-		if _, err := s.db.ExecContext(ctx, statement); err != nil {
-			return fmt.Errorf("migration failed: %w", err)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("read schema migration %s: %w", migrationName, err)
+		}
+		statementNumber := 0
+		for statement := range strings.SplitSeq(string(content), ";") {
+			statement = strings.TrimSpace(statement)
+			if statement == "" {
+				continue
+			}
+			statementNumber++
+			if _, err := s.db.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("migration %s statement %d failed: %w", migrationPath, statementNumber, err)
+			}
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations(migration_name, checksum) VALUES(?, ?)`, migrationName, checksum); err != nil {
+			return fmt.Errorf("record schema migration %s: %w", migrationName, err)
 		}
 	}
 	return nil
+}
+
+func migrationPaths(path string) ([]string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return []string{path}, nil
+	}
+
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".sql" {
+			continue
+		}
+		paths = append(paths, filepath.Join(path, entry.Name()))
+	}
+	sort.Strings(paths)
+	return paths, nil
 }
 
 func (s *Store) ensureRoleScopeColumn(ctx context.Context) error {
@@ -385,8 +453,8 @@ func (s *Store) Seed(ctx context.Context, defaultPassword string) error {
 	return nil
 }
 
-func (s *Store) Authenticate(ctx context.Context, username, password string) (model.User, error) {
-	user, err := s.UserByLogin(ctx, username)
+func (s *Store) Authenticate(ctx context.Context, login, password string) (model.User, error) {
+	user, err := s.UserByLogin(ctx, login)
 	if err != nil {
 		return model.User{}, err
 	}
@@ -397,7 +465,7 @@ func (s *Store) Authenticate(ctx context.Context, username, password string) (mo
 }
 
 func (s *Store) UserByLogin(ctx context.Context, login string) (model.User, error) {
-	login = strings.TrimSuffix(login, "_sso")
+	login = strings.TrimSpace(strings.TrimSuffix(login, "_sso"))
 	row := s.db.QueryRowContext(ctx, `SELECT u.user_id, u.user_name, u.employee_no, u.password_hash, u.real_name, u.nick_name, u.dept_id, COALESCE(d.dept_name,''), COALESCE(u.phonenumber,''), COALESCE(u.email,''), COALESCE(u.avatar,''), COALESCE(u.sex,'0'), u.status, COALESCE(u.hospital_code,''), COALESCE(u.hospital_rdn,''), COALESCE(u.hospital_name,''), u.create_time FROM users u LEFT JOIN departments d ON d.dept_id=u.dept_id WHERE u.user_name=? OR u.employee_no=? LIMIT 1`, login, login)
 	return scanUser(row)
 }
@@ -708,7 +776,13 @@ func (s *Store) UpdateMenu(ctx context.Context, menu model.Menu) error {
 	if affected, err := result.RowsAffected(); err != nil {
 		return err
 	} else if affected == 0 {
-		return ErrNotFound
+		var exists int
+		if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM project_menus WHERE menu_id=? AND project_id=? LIMIT 1`, menu.ID, menu.ProjectID).Scan(&exists); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
 	}
 	return nil
 }

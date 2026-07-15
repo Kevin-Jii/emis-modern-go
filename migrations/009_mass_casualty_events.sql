@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS mass_casualty_events (
+  event_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  project_id BIGINT NOT NULL,
+  occurred_at DATETIME NOT NULL,
+  event_type_code VARCHAR(64) NOT NULL,
+  location VARCHAR(255) NOT NULL,
+  content TEXT NULL,
+  batch_count INT NOT NULL DEFAULT 0,
+  people_count INT NOT NULL DEFAULT 0,
+  department_id BIGINT NOT NULL DEFAULT 0,
+  owner_user_id BIGINT NOT NULL DEFAULT 0,
+  status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+  version BIGINT NOT NULL DEFAULT 1,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_mass_casualty_event_project (event_id, project_id),
+  KEY idx_mass_casualty_project_time (project_id, occurred_at, event_id),
+  KEY idx_mass_casualty_project_status (project_id, status),
+  KEY idx_mass_casualty_department (project_id, department_id),
+  KEY idx_mass_casualty_owner (project_id, owner_user_id),
+  CONSTRAINT fk_mass_casualty_project FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE,
+  CONSTRAINT chk_mass_casualty_counts CHECK (batch_count >= 0 AND people_count >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

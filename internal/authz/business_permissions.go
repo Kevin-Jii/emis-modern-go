@@ -110,6 +110,41 @@ func HasBusinessPermission(user appmodel.User, projectID int64, moduleCode strin
 	return false
 }
 
+// HasAnyBusinessPermission checks whether the user has the required operation
+// bit in any business module for the project. It is intended for non-sensitive
+// shared reference data required by otherwise authorized business pages.
+func HasAnyBusinessPermission(user appmodel.User, projectID int64, requiredBit uint64) bool {
+	if projectID <= 0 || requiredBit == 0 {
+		return false
+	}
+	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+		return true
+	}
+	permissions := append([]string{}, user.ProjectPermissions[0]...)
+	permissions = append(permissions, user.ProjectPermissions[projectID]...)
+	permissions = append(permissions, user.Permissions...)
+	for _, permission := range permissions {
+		if permission == "*:*:*" {
+			return true
+		}
+		parts := strings.Split(permission, ":")
+		if len(parts) != 3 || !businessProjectMatches(parts[0], projectID) {
+			continue
+		}
+		if parts[2] == "*" {
+			return true
+		}
+		if !IsPermissionMaskCode(parts[2]) {
+			continue
+		}
+		mask, err := strconv.ParseUint(parts[2], 2, 64)
+		if err == nil && mask&requiredBit != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func businessProjectMatches(scope string, projectID int64) bool {
 	if scope == "*" {
 		return true

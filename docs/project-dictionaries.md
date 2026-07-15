@@ -1,0 +1,56 @@
+# 项目业务字典契约
+
+## 作用域
+
+平台管理端的 `dict_types`、`dict_data` 是系统配置；业务页面使用的院区字典存放在 `project_dictionary_types`、`project_dictionary_items`。两组数据不共享主键或更新流程，业务查询始终带 `project_id`，不会合并其他院区的字典。
+
+`007_project_dictionaries.sql` 首次执行时把已有平台字典复制为每个现有项目的初始快照。复制完成后，项目字典的修改不会反向修改平台字典。新项目的字典初始化和字典维护 REST 属于后续“基础管理”模块，本批只提供真实只读接口。
+
+## 接口
+
+```text
+GET /api/v1/projects/{projectId}/dictionaries/items?typeCodes=CST_SEX_COD,CST_AGE_COD
+Authorization: Bearer <token>
+```
+
+`typeCodes` 必须包含 1 至 100 个逗号分隔编码，可用字符为字母、数字、下划线、点、冒号和连字符。服务端去重、排序，并为没有数据的请求编码返回空数组：
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "typeCodes": ["CST_AGE_COD", "CST_SEX_COD"],
+    "itemsByType": {
+      "CST_AGE_COD": [],
+      "CST_SEX_COD": [
+        {
+          "id": 1,
+          "projectId": 101,
+          "typecode": "CST_SEX_COD",
+          "infocode": "1",
+          "info": "女",
+          "remark": "",
+          "parentcode": "",
+          "orderNum": 10,
+          "status": "0",
+          "version": 1
+        }
+      ]
+    }
+  }
+}
+```
+
+字典选项是多个业务页面共享的非敏感参考数据。用户必须在同一项目至少拥有一个业务模块的 Query 位；此权限只允许读取参考值，不代表拥有 `BASIC_DICTIONARY` 的维护权限。超级管理员和项目管理员按现有规则拥有全部项目业务权限。
+
+## Vue 兼容
+
+旧 Vue 的公共字典方法及挂号、预检、抢救、留观、医生工作站和护士工作站中 16 个重复字典包装均已切换该 GET 接口，当前合计 20 个包装函数。`src/api/dictionary-contract.js` 负责把统一响应适配成旧页面依赖的两种结构：
+
+```text
+批量：res.data.CST_SEX_COD -> DictionaryItem[]
+单个：res.data -> DictionaryItem[]
+```
+
+请求不再携带 `access_token`、`empid`、`hospitalrdn`，项目 ID 来自登录后的项目上下文。旧 `getDictionaryTypeList` 当前没有页面引用，继续标记为 `UNUSED_LEGACY`，在没有调用语义前不生成虚构实现。两个业务字典维护 API 文件的读取暂未切换，因为其写接口仍指向旧服务；必须在项目字典 CRUD 同批完成后整体迁移，不能形成新库读取、旧库写入的分裂状态。

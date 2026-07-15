@@ -315,7 +315,7 @@ func dashboardContent(data PortalPageData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "</main><nav id=\"portal-menu\" class=\"portal-menu-bar\" aria-label=\"平台管理菜单\" hx-get=\"/dashboard/menus\" hx-trigger=\"load delay:120ms\" hx-swap=\"innerHTML\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "</main><nav id=\"portal-menu\" class=\"portal-menu-bar\" aria-label=\"平台管理菜单\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

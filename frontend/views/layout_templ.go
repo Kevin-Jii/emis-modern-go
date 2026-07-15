@@ -29,7 +29,7 @@ func layout(title string, content templ.Component) templ.Component {
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"><meta name=\"theme-color\" content=\"#0a0a0f\"><title>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"><meta name=\"theme-color\" content=\"#0c1b32\"><title>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -42,7 +42,7 @@ func layout(title string, content templ.Component) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"/static/app.css\"><script src=\"/static/htmx.min.js\"></script><script defer src=\"/static/alpine.min.js\"></script><script src=\"/static/lucide.min.js\"></script></head><body>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"/static/shoelace.css\"><link rel=\"stylesheet\" href=\"/static/app.css\"><script src=\"/static/htmx.min.js\"></script><script src=\"/static/gsap.min.js\"></script><script defer src=\"/static/alpine.min.js\"></script><script src=\"/static/lucide.min.js\"></script><script type=\"module\" src=\"/static/shoelace.js\"></script><script defer src=\"/static/app.js\"></script><script defer src=\"/static/registration-page.js\"></script></head><body><div id=\"global-loading\" class=\"global-loading\" role=\"status\" aria-live=\"polite\" aria-label=\"页面加载中\" aria-hidden=\"false\"><div class=\"global-loading-indicator\" aria-hidden=\"true\"><span></span></div><span>正在加载</span></div><div id=\"global-toast-region\" class=\"global-toast-region\" aria-live=\"polite\" aria-atomic=\"true\"></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -50,7 +50,7 @@ func layout(title string, content templ.Component) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<script>\n\t\t\t\tdocument.addEventListener(\"DOMContentLoaded\", () => window.lucide?.createIcons())\n\t\t\t\tdocument.addEventListener(\"htmx:afterSwap\", () => window.lucide?.createIcons())\n\t\t\t</script></body></html>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<noscript><style>#global-loading { display: none; }</style></noscript><script>\n\t\t\t\tdocument.addEventListener(\"DOMContentLoaded\", () => window.lucide?.createIcons())\n\t\t\t\tdocument.addEventListener(\"htmx:afterSwap\", () => window.lucide?.createIcons())\n\t\t\t</script></body></html>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

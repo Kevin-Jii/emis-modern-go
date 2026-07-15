@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -8,8 +9,23 @@ import (
 	"testing"
 
 	"emis-unified-go/internal/config"
+	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
 )
+
+type fakeCASigner struct{}
+
+func (fakeCASigner) CreateAuthorization(context.Context, integration.SignAuthorizationRequest) (integration.SignAuthorization, error) {
+	return integration.SignAuthorization{AuthorizationID: "AUTH-1", Status: "PENDING"}, nil
+}
+
+func (fakeCASigner) VerifyAuthorization(context.Context, string) (integration.SignAuthorization, error) {
+	return integration.SignAuthorization{AuthorizationID: "AUTH-1", Status: "VERIFIED"}, nil
+}
+
+func (fakeCASigner) Sign(context.Context, integration.SignRequest) (integration.SignatureResult, error) {
+	return integration.SignatureResult{SignatureID: "SIGN-1"}, nil
+}
 
 func TestSwaggerUIAndOpenAPIDocument(t *testing.T) {
 	handler := New(config.Config{}, nil)
@@ -30,6 +46,33 @@ func TestSwaggerUIAndOpenAPIDocument(t *testing.T) {
 	handler.ServeHTTP(document, httptest.NewRequest(http.MethodGet, "/docs/openapi.yaml", nil))
 	if document.Code != http.StatusOK || !strings.Contains(document.Body.String(), "openapi: 3.0.3") {
 		t.Fatalf("OpenAPI document was not served: status=%d", document.Code)
+	}
+}
+
+func TestChiProjectRouteUsesRealHTTPErrorStatus(t *testing.T) {
+	handler := New(config.Config{}, nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/projects/10/patients", nil))
+	if recorder.Code != http.StatusUnauthorized || !strings.Contains(recorder.Body.String(), "AUTHENTICATION_REQUIRED") {
+		t.Fatalf("unexpected project route error: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestDisabledCAAdapterReturnsServiceUnavailable(t *testing.T) {
+	handler := New(config.Config{}, nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/emis/ca/sign/createAuth.json", strings.NewReader("empid=1001")))
+	if recorder.Code != http.StatusServiceUnavailable || !strings.Contains(recorder.Body.String(), "EXTERNAL_SYSTEM_UNAVAILABLE") {
+		t.Fatalf("unexpected disabled CA response: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestCAAdapterCanBeInjectedWithoutProductionMock(t *testing.T) {
+	handler := NewWithAdapters(config.Config{}, nil, integration.Adapters{CA: fakeCASigner{}})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/emis/ca/sign/createAuth.json", strings.NewReader("empid=1001")))
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "AUTH-1") {
+		t.Fatalf("unexpected fake CA response: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
 
@@ -103,5 +146,26 @@ func TestPayloadValuesJoinsJSONArraysForBindings(t *testing.T) {
 	}
 	if values["projectIds"] != "12,18" {
 		t.Fatalf("unexpected project binding values: %q", values["projectIds"])
+	}
+}
+
+func TestLegacyFreeLoginNeverReturnsDevelopmentPassword(t *testing.T) {
+	handler := New(config.Config{Auth: config.AuthConfig{DevPassword: "must-not-leak"}}, nil)
+	request := httptest.NewRequest(http.MethodPost, "/emis/emrbase/freeLogin.json", strings.NewReader("ygid=admin"))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNotImplemented {
+		t.Fatalf("expected free login to be rejected, got %d: %s", response.Code, response.Body.String())
+	}
+	if strings.Contains(response.Body.String(), "must-not-leak") || !strings.Contains(response.Body.String(), "NOT_IMPLEMENTED") {
+		t.Fatalf("free login leaked credentials or lost structured error: %s", response.Body.String())
+	}
+}
+
+func TestAuthenticateRequiresExplicitPassword(t *testing.T) {
+	server := &Server{config: config.Config{Auth: config.AuthConfig{DevPassword: "must-not-default"}}}
+	if _, _, err := server.authenticate(context.Background(), url.Values{"username": {"admin"}}); err == nil {
+		t.Fatal("missing password must not fall back to the development password")
 	}
 }

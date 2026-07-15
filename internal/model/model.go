@@ -191,6 +191,7 @@ type Patient struct {
 	NoWriteWs          string `json:"noWriteWs"`
 	LssyFlag           string `json:"lssyFlag"`
 	NewEmisFlag        string `json:"newEmisFlag"`
+	TwiceTriage        string `json:"twiceTriage"`
 	State              string `json:"state"`
 
 	DepartmentID int64 `json:"-"`
@@ -209,6 +210,7 @@ type PatientListQuery struct {
 	EmgDepCod      string
 	EmgFkCode      string
 	ArvChlCod      string
+	GrnChl         string
 	UsingBed       string
 	NoWriteWs      string
 	SzStatus       string

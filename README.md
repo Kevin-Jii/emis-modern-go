@@ -1,137 +1,97 @@
 # EMIS 主身份认证平台后端
 
-这是 EMIS 的统一身份认证与项目管理单体应用，使用 Go + MySQL。页面由 Templ 在 Go 服务端渲染，HTMX/Alpine.js 负责局部交互，Tailwind CSS 负责样式；旧 SSO 和 JSON API 仍保留兼容。
+EMIS 统一身份认证、项目接入和权限治理单体服务。项目使用 Go + MySQL，管理端由 Templ 服务端渲染，独立业务前端通过 JSON API 接入，旧 EMIS/RuoYi 客户端通过兼容接口继续使用。
+
+## 项目架构
+
+![EMIS 项目架构图](docs/assets/project-architecture.png)
+
+架构图源文件：[docs/diagrams/project-architecture.mmd](docs/diagrams/project-architecture.mmd)。分层职责和数据边界见 [docs/architecture.md](docs/architecture.md)。
+
+## 权限流程
+
+![EMIS 权限流程图](docs/assets/permission-flow.png)
+
+权限图源文件：[docs/diagrams/permission-flow.mmd](docs/diagrams/permission-flow.mmd)。权限域、项目隔离、权限位、行级数据范围和委托规则见 [docs/permissions.md](docs/permissions.md)。
 
 ## 快速启动
 
-需要本机安装 Go 1.26+、Docker 和 Docker Compose。
+需要 Go 1.26+；使用仓库内 MySQL 容器时还需要 Docker 和 Docker Compose。
 
-```bash
+~~~bash
 docker compose up -d mysql
-go mod tidy
+go mod download
 go run ./cmd/server
-```
+~~~
 
-开发环境热更新：
-
-```bash
-./scripts/dev.sh
-```
-
-该命令会同时监听 Go、Templ 和 Tailwind CSS。Go 代码或生成的 Templ 代码变化会自动重新编译并重启服务；Templ 模板和 CSS 变化会自动生成对应文件。脚本会优先使用本机 `air`，未安装时自动通过 `go run github.com/air-verse/air` 使用固定版本，不需要手动修改 `go.mod`。
-
-如果 `8921` 已被其他服务占用，可以使用备用端口：
-
-```bash
-EMIS_AUTH_PORT=8931 ./scripts/dev.sh
-```
-
-默认服务地址：`http://127.0.0.1:8921`
-
-默认开发账号：`admin / admin123`
-
-访问页面：
-
-```text
-http://127.0.0.1:8921/login
-```
+默认服务地址：http://127.0.0.1:8921
 
 健康检查：
 
-```bash
-curl http://127.0.0.1:8080/healthz
-```
+~~~bash
+curl http://127.0.0.1:8921/healthz
+~~~
 
-配置文件为 [config/config.yaml](/Volumes/Application%20projects/project/emis-Unified-go/config/config.yaml)，示例模板为 [config/config.example.yaml](/Volumes/Application%20projects/project/emis-Unified-go/config/config.example.yaml)。数据库表结构位于 [migrations/001_init.sql](/Volumes/Application%20projects/project/emis-Unified-go/migrations/001_init.sql)。
+开发热更新：
 
-## 新平台 API
+~~~bash
+./scripts/dev.sh
+~~~
 
-- `POST /api/v1/auth/login`
-- `GET /api/v1/auth/me`
-- `POST /api/v1/auth/logout`
-- `GET /api/v1/portal/menus`
-- `GET|POST /api/v1/projects`
-- `PUT|DELETE /api/v1/projects/{projectId}`
-- `GET /api/v1/projects/{projectId}/session`
-- `GET|POST /api/v1/projects/{projectId}/menus`
-- `PUT|DELETE /api/v1/projects/{projectId}/menus/{menuId}`
-- `GET /api/v1/projects/{projectId}/patients`
-- `GET /api/v1/projects/{projectId}/patients/fields`
-- `GET /api/v1/admin/resources`
-- `GET|POST /api/v1/admin/{resource}`
-- `PUT|DELETE /api/v1/admin/{resource}/{id}`
+端口被旧进程占用时先停止旧进程；运维明确需要时再使用 EMIS_AUTH_PORT 覆盖端口。
 
-完整的 OpenAPI 3 文档见 [docs/openapi.yaml](/Volumes/Application%20projects/project/emis-Unified-go/docs/openapi.yaml)。服务启动后可访问 `http://127.0.0.1:8921/swagger/` 使用 Swagger UI，原始规范地址为 `http://127.0.0.1:8921/docs/openapi.yaml`；实际地址会根据当前监听端口打印到控制台。统一管理资源支持 `campuses`、`users`、`roles`、`departments`、`dictionaries`、`dictionary-items`、`files`、`configs`、`logs`；审计日志只读。
+## 常用地址
 
-院区配置页面 `/campuses` 及 `campuses` 管理资源仅超级管理员可用。院区 `code` 是后端随机生成的唯一 8 位纯数字，不能由前端填写或在更新时覆盖。一个院区通过 `campus_projects` 绑定多个项目，只有绑定到启用院区且当前用户拥有项目权限的项目才会显示在工作台。新增项目的 `code` 和 `systemId` 也由后端自动生成，后续更新不会修改这些标识。
+- 登录页：http://127.0.0.1:8921/login
+- Swagger UI：http://127.0.0.1:8921/swagger/
+- OpenAPI：http://127.0.0.1:8921/docs/openapi.yaml
+- 健康检查：GET /healthz
 
-### 分层 RBAC 与权限域
+初始化开发账号为 admin，密码读取本地配置的 auth.dev_password。生产环境不得继续使用开发密码。
 
-权限域严格分为两类：
+## 文档
 
-- `system:{resource}:{action}`：认证平台权限，用于全局用户身份、院区配置、项目接入、系统配置、字典、文件和审计等平台资源。
-- `project:{resource}:{action}`：项目管理权限，只在当前 `project_id` 生效，用于项目角色和部门。
+- [项目架构](docs/architecture.md)：运行时分层、接入方向、数据边界和扩展原则。
+- [服务边界](docs/service-boundaries.md)：当前模块化单体、平台/业务职责和后续服务拆分顺序。
+- [权限模型](docs/permissions.md)：权限域、菜单按钮、业务权限位、行级数据范围和委托授权。
+- [API 与前端接入](docs/api.md)：认证、SSO 项目入口、项目会话、管理资源和兼容接口。
+- [开发与部署](docs/development.md)：配置、热更新、工具链、目录和提交前验证。
+- [患者列表契约](docs/patient-list.md)：患者查询字段、权限边界和旧接口兼容。
+- [项目业务字典契约](docs/project-dictionaries.md)：系统/院区字典隔离、批量查询、权限和 Vue 兼容结构。
+- [项目人员目录契约](docs/project-users.md)：项目成员检索、真实角色、时间策略和免密登录边界。
+- [分诊超时规则契约](docs/triage-timeout-rules.md)：共享规则、权限位、版本冲突、事务审计和 Vue Adapter。
+- [群伤事件契约](docs/mass-casualty-events.md)：事件、协调和人员资源，行级范围、乐观锁、统计及 MPI/HIS 急诊建档边界。
+- [设备台账与租借维修契约](docs/equipment-management.md)：权限隔离、双 version 状态变更、事务审计和 MPI 查询边界。
+- [后端迁移状态](docs/backend-migration-status.md)：旧 Vue API 分析、模块迁移进度、外部依赖和剩余项。
+- [挂号表单 REST 契约](docs/api.md#挂号表单资源)：5 个登记菜单的资源路径、字段、权限位与子资源。
+- [OpenAPI 规范](docs/openapi.yaml)：机器可读的 API 定义。
 
-`*:*:*` 只授予平台超级管理员。平台开发者角色拥有 `system:projects:*` 与 `system:project-menus:*`，可维护项目接入和项目菜单，但不能维护院区。项目管理员自动获得当前项目的 `project:*:*`，只能把项目已有菜单分配给角色，不会获得认证平台权限。科主任、护士长等角色通过 `roles.parent_role_id` 和 `role_delegations` 形成委托链；拥有 `can_delegate` 的角色只能维护自己的下级角色，并且只能下放自己已有的菜单权限、操作位和部门数据范围。
+## 关键目录
 
-业务权限码由后端生成：
+~~~text
+cmd/server/       服务启动入口
+internal/authz/   Casbin 与业务权限判断
+internal/dictionary/ 项目业务字典 service 与 repository 契约
+internal/equipment/ 设备台账、租借、维修和 MPI 查询 application service
+internal/registration/ 挂号、注射和流调 application service 契约
+internal/triage/ 预检分诊规则、群伤事件/协调/人员及外部建档 application service
+internal/userdirectory/ 项目人员目录 service 与 repository 契约
+internal/httpapi/ HTTP、页面和兼容接口
+internal/integration/ MPI、HIS、LIS、PACS、CA 和打印类型契约
+internal/store/   MySQL 存储、迁移和审计
+frontend/views/   Templ 页面
+frontend/static/  Go embed 静态资源
+docs/             架构、权限、API 和开发文档
+migrations/       数据库初始化与兼容迁移
+~~~
 
-```text
-{project_id}:{MODULE_CODE}:{permission_mask}
-```
+## 提交前验证
 
-权限掩码使用 `BIGINT UNSIGNED` 保存，当前标准位为：查询 `1 << 0`、新增 `1 << 1`、修改 `1 << 2`、删除 `1 << 3`、导出 `1 << 4`、导入 `1 << 5`、审核 `1 << 6`。二进制显示至少保留四位，例如仅查询为 `0001 / 1`、新增加查询为 `0011 / 3`、当前标准全权限为 `1111111 / 127`。自定义按钮使用 `{project_id}:{MODULE_CODE}:{CUSTOM_ACTION}`，完整编码不由前端填写。
+~~~bash
+golangci-lint run
+go test ./...
+go vet ./...
+go mod verify
+~~~
 
-角色授权保存在 `role_menu_permissions`，部门绑定保存在 `role_departments`，委托关系保存在 `role_delegations`。`roles.data_scope` 支持 `ALL`、`DEPARTMENT_TREE`、`DEPARTMENT`、`CUSTOM`、`SELF`；角色、用户角色关系、菜单授权和委托关系均支持生效与失效时间。写操作成功后继续记录到 `audit_logs`。
-
-### 院区、项目与权限隔离
-
-`campuses.campus_id` 是院区 ID，`campus_projects` 只负责院区与项目的绑定。`projects.project_id` 是项目权限边界；`project_menus`、`roles`、`departments` 和相关授权表都按项目隔离。认证平台菜单与权限由 `platform_menus`、`permissions`、`role_permissions` 管理；项目菜单与按钮由 `project_menus`、`role_menu_permissions` 管理，两套授权不会混用。
-
-工作台点击项目会在新浏览器标签页打开业务项目，并携带 `access_token`、`project_id` 和 `systemid`。业务项目可调用 `GET /api/v1/projects/{projectId}/session` 获取当前登录用户在该项目内的角色、菜单、路由、按钮权限码和数据范围。
-
-部门管理按项目维护最多三级结构。页面通过部门树选择上级部门，一级部门的 `parentId=0`；三级部门不能再添加下级，编辑时不能选择当前部门或其子孙节点，后端会重复校验深度和循环关系。
-
-`auto_migrate: true` 时，Go 服务会补齐院区项目绑定、项目作用域、角色层级、时间策略和权限位字段；完整的新库结构仍以 [migrations/001_init.sql](/Volumes/Application%20projects/project/emis-Unified-go/migrations/001_init.sql) 为准。
-
-### 单体前端
-
-默认页面路由由 Go 服务直接提供：`/login`、`/dashboard`、`/logout`。页面模板位于 [frontend/views](/Volumes/Application%20projects/project/emis-Unified-go/frontend/views)，静态资源位于 [frontend/static](/Volumes/Application%20projects/project/emis-Unified-go/frontend/static)，启动 `go run ./cmd/server` 时前后端同时部署。
-
-平台底部菜单来自 `platform_menus` 表，初始化 SQL 位于 [migrations/001_init.sql](/Volumes/Application%20projects/project/emis-Unified-go/migrations/001_init.sql)。新增或调整菜单后无需改模板，菜单会按当前用户的 `permission_code` 自动过滤；“院区配置”入口额外强制要求超级管理员身份。
-
-页面样式源文件位于 `frontend/styles/index.css`。手动生成 Templ 和 Tailwind 资源：
-
-```bash
-templ generate
-cd frontend
-npm run css:build
-```
-
-## 旧 EMIS 兼容接口
-
-当前 `emis-Unified` 使用的基础认证接口可以直接访问：
-
-- `POST /cdr/emis/sso/getToken.json`
-- `POST /cdr/emis/sso/check.json`
-- `POST /cdr/emis/sso/exit.json`
-- `POST /cdr/emis/sso/getSystemPermission.json`
-- `POST /cdr/emis/sso/getSsoSystemByEmpidAndSystemidDtoWbXt.json`
-- `POST /cdr/emis/emrbase/freeLogin.json`
-- `POST /cdr/emis/zgxx/queryZgxx.json`
-- `POST /cdr/emis/nrsconsent/getEmpType.json`
-- `POST /cdr/emis/ca/sign/createAuth.json`
-- `POST /cdr/emis/ca/sign/authVerify.json`
-- `POST /cdr/emis/ca/sign/saveAuthResult.json`
-- `POST /cdr/emis/emg/getemplistbypage.json`
-- `POST /cdr/emis/emg/getemplistbypageEmgDatAsc.json`
-- `POST /cdr/emis/emg/getLqEmgListByPageAndConditons.json`
-- `POST /cdr/emis/emg/pageLgLqPatient.json`
-
-旧接口会根据 `systemid` 找到项目，并从 `project_menus` 生成现有前端需要的 `data.menuDTO.menuList` 和 `buttonList`。
-
-## 当前边界
-
-患者列表已作为第一个业务领域接入：接口和字段契约见 [docs/patient-list.md](/Volumes/Application%20projects/project/emis-Unified-go/docs/patient-list.md)，查询权限使用 `{project_id}:PATIENT:{permission_mask}`，数据行继续受角色数据范围限制。其余患者详情、医嘱、护理和报表接口仍属于后续领域服务，不在本次列表接口范围内。
-
-`dev_password` 和明文模拟账号只用于本地启动。生产环境需要替换为正式密码管理、验证码、Token/Redis 会话、对象存储和医院统一身份源。
+旧 Vue 业务接口迁移还需在 `/Volumes/Application projects/project/emis-Unified` 执行 `node --test tools/*.test.mjs` 与 `npm run build`；导航 SQL 只生成供人工审核，不由验证命令执行。

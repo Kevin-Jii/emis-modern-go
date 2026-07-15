@@ -134,6 +134,14 @@ type DepartmentSelectNode struct {
 	Children   []DepartmentSelectNode
 }
 
+type DepartmentTableNode struct {
+	Row         map[string]any
+	ID          int64
+	Depth       int
+	AncestorIDs []int64
+	Children    []DepartmentTableNode
+}
+
 type ResourcePageData struct {
 	User               model.User
 	UserInitial        string
@@ -158,6 +166,24 @@ type ResourcePageData struct {
 	RoleDepartmentTree DepartmentPermissionTreeData
 	RoleParents        []model.Role
 	DepartmentOptions  []model.Department
+}
+
+type RegistrationProjectOption struct {
+	Project     model.Project
+	Permissions ResourcePermissions
+}
+
+type RegistrationPageData struct {
+	User        model.User
+	UserInitial string
+	Title       string
+	Description string
+	Resource    string
+	ProjectID   int64
+	Projects    []RegistrationProjectOption
+	Permissions ResourcePermissions
+	MenuGroups  []MenuGroup
+	Error       string
 }
 
 type ProjectMenusPageData struct {
@@ -212,6 +238,13 @@ func resourceMultiValueSelected(current, option string) bool {
 
 func resourceNavClass(path, resource string) string {
 	if path == "/"+resource {
+		return "resource-nav-link active"
+	}
+	return "resource-nav-link"
+}
+
+func registrationNavClass(path, resource string) string {
+	if path == "/registration/"+resource || strings.HasPrefix(path, "/registration/"+resource+"?") {
 		return "resource-nav-link active"
 	}
 	return "resource-nav-link"
@@ -439,6 +472,93 @@ func BuildDepartmentSelectTree(departments []model.Department, excludedID int64)
 		nodes = append(nodes, DepartmentSelectNode{Department: department, Depth: 1, Children: build(department.ID, 2)})
 	}
 	return nodes
+}
+
+func BuildDepartmentTableTree(rows []map[string]any) []DepartmentTableNode {
+	known := make(map[int64]bool, len(rows))
+	for _, row := range rows {
+		if id := resourceID(row["dept_id"]); id > 0 {
+			known[id] = true
+		}
+	}
+	byParent := make(map[int64][]map[string]any)
+	for _, row := range rows {
+		id := resourceID(row["dept_id"])
+		if id <= 0 {
+			continue
+		}
+		parentID := resourceID(row["parent_id"])
+		if parentID == id || !known[parentID] {
+			parentID = 0
+		}
+		byParent[parentID] = append(byParent[parentID], row)
+	}
+
+	visited := make(map[int64]bool, len(rows))
+	var build func(int64, int, []int64) []DepartmentTableNode
+	build = func(parentID int64, depth int, ancestors []int64) []DepartmentTableNode {
+		nodes := make([]DepartmentTableNode, 0, len(byParent[parentID]))
+		for _, row := range byParent[parentID] {
+			id := resourceID(row["dept_id"])
+			if visited[id] {
+				continue
+			}
+			visited[id] = true
+			nodeAncestors := append([]int64(nil), ancestors...)
+			childAncestors := append(append([]int64(nil), ancestors...), id)
+			nodes = append(nodes, DepartmentTableNode{
+				Row:         row,
+				ID:          id,
+				Depth:       depth,
+				AncestorIDs: nodeAncestors,
+				Children:    build(id, depth+1, childAncestors),
+			})
+		}
+		return nodes
+	}
+
+	nodes := build(0, 1, nil)
+	for _, row := range rows {
+		id := resourceID(row["dept_id"])
+		if id <= 0 || visited[id] {
+			continue
+		}
+		visited[id] = true
+		nodes = append(nodes, DepartmentTableNode{
+			Row:      row,
+			ID:       id,
+			Depth:    1,
+			Children: build(id, 2, []int64{id}),
+		})
+	}
+	return nodes
+}
+
+func departmentTableAlpineData(rows []map[string]any) string {
+	open := make(map[string]bool)
+	var visit func([]DepartmentTableNode)
+	visit = func(nodes []DepartmentTableNode) {
+		for _, node := range nodes {
+			if len(node.Children) > 0 {
+				open[strconv.FormatInt(node.ID, 10)] = true
+			}
+			visit(node.Children)
+		}
+	}
+	visit(BuildDepartmentTableTree(rows))
+	encoded, _ := json.Marshal(map[string]any{"open": open})
+	return string(encoded)
+}
+
+func departmentTableVisibility(node DepartmentTableNode) string {
+	if len(node.AncestorIDs) == 0 {
+		return "true"
+	}
+	expressions := make([]string, 0, len(node.AncestorIDs))
+	for _, id := range node.AncestorIDs {
+		expressions = append(expressions, fmt.Sprintf("open[%d]", id))
+	}
+	return strings.Join(expressions, " && ")
 }
 
 func departmentTreeSelectData(data ResourcePageData) string {

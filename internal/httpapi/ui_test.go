@@ -1,6 +1,9 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"emis-unified-go/frontend/views"
@@ -169,5 +172,102 @@ func TestPortalProjectPagesPaginateAndPadLastPage(t *testing.T) {
 	}
 	if placeholderCount != 3 {
 		t.Fatalf("expected the last page to be padded with three placeholders, got %d", placeholderCount)
+	}
+}
+
+func TestDepartmentTableTreeKeepsParentChildOrder(t *testing.T) {
+	rows := []map[string]any{
+		{"dept_id": int64(1), "parent_id": int64(0), "dept_name": "门诊临床科室"},
+		{"dept_id": int64(2), "parent_id": int64(1), "dept_name": "内科门诊"},
+		{"dept_id": int64(3), "parent_id": int64(2), "dept_name": "内分泌门诊"},
+		{"dept_id": int64(4), "parent_id": int64(0), "dept_name": "急诊科"},
+	}
+	tree := views.BuildDepartmentTableTree(rows)
+	if len(tree) != 2 || tree[0].ID != 1 || tree[1].ID != 4 {
+		t.Fatalf("unexpected department roots: %#v", tree)
+	}
+	if len(tree[0].Children) != 1 || tree[0].Children[0].ID != 2 || tree[0].Children[0].Depth != 2 {
+		t.Fatalf("unexpected second level: %#v", tree[0].Children)
+	}
+	third := tree[0].Children[0].Children
+	if len(third) != 1 || third[0].ID != 3 || third[0].Depth != 3 || len(third[0].AncestorIDs) != 2 {
+		t.Fatalf("unexpected third level: %#v", third)
+	}
+}
+
+func TestDepartmentSearchKeepsMatchingAncestors(t *testing.T) {
+	rows := []map[string]any{
+		{"dept_id": int64(1), "parent_id": int64(0), "dept_name": "门诊临床科室"},
+		{"dept_id": int64(2), "parent_id": int64(1), "dept_name": "内科门诊"},
+		{"dept_id": int64(3), "parent_id": int64(2), "dept_name": "内分泌门诊"},
+		{"dept_id": int64(4), "parent_id": int64(0), "dept_name": "急诊科"},
+	}
+	filtered := filterResourceRows("departments", rows, "内分泌")
+	if len(filtered) != 3 {
+		t.Fatalf("expected matching department and two ancestors, got %#v", filtered)
+	}
+	for index, id := range []int64{1, 2, 3} {
+		if filtered[index]["dept_id"] != id {
+			t.Fatalf("department search lost hierarchy: %#v", filtered)
+		}
+	}
+}
+
+func TestMutationFailureMessageKeepsSafeReason(t *testing.T) {
+	message := mutationFailureMessage("update", errors.New("上级部门不存在或不属于当前项目"))
+	if message != "保存失败：上级部门不存在或不属于当前项目" {
+		t.Fatalf("unexpected validation message: %q", message)
+	}
+	databaseMessage := mutationFailureMessage("create", errors.New("Error 1062: Duplicate entry 'A' for key 'name'"))
+	if !strings.Contains(databaseMessage, "存在重复数据") || strings.Contains(databaseMessage, "1062") {
+		t.Fatalf("database details must be converted to a safe reason: %q", databaseMessage)
+	}
+}
+
+func TestLoginPageSupportsAccountOrEmployeeNumberAndGlobalFeedback(t *testing.T) {
+	var rendered strings.Builder
+	if err := views.LoginPage("").Render(context.Background(), &rendered); err != nil {
+		t.Fatal(err)
+	}
+	html := rendered.String()
+	for _, expected := range []string{"账号或工号", "id=\"global-loading\"", "/static/gsap.min.js", "/static/app.js"} {
+		if !strings.Contains(html, expected) {
+			t.Fatalf("login page is missing %q", expected)
+		}
+	}
+}
+
+func TestProjectMenuFormUsesShoelaceDialogControls(t *testing.T) {
+	data := views.ProjectMenusPageData{
+		ProjectID:           101,
+		SelectedProjectName: "急诊综合系统",
+		FormMode:            "create",
+		FormValues:          projectMenuFormDefaults(),
+		Permissions:         views.ResourcePermissions{Read: true, Create: true, Update: true},
+	}
+	var rendered strings.Builder
+	if err := views.ProjectMenusPage(data).Render(context.Background(), &rendered); err != nil {
+		t.Fatal(err)
+	}
+	html := rendered.String()
+	formStart := strings.Index(html, `id="project-menu-form"`)
+	if formStart < 0 {
+		t.Fatal("project menu form was not rendered")
+	}
+	formEnd := strings.Index(html[formStart:], "</form>")
+	if formEnd < 0 {
+		t.Fatal("project menu form closing tag was not rendered")
+	}
+	formHTML := html[formStart : formStart+formEnd]
+	for _, expected := range []string{"<sl-dialog", "<sl-input", "<sl-select", "<sl-option", "/static/shoelace.css", "/static/shoelace.js"} {
+		if !strings.Contains(html, expected) {
+			t.Fatalf("project menu dialog is missing %q", expected)
+		}
+	}
+	if strings.Contains(formHTML, "<input") || strings.Contains(formHTML, "<select") {
+		t.Fatalf("project menu dialog must not contain native input/select controls: %s", formHTML)
+	}
+	if data.FormValues["icon"] != "layout-grid" {
+		t.Fatalf("new project menus should have a Shoelace-selectable default icon: %#v", data.FormValues)
 	}
 }

@@ -22,7 +22,7 @@ SELECT patient_id, project_id, emg_seq, bingrenid, vst_cad, mzh, binganhao,
        lq_zlsj_str, lq_bed_nam, fss_bed_nam, lg_bed_nam, frlg_bed_nam,
        cy_bed, bed_num, emg_bed, pre_usr_nam, doctor_name, mod_usr_nam,
        shenqianr_name, shenqian_status, sz_status, no_write_ws, lssy_flag,
-       new_emis_flag, state, department_id, owner_user_id
+       new_emis_flag, twice_triage, state, department_id, owner_user_id
 FROM patients`
 
 type patientScanner interface {
@@ -76,6 +76,34 @@ func (s *Store) ListPatients(ctx context.Context, projectID int64, user model.Us
 	return model.PatientPage{Rows: patients, Total: total, PjZlsj: "", PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// ListTriageReminderPatients returns unresolved patients for timeout
+// calculation. Pagination is deliberately applied after threshold evaluation
+// because the configured rule can exclude any candidate row.
+func (s *Store) ListTriageReminderPatients(ctx context.Context, projectID int64, user model.User, query model.PatientListQuery) ([]model.Patient, error) {
+	if projectID <= 0 {
+		return nil, fmt.Errorf("project is required")
+	}
+	where, args := patientWhere(user, projectID, query)
+	where = append(where, "cst_dsp_cod = ''", "sql_dat = ''")
+	rows, err := s.db.QueryContext(ctx, patientSelect+" WHERE "+strings.Join(where, " AND ")+" ORDER BY emg_dat ASC, patient_id ASC", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	patients := make([]model.Patient, 0)
+	for rows.Next() {
+		patient, scanErr := scanPatient(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		patients = append(patients, patient)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return patients, nil
+}
+
 func scanPatient(scanner patientScanner) (model.Patient, error) {
 	var patient model.Patient
 	err := scanner.Scan(
@@ -95,7 +123,7 @@ func scanPatient(scanner patientScanner) (model.Patient, error) {
 		&patient.LgBedNam, &patient.FrlgBedNam, &patient.CyBed, &patient.BedNum,
 		&patient.EmgBed, &patient.PreUsrNam, &patient.DoctorName, &patient.ModUsrNam,
 		&patient.ShenqianrName, &patient.ShenqianStatus, &patient.SzStatus, &patient.NoWriteWs,
-		&patient.LssyFlag, &patient.NewEmisFlag, &patient.State, &patient.DepartmentID,
+		&patient.LssyFlag, &patient.NewEmisFlag, &patient.TwiceTriage, &patient.State, &patient.DepartmentID,
 		&patient.OwnerUserID,
 	)
 	return patient, err
@@ -141,6 +169,7 @@ func patientWhere(user model.User, projectID int64, query model.PatientListQuery
 		{query.EmgDepCod, "emg_dep_cod"},
 		{query.EmgFkCode, "emg_fk_code"},
 		{query.ArvChlCod, "arv_chl_cod"},
+		{query.GrnChl, "grn_chl"},
 		{query.SzStatus, "sz_status"},
 		{query.ShenqianStatus, "shenqian_status"},
 		{query.LssyFlag, "lssy_flag"},
@@ -157,6 +186,9 @@ func patientWhere(user model.User, projectID int64, query model.PatientListQuery
 	}
 	if isTrue(query.NoWriteWs) {
 		where = append(where, "ws_num = ''")
+	}
+	if isTrue(query.TwiceTriage) {
+		where = append(where, "twice_triage = '1'")
 	}
 	appendAgeFilter(&where, &args, query.AgeType, query.AgeOne, query.AgeTwo)
 	return where, args

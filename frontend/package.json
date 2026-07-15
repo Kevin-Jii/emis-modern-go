@@ -3,11 +3,18 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
+    "build": "npm run js:vendor && npm run css:build",
     "css:build": "tailwindcss -i static/tailwind.css -o static/app.css --minify",
-    "css:watch": "tailwindcss -i static/tailwind.css -o static/app.css --watch"
+    "css:watch": "tailwindcss -i static/tailwind.css -o static/app.css --watch",
+    "js:vendor": "cp node_modules/gsap/dist/gsap.min.js static/gsap.min.js && esbuild scripts/shoelace.js --bundle --format=esm --target=es2022 --minify --outfile=static/shoelace.js"
+  },
+  "dependencies": {
+    "@shoelace-style/shoelace": "^2.20.1",
+    "gsap": "^3.13.0"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.2",
+    "esbuild": "^0.28.1",
     "tailwindcss": "^4.3.2"
   }
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -19,22 +20,68 @@ import (
 	"emis-unified-go/frontend"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/config"
+	"emis-unified-go/internal/dictionary"
+	"emis-unified-go/internal/equipment"
+	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/registration"
 	"emis-unified-go/internal/store"
+	"emis-unified-go/internal/triage"
+	"emis-unified-go/internal/userdirectory"
 )
 
 type Server struct {
-	config  config.Config
-	store   *store.Store
-	swagger http.Handler
+	config                    config.Config
+	store                     *store.Store
+	swagger                   http.Handler
+	adapters                  integration.Adapters
+	dictionaryService         *dictionary.Service
+	userDirectoryService      *userdirectory.Service
+	registrationService       *registration.Service
+	triageService             *triage.Service
+	massCasualtyService       *triage.MassCasualtyService
+	coordinationService       *triage.CoordinationService
+	massCasualtyMemberService *triage.MassCasualtyMemberService
+	equipmentService          *equipment.Service
 }
 
+// now is a small seam for timeout calculations and deterministic HTTP tests.
+// Production uses the local wall clock; tests can replace it in-package.
+var now = time.Now
+
+// New constructs the EMIS HTTP handler with production-safe disabled external
+// adapters. Deployments can inject configured adapters through NewWithAdapters.
 func New(cfg config.Config, dataStore *store.Store) http.Handler {
-	return &Server{
-		config:  cfg,
-		store:   dataStore,
-		swagger: v5emb.New("EMIS Unified Identity Platform API", "/docs/openapi.yaml", "/swagger/"),
+	return NewWithAdapters(cfg, dataStore, integration.NewDisabledAdapters())
+}
+
+// NewWithAdapters constructs the EMIS HTTP handler with explicit external
+// dependencies. Tests use this boundary for fakes; production must provide
+// real adapters or retain the disabled adapters that return HTTP 503.
+func NewWithAdapters(cfg config.Config, dataStore *store.Store, adapters integration.Adapters) http.Handler {
+	adapters = normalizedAdapters(adapters)
+	server := &Server{
+		config:               cfg,
+		store:                dataStore,
+		swagger:              v5emb.New("EMIS Unified Identity Platform API", "/docs/openapi.yaml", "/swagger/"),
+		adapters:             adapters,
+		dictionaryService:    dictionary.NewService(dataStore),
+		userDirectoryService: userdirectory.NewService(dataStore),
+		registrationService:  registration.NewService(dataStore),
+		triageService:        triage.NewService(dataStore),
+		massCasualtyService:  triage.NewMassCasualtyService(dataStore),
+		coordinationService:  triage.NewCoordinationService(dataStore),
+		massCasualtyMemberService: triage.NewMassCasualtyMemberService(dataStore, adapters.MPI, adapters.HIS, triage.MassCasualtyExternalPolicy{
+			MPITimeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
+			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,
+			MPIMaxRetries: cfg.Integrations.MPI.RetryMax,
+		}),
+		equipmentService: equipment.NewService(dataStore, adapters.MPI, equipment.ExternalPolicy{
+			Timeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
+			MaxRetries: cfg.Integrations.MPI.RetryMax,
+		}),
 	}
+	return server.routes()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +120,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.pageDashboard(w, r)
 	case r.URL.Path == "/dashboard/menus":
 		s.pagePortalMenus(w, r)
+	case r.Method == http.MethodGet && isRegistrationPagePath(r.URL.Path):
+		s.pageRegistration(w, r, registrationPageResource(r.URL.Path))
 	case r.URL.Path == "/project-menus" && r.Method == http.MethodGet:
 		s.pageProjectMenus(w, r)
 	case r.URL.Path == "/api/v1/portal/menus":
@@ -97,6 +146,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.apiProjects(w, r)
 	case isProjectPatientPath(r.URL.Path):
 		s.apiProjectPatients(w, r)
+	case isProjectRegistrationPath(r.URL.Path):
+		s.apiProjectRegistrations(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v1/projects/"):
 		s.apiProjectDetail(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v1/admin/"):
@@ -144,7 +195,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	user, token, err := s.authenticate(r.Context(), payload)
 	if err != nil {
-		s.writeMessage(w, 401, "用户名或密码错误")
+		s.writeMessage(w, 401, "账号、工号或密码错误")
 		return
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
@@ -564,7 +615,7 @@ func (s *Server) ruoyiLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	_, token, err := s.authenticate(r.Context(), payload)
 	if err != nil {
-		s.writeMessage(w, 500, "用户名或密码错误")
+		s.writeMessage(w, 500, "账号、工号或密码错误")
 		return
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": map[string]any{"access_token": token.Value, "expires_in": int(time.Until(token.ExpiresAt).Seconds())}})
@@ -643,20 +694,47 @@ func (s *Server) legacyEMIS(w http.ResponseWriter, r *http.Request) {
 		s.writeMessage(w, 200, "退出成功")
 	case "sso/getSystemPermission", "sso/getSsoSystemByEmpidAndSystemidDtoWbXt":
 		s.legacyMenus(r.Context(), w, payload)
-	case "zgxx/queryZgxx":
-		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"level": "admin", "zgid": firstValue(payload, "zgid", "empid")}})
 	case "nrsconsent/getEmpType":
-		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": []string{"ROLE_HSZ"}})
+		s.legacyProjectUserRoles(w, r, payload)
 	case "ca/sign/createAuth":
-		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"authCode": "dev-auth-code", "status": "PENDING"}})
+		authorization, adapterErr := s.adapters.CA.CreateAuthorization(r.Context(), integration.SignAuthorizationRequest{
+			ProjectID:  int64Value(firstValue(payload, "projectId", "project_id")),
+			UserID:     int64Value(firstValue(payload, "userId", "user_id")),
+			EmployeeNo: firstValue(payload, "empid", "employeeNo"),
+			Purpose:    firstValue(payload, "purpose", "businessType"),
+		})
+		if adapterErr != nil {
+			s.writeExternalError(w, adapterErr)
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": authorization})
 	case "ca/sign/authVerify":
-		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"verified": true}})
+		authorization, adapterErr := s.adapters.CA.VerifyAuthorization(r.Context(), firstValue(payload, "authorizationId", "authCode"))
+		if adapterErr != nil {
+			s.writeExternalError(w, adapterErr)
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": authorization})
 	case "ca/sign/saveAuthResult":
-		s.writeMessage(w, 200, "操作成功")
+		signature, adapterErr := s.adapters.CA.Sign(r.Context(), integration.SignRequest{
+			AuthorizationID: firstValue(payload, "authorizationId", "authCode"),
+			Digest:          firstValue(payload, "digest", "dataHash"),
+			Algorithm:       firstValue(payload, "algorithm", "signAlgorithm"),
+		})
+		if adapterErr != nil {
+			s.writeExternalError(w, adapterErr)
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": signature})
 	case "emg/getemplistbypage", "emg/getemplistbypageEmgDatAsc", "emg/getLqEmgListByPageAndConditons", "emg/pageLgLqPatient":
 		s.legacyPatientList(w, r, payload, path)
 	case "emrbase/getHzxxByVstCad":
-		s.writeMessage(w, 501, "患者 MPI 接口需要接入医院业务数据库")
+		patient, adapterErr := s.adapters.MPI.GetPatientByCard(r.Context(), firstValue(payload, "vstCad", "visitCard"))
+		if adapterErr != nil {
+			s.writeExternalError(w, adapterErr)
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": patient})
 	default:
 		s.writeMessage(w, 501, "该业务接口属于急诊子平台，尚未接入身份认证平台")
 	}
@@ -664,16 +742,12 @@ func (s *Server) legacyEMIS(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) legacyLogin(ctx context.Context, w http.ResponseWriter, payload url.Values, path string) {
 	if strings.HasSuffix(path, "freeLogin") || path == "auth2/login" {
-		if s.config.Auth.DevPassword != "" {
-			if _, err := s.store.UserByLogin(ctx, firstValue(payload, "ygid", "empid", "username", "userName")); err == nil {
-				s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]string{"password": s.config.Auth.DevPassword}})
-				return
-			}
-		}
+		s.writeAPIError(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "免密登录未接入正式身份提供方")
+		return
 	}
 	user, token, err := s.authenticate(ctx, payload)
 	if err != nil {
-		s.writeMessage(w, 401, "用户名或密码错误")
+		s.writeMessage(w, 401, "账号、工号或密码错误")
 		return
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "access_token": token.Value, "userName": user.Username, "empname": user.RealName, "deptid": user.DeptID, "deptName": user.DeptName, "hosrdn": user.HospitalRDN, "hospitalName": user.HospitalName, "hospitalCode": user.HospitalCode, "expires_in": int(time.Until(token.ExpiresAt).Seconds())})
@@ -703,14 +777,17 @@ func (s *Server) legacyMenus(ctx context.Context, w http.ResponseWriter, payload
 	}
 	menus = authorizedProjectMenus(user, project.ID, menus)
 	buttons := projectPermissionCodes(user, project.ID, menus)
-	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"menuDTO": map[string]any{"buttonList": buttons, "menuList": buildLegacyMenus(menus)}}})
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
+		"projectId": project.ID,
+		"menuDTO":   map[string]any{"buttonList": buttons, "menuList": buildLegacyMenus(menus)},
+	}})
 }
 
 func (s *Server) authenticate(ctx context.Context, payload url.Values) (model.User, model.Token, error) {
 	username := firstValue(payload, "username", "userName", "empid", "ygid")
 	password := firstValue(payload, "password")
-	if password == "" && s.config.Auth.DevPassword != "" {
-		password = s.config.Auth.DevPassword
+	if strings.TrimSpace(username) == "" || password == "" {
+		return model.User{}, model.Token{}, errors.New("username and password are required")
 	}
 	user, err := s.store.Authenticate(ctx, username, password)
 	if err != nil {
@@ -1003,11 +1080,65 @@ func (s *Server) writeCORS(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Vary", "Origin")
 	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 }
 
 func (s *Server) writeMessage(w http.ResponseWriter, code int, message string) {
-	s.writeJSON(w, http.StatusOK, map[string]any{"code": code, "message": message, "msg": message})
+	status := http.StatusOK
+	payload := map[string]any{"code": code, "message": message, "msg": message}
+	if code >= http.StatusBadRequest && code <= 599 {
+		status = code
+		payload["errorCode"] = defaultErrorCode(code)
+	}
+	s.writeJSON(w, status, payload)
+}
+
+func (s *Server) writeAPIError(w http.ResponseWriter, status int, errorCode, message string) {
+	s.writeJSON(w, status, map[string]any{
+		"code": status, "message": message, "msg": message, "errorCode": errorCode,
+	})
+}
+
+func (s *Server) writeExternalError(w http.ResponseWriter, err error) {
+	status := integration.HTTPStatus(err)
+	s.writeAPIError(w, status, integration.PublicErrorCode(err), "外部系统暂时不可用")
+}
+
+func normalizedAdapters(adapters integration.Adapters) integration.Adapters {
+	disabled := integration.NewDisabledAdapters()
+	if adapters.MPI == nil {
+		adapters.MPI = disabled.MPI
+	}
+	if adapters.HIS == nil {
+		adapters.HIS = disabled.HIS
+	}
+	if adapters.LIS == nil {
+		adapters.LIS = disabled.LIS
+	}
+	if adapters.PACS == nil {
+		adapters.PACS = disabled.PACS
+	}
+	if adapters.CA == nil {
+		adapters.CA = disabled.CA
+	}
+	if adapters.Print == nil {
+		adapters.Print = disabled.Print
+	}
+	return adapters
+}
+
+func defaultErrorCode(status int) string {
+	return map[int]string{
+		http.StatusBadRequest:          "VALIDATION_ERROR",
+		http.StatusUnauthorized:        "AUTHENTICATION_REQUIRED",
+		http.StatusForbidden:           "PERMISSION_DENIED",
+		http.StatusNotFound:            "RESOURCE_NOT_FOUND",
+		http.StatusMethodNotAllowed:    "METHOD_NOT_ALLOWED",
+		http.StatusConflict:            "CONCURRENT_MODIFICATION",
+		http.StatusServiceUnavailable:  "EXTERNAL_SYSTEM_UNAVAILABLE",
+		http.StatusInternalServerError: "INTERNAL_ERROR",
+		http.StatusNotImplemented:      "NOT_IMPLEMENTED",
+	}[status]
 }
 
 func (s *Server) writeJSON(w http.ResponseWriter, status int, value any) {

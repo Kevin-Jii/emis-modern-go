@@ -1,0 +1,43 @@
+flowchart TD
+  request["请求进入 Go HTTP Server"] --> credential["提取凭证<br/>Authorization Bearer > access_token > HttpOnly Cookie"]
+  credential --> token{"auth_tokens<br/>存在且未过期?"}
+  token -- "否" --> unauthorized["401 / 登录失效"]
+  token -- "是" --> user["TokenUser<br/>读取用户并 enrichUser"]
+  user --> active["加载有效身份策略<br/>角色、用户角色、菜单授权、数据范围<br/>检查 status / valid_from / valid_until"]
+  active --> resourceType{"请求资源类型"}
+
+  resourceType -- "认证平台资源<br/>平台菜单、用户、项目、配置" --> system["SYSTEM 域<br/>使用全局权限与 project_id = 0"]
+  resourceType -- "项目会话、项目菜单、业务接口" --> project["PROJECT 域<br/>固定当前 project_id"]
+
+  project --> bound{"项目启用且绑定启用院区?"}
+  bound -- "否" --> forbidden["403 / 无项目访问权限"]
+  bound -- "是" --> projectPolicy["读取当前项目角色、菜单授权、部门范围<br/>不合并其他项目权限"]
+
+  system --> casbin["Casbin Authorize"]
+  projectPolicy --> casbinProject["Casbin AuthorizeForProject<br/>全局权限 + 当前项目权限"]
+  casbin --> decision{"授权通过?"}
+  casbinProject --> decision
+  decision -- "否" --> forbidden
+  decision -- "是" --> action{"继续处理"}
+
+  action -- "菜单 / 路由" --> menuFilter["过滤 visible、status、角色授权<br/>返回 platform_menus 或 project_menus"]
+  action -- "按钮 / 业务数据操作" --> businessPermission["检查 {project_id}:MODULE:mask<br/>或自定义动作"]
+  action -- "角色 / 权限写入" --> delegation["校验委托链、父角色、可下放菜单<br/>操作位、部门范围和有效期"]
+
+  businessPermission -- "无业务权限" --> forbidden
+  businessPermission -- "有业务权限" --> rowType{"是否行级数据?"}
+  rowType -- "否" --> success["返回成功响应"]
+  rowType -- "是" --> rowScope["CanAccessRow<br/>ALL / DEPARTMENT_TREE / DEPARTMENT / CUSTOM / SELF"]
+  menuFilter --> success
+  rowScope --> success
+  delegation --> audit["写入 audit_logs"]
+  audit --> success
+
+  classDef input fill:#eff6ff,stroke:#2563eb,stroke-width:1.5px,color:#0f172a
+  classDef decision fill:#fff7ed,stroke:#ea580c,stroke-width:1.5px,color:#7c2d12
+  classDef allow fill:#ecfdf5,stroke:#059669,stroke-width:1.5px,color:#064e3b
+  classDef deny fill:#fef2f2,stroke:#dc2626,stroke-width:1.5px,color:#7f1d1d
+  class request,credential,user,active,system,project,projectPolicy,casbin,casbinProject,action,menuFilter,businessPermission,rowScope,delegation,audit input
+  class token,resourceType,bound,decision,rowType decision
+  class success allow
+  class unauthorized,forbidden deny

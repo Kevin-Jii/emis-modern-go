@@ -17,19 +17,23 @@ GET /api/v1/projects/{projectId}/patients
 GET /api/v1/projects/{projectId}/patients/fields
 ```
 
-列表响应保持平台通用结构，并兼容旧 Vue 的 `page.total`：
+列表响应使用平台统一分页结构，并临时兼容旧 Vue 的 `page.total`：
 
 ```json
 {
   "code": 200,
   "message": "success",
-  "data": [],
+  "data": {"rows": [], "total": 0, "pageNum": 1, "pageSize": 20},
   "page": { "pageNum": 1, "pageSize": 20, "total": 0 },
   "total": 0
 }
 ```
 
-默认 `pageNum=1`、`pageSize=20`，最大 `pageSize=100`。支持的主要查询参数为：`startTime`、`endTime`、`condition`、`cstNam`、`vstCad`、`cstDspCod`、`emgDepCod`、`emgFkCode`、`arvChlCod`、`ageType`、`ageOne`、`ageTwo`、`usingBed`、`noWriteWs`、`shenqianStatus`、`lssyFlag`、`classiFication`。
+默认 `pageNum=1`、`pageSize=20`，最大 `pageSize=100`。支持的主要查询参数为：`startTime`、`endTime`、`condition`、`cstNam`、`vstCad`、`cstDspCod`、`emgDepCod`、`emgFkCode`、`arvChlCod`、`grnChl`、`ageType`、`ageOne`、`ageTwo`、`usingBed`、`noWriteWs`、`shenqianStatus`、`lssyFlag`、`classiFication`、`twiceTriage`。
+
+绿色通道列表使用 `GET /api/v1/projects/{projectId}/triage-room/emg-inf-list-by-grn-chl`，服务端固定筛选 `grnChl=1` 并复用 `PATIENT` 查询权限。当前只返回统一患者表已有字段；旧页面的通道开始/结束时间、通道类别编辑仍未接入统一写接口。
+
+旧 Vue 的预检患者列表与新版正序患者列表共 4 个包装函数已切换到该 GET 接口。Adapter 明确筛选查询字段，不再传递 `access_token`、`empid`、`hospitalrdn` 或所有权字段；正序版本固定提交 `cqTimeSort=asc`。
 
 ## 旧接口兼容
 
@@ -99,8 +103,9 @@ GET /api/v1/projects/{projectId}/patients/fields
 | `noWriteWs` | 未写病历标识 | string | 是 | 否 |
 | `lssyFlag` | 临时输液标识 | string | 是 | 否 |
 | `newEmisFlag` | 新 EMIS 标识 | string | 否 | 否 |
+| `twiceTriage` | 二次分诊标识 | string | 是 | 否 |
 | `state` | 患者状态 | string | 否 | 否 |
 
 ## 数据落库
 
-新库由 `migrations/001_init.sql` 创建 `patients` 表。当前表是统一契约存储，接医院业务库时只需要将医院 EMIS 字段映射到该表或替换 `Store.ListPatients`，HTTP 路径、返回字段和权限检查保持不变。表中的 `department_id` 与 `owner_user_id` 只服务于行级权限判断，不作为患者字段返回。
+新库由 `migrations/001_init.sql` 创建 `patients` 表，`006_patient_twice_triage.sql` 增加项目级二次分诊筛选字段和联合索引。当前表是统一契约存储，接医院业务库时只需要将医院 EMIS 字段映射到该表或替换 `Store.ListPatients`，HTTP 路径、返回字段和权限检查保持不变。表中的 `department_id` 与 `owner_user_id` 只服务于行级权限判断，不作为患者字段返回。
