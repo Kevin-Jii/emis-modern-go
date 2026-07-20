@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -81,6 +82,32 @@ func TestAuthorizationObjectsKeepSystemAndProjectDomainsSeparate(t *testing.T) {
 	}
 	if got := authorizationObject("users", 101); got != "system:users" {
 		t.Fatalf("unexpected user identity object: %s", got)
+	}
+	if got := authorizationObject("dictionary-items", 0); got != "system:dictionaries" {
+		t.Fatalf("dictionary item maintenance must use the dictionary permission domain: %s", got)
+	}
+}
+
+func TestDictionaryTypePageProvidesItemMaintenanceLink(t *testing.T) {
+	data := views.ResourcePageData{
+		Title:              "数据字典",
+		Description:        "维护字典类型",
+		Resource:           "dictionaries",
+		Permissions:        views.ResourcePermissions{Read: true},
+		RelatedPermissions: views.ResourcePermissions{Read: true},
+		Columns:            []views.ResourceColumn{{Key: "dict_type", Label: "字典类型"}},
+		Rows:               []map[string]any{{"dict_type": "LEASE_DEVICE_TYPE"}},
+	}
+	var rendered strings.Builder
+	if err := views.ResourcePage(data).Render(context.Background(), &rendered); err != nil {
+		t.Fatal(err)
+	}
+	html := rendered.String()
+	if !strings.Contains(html, `href="/dictionary-items?dict_type=LEASE_DEVICE_TYPE"`) {
+		t.Fatalf("dictionary type row is missing item maintenance link: %s", html)
+	}
+	if !strings.Contains(html, "维护字典数据") {
+		t.Fatal("dictionary type row is missing item maintenance tooltip")
 	}
 }
 
@@ -224,13 +251,13 @@ func TestMutationFailureMessageKeepsSafeReason(t *testing.T) {
 	}
 }
 
-func TestLoginPageSupportsAccountOrEmployeeNumberAndGlobalFeedback(t *testing.T) {
+func TestLoginPageUsesEmployeeNumberAndGlobalFeedback(t *testing.T) {
 	var rendered strings.Builder
 	if err := views.LoginPage("").Render(context.Background(), &rendered); err != nil {
 		t.Fatal(err)
 	}
 	html := rendered.String()
-	for _, expected := range []string{"账号或工号", "id=\"global-loading\"", "/static/gsap.min.js", "/static/app.js"} {
+	for _, expected := range []string{"使用工号继续", "请输入工号", "id=\"global-loading\"", "/static/gsap.min.js", "/static/app.js"} {
 		if !strings.Contains(html, expected) {
 			t.Fatalf("login page is missing %q", expected)
 		}
@@ -259,15 +286,69 @@ func TestProjectMenuFormUsesShoelaceDialogControls(t *testing.T) {
 		t.Fatal("project menu form closing tag was not rendered")
 	}
 	formHTML := html[formStart : formStart+formEnd]
-	for _, expected := range []string{"<sl-dialog", "<sl-input", "<sl-select", "<sl-option", "/static/shoelace.css", "/static/shoelace.js"} {
+	for _, expected := range []string{"<sl-dialog", "<sl-input", "<sl-select", "<sl-tree", "<sl-radio-group", "<sl-radio-button", "/static/shoelace.css", "/static/shoelace.js"} {
 		if !strings.Contains(html, expected) {
 			t.Fatalf("project menu dialog is missing %q", expected)
 		}
 	}
-	if strings.Contains(formHTML, "<input") || strings.Contains(formHTML, "<select") {
-		t.Fatalf("project menu dialog must not contain native input/select controls: %s", formHTML)
+	for _, input := range regexp.MustCompile(`<input\b[^>]*>`).FindAllString(formHTML, -1) {
+		if !strings.Contains(input, `type="hidden"`) {
+			t.Fatalf("project menu dialog must only use native inputs for hidden submitted values: %s", input)
+		}
+	}
+	if strings.Contains(formHTML, "<select") {
+		t.Fatalf("project menu dialog must not contain native select controls: %s", formHTML)
 	}
 	if data.FormValues["icon"] != "layout-grid" {
 		t.Fatalf("new project menus should have a Shoelace-selectable default icon: %#v", data.FormValues)
+	}
+	states := strings.Index(formHTML, `class="project-menu-dialog-states`)
+	name := strings.Index(formHTML, `name="menuName"`)
+	if states < 0 || name < 0 || states > name {
+		t.Fatal("menu type, visibility, and status controls must be rendered in the first form row")
+	}
+}
+
+func TestUserFormUsesEmployeeIdentityAndNamedProjectOptions(t *testing.T) {
+	if !resourceUsesCampusScope("users") {
+		t.Fatal("user management must be scoped to the selected project for department and role options")
+	}
+	definition := uiResourceDefinition("users")
+	for _, field := range definition.Fields {
+		if field.Key == "userName" {
+			t.Fatal("user form must not expose a separate login account")
+		}
+	}
+	data := views.ResourcePageData{
+		User:        model.User{ID: 1, RealName: "系统管理员"},
+		UserInitial: "系",
+		Title:       definition.Title,
+		Description: definition.Description,
+		Resource:    "users",
+		ProjectID:   101,
+		Projects:    []model.Project{{ID: 101, Name: "急诊综合系统", Code: "emis"}},
+		Permissions: views.ResourcePermissions{Read: true, Create: true, Update: true},
+		Columns:     definition.Columns,
+		Fields:      definition.Fields,
+		FormMode:    "create",
+		FormValues:  resourceFormDefaults(definition.Fields),
+		DepartmentOptions: []model.Department{
+			{ID: 1, ProjectID: 101, Name: "门诊临床科室"},
+			{ID: 2, ProjectID: 101, ParentID: 1, Name: "急诊科"},
+		},
+		RoleOptions: []model.Role{{ID: 9, ProjectID: 101, Name: "急诊护士", Key: "triage_nurse", Status: "0"}},
+	}
+	var rendered strings.Builder
+	if err := views.ResourcePage(data).Render(context.Background(), &rendered); err != nil {
+		t.Fatal(err)
+	}
+	html := rendered.String()
+	for _, expected := range []string{"<sl-dialog", `name="employeeNo"`, `name="deptId"`, `name="roleIds"`, "门诊临床科室", "急诊科", "急诊护士", "triage_nurse", "请选择部门"} {
+		if !strings.Contains(html, expected) {
+			t.Fatalf("user dialog is missing %q", expected)
+		}
+	}
+	if strings.Contains(html, `name="userName"`) || strings.Contains(html, "角色 ID") || strings.Contains(html, "部门 ID") {
+		t.Fatal("user dialog must expose names instead of account, department IDs, or role IDs")
 	}
 }

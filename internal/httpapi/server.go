@@ -24,6 +24,7 @@ import (
 	"emis-unified-go/internal/equipment"
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/nurseworkstation"
 	"emis-unified-go/internal/registration"
 	"emis-unified-go/internal/store"
 	"emis-unified-go/internal/triage"
@@ -38,6 +39,7 @@ type Server struct {
 	dictionaryService         *dictionary.Service
 	userDirectoryService      *userdirectory.Service
 	registrationService       *registration.Service
+	nurseWorkstationService   *nurseworkstation.Service
 	triageService             *triage.Service
 	massCasualtyService       *triage.MassCasualtyService
 	coordinationService       *triage.CoordinationService
@@ -61,16 +63,17 @@ func New(cfg config.Config, dataStore *store.Store) http.Handler {
 func NewWithAdapters(cfg config.Config, dataStore *store.Store, adapters integration.Adapters) http.Handler {
 	adapters = normalizedAdapters(adapters)
 	server := &Server{
-		config:               cfg,
-		store:                dataStore,
-		swagger:              v5emb.New("EMIS Unified Identity Platform API", "/docs/openapi.yaml", "/swagger/"),
-		adapters:             adapters,
-		dictionaryService:    dictionary.NewService(dataStore),
-		userDirectoryService: userdirectory.NewService(dataStore),
-		registrationService:  registration.NewService(dataStore),
-		triageService:        triage.NewService(dataStore),
-		massCasualtyService:  triage.NewMassCasualtyService(dataStore),
-		coordinationService:  triage.NewCoordinationService(dataStore),
+		config:                  cfg,
+		store:                   dataStore,
+		swagger:                 v5emb.New("EMIS Unified Identity Platform API", "/docs/openapi.yaml", "/swagger/"),
+		adapters:                adapters,
+		dictionaryService:       dictionary.NewService(dataStore),
+		userDirectoryService:    userdirectory.NewService(dataStore),
+		registrationService:     registration.NewService(dataStore),
+		nurseWorkstationService: nurseworkstation.NewService(dataStore),
+		triageService:           triage.NewService(dataStore),
+		massCasualtyService:     triage.NewMassCasualtyService(dataStore),
+		coordinationService:     triage.NewCoordinationService(dataStore),
 		massCasualtyMemberService: triage.NewMassCasualtyMemberService(dataStore, adapters.MPI, adapters.HIS, triage.MassCasualtyExternalPolicy{
 			MPITimeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
 			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,

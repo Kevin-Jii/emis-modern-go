@@ -3,6 +3,7 @@ package views
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -134,6 +135,11 @@ type DepartmentSelectNode struct {
 	Children   []DepartmentSelectNode
 }
 
+type MenuSelectNode struct {
+	Menu     model.Menu
+	Children []MenuSelectNode
+}
+
 type DepartmentTableNode struct {
 	Row         map[string]any
 	ID          int64
@@ -153,6 +159,7 @@ type ResourcePageData struct {
 	ProjectID          int64
 	IsSuperAdmin       bool
 	Permissions        ResourcePermissions
+	RelatedPermissions ResourcePermissions
 	Columns            []ResourceColumn
 	Fields             []ResourceField
 	Rows               []map[string]any
@@ -160,11 +167,13 @@ type ResourcePageData struct {
 	FormMode           string
 	FormID             int64
 	FormValues         map[string]string
+	DictionaryType     string
 	FormError          string
 	Error              string
 	RoleMenuTree       MenuPermissionTreeData
 	RoleDepartmentTree DepartmentPermissionTreeData
 	RoleParents        []model.Role
+	RoleOptions        []model.Role
 	DepartmentOptions  []model.Department
 }
 
@@ -255,10 +264,18 @@ func resourcePath(resource string) string {
 }
 
 func resourcePagePath(data ResourcePageData) string {
+	path := resourcePath(data.Resource)
 	if resourceUsesProjectScope(data.Resource) && data.ProjectID > 0 {
-		return resourcePath(data.Resource) + "?project_id=" + strconv.FormatInt(data.ProjectID, 10)
+		path += "?project_id=" + strconv.FormatInt(data.ProjectID, 10)
 	}
-	return resourcePath(data.Resource)
+	if data.Resource == "dictionary-items" && data.DictionaryType != "" {
+		separator := "?"
+		if strings.Contains(path, "?") {
+			separator = "&"
+		}
+		path += separator + "dict_type=" + url.QueryEscape(data.DictionaryType)
+	}
+	return path
 }
 
 func resourceFormPagePath(data ResourcePageData, mode string) string {
@@ -275,6 +292,9 @@ func resourceEditPathForData(data ResourcePageData, id any) string {
 	if resourceUsesProjectScope(data.Resource) && data.ProjectID > 0 {
 		path += "&project_id=" + strconv.FormatInt(data.ProjectID, 10)
 	}
+	if data.Resource == "dictionary-items" && data.DictionaryType != "" {
+		path += "&dict_type=" + url.QueryEscape(data.DictionaryType)
+	}
 	return path
 }
 
@@ -283,11 +303,30 @@ func resourceDeletePathForData(data ResourcePageData, id any) string {
 	if resourceUsesProjectScope(data.Resource) && data.ProjectID > 0 {
 		path += "?project_id=" + strconv.FormatInt(data.ProjectID, 10)
 	}
+	if data.Resource == "dictionary-items" && data.DictionaryType != "" {
+		separator := "?"
+		if strings.Contains(path, "?") {
+			separator = "&"
+		}
+		path += separator + "dict_type=" + url.QueryEscape(data.DictionaryType)
+	}
 	return path
 }
 
+func resourceDictionaryItemsPath(dictType any) string {
+	value := strings.TrimSpace(fmt.Sprint(dictType))
+	if value == "" || value == "<nil>" {
+		return "/dictionary-items"
+	}
+	return "/dictionary-items?dict_type=" + url.QueryEscape(value)
+}
+
+func resourceHasRowActions(data ResourcePageData) bool {
+	return data.Permissions.Update || data.Permissions.Delete || (data.Resource == "dictionaries" && data.RelatedPermissions.Read)
+}
+
 func resourceUsesProjectScope(resource string) bool {
-	return resource == "roles" || resource == "departments"
+	return resource == "users" || resource == "roles" || resource == "departments"
 }
 
 func resourceRowManageable(resource string, row map[string]any) bool {
@@ -474,6 +513,61 @@ func BuildDepartmentSelectTree(departments []model.Department, excludedID int64)
 	return nodes
 }
 
+func BuildMenuSelectTree(menus []model.Menu, excludedID int64) []MenuSelectNode {
+	byParent := make(map[int64][]model.Menu)
+	known := make(map[int64]bool, len(menus))
+	for _, menu := range menus {
+		known[menu.ID] = true
+	}
+	for _, menu := range menus {
+		parentID := menu.ParentID
+		if parentID != 0 && !known[parentID] {
+			parentID = 0
+		}
+		byParent[parentID] = append(byParent[parentID], menu)
+	}
+
+	blocked := make(map[int64]bool)
+	var blockSubtree func(int64)
+	blockSubtree = func(parentID int64) {
+		for _, menu := range byParent[parentID] {
+			if blocked[menu.ID] {
+				continue
+			}
+			blocked[menu.ID] = true
+			blockSubtree(menu.ID)
+		}
+	}
+	if excludedID > 0 {
+		blocked[excludedID] = true
+		blockSubtree(excludedID)
+	}
+
+	visited := make(map[int64]bool, len(menus))
+	var build func(int64) []MenuSelectNode
+	build = func(parentID int64) []MenuSelectNode {
+		nodes := make([]MenuSelectNode, 0, len(byParent[parentID]))
+		for _, menu := range byParent[parentID] {
+			if blocked[menu.ID] || visited[menu.ID] {
+				continue
+			}
+			visited[menu.ID] = true
+			nodes = append(nodes, MenuSelectNode{Menu: menu, Children: build(menu.ID)})
+		}
+		return nodes
+	}
+
+	nodes := build(0)
+	for _, menu := range menus {
+		if blocked[menu.ID] || visited[menu.ID] {
+			continue
+		}
+		visited[menu.ID] = true
+		nodes = append(nodes, MenuSelectNode{Menu: menu, Children: build(menu.ID)})
+	}
+	return nodes
+}
+
 func BuildDepartmentTableTree(rows []map[string]any) []DepartmentTableNode {
 	known := make(map[int64]bool, len(rows))
 	for _, row := range rows {
@@ -594,10 +688,16 @@ func resourceDeletePath(resource string, id any) string {
 }
 
 func resourceFormAction(data ResourcePageData) string {
+	path := ""
 	if data.FormMode == "create" {
-		return resourceCreatePath(data.Resource)
+		path = resourceCreatePath(data.Resource)
+	} else {
+		path = resourceUpdatePath(data.Resource, data.FormID)
 	}
-	return resourceUpdatePath(data.Resource, data.FormID)
+	if data.Resource == "dictionary-items" && data.DictionaryType != "" {
+		path += "?dict_type=" + url.QueryEscape(data.DictionaryType)
+	}
+	return path
 }
 
 func projectMenuProjectID(id int64) string {
@@ -710,6 +810,9 @@ func resourceEmptyTitle(data ResourcePageData) string {
 	if data.Query != "" {
 		return "没有匹配记录"
 	}
+	if data.Resource == "dictionary-items" {
+		return "暂无字典数据"
+	}
 	return "暂无" + resourceEntityLabel(data) + "数据"
 }
 
@@ -726,6 +829,9 @@ func resourceEntityLabel(data ResourcePageData) string {
 	}
 	if data.Resource == "projects" {
 		return "项目"
+	}
+	if data.Resource == "users" {
+		return "用户"
 	}
 	return data.Title
 }

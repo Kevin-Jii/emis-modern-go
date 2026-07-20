@@ -1,0 +1,111 @@
+package views
+
+import (
+	"fmt"
+	"strconv"
+)
+
+templ ProjectMenuParentTreeSelect(data ProjectMenusPageData) {
+	<div class="shoelace-tree-select" data-tree-select>
+		<span class="shoelace-tree-select-label">父级菜单</span>
+		<sl-dropdown hoist placement="bottom-start" distance="5">
+			<sl-button slot="trigger" type="button" caret data-tree-select-trigger>
+				<i slot="prefix" data-lucide="list-tree" width="15" height="15"></i>
+				<span data-tree-select-value>{ projectMenuSelectedParentLabel(data) }</span>
+			</sl-button>
+			<div class="shoelace-tree-select-panel">
+				<sl-tree selection="single" data-tree-select-tree>
+					<sl-tree-item data-tree-value="0" data-tree-label="根菜单" selected?={ data.FormValues["parentId"] == "0" || data.FormValues["parentId"] == "" }>
+						<i slot="prefix" data-lucide="folder-tree" width="14" height="14"></i>
+						根菜单
+					</sl-tree-item>
+					for _, node := range BuildMenuSelectTree(data.ParentOptions, data.FormID) {
+						@projectMenuParentTreeNode(node, data.FormValues["parentId"])
+					}
+				</sl-tree>
+			</div>
+		</sl-dropdown>
+		<input type="hidden" name="parentId" value={ data.FormValues["parentId"] } data-tree-select-input />
+	</div>
+}
+
+templ projectMenuParentTreeNode(node MenuSelectNode, selected string) {
+	<sl-tree-item data-tree-value={ strconv.FormatInt(node.Menu.ID, 10) } data-tree-label={ node.Menu.Name } selected?={ selected == strconv.FormatInt(node.Menu.ID, 10) } expanded?={ len(node.Children) > 0 }>
+		<i slot="prefix" data-lucide={ projectMenuTreeNodeIcon(node.Menu.MenuType) } width="14" height="14"></i>
+		<span>{ node.Menu.Name }</span>
+		<small class="shoelace-tree-node-meta">{ projectMenuTypeLabel(node.Menu.MenuType) }</small>
+		for _, child := range node.Children {
+			@projectMenuParentTreeNode(child, selected)
+		}
+	</sl-tree-item>
+}
+
+templ UserDepartmentTreeSelect(data ResourcePageData) {
+	<div class="shoelace-tree-select" data-tree-select data-tree-required data-tree-required-message="请选择部门">
+		<span class="shoelace-tree-select-label">部门 <b aria-hidden="true">*</b></span>
+		<sl-dropdown hoist placement="bottom-start" distance="5">
+			<sl-button slot="trigger" type="button" caret data-tree-select-trigger>
+				<i slot="prefix" data-lucide="network" width="15" height="15"></i>
+				<span data-tree-select-value>{ userSelectedDepartmentLabel(data) }</span>
+			</sl-button>
+			<div class="shoelace-tree-select-panel">
+				if len(data.DepartmentOptions) == 0 {
+					<p class="shoelace-tree-select-empty">当前项目暂无可选部门</p>
+				} else {
+					<sl-tree selection="single" data-tree-select-tree>
+						for _, node := range BuildDepartmentSelectTree(data.DepartmentOptions, 0) {
+							@userDepartmentTreeNode(node, data.FormValues["deptId"])
+						}
+					</sl-tree>
+				}
+			</div>
+		</sl-dropdown>
+		<input type="hidden" name="deptId" value={ data.FormValues["deptId"] } data-tree-select-input />
+		<small class="shoelace-tree-select-error" data-tree-select-error>请选择部门</small>
+	</div>
+}
+
+templ userDepartmentTreeNode(node DepartmentSelectNode, selected string) {
+	<sl-tree-item data-tree-value={ strconv.FormatInt(node.Department.ID, 10) } data-tree-label={ node.Department.Name } selected?={ selected == strconv.FormatInt(node.Department.ID, 10) } expanded?={ len(node.Children) > 0 }>
+		<i slot="prefix" data-lucide={ departmentTreeNodeIcon(node.Depth) } width="14" height="14"></i>
+		<span>{ node.Department.Name }</span>
+		<small class="shoelace-tree-node-meta">{ fmt.Sprintf("%d 级", node.Depth) }</small>
+		for _, child := range node.Children {
+			@userDepartmentTreeNode(child, selected)
+		}
+	</sl-tree-item>
+}
+
+func projectMenuSelectedParentLabel(data ProjectMenusPageData) string {
+	selected := data.FormValues["parentId"]
+	if selected == "" || selected == "0" {
+		return "根菜单"
+	}
+	for _, menu := range data.ParentOptions {
+		if strconv.FormatInt(menu.ID, 10) == selected {
+			return menu.Name
+		}
+	}
+	return "请选择父级菜单"
+}
+
+func userSelectedDepartmentLabel(data ResourcePageData) string {
+	selected := data.FormValues["deptId"]
+	for _, department := range data.DepartmentOptions {
+		if strconv.FormatInt(department.ID, 10) == selected {
+			return department.Name
+		}
+	}
+	return "请选择部门"
+}
+
+func projectMenuTreeNodeIcon(menuType string) string {
+	switch menuType {
+	case "M":
+		return "folder"
+	case "F":
+		return "mouse-pointer-click"
+	default:
+		return "file"
+	}
+}

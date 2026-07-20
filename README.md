@@ -62,9 +62,13 @@ curl http://127.0.0.1:8921/healthz
 - [分诊超时规则契约](docs/triage-timeout-rules.md)：共享规则、权限位、版本冲突、事务审计和 Vue Adapter。
 - [群伤事件契约](docs/mass-casualty-events.md)：事件、协调和人员资源，行级范围、乐观锁、统计及 MPI/HIS 急诊建档边界。
 - [设备台账与租借维修契约](docs/equipment-management.md)：权限隔离、双 version 状态变更、事务审计和 MPI 查询边界。
+- [医生工作站契约](docs/doctor-workstation.md)：共享医嘱/费用、三组权限、状态机、乐观锁和事务审计。
+- [会诊登记契约边界](docs/consultation-registration.md)：旧版会诊审签接口、项目 REST 边界和当前 `501 NOT_IMPLEMENTED` 阻塞。
 - [后端迁移状态](docs/backend-migration-status.md)：旧 Vue API 分析、模块迁移进度、外部依赖和剩余项。
 - [挂号表单 REST 契约](docs/api.md#挂号表单资源)：5 个登记菜单的资源路径、字段、权限位与子资源。
 - [OpenAPI 规范](docs/openapi.yaml)：机器可读的 API 定义。
+
+嵌入页面打印模块（`not_menu_iframe_print`）的旧版契约只有父页面注入 DOM 后的浏览器打印，没有可验证的服务端打印数据接口。对应 capability REST 接口在权限通过后固定返回 `501 MODULE_UNAVAILABLE`，前端继续接收同源父窗口的 HTML；不会生成或返回业务打印数据。
 
 ## 关键目录
 
@@ -73,6 +77,7 @@ cmd/server/       服务启动入口
 internal/authz/   Casbin 与业务权限判断
 internal/dictionary/ 项目业务字典 service 与 repository 契约
 internal/equipment/ 设备台账、租借、维修和 MPI 查询 application service
+internal/nurseworkstation/ 医生与护士共享的医嘱、费用及工作站记录 service
 internal/registration/ 挂号、注射和流调 application service 契约
 internal/triage/ 预检分诊规则、群伤事件/协调/人员及外部建档 application service
 internal/userdirectory/ 项目人员目录 service 与 repository 契约

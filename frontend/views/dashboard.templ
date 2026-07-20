@@ -7,7 +7,7 @@ templ DashboardPage(data PortalPageData) {
 }
 
 templ dashboardContent(data PortalPageData) {
-	<div class="portal-page" x-data={ dashboardAlpineData(len(data.ProjectPages)) }>
+	<div class="portal-page" x-data={ dashboardAlpineData(len(data.ProjectPages)) } data-menu-context data-menu-user-id={ fmt.Sprintf("%d", data.User.ID) }>
 		<header class="portal-header">
 			<div class="portal-brand">
 				<span class="portal-brand-mark" aria-hidden="true"><span>E</span></span>
@@ -75,7 +75,7 @@ templ PortalMenuGroups(groups []MenuGroup) {
 			<span class="portal-menu-title"><span></span>{ group.Name }</span>
 			<div class="portal-menu-items">
 				for _, item := range group.Items {
-					<a href={ item.Path } class="portal-menu-button"><span class="portal-menu-icon"><i data-lucide={ item.Icon } width="16" height="16"></i></span><span>{ item.Name }</span></a>
+					<a href={ item.Path } class="portal-menu-button" data-persistent-menu><span class="portal-menu-icon"><i data-lucide={ item.Icon } width="16" height="16"></i></span><span>{ item.Name }</span></a>
 				}
 			</div>
 		</div>

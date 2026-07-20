@@ -36,7 +36,7 @@ func (s *Server) pageLoginPost(w http.ResponseWriter, r *http.Request) {
 	}
 	user, token, err := s.authenticate(r.Context(), r.Form)
 	if err != nil {
-		writeComponent(w, http.StatusUnauthorized, views.LoginPage("账号、工号或密码错误"), r)
+		writeComponent(w, http.StatusUnauthorized, views.LoginPage("工号或密码错误"), r)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -122,8 +122,10 @@ func (s *Server) pageResource(w http.ResponseWriter, r *http.Request, resource s
 		http.Error(w, "没有访问该资源的权限", http.StatusForbidden)
 		return
 	}
+	applyDictionaryTypeContext(&data, r)
 	data.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 	s.loadResourceRows(r.Context(), &data)
+	data.Rows = filterDictionaryTypeRows(data.Rows, data.DictionaryType)
 	data.Rows = filterResourceRows(resource, data.Rows, data.Query)
 	s.loadResourceForm(r, &data)
 	writeComponent(w, http.StatusOK, views.ResourcePage(data), r)
@@ -407,6 +409,15 @@ func (s *Server) pageResourceAction(w http.ResponseWriter, r *http.Request, reso
 	if resourceUsesCampusScope(resource) && projectID > 0 {
 		redirect += "?project_id=" + strconv.FormatInt(projectID, 10)
 	}
+	if resource == "dictionary-items" {
+		dictType := strings.TrimSpace(values["dictType"])
+		if dictType == "" {
+			dictType = strings.TrimSpace(values["dict_type"])
+		}
+		if dictType != "" {
+			redirect += "?dict_type=" + url.QueryEscape(dictType)
+		}
+	}
 	http.Redirect(w, r, redirectWithNotice(redirect, mutationSuccessMessage(action)), http.StatusSeeOther)
 }
 
@@ -416,11 +427,13 @@ func (s *Server) renderResourceActionError(w http.ResponseWriter, r *http.Reques
 	data.FormID = id
 	data.FormError = message
 	data.FormValues = formValuesFromPayload(values)
+	applyDictionaryTypeContext(&data, r)
 	if resource == "roles" {
 		applyPostedRolePolicy(&data, data.FormValues)
 	}
 	data.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 	s.loadResourceRows(r.Context(), &data)
+	data.Rows = filterDictionaryTypeRows(data.Rows, data.DictionaryType)
 	data.Rows = filterResourceRows(resource, data.Rows, data.Query)
 	writeComponent(w, http.StatusBadRequest, views.ResourcePage(data), r)
 }
@@ -494,6 +507,16 @@ func (s *Server) resourcePageData(ctx context.Context, user model.User, resource
 			data.DepartmentOptions = departmentsAssignableByUser(user, data.ProjectID, departments)
 		}
 	}
+	if resource == "users" && data.ProjectID > 0 {
+		departments, departmentErr := s.store.ListDepartments(ctx, data.ProjectID)
+		roles, roleErr := s.store.ListRoles(ctx, data.ProjectID)
+		if departmentErr != nil || roleErr != nil {
+			data.Error = "用户部门或角色数据加载失败，请检查数据库连接"
+		} else {
+			data.DepartmentOptions = departmentsAssignableByUser(user, data.ProjectID, departments)
+			data.RoleOptions = roles
+		}
+	}
 	if resource == "roles" && data.ProjectID > 0 {
 		menus, menuErr := s.store.ListProjectMenus(ctx, data.ProjectID)
 		departments, departmentErr := s.store.ListDepartments(ctx, data.ProjectID)
@@ -524,6 +547,9 @@ func (s *Server) resourcePageData(ctx context.Context, user model.User, resource
 		}
 	}
 	data.Permissions = resourcePermissionsForProject(user, resource, data.ProjectID)
+	if resource == "dictionaries" {
+		data.RelatedPermissions = resourcePermissionsForProject(user, "dictionary-items", 0)
+	}
 	groups, err := s.portalMenuGroups(ctx, user)
 	if err != nil {
 		data.Error = "平台菜单加载失败，请稍后重试"
@@ -699,6 +725,30 @@ func (s *Server) loadResourceRows(ctx context.Context, data *views.ResourcePageD
 	data.Rows = filtered
 }
 
+func applyDictionaryTypeContext(data *views.ResourcePageData, r *http.Request) {
+	if data.Resource != "dictionary-items" {
+		return
+	}
+	data.DictionaryType = strings.TrimSpace(r.URL.Query().Get("dict_type"))
+	if data.DictionaryType != "" && data.FormValues["dictType"] == "" {
+		data.FormValues["dictType"] = data.DictionaryType
+	}
+}
+
+func filterDictionaryTypeRows(rows []map[string]any, dictType string) []map[string]any {
+	dictType = strings.TrimSpace(dictType)
+	if dictType == "" {
+		return rows
+	}
+	filtered := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		if strings.TrimSpace(fmt.Sprint(row["dict_type"])) == dictType {
+			filtered = append(filtered, row)
+		}
+	}
+	return filtered
+}
+
 func rowBool(value any) bool {
 	text := strings.ToLower(strings.TrimSpace(fmt.Sprint(value)))
 	return text == "1" || text == "true"
@@ -778,6 +828,9 @@ func authorizationObject(resource string, projectID int64) string {
 	if resource == "menus" {
 		return "system:project-menus"
 	}
+	if resource == "dictionary-items" {
+		return "system:dictionaries"
+	}
 	if projectID > 0 && (resource == "roles" || resource == "departments") {
 		return "project:" + resource
 	}
@@ -785,7 +838,7 @@ func authorizationObject(resource string, projectID int64) string {
 }
 
 func resourceUsesCampusScope(resource string) bool {
-	return resource == "roles" || resource == "departments"
+	return resource == "users" || resource == "roles" || resource == "departments"
 }
 
 func isSuperAdmin(user model.User) bool {
@@ -1354,9 +1407,18 @@ func uiResourceDefinition(resource string) uiResourceDefinitionData {
 			Fields:  []views.ResourceField{{Key: "name", Label: "项目名称", Required: true}, {Key: "description", Label: "项目说明", Type: "textarea", Rows: 3}, {Key: "baseUrl", RowKey: "base_url", Label: "访问地址", Type: "url", Required: true, Placeholder: "https://..."}, {Key: "enabled", Label: "状态", Type: "select", Options: []views.ResourceOption{{Value: "true", Label: "启用"}, {Value: "false", Label: "停用"}}}},
 		},
 		"users": {
-			Title: "用户与工号", Description: "维护账号、工号、组织归属和角色关系。",
-			Columns: []views.ResourceColumn{{Key: "user_name", Label: "账号"}, {Key: "employee_no", Label: "工号", Type: "code"}, {Key: "real_name", Label: "姓名"}, {Key: "dept_id", Label: "部门"}, {Key: "status", Label: "状态", Type: "status"}},
-			Fields:  []views.ResourceField{{Key: "userName", RowKey: "user_name", Label: "登录账号", Required: true}, {Key: "employeeNo", RowKey: "employee_no", Label: "工号", Required: true}, {Key: "password", Label: "密码", Type: "password", CreateRequired: true, Placeholder: "编辑时留空表示不修改"}, {Key: "nickName", RowKey: "nick_name", Label: "昵称", Required: true}, {Key: "realName", RowKey: "real_name", Label: "姓名", Required: true}, {Key: "deptId", RowKey: "dept_id", Label: "部门 ID", Type: "number"}, {Key: "phonenumber", Label: "手机号", Type: "tel"}, {Key: "email", Label: "邮箱", Type: "email"}, {Key: "status", Label: "状态", Type: "select", Options: statusOptions}, {Key: "roleIds", RowKey: "role_ids", Label: "角色 ID（逗号分隔）", Placeholder: "例如：1,2"}},
+			Title: "用户与工号", Description: "以工号作为登录标识，维护用户的组织归属和项目角色。",
+			Columns: []views.ResourceColumn{{Key: "employee_no", Label: "工号", Type: "code"}, {Key: "real_name", Label: "姓名"}, {Key: "dept_name", Label: "部门"}, {Key: "status", Label: "状态", Type: "status"}},
+			Fields: []views.ResourceField{
+				{Key: "employeeNo", RowKey: "employee_no", Label: "工号", Required: true},
+				{Key: "password", Label: "密码", Type: "password", CreateRequired: true},
+				{Key: "realName", RowKey: "real_name", Label: "姓名", Required: true},
+				{Key: "deptId", RowKey: "dept_id", Label: "部门", Type: "user-department-tree", Required: true},
+				{Key: "roleIds", RowKey: "role_ids", Label: "角色", Type: "role-multi-select", Required: true},
+				{Key: "phonenumber", Label: "手机号", Type: "tel"},
+				{Key: "email", Label: "邮箱", Type: "email"},
+				{Key: "status", Label: "状态", Type: "select", Options: statusOptions},
+			},
 		},
 		"roles": {
 			Title: "角色权限", Description: "按项目维护角色委托链、菜单权限、行级数据范围和生效时间。",

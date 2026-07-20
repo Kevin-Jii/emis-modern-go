@@ -97,6 +97,31 @@ type Menu struct {
 	Status       string `json:"status"`
 }
 
+// IframePrintCapability describes the intentionally narrow server boundary
+// for the legacy hidden print route. The payload is owned by the parent DOM.
+type IframePrintCapability struct {
+	ModuleCode         string `json:"moduleCode"`
+	SourcePrefix       string `json:"sourcePrefix"`
+	TableName          string `json:"tableName"`
+	Status             string `json:"status"`
+	PayloadSource      string `json:"payloadSource"`
+	ServerDataContract bool   `json:"serverDataContract"`
+	Message            string `json:"message"`
+}
+
+// NotMenuIframeAvailability describes the migration boundary for the legacy
+// not-menu-iframe route. The old application carries the target URL inside a
+// dynamic menu component string, but no independently verifiable resource
+// contract exists for that value yet.
+type NotMenuIframeAvailability struct {
+	ProjectID    int64  `json:"projectId"`
+	ModuleCode   string `json:"moduleCode"`
+	SourcePrefix string `json:"sourcePrefix"`
+	TableName    string `json:"tableName"`
+	Status       string `json:"status"`
+	Reason       string `json:"reason"`
+}
+
 type PortalMenu struct {
 	ID         int64  `json:"menuId"`
 	GroupKey   string `json:"groupKey"`

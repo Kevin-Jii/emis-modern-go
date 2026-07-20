@@ -1,0 +1,56 @@
+package views
+
+import "fmt"
+
+templ UserDialog(data ResourcePageData) {
+	<sl-dialog class="project-menu-dialog resource-user-dialog sl-theme-dark" data-menu-dialog data-close-url={ resourcePagePath(data) } label={ resourceFormHeading(data) } open>
+		<div class="project-menu-dialog-context">
+			<span>当前项目</span>
+			<strong>{ resourceSelectedProjectName(data) }</strong>
+			<small>EMPLOYEE IDENTITY</small>
+		</div>
+		<form id="resource-user-form" method="post" action={ resourceFormAction(data) } class="project-menu-dialog-form resource-user-dialog-form" data-drawer-form data-close-url={ resourcePagePath(data) }>
+			<input type="hidden" name="projectId" value={ projectMenuProjectID(data.ProjectID) } />
+			<div class="resource-user-dialog-grid">
+				<sl-input name="employeeNo" label="工号" value={ data.FormValues["employeeNo"] } placeholder="例如：10086" autocomplete="off" required></sl-input>
+				<sl-input name="realName" label="姓名" value={ data.FormValues["realName"] } placeholder="请输入真实姓名" autocomplete="off" required></sl-input>
+				<sl-input name="password" label="登录密码" type="password" password-toggle placeholder={ userPasswordPlaceholder(data) } autocomplete="new-password" required?={ data.FormMode == "create" }></sl-input>
+				@UserDepartmentTreeSelect(data)
+				<sl-select class="resource-user-role-select" name="roleIds" label="角色" placeholder="请选择角色" multiple clearable hoist required>
+					for _, role := range data.RoleOptions {
+						<sl-option value={ fmt.Sprintf("%d", role.ID) } selected?={ resourceMultiValueSelected(data.FormValues["roleIds"], fmt.Sprintf("%d", role.ID)) }>{ role.Name } · { role.Key }</sl-option>
+					}
+				</sl-select>
+				<sl-radio-group class="resource-user-status" name="status" label="启用状态" value={ data.FormValues["status"] }>
+					<sl-radio value="0">启用</sl-radio>
+					<sl-radio value="1">停用</sl-radio>
+				</sl-radio-group>
+				<sl-input name="phonenumber" label="手机号" type="tel" value={ data.FormValues["phonenumber"] } placeholder="请输入手机号" autocomplete="tel"></sl-input>
+				<sl-input name="email" label="邮箱" type="email" value={ data.FormValues["email"] } placeholder="name@example.com" autocomplete="email"></sl-input>
+			</div>
+			if data.FormError != "" {
+				<p class="resource-form-error"><i data-lucide="circle-alert" width="15" height="15"></i>{ data.FormError }</p>
+			}
+		</form>
+		<div slot="footer" class="project-menu-dialog-actions">
+			<sl-button type="button" data-menu-dialog-close>取消</sl-button>
+			<sl-button type="button" variant="primary" data-menu-dialog-submit>保存用户</sl-button>
+		</div>
+	</sl-dialog>
+}
+
+func resourceSelectedProjectName(data ResourcePageData) string {
+	for _, project := range data.Projects {
+		if project.ID == data.ProjectID {
+			return project.Name
+		}
+	}
+	return "未选择项目"
+}
+
+func userPasswordPlaceholder(data ResourcePageData) string {
+	if data.FormMode == "edit" {
+		return "留空表示不修改"
+	}
+	return "请设置登录密码"
+}

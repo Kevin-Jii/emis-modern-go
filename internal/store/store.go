@@ -66,7 +66,7 @@ func AdminResource(name string) (AdminResourceInfo, bool) {
 
 var exposedTableQueries = map[string]string{
 	"campuses":      `SELECT c.campus_id, c.code, c.name, c.description, c.enabled, COUNT(cp.project_id) AS project_count, COALESCE(GROUP_CONCAT(cp.project_id ORDER BY cp.project_id SEPARATOR ','), '') AS project_ids, COALESCE(GROUP_CONCAT(p.name ORDER BY p.project_id SEPARATOR '、'), '') AS project_names, c.create_time, c.update_time FROM campuses c LEFT JOIN campus_projects cp ON cp.campus_id=c.campus_id LEFT JOIN projects p ON p.project_id=cp.project_id GROUP BY c.campus_id ORDER BY c.campus_id`,
-	"users":         `SELECT u.user_id, u.user_name, u.employee_no, u.nick_name, u.real_name, u.dept_id, u.phonenumber, u.email, u.avatar, u.sex, u.status, u.hospital_code, u.hospital_rdn, u.hospital_name, COALESCE(GROUP_CONCAT(DISTINCT ur.role_id ORDER BY ur.role_id SEPARATOR ','), '') AS role_ids, u.create_time FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.user_id GROUP BY u.user_id ORDER BY u.user_id`,
+	"users":         `SELECT u.user_id, u.user_name, u.employee_no, u.nick_name, u.real_name, u.dept_id, COALESCE(d.dept_name, '') AS dept_name, u.phonenumber, u.email, u.avatar, u.sex, u.status, u.hospital_code, u.hospital_rdn, u.hospital_name, COALESCE(GROUP_CONCAT(DISTINCT ur.role_id ORDER BY ur.role_id SEPARATOR ','), '') AS role_ids, u.create_time FROM users u LEFT JOIN departments d ON d.dept_id=u.dept_id LEFT JOIN user_roles ur ON ur.user_id=u.user_id GROUP BY u.user_id ORDER BY u.user_id`,
 	"roles":         `SELECT r.role_id, r.project_id, r.parent_role_id, r.role_name, r.role_key, r.is_admin, r.role_level, r.can_delegate, r.data_scope, COALESCE(DATE_FORMAT(r.valid_from, '%Y-%m-%dT%H:%i'), '') AS valid_from, COALESCE(DATE_FORMAT(r.valid_until, '%Y-%m-%dT%H:%i'), '') AS valid_until, r.status, r.remark, (SELECT COUNT(*) FROM role_menu_permissions rmp WHERE rmp.role_id=r.role_id) AS menu_count, (SELECT COUNT(*) FROM role_departments rd WHERE rd.role_id=r.role_id) AS department_count, r.create_time FROM roles r ORDER BY r.project_id, r.role_level, r.role_id`,
 	"departments":   `SELECT d.dept_id, d.project_id, d.parent_id, d.dept_name, d.dept_code, COALESCE(parent.dept_name, '一级部门') AS parent_name, d.order_num, d.status, d.create_time, d.update_time FROM departments d LEFT JOIN departments parent ON parent.dept_id=d.parent_id AND parent.project_id=d.project_id ORDER BY d.project_id, d.order_num, d.dept_id`,
 	"projects":      `SELECT project_id, code, name, description, base_url, system_id, enabled, create_time, update_time FROM projects ORDER BY project_id`,
@@ -128,6 +128,12 @@ func Open(cfg config.Config) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if cfg.MySQL.AutoMigrate {
+		if err := s.syncProjectDictionaryProjection(ctx, s.db); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
 	if err := s.ensurePatientMenu(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -136,6 +142,86 @@ func Open(cfg config.Config) (*Store, error) {
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// syncProjectDictionaryProjection keeps the project-scoped dictionary tables
+// aligned with the platform dictionary source of truth. Project-specific
+// ownership and department fields are intentionally preserved on upsert.
+func (s *Store) syncProjectDictionaryProjection(ctx context.Context, executor sqlExecutor) error {
+	if _, err := executor.ExecContext(ctx, `
+		INSERT INTO project_dictionary_types (project_id, type_code, type_name, status, remark)
+		SELECT p.project_id, dt.dict_type, dt.dict_name, dt.status, dt.remark
+		FROM projects p, dict_types dt
+		ON DUPLICATE KEY UPDATE
+			type_name = VALUES(type_name),
+			status = VALUES(status),
+			remark = VALUES(remark)`); err != nil {
+		return fmt.Errorf("sync project dictionary types: %w", err)
+	}
+	if _, err := executor.ExecContext(ctx, `
+		INSERT INTO project_dictionary_items (
+			project_id, dictionary_type_id, type_code, info_code, info,
+			order_num, status, remark
+		)
+		SELECT
+			pdt.project_id,
+			pdt.dictionary_type_id,
+			dd.dict_type,
+			dd.dict_value,
+			dd.dict_label,
+			dd.dict_sort,
+			dd.status,
+			dd.remark
+		FROM project_dictionary_types pdt
+		JOIN (
+			SELECT dict_type, dict_value, MIN(dict_code) AS dict_code
+			FROM dict_data
+			GROUP BY dict_type, dict_value
+		) selected ON selected.dict_type = pdt.type_code
+		JOIN dict_data dd ON dd.dict_code = selected.dict_code
+		ON DUPLICATE KEY UPDATE
+			dictionary_type_id = VALUES(dictionary_type_id),
+			info = VALUES(info),
+			order_num = VALUES(order_num),
+			status = VALUES(status),
+			remark = VALUES(remark)`); err != nil {
+		return fmt.Errorf("sync project dictionary items: %w", err)
+	}
+	if _, err := executor.ExecContext(ctx, `
+		DELETE pdi
+		FROM project_dictionary_items pdi
+		LEFT JOIN projects p ON p.project_id = pdi.project_id
+		LEFT JOIN project_dictionary_types pdt
+			ON pdt.project_id = pdi.project_id AND pdt.type_code = pdi.type_code
+		LEFT JOIN dict_data dd
+			ON dd.dict_type = pdi.type_code AND dd.dict_value = pdi.info_code
+		WHERE p.project_id IS NULL OR pdt.dictionary_type_id IS NULL OR dd.dict_code IS NULL`); err != nil {
+		return fmt.Errorf("clean project dictionary items: %w", err)
+	}
+	if _, err := executor.ExecContext(ctx, `
+		DELETE pdt
+		FROM project_dictionary_types pdt
+		LEFT JOIN projects p ON p.project_id = pdt.project_id
+		LEFT JOIN dict_types dt ON dt.dict_type = pdt.type_code
+		WHERE p.project_id IS NULL OR dt.dict_id IS NULL`); err != nil {
+		return fmt.Errorf("clean project dictionary types: %w", err)
+	}
+	return nil
+}
+
+func ensureDictionaryType(ctx context.Context, executor sqlExecutor, dictType string) error {
+	dictType = strings.TrimSpace(dictType)
+	if dictType == "" {
+		return errors.New("dictionary type is required")
+	}
+	var exists int
+	if err := executor.QueryRowContext(ctx, `SELECT 1 FROM dict_types WHERE dict_type=? LIMIT 1`, dictType).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.New("dictionary type does not exist")
+		}
+		return err
+	}
+	return nil
+}
 
 func (s *Store) Migrate(ctx context.Context, path string) error {
 	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -992,6 +1078,10 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 		}
 		return id, tx.Commit()
 	case "users":
+		userValues, err := s.normalizedAdminUserValues(ctx, values)
+		if err != nil {
+			return 0, err
+		}
 		password := values["password"]
 		if password == "" {
 			return 0, errors.New("password is required")
@@ -1000,13 +1090,13 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 		if err != nil {
 			return 0, err
 		}
-		result, err := s.db.ExecContext(ctx, `INSERT INTO users(user_name, employee_no, password_hash, nick_name, real_name, dept_id, phonenumber, email, avatar, sex, status, hospital_code, hospital_rdn, hospital_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, values["userName"], values["employeeNo"], string(hash), values["nickName"], values["realName"], intValue(values["deptId"]), values["phonenumber"], values["email"], values["avatar"], defaultValue(values["sex"], "0"), defaultValue(values["status"], "0"), values["hospitalCode"], values["hospitalRdn"], values["hospitalName"])
+		result, err := s.db.ExecContext(ctx, `INSERT INTO users(user_name, employee_no, password_hash, nick_name, real_name, dept_id, phonenumber, email, avatar, sex, status, hospital_code, hospital_rdn, hospital_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, userValues.employeeNo, userValues.employeeNo, string(hash), userValues.realName, userValues.realName, userValues.departmentID, values["phonenumber"], values["email"], values["avatar"], defaultValue(values["sex"], "0"), defaultValue(values["status"], "0"), values["hospitalCode"], values["hospitalRdn"], values["hospitalName"])
 		if err != nil {
 			return 0, err
 		}
 		id, err := result.LastInsertId()
 		if err == nil {
-			err = s.syncUserRoles(ctx, id, values["roleIds"])
+			err = s.syncUserRoles(ctx, id, userValues.projectID, userValues.roleIDs)
 		}
 		return id, err
 	case "roles":
@@ -1096,17 +1186,50 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 		}
 		return id, nil
 	case "dictionaries":
-		result, err := s.db.ExecContext(ctx, `INSERT INTO dict_types(dict_name, dict_type, status, remark) VALUES (?, ?, ?, ?)`, values["dictName"], values["dictType"], defaultValue(values["status"], "0"), values["remark"])
+		dictName := strings.TrimSpace(values["dictName"])
+		dictType := strings.TrimSpace(values["dictType"])
+		if dictName == "" || dictType == "" {
+			return 0, errors.New("dictionary name and type are required")
+		}
+		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return 0, err
 		}
-		return result.LastInsertId()
+		defer func() { _ = tx.Rollback() }()
+		result, err := tx.ExecContext(ctx, `INSERT INTO dict_types(dict_name, dict_type, status, remark) VALUES (?, ?, ?, ?)`, dictName, dictType, defaultValue(values["status"], "0"), values["remark"])
+		if err != nil {
+			return 0, err
+		}
+		id, err := result.LastInsertId()
+		if err != nil {
+			return 0, err
+		}
+		if err := s.syncProjectDictionaryProjection(ctx, tx); err != nil {
+			return 0, err
+		}
+		return id, tx.Commit()
 	case "dictionary-items":
-		result, err := s.db.ExecContext(ctx, `INSERT INTO dict_data(dict_sort, dict_label, dict_value, dict_type, status, remark) VALUES (?, ?, ?, ?, ?, ?)`, intValue(values["dictSort"]), values["dictLabel"], values["dictValue"], values["dictType"], defaultValue(values["status"], "0"), values["remark"])
+		dictType := strings.TrimSpace(values["dictType"])
+		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return 0, err
 		}
-		return result.LastInsertId()
+		defer func() { _ = tx.Rollback() }()
+		if err := ensureDictionaryType(ctx, tx, dictType); err != nil {
+			return 0, err
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO dict_data(dict_sort, dict_label, dict_value, dict_type, status, remark) VALUES (?, ?, ?, ?, ?, ?)`, intValue(values["dictSort"]), values["dictLabel"], values["dictValue"], dictType, defaultValue(values["status"], "0"), values["remark"])
+		if err != nil {
+			return 0, err
+		}
+		id, err := result.LastInsertId()
+		if err != nil {
+			return 0, err
+		}
+		if err := s.syncProjectDictionaryProjection(ctx, tx); err != nil {
+			return 0, err
+		}
+		return id, tx.Commit()
 	case "files":
 		result, err := s.db.ExecContext(ctx, `INSERT INTO files(original_name, object_key, url, content_type, size_bytes, uploaded_by) VALUES (?, ?, ?, ?, ?, ?)`, values["originalName"], values["objectKey"], values["url"], values["contentType"], intValue(values["sizeBytes"]), intValue(values["uploadedBy"]))
 		if err != nil {
@@ -1141,8 +1264,12 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		}
 		return tx.Commit()
 	case "users":
+		userValues, err := s.normalizedAdminUserValues(ctx, values)
+		if err != nil {
+			return err
+		}
 		query := `UPDATE users SET user_name=?, employee_no=?, nick_name=?, real_name=?, dept_id=?, phonenumber=?, email=?, avatar=?, sex=?, status=?, hospital_code=?, hospital_rdn=?, hospital_name=?`
-		args := []any{values["userName"], values["employeeNo"], values["nickName"], values["realName"], intValue(values["deptId"]), values["phonenumber"], values["email"], values["avatar"], defaultValue(values["sex"], "0"), defaultValue(values["status"], "0"), values["hospitalCode"], values["hospitalRdn"], values["hospitalName"]}
+		args := []any{userValues.employeeNo, userValues.employeeNo, userValues.realName, userValues.realName, userValues.departmentID, values["phonenumber"], values["email"], values["avatar"], defaultValue(values["sex"], "0"), defaultValue(values["status"], "0"), values["hospitalCode"], values["hospitalRdn"], values["hospitalName"]}
 		if values["password"] != "" {
 			hash, err := bcrypt.GenerateFromPassword([]byte(values["password"]), bcrypt.DefaultCost)
 			if err != nil {
@@ -1156,7 +1283,7 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
 			return err
 		}
-		return s.syncUserRoles(ctx, id, values["roleIds"])
+		return s.syncUserRoles(ctx, id, userValues.projectID, userValues.roleIDs)
 	case "roles":
 		projectID := intValue(values["projectId"])
 		var currentAdmin bool
@@ -1233,11 +1360,59 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		_, err := s.db.ExecContext(ctx, `UPDATE departments SET parent_id=?, dept_name=?, order_num=?, status=? WHERE dept_id=? AND project_id=?`, parentID, values["deptName"], intValue(values["orderNum"]), defaultValue(values["status"], "0"), id, projectID)
 		return err
 	case "dictionaries":
-		_, err := s.db.ExecContext(ctx, `UPDATE dict_types SET dict_name=?, dict_type=?, status=?, remark=? WHERE dict_id=?`, values["dictName"], values["dictType"], defaultValue(values["status"], "0"), values["remark"], id)
-		return err
+		dictName := strings.TrimSpace(values["dictName"])
+		dictType := strings.TrimSpace(values["dictType"])
+		if dictName == "" || dictType == "" {
+			return errors.New("dictionary name and type are required")
+		}
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		var previousType string
+		if err := tx.QueryRowContext(ctx, `SELECT dict_type FROM dict_types WHERE dict_id=? FOR UPDATE`, id).Scan(&previousType); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE dict_types SET dict_name=?, dict_type=?, status=?, remark=? WHERE dict_id=?`, dictName, dictType, defaultValue(values["status"], "0"), values["remark"], id); err != nil {
+			return err
+		}
+		if previousType != dictType {
+			if _, err := tx.ExecContext(ctx, `UPDATE dict_data SET dict_type=? WHERE dict_type=?`, dictType, previousType); err != nil {
+				return err
+			}
+		}
+		if err := s.syncProjectDictionaryProjection(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
 	case "dictionary-items":
-		_, err := s.db.ExecContext(ctx, `UPDATE dict_data SET dict_sort=?, dict_label=?, dict_value=?, dict_type=?, status=?, remark=? WHERE dict_code=?`, intValue(values["dictSort"]), values["dictLabel"], values["dictValue"], values["dictType"], defaultValue(values["status"], "0"), values["remark"], id)
-		return err
+		dictType := strings.TrimSpace(values["dictType"])
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		var exists int
+		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM dict_data WHERE dict_code=? FOR UPDATE`, id).Scan(&exists); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if err := ensureDictionaryType(ctx, tx, dictType); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE dict_data SET dict_sort=?, dict_label=?, dict_value=?, dict_type=?, status=?, remark=? WHERE dict_code=?`, intValue(values["dictSort"]), values["dictLabel"], values["dictValue"], dictType, defaultValue(values["status"], "0"), values["remark"], id); err != nil {
+			return err
+		}
+		if err := s.syncProjectDictionaryProjection(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
 	case "files":
 		_, err := s.db.ExecContext(ctx, `UPDATE files SET original_name=?, object_key=?, url=?, content_type=?, size_bytes=? WHERE file_id=?`, values["originalName"], values["objectKey"], values["url"], values["contentType"], intValue(values["sizeBytes"]), id)
 		return err
@@ -1255,15 +1430,53 @@ func (s *Store) DeleteAdminResource(ctx context.Context, resource string, id int
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if resource == "dictionaries" {
+		var dictType string
+		if err := tx.QueryRowContext(ctx, `SELECT dict_type FROM dict_types WHERE dict_id=? FOR UPDATE`, id).Scan(&dictType); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM dict_data WHERE dict_type=?`, dictType); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `DELETE FROM dict_types WHERE dict_id=?`, id)
+		if err != nil {
+			return err
+		}
+		if affected, err := result.RowsAffected(); err != nil {
+			return err
+		} else if affected == 0 {
+			return ErrNotFound
+		}
+		if err := s.syncProjectDictionaryProjection(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if resource == "dictionary-items" {
+		result, err := tx.ExecContext(ctx, `DELETE FROM dict_data WHERE dict_code=?`, id)
+		if err != nil {
+			return err
+		}
+		if affected, err := result.RowsAffected(); err != nil {
+			return err
+		} else if affected == 0 {
+			return ErrNotFound
+		}
+		if err := s.syncProjectDictionaryProjection(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
 	queries := map[string][]string{
-		"campuses":         {`DELETE FROM campus_projects WHERE campus_id=?`, `DELETE FROM campuses WHERE campus_id=?`},
-		"users":            {`DELETE FROM user_roles WHERE user_id=?`, `DELETE FROM users WHERE user_id=?`},
-		"roles":            {`DELETE FROM role_menu_permissions WHERE role_id=?`, `DELETE FROM role_departments WHERE role_id=?`, `DELETE FROM role_permissions WHERE role_id=?`, `DELETE FROM user_roles WHERE role_id=?`, `DELETE FROM roles WHERE role_id=?`},
-		"departments":      {`DELETE FROM departments WHERE dept_id=?`},
-		"dictionaries":     {`DELETE FROM dict_types WHERE dict_id=?`},
-		"dictionary-items": {`DELETE FROM dict_data WHERE dict_code=?`},
-		"files":            {`DELETE FROM files WHERE file_id=?`},
-		"configs":          {`DELETE FROM configs WHERE config_id=?`},
+		"campuses":    {`DELETE FROM campus_projects WHERE campus_id=?`, `DELETE FROM campuses WHERE campus_id=?`},
+		"users":       {`DELETE FROM user_roles WHERE user_id=?`, `DELETE FROM users WHERE user_id=?`},
+		"roles":       {`DELETE FROM role_menu_permissions WHERE role_id=?`, `DELETE FROM role_departments WHERE role_id=?`, `DELETE FROM role_permissions WHERE role_id=?`, `DELETE FROM user_roles WHERE role_id=?`, `DELETE FROM roles WHERE role_id=?`},
+		"departments": {`DELETE FROM departments WHERE dept_id=?`},
+		"files":       {`DELETE FROM files WHERE file_id=?`},
+		"configs":     {`DELETE FROM configs WHERE config_id=?`},
 	}
 	statements, ok := queries[resource]
 	if !ok {
@@ -1345,23 +1558,72 @@ func (s *Store) DeleteDepartment(ctx context.Context, projectID, id int64) error
 	return tx.Commit()
 }
 
-func (s *Store) syncUserRoles(ctx context.Context, userID int64, roleIDs string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM user_roles WHERE user_id=?`, userID); err != nil {
-		return err
+type adminUserValues struct {
+	projectID    int64
+	departmentID int64
+	employeeNo   string
+	realName     string
+	roleIDs      []int64
+}
+
+func (s *Store) normalizedAdminUserValues(ctx context.Context, values map[string]string) (adminUserValues, error) {
+	result := adminUserValues{
+		projectID:    intValue(values["projectId"]),
+		departmentID: intValue(values["deptId"]),
+		employeeNo:   strings.TrimSpace(values["employeeNo"]),
+		realName:     strings.TrimSpace(values["realName"]),
 	}
-	if roleIDs == "" {
-		return nil
+	if result.projectID <= 0 {
+		return result, errors.New("project is required")
 	}
-	for value := range strings.SplitSeq(roleIDs, ",") {
+	if result.employeeNo == "" {
+		return result, errors.New("工号不能为空")
+	}
+	if result.realName == "" {
+		return result, errors.New("姓名不能为空")
+	}
+	if result.departmentID <= 0 {
+		return result, errors.New("请选择部门")
+	}
+	var departmentExists int
+	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM departments WHERE dept_id=? AND project_id=? AND status='0' LIMIT 1`, result.departmentID, result.projectID).Scan(&departmentExists); err != nil {
+		return result, errors.New("所选部门不存在或已停用")
+	}
+
+	seen := make(map[int64]bool)
+	for value := range strings.SplitSeq(values["roleIds"], ",") {
 		roleID := intValue(strings.TrimSpace(value))
-		if roleID == 0 {
+		if roleID <= 0 || seen[roleID] {
 			continue
 		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO user_roles(user_id, role_id) VALUES (?, ?)`, userID, roleID); err != nil {
+		var roleExists int
+		if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM roles WHERE role_id=? AND project_id=? AND status='0' LIMIT 1`, roleID, result.projectID).Scan(&roleExists); err != nil {
+			return result, errors.New("所选角色不存在或已停用")
+		}
+		seen[roleID] = true
+		result.roleIDs = append(result.roleIDs, roleID)
+	}
+	if len(result.roleIDs) == 0 {
+		return result, errors.New("请至少选择一个角色")
+	}
+	return result, nil
+}
+
+func (s *Store) syncUserRoles(ctx context.Context, userID, projectID int64, roleIDs []int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE ur FROM user_roles ur JOIN roles r ON r.role_id=ur.role_id WHERE ur.user_id=? AND r.project_id=?`, userID, projectID); err != nil {
+		return err
+	}
+	for _, roleID := range roleIDs {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO user_roles(user_id, role_id) VALUES (?, ?)`, userID, roleID); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 func syncCampusProjects(ctx context.Context, executor sqlExecutor, campusID int64, encoded string) error {

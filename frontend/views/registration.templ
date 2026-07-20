@@ -7,7 +7,7 @@ templ RegistrationPage(data RegistrationPageData) {
 }
 
 templ registrationContent(data RegistrationPageData) {
-	<div class="resource-page registration-page" x-data="{ sidebarOpen: false }">
+	<div class="resource-page registration-page" x-data="{ sidebarOpen: false }" data-menu-context data-menu-user-id={ fmt.Sprintf("%d", data.User.ID) } data-menu-project-id={ fmt.Sprintf("%d", data.ProjectID) }>
 		<div class="resource-mobile-backdrop" x-show="sidebarOpen" x-on:click="sidebarOpen = false" x-cloak></div>
 		<aside class="resource-sidebar" x-bind:class="{ 'is-open': sidebarOpen }">
 			<div class="resource-brand">
@@ -23,7 +23,7 @@ templ registrationContent(data RegistrationPageData) {
 					<div class="resource-nav-group">
 						<p class="resource-nav-label">{ group.Name }</p>
 						for _, item := range group.Items {
-							<a href={ item.Path } class={ registrationNavClass(item.Path, data.Resource) } x-on:click="sidebarOpen = false">
+							<a href={ item.Path } class={ registrationNavClass(item.Path, data.Resource) } data-persistent-menu x-on:click="sidebarOpen = false">
 								<span class="resource-nav-icon"><i data-lucide={ item.Icon } width="16" height="16"></i></span>
 								<span>{ item.Name }</span>
 							</a>
@@ -57,7 +57,7 @@ templ registrationContent(data RegistrationPageData) {
 					data-can-update={ fmt.Sprintf("%t", data.Permissions.Update) }
 					data-can-delete={ fmt.Sprintf("%t", data.Permissions.Delete) }
 				>
-					<select class="registration-project-select" data-registration-project aria-label="选择当前项目">
+					<select class="registration-project-select" data-registration-project data-menu-project-select aria-label="选择当前项目">
 						for _, project := range data.Projects {
 							<option
 								value={ projectMenuProjectID(project.Project.ID) }

@@ -11,6 +11,9 @@
     reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   };
 
+  const menuStoragePrefix = "emis:selected-menu:";
+  const projectScopedMenuPaths = new Set(["/project-menus", "/roles", "/departments"]);
+
   if (window.gsap?.matchMedia) {
     const media = window.gsap.matchMedia();
     media.add({ reduceMotion: "(prefers-reduced-motion: reduce)" }, (context) => {
@@ -20,6 +23,113 @@
 
   const duration = (value) => (state.reducedMotion ? 0 : value);
   const loadingElement = () => document.getElementById("global-loading");
+
+  function menuContextElement() {
+    return document.querySelector("[data-menu-context]");
+  }
+
+  function menuStorageKey(context) {
+    const userID = context?.dataset.menuUserId || "anonymous";
+    return `${menuStoragePrefix}${userID}`;
+  }
+
+  function readSelectedMenu(context) {
+    try {
+      const value = window.localStorage.getItem(menuStorageKey(context));
+      return value ? JSON.parse(value) : null;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function writeSelectedMenu(context, url) {
+    if (!context || !url || url.origin !== window.location.origin) return;
+    const record = {
+      href: `${url.pathname}${url.search}${url.hash}`,
+      path: url.pathname,
+      projectId: url.searchParams.get("project_id") || "",
+      updatedAt: Date.now(),
+    };
+    try {
+      window.localStorage.setItem(menuStorageKey(context), JSON.stringify(record));
+    } catch (_error) {
+      // Private browsing and restricted storage should not block navigation.
+    }
+  }
+
+  function menuURL(link, context, cached) {
+    const url = new URL(link.href, window.location.href);
+    if (url.origin !== window.location.origin) return url;
+    if (!url.searchParams.has("project_id") && projectScopedMenuPaths.has(url.pathname)) {
+      const currentProjectID = context?.dataset.menuProjectId || "";
+      const cachedProjectID = cached?.path === url.pathname ? cached.projectId : "";
+      const projectID = currentProjectID || cachedProjectID;
+      if (projectID) url.searchParams.set("project_id", projectID);
+    }
+    return url;
+  }
+
+  function sameMenuPath(left, right) {
+    if (!left || !right || left.origin !== right.origin || left.pathname !== right.pathname) return false;
+    const leftProjectID = left.searchParams.get("project_id");
+    const rightProjectID = right.searchParams.get("project_id");
+    return !leftProjectID || !rightProjectID || leftProjectID === rightProjectID;
+  }
+
+  function markSelectedMenu(context, link) {
+    context.querySelectorAll("[data-persistent-menu]").forEach((item) => {
+      const selected = item === link;
+      item.classList.toggle("is-selected", selected);
+      if (selected) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    });
+  }
+
+  function initializeMenuPersistence() {
+    const context = menuContextElement();
+    if (!context) return;
+    const links = [...context.querySelectorAll("[data-persistent-menu]")];
+    if (!links.length) return;
+
+    const cached = readSelectedMenu(context);
+    const currentURL = new URL(window.location.href);
+
+    // Project-scoped menu links historically omit project_id. Restore the
+    // last authorized project before the server falls back to the first one.
+    if (cached?.path === currentURL.pathname && !currentURL.searchParams.has("project_id") && cached.projectId) {
+      const savedURL = new URL(cached.href, window.location.href);
+      if (savedURL.searchParams.has("project_id")) {
+        window.location.replace(`${savedURL.pathname}${savedURL.search}${savedURL.hash}`);
+        return;
+      }
+    }
+
+    const currentLink = links.find((link) => sameMenuPath(menuURL(link, context, cached), currentURL));
+    if (currentLink) {
+      const selectedURL = menuURL(currentLink, context, cached);
+      currentLink.href = `${selectedURL.pathname}${selectedURL.search}${selectedURL.hash}`;
+      markSelectedMenu(context, currentLink);
+      writeSelectedMenu(context, selectedURL);
+      return;
+    }
+
+    if (cached?.href) {
+      const cachedURL = new URL(cached.href, window.location.href);
+      const cachedLink = links.find((link) => sameMenuPath(menuURL(link, context, cached), cachedURL));
+      if (cachedLink) markSelectedMenu(context, cachedLink);
+    }
+  }
+
+  function persistProjectSelection(select) {
+    const context = menuContextElement();
+    if (!context || !select?.value) return;
+    const currentURL = new URL(window.location.href);
+    currentURL.searchParams.set("project_id", select.value);
+    const links = [...context.querySelectorAll("[data-persistent-menu]")];
+    const currentLink = links.find((link) => sameMenuPath(menuURL(link, context, readSelectedMenu(context)), currentURL));
+    if (currentLink) markSelectedMenu(context, currentLink);
+    writeSelectedMenu(context, currentURL);
+  }
 
   function showLoading() {
     const loading = loadingElement();
@@ -190,6 +300,35 @@
     });
   }
 
+  function initializeTreeSelects() {
+    document.querySelectorAll("[data-tree-select]").forEach((field) => {
+      const dropdown = field.querySelector("sl-dropdown");
+      const tree = field.querySelector("[data-tree-select-tree]");
+      const input = field.querySelector("[data-tree-select-input]");
+      const valueLabel = field.querySelector("[data-tree-select-value]");
+      if (!dropdown || !tree || !input || !valueLabel) return;
+
+      tree.addEventListener("sl-selection-change", (event) => {
+        const selected = event.detail.selection?.[0];
+        if (!selected) return;
+        input.value = selected.dataset.treeValue || "";
+        valueLabel.textContent = selected.dataset.treeLabel || selected.textContent.trim();
+        field.classList.remove("is-invalid");
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        dropdown.hide();
+      });
+    });
+  }
+
+  function validateTreeSelects(form) {
+    const requiredFields = [...form.querySelectorAll("[data-tree-select][data-tree-required]")];
+    const invalid = requiredFields.find((field) => !field.querySelector("[data-tree-select-input]")?.value.trim());
+    requiredFields.forEach((field) => field.classList.toggle("is-invalid", field === invalid));
+    if (!invalid) return true;
+    invalid.querySelector("[data-tree-select-trigger]")?.focus();
+    return false;
+  }
+
   function closeMenuDialog(destination) {
     const dialog = menuDialogElement();
     if (!dialog) return false;
@@ -264,6 +403,7 @@
   }
 
   async function submitDrawerForm(form) {
+    if (!validateTreeSelects(form)) return;
     setFormPending(form, true);
     showLoading();
     try {
@@ -326,8 +466,10 @@
   document.addEventListener("DOMContentLoaded", () => {
     animateDrawerEntrance();
     initializeMenuDialog();
+    initializeTreeSelects();
     initializeToastFromPage();
     initializePortalClock();
+    initializeMenuPersistence();
     if (document.readyState === "complete") hideLoading();
   });
 
@@ -348,7 +490,7 @@
     const menuDialogSubmit = event.target.closest("[data-menu-dialog-submit]");
     if (menuDialogSubmit) {
       event.preventDefault();
-      document.getElementById("project-menu-form")?.requestSubmit();
+      menuDialogSubmit.closest("[data-menu-dialog]")?.querySelector("form")?.requestSubmit();
       return;
     }
 
@@ -372,8 +514,24 @@
       return;
     }
 
+    const persistentMenu = event.target.closest("[data-persistent-menu]");
+    if (persistentMenu) {
+      const context = menuContextElement();
+      const selectedURL = menuURL(persistentMenu, context, readSelectedMenu(context));
+      if (selectedURL.origin === window.location.origin) {
+        persistentMenu.href = `${selectedURL.pathname}${selectedURL.search}${selectedURL.hash}`;
+        markSelectedMenu(context, persistentMenu);
+        writeSelectedMenu(context, selectedURL);
+      }
+    }
+
     const link = event.target.closest("a[href]");
     if (shouldShowLoadingForLink(link, event)) showLoading();
+  });
+
+  document.addEventListener("change", (event) => {
+    const projectSelect = event.target.closest("[data-menu-project-select], select[name=project_id]");
+    if (projectSelect) persistProjectSelection(projectSelect);
   });
 
   document.addEventListener("keydown", (event) => {

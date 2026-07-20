@@ -20,6 +20,8 @@
 | 分诊超时规则 | `/api/v1/projects/{projectId}/triage/timeout-rules` |
 | 群伤事件 | `/api/v1/projects/{projectId}/triage/mass-casualty-events` |
 | 设备台账与租借维修 | `/api/v1/projects/{projectId}/equipment/*` |
+| 护士工作站 | `/api/v1/projects/{projectId}/nurse-workstation/*` |
+| 医生工作站 | `/api/v1/projects/{projectId}/doctor-workstation/*` |
 
 完整规范见 [openapi.yaml](openapi.yaml)，服务运行后可访问 `/swagger/` 和 `/docs/openapi.yaml`。
 
@@ -65,6 +67,46 @@ Content-Type: application/json
 
 当前患者和挂号接口暂时保留顶层 `page`、`total` 供旧 Vue Adapter 使用，新模块不得继续依赖这些兼容字段。
 
+## 医生工作站
+
+医生工作站的三个页面使用独立权限模块，但与护士工作站共享 `orders` 和 `charges` 记录。医生开立、修改、停止或撤销医嘱后，护士工作站读取的是同一条版本化记录。
+
+```text
+GET    /api/v1/projects/{projectId}/doctor-workstation/status
+GET    /api/v1/projects/{projectId}/doctor-workstation/patients
+GET    /api/v1/projects/{projectId}/doctor-workstation/orders
+POST   /api/v1/projects/{projectId}/doctor-workstation/orders
+GET    /api/v1/projects/{projectId}/doctor-workstation/orders/{id}
+PUT    /api/v1/projects/{projectId}/doctor-workstation/orders/{id}
+DELETE /api/v1/projects/{projectId}/doctor-workstation/orders/{id}?version=1
+PATCH  /api/v1/projects/{projectId}/doctor-workstation/orders/{id}/stop
+PATCH  /api/v1/projects/{projectId}/doctor-workstation/orders/{id}/revoke
+GET    /api/v1/projects/{projectId}/doctor-workstation/charges
+PATCH  /api/v1/projects/{projectId}/doctor-workstation/charges/{id}/cancel
+```
+
+除 `status` 外均需携带 `moduleCode`。`DOCTOR_ORDER` 管理医嘱 CRUD 和停止，`DOCTOR_ORDER_REVOCATION` 只管理医嘱撤销，`DOCTOR_FEE_CANCELLATION` 只管理费用撤销。医嘱编号和医生身份由后端生成；写操作使用 `version`，状态变化与审计同事务提交。完整字段、状态机和错误码见 [doctor-workstation.md](doctor-workstation.md)。
+
+## 护士工作站
+
+护士工作站不再调用旧 `/emis/*.json`。18 个菜单共用项目级在床患者、科室统计和 10 类记录资源：`orders`、`executions`、`charges`、`shifts`、`shift-templates`、`inspections`、`consultations`、`handovers`、`documents`、`advice-groups`。
+
+```text
+GET    /api/v1/projects/{projectId}/nurse-workstation/status
+GET    /api/v1/projects/{projectId}/nurse-workstation/patients
+GET    /api/v1/projects/{projectId}/nurse-workstation/statistics/departments
+GET    /api/v1/projects/{projectId}/nurse-workstation/records/{resource}
+POST   /api/v1/projects/{projectId}/nurse-workstation/records/{resource}
+GET    /api/v1/projects/{projectId}/nurse-workstation/records/{resource}/{id}
+PUT    /api/v1/projects/{projectId}/nurse-workstation/records/{resource}/{id}
+DELETE /api/v1/projects/{projectId}/nurse-workstation/records/{resource}/{id}?version=1
+PATCH  /api/v1/projects/{projectId}/nurse-workstation/records/{resource}/{id}/{action}
+```
+
+除 `status` 外，每次请求必须携带当前菜单的 `moduleCode`。后端先验证菜单是否允许访问目标资源，再按 Query/Create/Update/Delete/Export 权限位鉴权；客户端不能用费用菜单权限读取交班数据。列表及单条记录均应用部门、部门树、自定义部门或本人数据范围。
+
+旧页面的院区差异字段位于 `fields` 对象，并按资源字段白名单校验；患者标识、业务号、业务时间、状态、部门、所有人和 `version` 是独立字段。更新、删除及状态动作必须提交最新 `version`，冲突返回 `409 CONCURRENT_MODIFICATION`。写操作与审计日志同事务提交，医嘱 `execute` 会在同一事务生成一条 `executions` 记录。
+
 ## SSO 项目入口
 
 认证中心打开业务项目时追加：
@@ -107,7 +149,9 @@ PUT    /api/v1/admin/{resource}/{id}
 DELETE /api/v1/admin/{resource}/{id}
 ```
 
-`roles`、`departments` 查询必须携带 `project_id`，新增和修改必须提交 `projectId`。`campuses` 仅超级管理员可维护，`logs` 只读。院区编码、项目编码、项目 `systemId`、部门编码和完整业务权限码均由后端生成。
+`users`、`roles`、`departments` 查询必须携带 `project_id`，新增和修改必须提交 `projectId`。`campuses` 仅超级管理员可维护，`logs` 只读。院区编码、项目编码、项目 `systemId`、部门编码和完整业务权限码均由后端生成。
+
+用户新增必须提交 `employeeNo`、`password`、`realName`、`deptId` 和至少一个 `roleIds`。`deptId` 与 `roleIds` 必须属于当前项目且处于启用状态；`userName` 由后端自动写为 `employeeNo`，客户端不再维护独立登录账号。更新用户时 `password` 留空表示不修改，并且只替换当前项目的角色，不会覆盖用户在其他项目的角色。
 
 角色策略中的 `menuGrants` 使用 `{menuId}|{decimalMask}`，例如 `21|3,22|127`；`departmentIds` 使用逗号分隔的部门 ID。普通委托者只能提交自己拥有的菜单、操作位、部门范围和有效期。
 

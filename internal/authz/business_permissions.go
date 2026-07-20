@@ -110,6 +110,27 @@ func HasBusinessPermission(user appmodel.User, projectID int64, moduleCode strin
 	return false
 }
 
+// HasCustomBusinessPermission checks a project-scoped F-menu permission.
+// Custom actions are strings rather than CRUD bit masks.
+func HasCustomBusinessPermission(user appmodel.User, projectID int64, moduleCode, actionCode string) bool {
+	if projectID <= 0 || NormalizeBusinessCode(actionCode) == "" {
+		return false
+	}
+	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+		return true
+	}
+	wanted := BusinessCode(projectID, moduleCode, actionCode)
+	permissions := append([]string{}, user.ProjectPermissions[0]...)
+	permissions = append(permissions, user.ProjectPermissions[projectID]...)
+	permissions = append(permissions, user.Permissions...)
+	for _, permission := range permissions {
+		if permission == "*:*:*" || permission == wanted {
+			return true
+		}
+	}
+	return false
+}
+
 // HasAnyBusinessPermission checks whether the user has the required operation
 // bit in any business module for the project. It is intended for non-sensitive
 // shared reference data required by otherwise authorized business pages.

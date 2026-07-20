@@ -7,7 +7,7 @@ templ ResourcePage(data ResourcePageData) {
 }
 
 templ resourceContent(data ResourcePageData) {
-	<div class="resource-page" x-data="{ sidebarOpen: false }">
+	<div class="resource-page" x-data="{ sidebarOpen: false }" data-menu-context data-menu-user-id={ fmt.Sprintf("%d", data.User.ID) } data-menu-project-id={ fmt.Sprintf("%d", data.ProjectID) }>
 		<div class="resource-mobile-backdrop" x-show="sidebarOpen" x-on:click="sidebarOpen = false" x-cloak></div>
 		<aside class="resource-sidebar" x-bind:class="{ 'is-open': sidebarOpen }">
 			<div class="resource-brand">
@@ -23,7 +23,7 @@ templ resourceContent(data ResourcePageData) {
 					<div class="resource-nav-group">
 						<p class="resource-nav-label">{ group.Name }</p>
 						for _, item := range group.Items {
-							<a href={ item.Path } class={ resourceNavClass(item.Path, data.Resource) } x-on:click="sidebarOpen = false">
+							<a href={ item.Path } class={ resourceNavClass(item.Path, data.Resource) } data-persistent-menu x-on:click="sidebarOpen = false">
 								<span class="resource-nav-icon"><i data-lucide={ item.Icon } width="16" height="16"></i></span>
 								<span>{ item.Name }</span>
 							</a>
@@ -105,7 +105,7 @@ templ resourceContent(data ResourcePageData) {
 										for _, column := range data.Columns {
 											<th>{ column.Label }</th>
 										}
-										if data.Permissions.Update || data.Permissions.Delete {
+										if resourceHasRowActions(data) {
 											<th class="resource-actions-heading">操作</th>
 										}
 									</tr></thead>
@@ -123,9 +123,12 @@ templ resourceContent(data ResourcePageData) {
 														}
 													</td>
 												}
-													if data.Permissions.Update || data.Permissions.Delete {
+													if resourceHasRowActions(data) {
 													<td class="resource-actions-cell"><div class="resource-row-actions">
-											if data.Permissions.Update && resourceRowManageable(data.Resource, row) {
+													if data.Resource == "dictionaries" && data.RelatedPermissions.Read {
+														<a class="resource-icon-button" href={ resourceDictionaryItemsPath(row["dict_type"]) } title="维护字典数据" aria-label="维护字典数据"><i data-lucide="list" width="16" height="16"></i></a>
+													}
+												if data.Permissions.Update && resourceRowManageable(data.Resource, row) {
 										<a class="resource-icon-button" href={ resourceEditPathForData(data, row[resourceIDKey(data.Resource)]) } title="编辑" aria-label="编辑"><i data-lucide="pencil" width="16" height="16"></i></a>
 									}
 											if data.Permissions.Delete && resourceRowManageable(data.Resource, row) {
@@ -162,7 +165,10 @@ templ resourceContent(data ResourcePageData) {
 		</section>
 
 		if data.FormMode != "" {
-			<div class="resource-drawer-backdrop" data-drawer-backdrop data-close-url={ resourcePagePath(data) }>
+			if data.Resource == "users" {
+				@UserDialog(data)
+			} else {
+				<div class="resource-drawer-backdrop" data-drawer-backdrop data-close-url={ resourcePagePath(data) }>
 				<aside class={ resourceDrawerClass(data) } data-drawer role="dialog" aria-modal="true" aria-labelledby="resource-form-title">
 					<div class="resource-drawer-header">
 						<div><p class="resource-eyebrow">{ resourceFormEyebrow(data) }</p><h2 id="resource-form-title">{ resourceFormHeading(data) }</h2></div>
@@ -212,7 +218,8 @@ templ resourceContent(data ResourcePageData) {
 						<div class="resource-form-actions"><a class="resource-secondary-button" href={ resourcePagePath(data) } data-drawer-close>取消</a><button class="resource-primary-button" type="submit"><i data-lucide="save" width="16" height="16"></i>保存</button></div>
 					</form>
 				</aside>
-			</div>
+				</div>
+			}
 		}
 	</div>
 }

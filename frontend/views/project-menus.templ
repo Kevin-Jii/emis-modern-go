@@ -7,7 +7,7 @@ templ ProjectMenusPage(data ProjectMenusPageData) {
 }
 
 templ projectMenusContent(data ProjectMenusPageData) {
-	<div class="resource-page project-menu-page" x-data="{ sidebarOpen: false }">
+	<div class="resource-page project-menu-page" x-data="{ sidebarOpen: false }" data-menu-context data-menu-user-id={ fmt.Sprintf("%d", data.User.ID) } data-menu-project-id={ fmt.Sprintf("%d", data.ProjectID) }>
 		<div class="resource-mobile-backdrop" x-show="sidebarOpen" x-on:click="sidebarOpen = false" x-cloak></div>
 		<aside class="resource-sidebar" x-bind:class="{ 'is-open': sidebarOpen }">
 			<div class="resource-brand">
@@ -23,7 +23,7 @@ templ projectMenusContent(data ProjectMenusPageData) {
 					<div class="resource-nav-group">
 						<p class="resource-nav-label">{ group.Name }</p>
 						for _, item := range group.Items {
-							<a href={ item.Path } class={ resourceNavClass(item.Path, "project-menus") } x-on:click="sidebarOpen = false">
+							<a href={ item.Path } class={ resourceNavClass(item.Path, "project-menus") } data-persistent-menu x-on:click="sidebarOpen = false">
 								<span class="resource-nav-icon"><i data-lucide={ item.Icon } width="16" height="16"></i></span>
 								<span>{ item.Name }</span>
 							</a>
@@ -48,20 +48,6 @@ templ projectMenusContent(data ProjectMenusPageData) {
 			</header>
 
 			<main class="resource-main">
-				<section class="resource-heading">
-					<div>
-						<p class="resource-eyebrow">PROJECT ASSET / MENU ROUTES</p>
-						<h1>菜单管理</h1>
-						<p>平台开发者维护当前项目的路由节点和业务模块编码，完整权限码由后端生成。</p>
-					</div>
-					<div class="resource-heading-actions">
-						<span class="resource-permission-note"><i data-lucide="shield-check" width="14" height="14"></i>{ resourcePermissionSummary(data.Permissions) }</span>
-						if data.ProjectID > 0 && data.Permissions.Create {
-							<a class="resource-primary-button" href={ projectMenuPath(data.ProjectID) + "&form=create" }><i data-lucide="plus" width="16" height="16"></i>新增菜单</a>
-						}
-					</div>
-				</section>
-
 				if data.Error != "" {
 					<p class="resource-alert error"><i data-lucide="circle-alert" width="16" height="16"></i>{ data.Error }</p>
 				}
@@ -87,6 +73,9 @@ templ projectMenusContent(data ProjectMenusPageData) {
 						}
 					</form>
 					<div class="resource-toolbar-meta"><span>{ fmt.Sprintf("%d 个节点", len(data.Menus)) }</span><a href={ projectMenuPath(data.ProjectID) } class="resource-refresh-button" title="刷新菜单" aria-label="刷新菜单"><i data-lucide="refresh-cw" width="16" height="16"></i></a></div>
+					if data.ProjectID > 0 && data.Permissions.Create {
+						<a class="resource-primary-button project-menu-create-button" href={ projectMenuPath(data.ProjectID) + "&form=create" }><i data-lucide="plus" width="16" height="16"></i>新增菜单</a>
+					}
 				</section>
 
 				<section class="resource-table-panel project-menu-table-panel">
@@ -142,15 +131,23 @@ templ projectMenusContent(data ProjectMenusPageData) {
 				</div>
 				<form id="project-menu-form" method="post" action={ projectMenuFormAction(data) } class="project-menu-dialog-form" data-drawer-form data-close-url={ projectMenuPath(data.ProjectID) }>
 					<div class="project-menu-dialog-grid">
+						<div class="project-menu-dialog-states project-menu-dialog-wide">
+							<sl-radio-group class="project-menu-type-control" name="menuType" label="菜单类型" value={ data.FormValues["menuType"] }>
+								<sl-radio-button value="M">目录</sl-radio-button>
+								<sl-radio-button value="C">菜单</sl-radio-button>
+								<sl-radio-button value="F">按钮</sl-radio-button>
+							</sl-radio-group>
+							<sl-radio-group name="visible" label="显示状态" value={ data.FormValues["visible"] }>
+								<sl-radio value="0">显示</sl-radio>
+								<sl-radio value="1">隐藏</sl-radio>
+							</sl-radio-group>
+							<sl-radio-group name="status" label="启用状态" value={ data.FormValues["status"] }>
+								<sl-radio value="0">启用</sl-radio>
+								<sl-radio value="1">停用</sl-radio>
+							</sl-radio-group>
+						</div>
 						<sl-input name="menuName" label="菜单名称" value={ data.FormValues["menuName"] } placeholder="例如：患者列表" autocomplete="off" required></sl-input>
-						<sl-select name="parentId" label="父级菜单" value={ data.FormValues["parentId"] } hoist>
-							<sl-option value="0">根菜单</sl-option>
-							for _, parent := range data.ParentOptions {
-								if parent.ID != data.FormID {
-									<sl-option value={ projectMenuProjectID(parent.ID) }>{ parent.Name } · #{ projectMenuProjectID(parent.ID) }</sl-option>
-								}
-							}
-						</sl-select>
+						@ProjectMenuParentTreeSelect(data)
 						<sl-input name="path" label="路由路径" value={ data.FormValues["path"] } placeholder="例如：patients" autocomplete="off" required></sl-input>
 						<sl-input name="component" label="组件路径" value={ data.FormValues["component"] } placeholder="例如：menu-patient/list" autocomplete="off"></sl-input>
 						<sl-input name="moduleCode" label="业务模块编码" value={ data.FormValues["moduleCode"] } placeholder="例如：PATIENT" autocomplete="off" required></sl-input>
@@ -162,21 +159,6 @@ templ projectMenusContent(data ProjectMenusPageData) {
 							}
 						</sl-select>
 						<sl-input name="orderNum" label="排序" type="number" min="0" value={ data.FormValues["orderNum"] } no-spin-buttons></sl-input>
-						<div class="project-menu-dialog-states project-menu-dialog-wide">
-							<sl-select name="menuType" label="菜单类型" value={ data.FormValues["menuType"] } hoist>
-								<sl-option value="M">目录</sl-option>
-								<sl-option value="C">菜单</sl-option>
-								<sl-option value="F">按钮</sl-option>
-							</sl-select>
-							<sl-select name="visible" label="显示状态" value={ data.FormValues["visible"] } hoist>
-								<sl-option value="0">显示</sl-option>
-								<sl-option value="1">隐藏</sl-option>
-							</sl-select>
-							<sl-select name="status" label="启用状态" value={ data.FormValues["status"] } hoist>
-								<sl-option value="0">启用</sl-option>
-								<sl-option value="1">停用</sl-option>
-							</sl-select>
-						</div>
 					</div>
 					if data.FormError != "" {
 						<p class="resource-form-error"><i data-lucide="circle-alert" width="15" height="15"></i>{ data.FormError }</p>

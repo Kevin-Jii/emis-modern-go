@@ -2,9 +2,9 @@
 
 ## 作用域
 
-平台管理端的 `dict_types`、`dict_data` 是系统配置；业务页面使用的院区字典存放在 `project_dictionary_types`、`project_dictionary_items`。两组数据不共享主键或更新流程，业务查询始终带 `project_id`，不会合并其他院区的字典。
+平台管理端的 `dict_types`、`dict_data` 是字典维护的统一来源；业务页面使用的院区字典存放在 `project_dictionary_types`、`project_dictionary_items`。业务查询始终带 `project_id`，不会合并其他院区的字典。平台字典新增、修改、删除时，后端在同一事务中同步所有项目投影；服务启动时也会修复已有投影中的缺失和残留数据。
 
-`007_project_dictionaries.sql` 首次执行时把已有平台字典复制为每个现有项目的初始快照。复制完成后，项目字典的修改不会反向修改平台字典。新项目的字典初始化和字典维护 REST 属于后续“基础管理”模块，本批只提供真实只读接口。
+`007_project_dictionaries.sql` 首次执行时把已有平台字典复制为每个现有项目的初始快照。认证平台的 `/dictionaries` 页面按字典类型提供“维护字典数据”入口，字典类型和字典项的写入会同步到项目投影；项目投影中的部门、负责人等项目字段不会被平台同步覆盖。
 
 ## 接口
 
@@ -42,7 +42,7 @@ Authorization: Bearer <token>
 }
 ```
 
-字典选项是多个业务页面共享的非敏感参考数据。用户必须在同一项目至少拥有一个业务模块的 Query 位；此权限只允许读取参考值，不代表拥有 `BASIC_DICTIONARY` 的维护权限。超级管理员和项目管理员按现有规则拥有全部项目业务权限。
+字典选项是多个业务页面共享的非敏感参考数据。用户必须在同一项目至少拥有一个业务模块的 Query 位；此权限只允许读取参考值，不代表拥有认证平台字典维护权限。超级管理员和项目管理员按现有规则拥有全部项目业务权限。
 
 ## Vue 兼容
 
@@ -53,4 +53,4 @@ Authorization: Bearer <token>
 单个：res.data -> DictionaryItem[]
 ```
 
-请求不再携带 `access_token`、`empid`、`hospitalrdn`，项目 ID 来自登录后的项目上下文。旧 `getDictionaryTypeList` 当前没有页面引用，继续标记为 `UNUSED_LEGACY`，在没有调用语义前不生成虚构实现。两个业务字典维护 API 文件的读取暂未切换，因为其写接口仍指向旧服务；必须在项目字典 CRUD 同批完成后整体迁移，不能形成新库读取、旧库写入的分裂状态。
+请求不再携带 `access_token`、`empid`、`hospitalrdn`，项目 ID 来自登录后的项目上下文。旧 `getDictionaryTypeList` 当前没有页面引用，继续标记为 `UNUSED_LEGACY`，在没有调用语义前不生成虚构实现。业务字典维护 API 文件仍需按具体页面的写入语义逐步迁移，但认证平台维护页已经不再只写全局表而不更新项目投影。

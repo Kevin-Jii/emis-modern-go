@@ -1311,7 +1311,7 @@ code {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 21px;
+  margin-top: 0;
   padding: 13px 15px;
   border: 1px solid var(--resource-line);
   border-radius: 8px;
@@ -1363,6 +1363,11 @@ code {
   width: auto;
   min-width: 210px;
   margin-left: auto;
+}
+
+.project-menu-create-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .project-menu-table {
@@ -1529,12 +1534,15 @@ code {
 }
 
 .project-menu-dialog-grid sl-input,
-.project-menu-dialog-grid sl-select {
+.project-menu-dialog-grid sl-select,
+.project-menu-dialog-grid sl-radio-group,
+.project-menu-dialog-grid .shoelace-tree-select {
   min-width: 0;
 }
 
 .project-menu-dialog-grid sl-input::part(form-control-label),
-.project-menu-dialog-grid sl-select::part(form-control-label) {
+.project-menu-dialog-grid sl-select::part(form-control-label),
+.project-menu-dialog-grid sl-radio-group::part(form-control-label) {
   margin-bottom: 7px;
   font-size: 11px;
   font-weight: 650;
@@ -1561,8 +1569,133 @@ code {
 
 .project-menu-dialog-states {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(230px, 1.25fr) repeat(2, minmax(150px, 1fr));
+  align-items: start;
   gap: 18px;
+  padding-bottom: 17px;
+  border-bottom: 1px solid rgba(119, 144, 180, 0.16);
+}
+
+.project-menu-dialog-states sl-radio {
+  margin-right: 13px;
+}
+
+.project-menu-dialog-states sl-radio::part(label),
+.project-menu-dialog-states sl-radio-button::part(label),
+.resource-user-status sl-radio::part(label) {
+  font-size: 12px;
+}
+
+.project-menu-type-control sl-radio-button::part(button) {
+  min-height: 34px;
+  padding-inline: 13px;
+}
+
+.shoelace-tree-select {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.shoelace-tree-select-label {
+  color: #b8c7d7;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.shoelace-tree-select-label b {
+  color: var(--sl-color-danger-500);
+  font-weight: 500;
+}
+
+.shoelace-tree-select sl-dropdown,
+.shoelace-tree-select sl-button {
+  width: 100%;
+}
+
+.shoelace-tree-select sl-button::part(base) {
+  min-height: 40px;
+  justify-content: flex-start;
+  border-color: rgba(119, 144, 180, 0.34);
+  border-radius: 6px;
+  color: #e8f5ff;
+  background: #090f19;
+}
+
+.shoelace-tree-select sl-button::part(label) {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shoelace-tree-select sl-button:hover::part(base),
+.shoelace-tree-select sl-button:focus-visible::part(base) {
+  border-color: rgba(56, 217, 232, 0.58);
+}
+
+.shoelace-tree-select.is-invalid sl-button::part(base) {
+  border-color: #ff8e8e;
+  box-shadow: 0 0 0 3px rgba(255, 142, 142, 0.1);
+}
+
+.shoelace-tree-select-panel {
+  width: min(360px, calc(100vw - 40px));
+  max-height: 330px;
+  padding: 7px;
+  overflow: auto;
+}
+
+.shoelace-tree-select sl-dropdown::part(panel) {
+  border: 1px solid rgba(119, 144, 180, 0.34);
+  border-radius: 6px;
+  color: #dceaf5;
+  background: #111824;
+  box-shadow: 0 8px 8px rgba(0, 0, 0, 0.28);
+}
+
+.shoelace-tree-select sl-tree {
+  --indent-guide-color: rgba(119, 144, 180, 0.2);
+  --indent-guide-offset: 0;
+  --indent-size: 17px;
+  font-size: 12px;
+}
+
+.shoelace-tree-select sl-tree-item::part(item) {
+  min-height: 32px;
+  border-radius: 5px;
+}
+
+.shoelace-tree-select sl-tree-item::part(item--selected) {
+  color: #071117;
+  background: #63dce7;
+}
+
+.shoelace-tree-node-meta {
+  margin-left: 7px;
+  color: #718198;
+  font-size: 9px;
+}
+
+.shoelace-tree-select-error {
+  display: none;
+  color: #ffb8b8;
+  font-size: 10px;
+}
+
+.shoelace-tree-select.is-invalid .shoelace-tree-select-error {
+  display: block;
+}
+
+.shoelace-tree-select-empty {
+  margin: 0;
+  padding: 15px;
+  color: #91a0b3;
+  font-size: 11px;
+  text-align: center;
 }
 
 .project-menu-dialog .resource-form-error {
@@ -1587,6 +1720,36 @@ code {
 
 .project-menu-dialog-actions sl-button[variant="primary"]::part(base) {
   color: #071117;
+}
+
+.resource-user-dialog {
+  --width: min(720px, calc(100vw - 32px));
+}
+
+.resource-user-dialog-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 17px 18px;
+}
+
+.resource-user-dialog-grid > * {
+  min-width: 0;
+}
+
+.resource-user-dialog-grid sl-input::part(form-control-label),
+.resource-user-dialog-grid sl-select::part(form-control-label),
+.resource-user-dialog-grid sl-radio-group::part(form-control-label) {
+  margin-bottom: 7px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.resource-user-role-select {
+  grid-column: 1 / -1;
+}
+
+.resource-user-status sl-radio {
+  margin-right: 14px;
 }
 
 @media (max-width: 760px) {
@@ -1616,8 +1779,13 @@ code {
   }
 
   .project-menu-dialog-grid,
-  .project-menu-dialog-states {
+  .project-menu-dialog-states,
+  .resource-user-dialog-grid {
     grid-template-columns: 1fr;
+  }
+
+  .resource-user-role-select {
+    grid-column: auto;
   }
 
   .project-menu-dialog-context {
@@ -1645,9 +1813,10 @@ code {
   --resource-cyan: #38d9e8;
   --resource-violet: #a78bfa;
   --resource-danger: #ff8e8e;
-  min-height: 100dvh;
+  height: 100dvh;
+  min-height: 0;
   display: flex;
-  overflow-x: hidden;
+  overflow: hidden;
   color: var(--resource-ink);
   background: var(--resource-bg);
 }
@@ -1657,6 +1826,8 @@ code {
   flex: 0 0 244px;
   display: flex;
   flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
   border-right: 1px solid var(--resource-line);
   background: rgba(12, 16, 25, 0.94);
 }
@@ -1781,13 +1952,17 @@ code {
 
 .resource-shell {
   min-width: 0;
+  min-height: 0;
+  height: 100dvh;
   flex: 1;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .resource-topbar {
   min-height: 68px;
+  flex: 0 0 68px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1896,8 +2071,12 @@ code {
 .resource-main {
   width: min(1480px, 100%);
   flex: 1;
+  min-height: 0;
   padding: 32px 38px 52px;
   margin: 0 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .resource-heading {
@@ -4080,6 +4259,12 @@ emis-registration-page {
   background: rgba(45, 80, 126, 0.78);
   transform: translateY(-2px);
   outline: 0;
+}
+.portal-menu-button.is-selected {
+  border-color: rgba(56, 217, 232, 0.68);
+  color: #e2faff;
+  background: rgba(45, 80, 126, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(56, 217, 232, 0.12);
 }
 .portal-footer {
   display: flex;

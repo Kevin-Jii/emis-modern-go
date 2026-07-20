@@ -30,6 +30,16 @@ tags:
     description: 项目级预检分诊配置与后续分诊业务资源。
   - name: Equipment
     description: 项目设备台账、租借和维修生命周期资源。
+  - name: Nurse Workstation
+    description: 项目级护士患者、医嘱执行、费用、交班、检验、会诊、交接和文书资源。
+  - name: Doctor Workstation
+    description: 项目级医生在床患者、医嘱开立/停止/撤销和费用撤销资源；医嘱与护士执行共享版本化记录。
+  - name: Consultation Registration
+    description: 旧版会诊登记审签的项目 REST 边界；数据源契约确认前返回 501。
+  - name: Not Menu Iframe
+    description: 旧版动态菜单嵌入页面的受权限保护迁移边界。
+  - name: Migration Boundaries
+    description: 已登记但尚无可验证业务契约的迁移边界。
 paths:
   /v1/auth/login:
     post:
@@ -70,6 +80,23 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         '200': { $ref: '#/components/responses/Success' }
+  /v1/modules/not-menu-permission:
+    get:
+      tags: [Migration Boundaries]
+      summary: 查询权限中转页迁移能力
+      description: |
+        需要 Bearer 登录。旧版 `/permission` 仅负责把平台参数写入前端状态、加载动态菜单并跳转，
+        旧系统没有可验证的业务数据或 REST 资源契约，因此当前固定返回 501，绝不返回模拟菜单或权限数据。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '501':
+          description: 模块尚无可验证后端业务契约
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleUnavailableResponse'
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
   /v1/admin/campuses:
     get:
       tags: [Campuses]
@@ -197,6 +224,137 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/not-menu-iframe:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Not Menu Iframe]
+      summary: 查询嵌入页面迁移能力
+      description: |
+        需要当前项目 NOT_MENU_IFRAME 模块的 Query 位。旧版页面仅从动态菜单
+        componentPath 的 [?] 后缀读取第三方地址，当前没有可验证的独立后端
+        资源契约，因此在权限通过后明确返回 501 NOT_IMPLEMENTED；服务端不会
+        猜测或代理任意第三方地址。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '501':
+          description: 目标地址契约尚未形成，前端应展示 unavailable 状态。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/ErrorResponse' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/NotMenuIframeAvailability' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/not-menu-iframe-print/capability:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Migration Boundaries]
+      summary: 查询嵌入页面打印能力边界
+      description: |
+        需要当前项目 NOT_MENU_IFRAME_PRINT 的 Query 位。旧版 `/iframePrint`
+        只接收父页面注入的 DOM 并调用浏览器打印，没有可验证的服务端打印数据契约；
+        因此权限通过后固定返回 501 MODULE_UNAVAILABLE，不生成业务数据。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '501':
+          description: 服务端打印数据契约未接入
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/ErrorResponse' }
+                  - type: object
+                    required: [data]
+                    properties:
+                      data: { $ref: '#/components/schemas/IframePrintCapability' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/not-menu-imitate-login/entry:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    post:
+      tags: [Migration Boundaries]
+      summary: 验证第三方模拟登录入口边界
+      description: |
+        需要项目自定义权限 `{projectId}:IMITATE_LOGIN:ENTRY`。请求字段承接旧版
+        `/imitateLogin` 的非密码上下文；当前外部身份、HIS 患者和目标业务路由契约
+        尚未验证，因此合法请求固定返回 501，不创建会话、不返回密码或患者数据。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImitateLoginEntry' }
+      responses:
+        '501':
+          description: 模拟登录外部依赖契约尚未接入
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/not-third-login/entry:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    post:
+      tags: [Migration Boundaries]
+      summary: 验证第三方登录入口边界
+      description: |
+        需要项目自定义权限 `{projectId}:NOT_THIRD_LOGIN:ENTRY`。请求字段承接旧版
+        `/thirdLogin` 的 `ygdm`、`systemId` 和 `hospitalCode` 非密钥上下文；旧版
+        `CanShuZ` 加密参数不在本服务解密。免密身份提供方、令牌签发和动态菜单契约
+        尚未验证，因此合法请求固定返回 501，不创建会话、不返回登录令牌或业务数据。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotThirdLoginEntry' }
+      responses:
+        '501':
+          description: 第三方登录外部依赖契约尚未接入
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/third-login-for-szyyy/entry:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    post:
+      tags: [Migration Boundaries]
+      summary: 验证上虞中医院第三方登录入口边界
+      description: |
+        需要项目自定义权限 `{projectId}:THIRD_LOGIN_FOR_SZYYY:ENTRY`。旧版
+        `/thirdLoginForSyzyy` 使用 `/emis/sso/getToken.json` 处理密码登录，相关
+        SSO 页面还依赖 `/emis/emrbase/freeLogin.json` 和 `ygdm/systemId/hospitalCode`
+        参数；现有系统没有可验证的第三方令牌签发、凭据所有权或目标路由契约。
+        合法请求固定返回 501，不接受或生成密码、客户端凭据、访问令牌、第三方地址
+        或业务数据。`CanShuZ` 仅可由调用方标记为 opaque encrypted context，服务端不解密。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ThirdLoginForSzyyyEntry' }
+      responses:
+        '501':
+          description: 第三方登录上游契约尚未验证
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/ErrorResponse' }
+                  - type: object
+                    required: [data]
+                    properties:
+                      data: { $ref: '#/components/schemas/ThirdLoginForSzyyyAvailability' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /v1/projects/{projectId}/menus/{menuId}:
     parameters:
       - { $ref: '#/components/parameters/ProjectId' }
@@ -319,11 +477,7 @@ paths:
         - { in: query, name: classiFication, schema: { type: string }, description: 患者分类编码。 }
         - { in: query, name: twiceTriage, schema: { type: string, enum: ['0', '1'] }, description: 传 1 仅返回二次分诊患者。 }
       responses:
-        '200':
-          description: 患者列表
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PatientListResponse' }
+        '200': { $ref: '#/components/responses/PatientListResponse' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /v1/projects/{projectId}/patients/fields:
     parameters: [{ $ref: '#/components/parameters/ProjectId' }]
@@ -332,11 +486,7 @@ paths:
       summary: 获取患者列表字段元数据
       security: [{ bearerAuth: [] }]
       responses:
-        '200':
-          description: 字段元数据
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PatientFieldsResponse' }
+        '200': { $ref: '#/components/responses/PatientFieldsResponse' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /v1/projects/{projectId}/triage-room/emg-inf-list-by-grn-chl:
     parameters: [{ $ref: '#/components/parameters/ProjectId' }]
@@ -355,11 +505,7 @@ paths:
         - { in: query, name: cstNam, schema: { type: string }, description: 患者姓名。 }
         - { in: query, name: vstCad, schema: { type: string }, description: 就诊卡号。 }
       responses:
-        '200':
-          description: 绿色通道患者列表
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PatientListResponse' }
+        '200': { $ref: '#/components/responses/PatientListResponse' }
         '401': { $ref: '#/components/responses/AuthenticationRequired' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /v1/projects/{projectId}/pre-triage/outtimelist:
@@ -380,11 +526,7 @@ paths:
         - { in: query, name: vstCad, schema: { type: string }, description: 就诊卡号。 }
         - { in: query, name: emgDepCod, schema: { type: string }, description: 分诊等级编码。 }
       responses:
-        '200':
-          description: 候诊超时患者分页列表
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/TriageTimeoutReminderPage' }
+        '200': { $ref: '#/components/responses/TriageTimeoutReminderPage' }
         '401': { $ref: '#/components/responses/AuthenticationRequired' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /v1/projects/{projectId}/triage-room/outtimelist:
@@ -403,11 +545,7 @@ paths:
         - { in: query, name: vstCad, schema: { type: string }, description: 就诊卡号。 }
         - { in: query, name: emgDepCod, schema: { type: string }, description: 分诊等级编码。 }
       responses:
-        '200':
-          description: 候诊超时患者分页列表
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/TriageTimeoutReminderPage' }
+        '200': { $ref: '#/components/responses/TriageTimeoutReminderPage' }
         '401': { $ref: '#/components/responses/AuthenticationRequired' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /v1/projects/{projectId}/triage/timeout-rules:
@@ -1007,6 +1145,41 @@ paths:
         '502': { $ref: '#/components/responses/BadGateway' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         '504': { $ref: '#/components/responses/GatewayTimeout' }
+  /v1/projects/{projectId}/consultation-registration/consultants:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Consultation Registration]
+      summary: 查询待会诊审签列表
+      description: 映射旧版 POST /emis/cst/listConsutantsForSign.json；当前数据源契约未确认，授权后返回 NOT_IMPLEMENTED，不返回模拟患者数据。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: empid
+          schema: { type: string }
+          description: 旧版页面传入的会诊人员工号。
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+  /v1/projects/{projectId}/consultation-registration/sign:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    post:
+      tags: [Consultation Registration]
+      summary: 提交会诊审签
+      description: 映射旧版 POST /emis/cst/signConsutants.json；当前审签事务契约未确认，授权后返回 NOT_IMPLEMENTED。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConsultationRegistrationSignInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
   /v1/projects/{projectId}/registrations/{registrationResource}:
     parameters:
       - { $ref: '#/components/parameters/ProjectId' }
@@ -1156,6 +1329,418 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/nurse-workstation/status:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+    get:
+      tags: [Nurse Workstation]
+      summary: 查询护士工作站能力
+      description: 受项目护士工作站任一菜单 Query 权限保护，返回已接入的资源清单。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 护士工作站后端已就绪
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NurseWorkstationCapabilityResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/nurse-workstation/patients:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/NurseModuleCode' }
+      - { $ref: '#/components/parameters/PageNum' }
+      - { $ref: '#/components/parameters/PageSize' }
+    get:
+      tags: [Nurse Workstation]
+      summary: 查询护士工作站在床患者
+      description: 复用项目患者表并强制 usingBed=true；应用当前角色的部门、部门树、自定义部门或本人数据范围。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 在床患者分页
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NursePatientPageResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/nurse-workstation/statistics/departments:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/NurseModuleCode' }
+      - { $ref: '#/components/parameters/StartDate' }
+      - { $ref: '#/components/parameters/EndDate' }
+    get:
+      tags: [Nurse Workstation]
+      summary: 按去向统计急诊分级
+      description: moduleCode 必须为 NURSE_DEPARTMENT_STATISTICS；统计结果含旧页面使用的 I、II、III、IVa、IVb 和合计字段。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 科室去向统计
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NurseDepartmentStatisticPageResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/nurse-workstation/records/{nurseResource}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/NurseResource' }
+      - { $ref: '#/components/parameters/NurseModuleCode' }
+    get:
+      tags: [Nurse Workstation]
+      summary: 查询护士工作站业务记录
+      description: moduleCode 必须属于当前资源允许的护士菜单；响应只包含当前用户数据范围内的记录。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/StartDate' }
+        - { $ref: '#/components/parameters/EndDate' }
+        - in: query
+          name: condition
+          schema: { type: string, maxLength: 150 }
+          description: 同时检索患者姓名、就诊卡号和业务号。
+        - in: query
+          name: emgSeq
+          schema: { type: integer, format: int64, minimum: 1 }
+        - in: query
+          name: state
+          schema: { $ref: '#/components/schemas/NurseRecordState' }
+      responses:
+        '200': { $ref: '#/components/responses/NurseRecordPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Nurse Workstation]
+      summary: 创建护士工作站业务记录
+      description: 项目、部门、所有人、状态和 version 由后端设置；记录和审计日志在同一事务提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NurseRecordInput' }
+      responses:
+        '201': { $ref: '#/components/responses/NurseRecordSuccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/nurse-workstation/records/{nurseResource}/{nurseRecordId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/NurseResource' }
+      - { $ref: '#/components/parameters/NurseRecordId' }
+      - { $ref: '#/components/parameters/NurseModuleCode' }
+    get:
+      tags: [Nurse Workstation]
+      summary: 查询护士业务记录详情
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/NurseRecordSuccess' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Nurse Workstation]
+      summary: 完整更新护士业务记录
+      description: 必须提交最近一次查询返回的 version；更新和审计日志在同一事务提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NurseRecordUpdate' }
+      responses:
+        '200': { $ref: '#/components/responses/NurseRecordSuccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Nurse Workstation]
+      summary: 删除护士业务记录
+      description: 软删除记录并在同一事务记录审计日志。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: version
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '204': { description: 删除成功 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/nurse-workstation/records/{nurseResource}/{nurseRecordId}/{nurseAction}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/NurseResource' }
+      - { $ref: '#/components/parameters/NurseRecordId' }
+      - { $ref: '#/components/parameters/NurseAction' }
+      - { $ref: '#/components/parameters/NurseModuleCode' }
+    patch:
+      tags: [Nurse Workstation]
+      summary: 执行护士业务状态动作
+      description: 医嘱支持 execute/split/cancel，费用支持 verify/cancel，执行记录、交班和会诊支持 complete/cancel 的合法子集。execute 医嘱时在同一事务生成 executions 记录。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NurseTransitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/NurseRecordSuccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/projects/{projectId}/doctor-workstation/status:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+    get:
+      tags: [Doctor Workstation]
+      summary: 查询医生工作站能力
+      description: 具有任一医生工作站页面 Query 权限即可访问，返回三个已接入页面及权限模块。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 医生工作站后端已就绪
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoctorWorkstationCapabilityResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/doctor-workstation/patients:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+      - { $ref: '#/components/parameters/PageNum' }
+      - { $ref: '#/components/parameters/PageSize' }
+    get:
+      tags: [Doctor Workstation]
+      summary: 查询医生工作站在床患者
+      description: 强制 usingBed=true，并应用当前角色的部门、部门树、自定义部门或本人数据范围。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 在床患者分页
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoctorPatientPageResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/doctor-workstation/orders:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+    get:
+      tags: [Doctor Workstation]
+      summary: 查询医生医嘱
+      description: DOCTOR_ORDER 和 DOCTOR_ORDER_REVOCATION 可分别按各自 Query 位读取共享医嘱；结果执行项目和行级范围过滤。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/StartDate' }
+        - { $ref: '#/components/parameters/EndDate' }
+        - in: query
+          name: condition
+          schema: { type: string, maxLength: 150 }
+          description: 同时检索患者姓名、就诊卡号、医嘱编号和医嘱名称。
+        - in: query
+          name: emgSeq
+          schema: { type: integer, format: int64, minimum: 1 }
+        - in: query
+          name: state
+          schema: { $ref: '#/components/schemas/NurseRecordState' }
+      responses:
+        '200':
+          description: 医嘱分页
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoctorRecordPageResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Doctor Workstation]
+      summary: 开立医嘱
+      description: 仅 DOCTOR_ORDER Create 位可用。医嘱编号、医生工号/姓名、项目、部门、所有人、初始状态和 version 由后端生成；医嘱与审计日志同事务提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DoctorOrderInput' }
+      responses:
+        '201':
+          description: 医嘱开立成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoctorRecordResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/doctor-workstation/orders/{doctorRecordId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorRecordId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+    get:
+      tags: [Doctor Workstation]
+      summary: 查询医嘱详情
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 医嘱详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoctorRecordResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Doctor Workstation]
+      summary: 修改医嘱
+      description: 仅 DOCTOR_ORDER Update 位可用，且医嘱必须为 PENDING 或 ACTIVE；必须提交最新 version，服务端字段不能覆盖。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DoctorOrderUpdate' }
+      responses:
+        '200':
+          description: 医嘱保存成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoctorRecordResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Doctor Workstation]
+      summary: 删除未执行医嘱
+      description: 仅 DOCTOR_ORDER Delete 位可用，且医嘱必须为 PENDING 或 ACTIVE。version 过期返回 409。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: version
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '204': { description: 删除成功 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/doctor-workstation/orders/{doctorRecordId}/stop:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorRecordId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+    patch:
+      tags: [Doctor Workstation]
+      summary: 停止医嘱
+      description: moduleCode 必须为 DOCTOR_ORDER；PENDING、ACTIVE 或 SPLIT 可转为 STOPPED。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NurseTransitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/DoctorRecordSuccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/doctor-workstation/orders/{doctorRecordId}/revoke:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorRecordId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+    patch:
+      tags: [Doctor Workstation]
+      summary: 撤销医嘱
+      description: moduleCode 必须为 DOCTOR_ORDER_REVOCATION；PENDING、ACTIVE 或 SPLIT 可转为 CANCELLED。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NurseTransitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/DoctorRecordSuccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/doctor-workstation/charges:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+    get:
+      tags: [Doctor Workstation]
+      summary: 查询可撤销费用
+      description: moduleCode 必须为 DOCTOR_FEE_CANCELLATION，列表与护士费用资源共享记录并应用行级范围。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/StartDate' }
+        - { $ref: '#/components/parameters/EndDate' }
+        - in: query
+          name: condition
+          schema: { type: string, maxLength: 150 }
+          description: 同时检索患者、费用编号和费用名称。
+        - in: query
+          name: emgSeq
+          schema: { type: integer, format: int64, minimum: 1 }
+        - in: query
+          name: state
+          schema: { $ref: '#/components/schemas/NurseRecordState' }
+      responses:
+        '200':
+          description: 费用分页
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoctorRecordPageResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/doctor-workstation/charges/{doctorRecordId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorRecordId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+    get:
+      tags: [Doctor Workstation]
+      summary: 查询费用详情
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/DoctorRecordSuccess' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/doctor-workstation/charges/{doctorRecordId}/cancel:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorRecordId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+    patch:
+      tags: [Doctor Workstation]
+      summary: 撤销费用
+      description: moduleCode 必须为 DOCTOR_FEE_CANCELLATION。已发药或已收费记录返回 409，其余合法状态转为 CANCELLED。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NurseTransitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/DoctorRecordSuccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /v1/admin/resources:
     get:
       tags: [Admin Resources]
@@ -1170,13 +1755,14 @@ paths:
     get:
       tags: [Admin Resources]
       summary: 查询资源列表
-      description: resource 可选 campuses、users、roles、departments、dictionaries、dictionary-items、files、configs、logs。campuses 仅超级管理员可读写，projectIds 为院区绑定的项目 ID 数组或逗号分隔值。departments 使用 parentId 维护项目内的三级部门树，0 表示一级部门，不能创建第四级或把部门挂到自身/子孙节点下。
+      description: resource 可选 campuses、users、roles、departments、dictionaries、dictionary-items、files、configs、logs。campuses 仅超级管理员可读写，projectIds 为院区绑定的项目 ID 数组或逗号分隔值。users、roles、departments 按 project_id 查询；users 返回项目内拥有角色的用户，用户登录标识统一使用 employeeNo。departments 使用 parentId 维护项目内的三级部门树，0 表示一级部门，不能创建第四级或把部门挂到自身/子孙节点下。
       security: [{ bearerAuth: [] }]
       responses:
         '200': { $ref: '#/components/responses/PagedSuccess' }
     post:
       tags: [Admin Resources]
       summary: 创建资源
+      description: 创建 users 时必须提交 projectId、employeeNo、password、realName、deptId 和至少一个 roleIds；deptId 与 roleIds 必须属于同一项目且处于启用状态。userName 不由客户端填写，服务端自动使用 employeeNo 作为登录标识。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1200,6 +1786,7 @@ paths:
     put:
       tags: [Admin Resources]
       summary: 更新资源
+      description: 更新 users 时必须提交 projectId、employeeNo、realName、deptId 和至少一个 roleIds；password 留空表示不修改。仅替换 projectId 对应项目的角色关系，用户在其他项目的角色保持不变，userName 自动同步为 employeeNo。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1244,6 +1831,44 @@ components:
       name: registrationId
       required: true
       schema: { type: integer, format: int64, minimum: 1 }
+    NurseModuleCode:
+      in: query
+      name: moduleCode
+      required: true
+      description: 当前护士菜单的项目业务模块编码；后端同时校验该模块是否允许访问目标资源。
+      schema:
+        type: string
+        enum: [NURSE_FEE_CANCELLATION, NURSE_ORDER_RECORD, NURSE_ORDER_EXECUTION, NURSE_ORDER_SPLIT, NURSE_BILLING_CHECK, NURSE_DEPARTMENT_STATISTICS, NURSE_SHIFT_CHANGE, NURSE_COST_ENTRY, NURSE_DOCUMENT_PRINT, NURSE_EXPENSE_INQUIRY, NURSE_DRUG_HANDOVER, NURSE_HANDOVER_STATISTICS, NURSE_INFUSION_LABEL, NURSE_INFUSION_FORMULA, NURSE_INSPECTION_INQUIRY, NURSE_LONG_TERM_ORDER, NURSE_STATISTICS, NURSE_CONSULTATION]
+    DoctorModuleCode:
+      in: query
+      name: moduleCode
+      required: true
+      description: 当前医生页面的项目业务模块编码；三个模块的写操作互不授权。
+      schema:
+        type: string
+        enum: [DOCTOR_ORDER, DOCTOR_ORDER_REVOCATION, DOCTOR_FEE_CANCELLATION]
+    DoctorRecordId:
+      in: path
+      name: doctorRecordId
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+    NurseResource:
+      in: path
+      name: nurseResource
+      required: true
+      schema:
+        type: string
+        enum: [orders, executions, charges, shifts, shift-templates, inspections, consultations, handovers, documents, advice-groups]
+    NurseRecordId:
+      in: path
+      name: nurseRecordId
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+    NurseAction:
+      in: path
+      name: nurseAction
+      required: true
+      schema: { type: string, enum: [execute, split, cancel, verify, complete] }
     ProjectScope:
       in: query
       name: project_id
@@ -1494,6 +2119,21 @@ components:
                       total: { type: integer }
                       pageNum: { type: integer }
                       pageSize: { type: integer }
+    NurseRecordPage:
+      description: 护士业务记录分页列表
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/NurseRecordPageResponse' }
+    NurseRecordSuccess:
+      description: 护士业务记录操作成功
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/NurseRecordResponse' }
+    DoctorRecordSuccess:
+      description: 医生工作站记录操作成功
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/DoctorRecordResponse' }
     BadRequest:
       description: 请求字段、JSON 或业务校验不通过
       content:
@@ -1506,6 +2146,11 @@ components:
           schema: { $ref: '#/components/schemas/SuccessResponse' }
     AuthenticationRequired:
       description: Bearer Token 缺失或已失效
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    MethodNotAllowed:
+      description: 请求方法不支持
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -1534,6 +2179,11 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotImplemented:
+      description: 本地已注册接口，但依赖的旧版业务数据源或事务契约尚未确认
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
   schemas:
     SuccessResponse:
       type: object
@@ -1551,7 +2201,99 @@ components:
         errorCode:
           type: string
           example: CONCURRENT_MODIFICATION
-          enum: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, PERMISSION_DENIED, DATA_SCOPE_DENIED, RESOURCE_NOT_FOUND, METHOD_NOT_ALLOWED, CONCURRENT_MODIFICATION, EQUIPMENT_STATE_CONFLICT, EXTERNAL_SYSTEM_UNAVAILABLE, EXTERNAL_SYSTEM_TIMEOUT, EXTERNAL_SYSTEM_ERROR, INTERNAL_ERROR, NOT_IMPLEMENTED]
+          enum: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, PERMISSION_DENIED, DATA_SCOPE_DENIED, RESOURCE_NOT_FOUND, METHOD_NOT_ALLOWED, CONCURRENT_MODIFICATION, EQUIPMENT_STATE_CONFLICT, EXTERNAL_SYSTEM_UNAVAILABLE, EXTERNAL_SYSTEM_TIMEOUT, EXTERNAL_SYSTEM_ERROR, INTERNAL_ERROR, MODULE_UNAVAILABLE, NOT_IMPLEMENTED]
+    ConsultationRegistrationSignInput:
+      type: object
+      additionalProperties: false
+      required: [employeeNo, signTime, consultationSequenceCsv, departmentCode]
+      properties:
+        employeeNo: { type: string, description: 旧版 empid 工号 }
+        signTime: { type: string, description: 旧版 signTime 会诊到达时间 }
+        consultationSequenceCsv: { type: string, description: 旧版 cstSeqStr，会诊序号逗号分隔 }
+        departmentCode: { type: string, description: 旧版 cstDepCod，会诊科室编码 }
+    ModuleUnavailableResponse:
+      type: object
+      required: [code, message, errorCode, data]
+      properties:
+        code: { type: integer, example: 501 }
+        message: { type: string }
+        msg: { type: string }
+        errorCode: { type: string, enum: [MODULE_UNAVAILABLE] }
+        data:
+          type: object
+          required: [moduleCode, sourcePrefix, tableName, legacyRoute, status, errorCode, message]
+          properties:
+            moduleCode: { type: string, example: not_menu_permission }
+            sourcePrefix: { type: string, example: not-menu-permission }
+            tableName: { type: string, example: emis_not_menu_permission }
+            legacyRoute: { type: string, example: /permission }
+            status: { type: string, enum: [unavailable] }
+            errorCode: { type: string, enum: [MODULE_UNAVAILABLE] }
+            message: { type: string }
+    ImitateLoginEntry:
+      type: object
+      additionalProperties: false
+      required: [employeeNo, visitCard, mode, systemId]
+      properties:
+        employeeNo: { type: string, description: 旧版 empid 工号 }
+        visitCard: { type: string, description: 旧版 vstCad 就诊卡号 }
+        mode: { type: string, enum: ['1', '2', '3', '4', '5', '6'], description: 旧版 type 业务类型 }
+        systemId: { type: string, description: 旧版 systemId 目标系统标识 }
+        patientNumber: { type: string, description: 旧版 mzhm 患者号码，可选 }
+    NotThirdLoginEntry:
+      type: object
+      additionalProperties: false
+      required: [employeeNo, systemId, hospitalCode]
+      properties:
+        employeeNo: { type: string, description: 旧版 ygdm 工号 }
+        systemId: { type: string, description: 旧版 systemId 目标系统标识 }
+        hospitalCode: { type: string, description: 旧版 hospitalCode 院区编码 }
+        legacyContextPresent: { type: boolean, description: CanShuZ 加密上下文是否存在；服务端不解密 }
+    ThirdLoginForSzyyyEntry:
+      type: object
+      additionalProperties: false
+      required: [employeeNo, systemId, hospitalCode]
+      properties:
+        employeeNo: { type: string, description: 旧版 ygdm/empid 工号 }
+        systemId: { type: string, description: 旧版 systemId 目标系统标识 }
+        hospitalCode: { type: string, description: 旧版 hospitalCode 院区标识 }
+        contextSource:
+          type: string
+          enum: [query, encrypted]
+          description: query 表示公开 query 参数；encrypted 仅表示调用方持有 opaque CanShuZ，不会在服务端解密。
+    ThirdLoginForSzyyyAvailability:
+      type: object
+      required: [projectId, moduleCode, sourcePrefix, tableName, legacyRoute, status, errorCode, reason]
+      properties:
+        projectId: { type: integer, format: int64 }
+        moduleCode: { type: string, enum: [THIRD_LOGIN_FOR_SZYYY] }
+        sourcePrefix: { type: string, enum: [third-login-for-szyyy] }
+        tableName: { type: string, enum: [emis_third_login_for_szyyy] }
+        legacyRoute: { type: string, enum: [/thirdLoginForSyzyy] }
+        status: { type: string, enum: [unavailable] }
+        errorCode: { type: string, enum: [MODULE_UNAVAILABLE] }
+        reason: { type: string }
+    NotMenuIframeAvailability:
+      type: object
+      required: [projectId, moduleCode, sourcePrefix, tableName, status, reason]
+      properties:
+        projectId: { type: integer, format: int64 }
+        moduleCode: { type: string, example: NOT_MENU_IFRAME }
+        sourcePrefix: { type: string, example: not-menu-iframe }
+        tableName: { type: string, example: emis_not_menu_iframe }
+        status: { type: string, enum: [UNAVAILABLE] }
+        reason: { type: string }
+    IframePrintCapability:
+      type: object
+      required: [moduleCode, sourcePrefix, tableName, status, payloadSource, serverDataContract, message]
+      properties:
+        moduleCode: { type: string, enum: [NOT_MENU_IFRAME_PRINT] }
+        sourcePrefix: { type: string, enum: [not-menu-iframe-print] }
+        tableName: { type: string, enum: [emis_not_menu_iframe_print] }
+        status: { type: string, enum: [MODULE_UNAVAILABLE] }
+        payloadSource: { type: string, enum: [parent_window_dom] }
+        serverDataContract: { type: boolean, enum: [false] }
+        message: { type: string }
     EquipmentActiveLoan:
       type: object
       readOnly: true
@@ -2250,3 +2992,253 @@ components:
           properties:
             outtime: { type: integer, minimum: 0, description: 已等待分钟数。 }
             timeoutMinutes: { type: integer, minimum: 1, description: 当前分诊等级的超时阈值。 }
+    NurseWorkstationCapability:
+      type: object
+      required: [projectId, moduleCode, title, sourcePrefix, tableName, availability, legacyPageCount, directApiContractCount, supportedResources]
+      properties:
+        projectId: { type: integer, format: int64, readOnly: true }
+        moduleCode: { type: string, example: menu_workstation_nurse, readOnly: true }
+        title: { type: string, example: 护士工作站, readOnly: true }
+        sourcePrefix: { type: string, example: menu-workstation-nurse, readOnly: true }
+        tableName: { type: string, example: nurse_workstation_records, readOnly: true }
+        availability: { type: string, enum: [READY], readOnly: true }
+        legacyPageCount: { type: integer, readOnly: true }
+        directApiContractCount: { type: integer, readOnly: true }
+        supportedResources:
+          type: array
+          items:
+            type: string
+            enum: [orders, executions, charges, shifts, shift-templates, inspections, consultations, handovers, documents, advice-groups]
+    NurseWorkstationCapabilityResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: '#/components/schemas/NurseWorkstationCapability' }
+    NursePermissionSet:
+      type: object
+      readOnly: true
+      required: [query, create, update, delete, export]
+      properties:
+        query: { type: boolean }
+        create: { type: boolean }
+        update: { type: boolean }
+        delete: { type: boolean }
+        export: { type: boolean }
+    NurseRecordState:
+      type: string
+      enum: [ACTIVE, PENDING, EXECUTED, SPLIT, STOPPED, CHARGED, VERIFIED, COMPLETED, CANCELLED]
+    NurseLegacyFields:
+      type: object
+      description: |
+        按资源使用白名单校验的旧 EMIS 字段。orders 同时服务医生开立和护士执行，包含 orderNo、orderName、orderFlag、yzlx、supplyCode/supplyName、frequCode/frequName、drugQuan、zxdw、ypgg、tianshu、startTime、orderTime、physicianCode/physicianName、physicianInstruction、stopTime/stopReason、revokeReason/revokedAt/revokedBy 和 bzxx；
+        executions 包含 performanceTime、performanceOperCode、performanceOperName、sjyl；charges 包含 fymc/xmmc、type/yjlx、dw、sl、dj、jine/money、sfsj、sfbz、fypb、zxksmc；
+        shifts 包含 handoverPerson、receiver、liablePerson、handOverTime、observationItem、analysis、examine、treatmentMeasures、nursingAdvice、nursingEvaluation、nursingProblems；
+        inspections、consultations、handovers、documents 和 advice-groups 保留对应旧页面表格字段。嵌套对象和数组不允许写入。
+      additionalProperties:
+        oneOf:
+          - { type: string, maxLength: 8000 }
+          - { type: number }
+          - { type: boolean }
+    NurseRecord:
+      type: object
+      required: [recordId, projectId, resource, emgSeq, patientId, vstCad, patientName, businessNo, occurredAt, state, fields, departmentId, ownerUserId, version, createdAt, updatedAt]
+      properties:
+        recordId: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        resource:
+          type: string
+          readOnly: true
+          enum: [orders, executions, charges, shifts, shift-templates, inspections, consultations, handovers, documents, advice-groups]
+        emgSeq: { type: integer, format: int64, minimum: 0 }
+        patientId: { type: integer, format: int64, minimum: 0 }
+        vstCad: { type: string, maxLength: 100, format: sensitive }
+        patientName: { type: string, maxLength: 150 }
+        businessNo: { type: string, maxLength: 100 }
+        occurredAt: { type: string, example: '2026-07-17 08:30:00' }
+        state: { $ref: '#/components/schemas/NurseRecordState' }
+        fields: { $ref: '#/components/schemas/NurseLegacyFields' }
+        departmentId: { type: integer, format: int64, readOnly: true }
+        ownerUserId: { type: integer, format: int64, readOnly: true }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    NurseRecordInput:
+      type: object
+      additionalProperties: false
+      required: [occurredAt, fields]
+      properties:
+        emgSeq: { type: integer, format: int64, minimum: 0 }
+        patientId: { type: integer, format: int64, minimum: 0 }
+        vstCad: { type: string, maxLength: 100, format: sensitive }
+        patientName: { type: string, maxLength: 150 }
+        businessNo: { type: string, maxLength: 100 }
+        occurredAt: { type: string, example: '2026-07-17 08:30:00' }
+        fields: { $ref: '#/components/schemas/NurseLegacyFields' }
+        version: { type: integer, format: int64, minimum: 1, description: POST 忽略；PUT 必填。 }
+    NurseRecordUpdate:
+      allOf:
+        - { $ref: '#/components/schemas/NurseRecordInput' }
+        - type: object
+          required: [version]
+    NurseTransitionInput:
+      type: object
+      additionalProperties: false
+      required: [version, fields]
+      properties:
+        version: { type: integer, format: int64, minimum: 1 }
+        fields: { $ref: '#/components/schemas/NurseLegacyFields' }
+    NurseRecordResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: '#/components/schemas/NurseRecord' }
+    NurseRecordPageResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [rows, total, pageNum, pageSize, permissions]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/NurseRecord' } }
+                total: { type: integer, minimum: 0 }
+                pageNum: { type: integer, minimum: 1 }
+                pageSize: { type: integer, minimum: 1, maximum: 100 }
+                permissions: { $ref: '#/components/schemas/NursePermissionSet' }
+    NursePatientPageResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [rows, total, pageNum, pageSize, permissions]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/Patient' } }
+                total: { type: integer, minimum: 0 }
+                pageNum: { type: integer, minimum: 1 }
+                pageSize: { type: integer, minimum: 1, maximum: 100 }
+                permissions: { $ref: '#/components/schemas/NursePermissionSet' }
+    NurseDepartmentStatistic:
+      type: object
+      required: [fkcode, fkName, oneJnum, twoJnum, threeJnum, fourJnum, fiveJnum, sumNum]
+      properties:
+        fkcode: { type: string }
+        fkName: { type: string }
+        oneJnum: { type: integer, minimum: 0 }
+        twoJnum: { type: integer, minimum: 0 }
+        threeJnum: { type: integer, minimum: 0 }
+        fourJnum: { type: integer, minimum: 0 }
+        fiveJnum: { type: integer, minimum: 0 }
+        sumNum: { type: integer, minimum: 0 }
+    NurseDepartmentStatisticPageResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [rows, total, pageNum, pageSize, permissions]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/NurseDepartmentStatistic' } }
+                total: { type: integer, minimum: 0 }
+                pageNum: { type: integer, minimum: 1 }
+                pageSize: { type: integer, minimum: 0 }
+                permissions: { $ref: '#/components/schemas/NursePermissionSet' }
+    DoctorWorkstationCapability:
+      type: object
+      required: [projectId, moduleCode, title, sourcePrefix, tableName, availability, supportedPages, permissionModules]
+      properties:
+        projectId: { type: integer, format: int64, readOnly: true }
+        moduleCode: { type: string, enum: [menu_workstation_doctor], readOnly: true }
+        title: { type: string, example: 医生工作站, readOnly: true }
+        sourcePrefix: { type: string, enum: [menu-workstation-doctor], readOnly: true }
+        tableName: { type: string, enum: [nurse_workstation_records], readOnly: true }
+        availability: { type: string, enum: [READY], readOnly: true }
+        supportedPages:
+          type: array
+          readOnly: true
+          items: { type: string, enum: [orders, order-revocations, fee-cancellations] }
+        permissionModules:
+          type: array
+          readOnly: true
+          items: { type: string, enum: [DOCTOR_ORDER, DOCTOR_ORDER_REVOCATION, DOCTOR_FEE_CANCELLATION] }
+    DoctorWorkstationCapabilityResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: '#/components/schemas/DoctorWorkstationCapability' }
+    DoctorPermissionSet:
+      type: object
+      readOnly: true
+      required: [query, create, update, delete, export]
+      properties:
+        query: { type: boolean }
+        create: { type: boolean }
+        update: { type: boolean }
+        delete: { type: boolean }
+        export: { type: boolean }
+    DoctorOrderInput:
+      type: object
+      additionalProperties: false
+      required: [fields]
+      properties:
+        emgSeq: { type: integer, format: int64, minimum: 1 }
+        patientId: { type: integer, format: int64, minimum: 1 }
+        vstCad: { type: string, maxLength: 100, format: sensitive }
+        patientName: { type: string, maxLength: 150 }
+        occurredAt: { type: string, example: '2026-07-17 08:30:00' }
+        fields: { $ref: '#/components/schemas/NurseLegacyFields' }
+        version: { type: integer, format: int64, minimum: 1, description: POST 忽略；PUT 必填。 }
+    DoctorOrderUpdate:
+      allOf:
+        - { $ref: '#/components/schemas/DoctorOrderInput' }
+        - type: object
+          required: [version]
+    DoctorRecordResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: '#/components/schemas/NurseRecord' }
+    DoctorRecordPageResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [rows, total, pageNum, pageSize, permissions]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/NurseRecord' } }
+                total: { type: integer, minimum: 0 }
+                pageNum: { type: integer, minimum: 1 }
+                pageSize: { type: integer, minimum: 1, maximum: 100 }
+                permissions: { $ref: '#/components/schemas/DoctorPermissionSet' }
+    DoctorPatientPageResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [rows, total, pageNum, pageSize, permissions]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/Patient' } }
+                total: { type: integer, minimum: 0 }
+                pageNum: { type: integer, minimum: 1 }
+                pageSize: { type: integer, minimum: 1, maximum: 100 }
+                permissions: { $ref: '#/components/schemas/DoctorPermissionSet' }

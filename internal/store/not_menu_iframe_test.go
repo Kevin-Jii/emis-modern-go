@@ -1,0 +1,38 @@
+package store
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestNotMenuIframeMigrationKeepsMetadataAndDoesNotInventTargetColumns(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "019_not_menu_iframe_contract.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{"emis_module", "not_menu_iframe", "not-menu-iframe", "emis_not_menu_iframe", "emis_route"} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("iframe migration is missing %q", required)
+		}
+	}
+	if strings.Contains(strings.ToLower(sqlText), "target_url") || strings.Contains(strings.ToLower(sqlText), "iframe_url") {
+		t.Fatal("iframe migration must not invent a target URL column")
+	}
+}
+
+func TestNotMenuIframeAvailabilityIsExplicitlyUnavailable(t *testing.T) {
+	availability, err := (&Store{}).NotMenuIframeAvailability(context.Background(), 101)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if availability.ProjectID != 101 || availability.ModuleCode != NotMenuIframeModuleCode || availability.Status != "UNAVAILABLE" {
+		t.Fatalf("unexpected iframe availability: %+v", availability)
+	}
+	if availability.Reason == "" {
+		t.Fatal("unavailable boundary must explain the blocking contract")
+	}
+}
