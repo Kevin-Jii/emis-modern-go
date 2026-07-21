@@ -1,0 +1,119 @@
+package httpapi
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
+)
+
+func TestPersonnelMaintenancePermissionsStayWithinProjectAndModule(t *testing.T) {
+	server := &Server{}
+	user := model.User{ProjectPermissions: map[int64][]string{
+		12: {authz.BusinessCode(12, model.PersonnelScheduleModule, authz.PermissionMaskCode(authz.PermQuery|authz.PermUpdate))},
+	}}
+	if !server.requirePersonnelPermission(httptest.NewRecorder(), user, 12, model.PersonnelScheduleModule, authz.PermQuery) {
+		t.Fatal("schedule query permission should be accepted in its project")
+	}
+	if server.requirePersonnelPermission(httptest.NewRecorder(), user, 13, model.PersonnelScheduleModule, authz.PermQuery) {
+		t.Fatal("personnel permission must not cross project boundaries")
+	}
+	if server.requirePersonnelPermission(httptest.NewRecorder(), user, 12, model.PersonnelShiftMaintenanceModule, authz.PermQuery) {
+		t.Fatal("schedule permission must not grant shift maintenance")
+	}
+	if server.requirePersonnelPermission(httptest.NewRecorder(), user, 12, model.PersonnelScheduleModule, authz.PermDelete) {
+		t.Fatal("query and update bits must not grant delete")
+	}
+}
+
+func TestPersonnelMaintenanceRegistersReviewedContractPaths(t *testing.T) {
+	server := &Server{}
+	router := chi.NewRouter()
+	router.Route("/api/v1/projects/{projectId}", server.registerPersonnelMaintenanceRoutes)
+	paths := make([]string, 0)
+	if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if method != "" {
+			paths = append(paths, route)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(paths)
+	joined := strings.Join(paths, "\n")
+	for _, path := range []string{
+		"/personnel/jz-emp-list",
+		"/personnel/empl-list",
+		"/personnel/jz-emp-info",
+		"/personnel/jizhen-paiban-list",
+		"/personnel/banci-sort-num",
+		"/personnel/banci-use-flag",
+		"/personnel/banci",
+		"/personnel/staff-paiban-sort-by-name-or-id",
+		"/personnel/or-update-staff-paiban-sort",
+		"/personnel/chjj-inf-by-time",
+		"/personnel/save-morning-meeting-api",
+		"/personnel/jian-cha-or-tsqk-info-by-emg-seq",
+		"/personnel/import-in-bed-emg",
+		"/personnel/delete-morning-meeting-api",
+		"/personnel/pai-ban-by-date",
+		"/personnel/update-pai-ban-by-date",
+		"/personnel/emis-jj-ban-list",
+		"/personnel/hzqk-list-by-bc-time",
+		"/personnel/emis-jj-ban",
+		"/personnel/jian-jie-ban-mx-by-jjid",
+		"/personnel/burglary-record",
+		"/personnel/jiao-jie-ban-mx-by-jjid-of-jin-yun",
+		"/personnel/jin-yun-emis-jj-ban",
+		"/personnel/jin-yun-emis-jj-ban-list",
+		"/personnel/jin-yun-jiao-jie-ban-mx-by-jjid",
+		"/personnel/jiao-jie-search-ys",
+		"/personnel/successor-list",
+		"/personnel/successor-affirm-time",
+	} {
+		if !strings.Contains(joined, "/api/v1/projects/{projectId}"+path) {
+			t.Fatalf("missing reviewed personnel route %s", path)
+		}
+	}
+}
+
+func TestPersonnelMaintenanceUsesRESTMethodsAndVersions(t *testing.T) {
+	if personnelMethodPermission(http.MethodGet) != authz.PermQuery ||
+		personnelMethodPermission(http.MethodPost) != authz.PermCreate ||
+		personnelMethodPermission(http.MethodPut) != authz.PermUpdate ||
+		personnelMethodPermission(http.MethodDelete) != authz.PermDelete {
+		t.Fatal("personnel REST methods must map to CRUD permission bits")
+	}
+	request := httptest.NewRequest(http.MethodDelete, "/personnel/banci?banciId=8&version=3", nil)
+	id, version, err := personnelDeleteIdentity(request, "banciId")
+	if err != nil || id != 8 || version != 3 {
+		t.Fatalf("unexpected versioned delete identity: id=%d version=%d err=%v", id, version, err)
+	}
+}
+
+func TestPersonnelWeekDatesRequireSevenConsecutiveDays(t *testing.T) {
+	valid := []string{"2026-07-19", "2026-07-20", "2026-07-21", "2026-07-22", "2026-07-23", "2026-07-24", "2026-07-25"}
+	if _, err := personnelWeekDates(valid); err != nil {
+		t.Fatalf("valid week rejected: %v", err)
+	}
+	invalid := append([]string{}, valid...)
+	invalid[4] = "2026-07-25"
+	if _, err := personnelWeekDates(invalid); err == nil {
+		t.Fatal("non-consecutive week must be rejected")
+	}
+}
+
+func TestPersonnelExternalClinicalRoutesDeclareDependencyErrors(t *testing.T) {
+	server := &Server{}
+	response := httptest.NewRecorder()
+	server.writeAPIError(response, http.StatusServiceUnavailable, "EXTERNAL_SYSTEM_UNAVAILABLE", "HIS 外部依赖未配置")
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "EXTERNAL_SYSTEM_UNAVAILABLE") || !strings.Contains(response.Body.String(), "HIS") {
+		t.Fatalf("unexpected external dependency response: %d %s", response.Code, response.Body.String())
+	}
+}

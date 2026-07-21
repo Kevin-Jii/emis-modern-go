@@ -1,0 +1,448 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/integration"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/store"
+)
+
+const documentCenterPermissionModule = model.DocumentCenterModuleCode
+
+func (s *Server) apiProjectDocumentCenter(w http.ResponseWriter, r *http.Request) {
+	projectID, ok := projectIDFromChi(w, r, s)
+	if !ok {
+		return
+	}
+	user, ok := s.currentUser(r)
+	if !ok {
+		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1/projects/"+strconv.FormatInt(projectID, 10)+"/document-center")
+	templateID, templateErr := optionalPositiveInt64(chi.URLParam(r, "templateId"))
+	documentID, documentErr := optionalPositiveInt64(chi.URLParam(r, "documentId"))
+	jobID, jobErr := optionalPositiveInt64(chi.URLParam(r, "jobId"))
+	if templateErr != nil || documentErr != nil || jobErr != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "资源 ID 无效")
+		return
+	}
+
+	switch {
+	case path == "/templates" && templateID == 0:
+		s.apiDocumentTemplates(w, r, projectID, user)
+	case path == "/templates/"+strconv.FormatInt(templateID, 10)+"/publish" && templateID > 0:
+		s.apiPublishDocumentTemplate(w, r, projectID, templateID, user)
+	case path == "/templates/"+strconv.FormatInt(templateID, 10)+"/permissions" && templateID > 0:
+		s.apiDocumentTemplatePermissions(w, r, projectID, templateID, user)
+	case path == "/documents" && documentID == 0:
+		s.apiDocuments(w, r, projectID, user)
+	case path == "/documents/"+strconv.FormatInt(documentID, 10)+"/render" && documentID > 0:
+		s.apiRenderDocument(w, r, projectID, documentID, user)
+	case path == "/documents/"+strconv.FormatInt(documentID, 10) && documentID > 0:
+		s.apiDocument(w, r, projectID, documentID, user)
+	case path == "/render-jobs/"+strconv.FormatInt(jobID, 10) && jobID > 0:
+		s.apiRenderJob(w, r, projectID, jobID, user)
+	case path == "/render-jobs/"+strconv.FormatInt(jobID, 10)+"/file" && jobID > 0:
+		s.apiRenderJobFile(w, r, projectID, jobID, user)
+	default:
+		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Document Center 接口不存在")
+	}
+}
+
+func (s *Server) apiDocumentTemplates(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
+	requiredBit := authz.PermQuery
+	if r.Method == http.MethodPost {
+		requiredBit = authz.PermCreate
+	} else if r.Method == http.MethodPut {
+		requiredBit = authz.PermUpdate
+	} else if r.Method != http.MethodGet {
+		documentCenterMethodNotAllowed(w, "GET, POST, PUT")
+		return
+	}
+	if !s.requireDocumentCenterPermission(w, user, projectID, requiredBit, "") {
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		items, err := s.store.ListDocumentTemplates(r.Context(), projectID)
+		if err != nil {
+			s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询文书模板失败")
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": items})
+	case http.MethodPost:
+		var input model.DocumentTemplateInput
+		if err := decodeStrictJSON(r, &input); err != nil {
+			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+			return
+		}
+		item, err := s.store.CreateDocumentTemplate(r.Context(), projectID, input)
+		if errors.Is(err, store.ErrInvalidDocumentCenter) {
+			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "模板字段无效")
+			return
+		}
+		if err != nil {
+			s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "创建文书模板失败")
+			return
+		}
+		s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": item})
+	case http.MethodPut:
+		var input model.DocumentTemplateInput
+		if err := decodeStrictJSON(r, &input); err != nil {
+			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+			return
+		}
+		item, err := s.store.UpdateDocumentTemplate(r.Context(), projectID, input)
+		s.writeDocumentCenterStoreError(w, err, "更新文书模板失败", item)
+	}
+}
+
+func (s *Server) apiPublishDocumentTemplate(w http.ResponseWriter, r *http.Request, projectID, templateID int64, user model.User) {
+	if r.Method != http.MethodPost {
+		documentCenterMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if !s.requireDocumentCenterPermission(w, user, projectID, 0, "PUBLISH") {
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
+		return
+	}
+	item, err := s.store.PublishDocumentTemplate(r.Context(), projectID, templateID)
+	s.writeDocumentCenterStoreError(w, err, "发布文书模板失败", item)
+}
+
+func (s *Server) apiDocumentTemplatePermissions(w http.ResponseWriter, r *http.Request, projectID, templateID int64, user model.User) {
+	if r.Method != http.MethodPut {
+		documentCenterMethodNotAllowed(w, http.MethodPut)
+		return
+	}
+	if !s.requireDocumentCenterPermission(w, user, projectID, 0, "PERMISSIONS") {
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
+		return
+	}
+	var input model.DocumentTemplatePermissionInput
+	if err := decodeStrictJSON(r, &input); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	permissions, err := s.store.ReplaceDocumentTemplatePermissions(r.Context(), projectID, templateID, input.Permissions)
+	if errors.Is(err, store.ErrInvalidDocumentCenter) {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "模板权限字段无效")
+		return
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "文书模板不存在")
+		return
+	}
+	if err != nil {
+		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存文书模板权限失败")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": permissions})
+}
+
+func (s *Server) apiDocuments(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
+	requiredBit := authz.PermQuery
+	if r.Method == http.MethodPost {
+		requiredBit = authz.PermCreate
+	} else if r.Method != http.MethodGet {
+		documentCenterMethodNotAllowed(w, "GET, POST")
+		return
+	}
+	if !s.requireDocumentCenterPermission(w, user, projectID, requiredBit, "") {
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
+		return
+	}
+	if r.Method == http.MethodGet {
+		query, err := documentQuery(r)
+		if err != nil {
+			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+			return
+		}
+		page, err := s.store.ListDocuments(r.Context(), projectID, query)
+		if err != nil {
+			s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询文书失败")
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": page})
+		return
+	}
+	var input model.DocumentInput
+	if err := decodeStrictJSON(r, &input); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	item, err := s.store.CreateDocument(r.Context(), projectID, input)
+	if err == nil {
+		s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": item})
+		return
+	}
+	s.writeDocumentCenterStoreError(w, err, "创建文书失败", item)
+}
+
+func (s *Server) apiDocument(w http.ResponseWriter, r *http.Request, projectID, documentID int64, user model.User) {
+	var requiredBit uint64
+	switch r.Method {
+	case http.MethodGet:
+		requiredBit = authz.PermQuery
+	case http.MethodPost:
+		requiredBit = authz.PermCreate
+	case http.MethodPut:
+		requiredBit = authz.PermUpdate
+	default:
+		documentCenterMethodNotAllowed(w, "GET, POST, PUT")
+		return
+	}
+	if !s.requireDocumentCenterPermission(w, user, projectID, requiredBit, "") {
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
+		return
+	}
+	if r.Method == http.MethodGet {
+		item, err := s.store.GetDocument(r.Context(), projectID, documentID)
+		s.writeDocumentCenterStoreError(w, err, "查询文书失败", item)
+		return
+	}
+	var input model.DocumentInput
+	if err := decodeStrictJSON(r, &input); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	item, err := s.store.UpdateDocument(r.Context(), projectID, documentID, input)
+	s.writeDocumentCenterStoreError(w, err, "更新文书失败", item)
+}
+
+func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, projectID, documentID int64, user model.User) {
+	if r.Method != http.MethodPost {
+		documentCenterMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if !s.requireDocumentCenterPermission(w, user, projectID, 0, "RENDER") {
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
+		return
+	}
+	document, err := s.store.GetDocument(r.Context(), projectID, documentID)
+	if errors.Is(err, store.ErrNotFound) {
+		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "文书不存在")
+		return
+	}
+	if err != nil {
+		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询待渲染文书失败")
+		return
+	}
+	template, err := s.store.GetDocumentTemplateForRender(r.Context(), projectID, document.TemplateID)
+	if errors.Is(err, store.ErrNotFound) {
+		s.writeAPIError(w, http.StatusConflict, "TEMPLATE_NOT_FOUND", "文书模板不存在或不属于当前项目")
+		return
+	}
+	if err != nil {
+		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询文书模板失败")
+		return
+	}
+	job, err := s.store.CreateRenderJob(r.Context(), projectID, documentID, user.ID)
+	if err != nil {
+		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "创建渲染任务失败")
+		return
+	}
+	if s.adapters.Print == nil {
+		err = &integration.Error{Kind: integration.ErrorUnavailable, System: "PRINT", Operation: "Render"}
+	} else {
+		err = nil
+	}
+	if err == nil {
+		margins, _ := json.Marshal(template.Margins)
+		params := map[string]string{
+			"bodyHtml": document.ContentHTML, "printCss": template.PrintCSS,
+			"templateBodyHtml": template.BodyHTML,
+			"paperSize":        template.PaperSize, "orientation": template.Orientation,
+			"margins": string(margins), "title": document.Title,
+		}
+		rendered, renderErr := s.adapters.Print.Render(r.Context(), integration.PrintRequest{
+			ProjectID: projectID, TemplateCode: template.Code, DocumentID: strconv.FormatInt(documentID, 10), Parameters: params,
+		})
+		err = renderErr
+		if err == nil && (len(rendered.Content) == 0 || !strings.EqualFold(rendered.ContentType, "application/pdf")) {
+			err = errors.New("render adapter returned no PDF output")
+		}
+		if err == nil {
+			if completeErr := s.store.CompleteRenderJob(r.Context(), projectID, job.ID, rendered); completeErr != nil {
+				s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存渲染结果失败")
+				return
+			}
+			job, _ = s.store.GetRenderJob(r.Context(), projectID, job.ID)
+			s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": job})
+			return
+		}
+	}
+	status, errorCode, message := documentRenderFailure(err)
+	_ = s.store.FailRenderJob(r.Context(), projectID, job.ID, errorCode, message)
+	job, _ = s.store.GetRenderJob(r.Context(), projectID, job.ID)
+	s.writeJSON(w, status, map[string]any{"code": status, "message": message, "msg": message, "errorCode": errorCode, "data": job})
+}
+
+func documentRenderFailure(err error) (int, string, string) {
+	if integration.PublicErrorCode(err) == string(integration.ErrorUnavailable) {
+		return http.StatusNotImplemented, "NOT_CONFIGURED", "PDF 渲染依赖未配置；请配置 Go PrintService/Playwright PDF 渲染适配器"
+	}
+	return http.StatusBadGateway, "RENDER_FAILED", "文书 PDF 渲染失败"
+}
+
+func (s *Server) apiRenderJob(w http.ResponseWriter, r *http.Request, projectID, jobID int64, user model.User) {
+	if r.Method != http.MethodGet {
+		documentCenterMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	if !s.requireDocumentCenterPermission(w, user, projectID, authz.PermQuery, "") {
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
+		return
+	}
+	job, err := s.store.GetRenderJob(r.Context(), projectID, jobID)
+	if errors.Is(err, store.ErrNotFound) {
+		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "渲染任务不存在")
+		return
+	}
+	if err != nil {
+		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询渲染任务失败")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": job})
+}
+
+func (s *Server) apiRenderJobFile(w http.ResponseWriter, r *http.Request, projectID, jobID int64, user model.User) {
+	if r.Method != http.MethodGet {
+		documentCenterMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	if !s.requireDocumentCenterPermission(w, user, projectID, authz.PermQuery, "") {
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
+		return
+	}
+	job, content, err := s.store.ReadRenderJobOutput(r.Context(), projectID, jobID)
+	if errors.Is(err, store.ErrNotFound) {
+		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "渲染任务不存在")
+		return
+	}
+	if err != nil {
+		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取 PDF 产物失败")
+		return
+	}
+	if job.Status != "COMPLETED" || len(content) == 0 {
+		s.writeAPIError(w, http.StatusConflict, "OUTPUT_NOT_READY", "PDF 产物尚未生成")
+		return
+	}
+	contentType := job.ContentType
+	if contentType == "" {
+		contentType = "application/pdf"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", job.FileName))
+	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
+}
+
+func (s *Server) requireDocumentCenterPermission(w http.ResponseWriter, user model.User, projectID int64, requiredBit uint64, customAction string) bool {
+	if !documentCenterCanAccessProject(user, projectID) {
+		s.writeAPIError(w, http.StatusForbidden, "PROJECT_ACCESS_DENIED", "没有该项目的访问权限")
+		return false
+	}
+	allowed := false
+	permission := ""
+	if customAction != "" {
+		allowed = authz.HasCustomBusinessPermission(user, projectID, documentCenterPermissionModule, customAction)
+		permission = authz.BusinessCode(projectID, documentCenterPermissionModule, customAction)
+	} else {
+		allowed = authz.HasBusinessPermission(user, projectID, documentCenterPermissionModule, requiredBit)
+		permission = authz.BusinessCode(projectID, documentCenterPermissionModule, authz.PermissionMaskCode(requiredBit))
+	}
+	if !allowed {
+		s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": "没有该文书中心操作权限", "errorCode": "PERMISSION_DENIED", "projectId": projectID, "permission": permission})
+		return false
+	}
+	return true
+}
+
+func documentCenterCanAccessProject(user model.User, projectID int64) bool {
+	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+		return true
+	}
+	return len(user.ProjectRoles[projectID]) > 0 || len(user.ProjectPermissions[projectID]) > 0 || len(user.ProjectMenuGrants[projectID]) > 0
+}
+
+func documentQuery(r *http.Request) (model.DocumentQuery, error) {
+	query := model.DocumentQuery{VisitNo: strings.TrimSpace(r.URL.Query().Get("visitNo")), Status: strings.TrimSpace(r.URL.Query().Get("status"))}
+	for key, target := range map[string]*int64{"templateId": &query.TemplateID, "patientId": &query.PatientID} {
+		if value := strings.TrimSpace(r.URL.Query().Get(key)); value != "" {
+			parsed, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || parsed <= 0 {
+				return model.DocumentQuery{}, fmt.Errorf("%s 无效", key)
+			}
+			*target = parsed
+		}
+	}
+	for key, target := range map[string]*int{"pageNum": &query.PageNum, "pageSize": &query.PageSize} {
+		if value := strings.TrimSpace(r.URL.Query().Get(key)); value != "" {
+			parsed, err := strconv.Atoi(value)
+			if err != nil || parsed <= 0 || (key == "pageSize" && parsed > 100) {
+				return model.DocumentQuery{}, fmt.Errorf("%s 无效", key)
+			}
+			*target = parsed
+		}
+	}
+	return query, nil
+}
+
+func documentCenterMethodNotAllowed(w http.ResponseWriter, allow string) {
+	w.Header().Set("Allow", allow)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusMethodNotAllowed)
+	_ = json.NewEncoder(w).Encode(map[string]any{"code": http.StatusMethodNotAllowed, "message": "请求方法不允许", "msg": "请求方法不允许", "errorCode": "METHOD_NOT_ALLOWED"})
+}
+
+func (s *Server) writeDocumentCenterStoreError(w http.ResponseWriter, err error, fallback string, data any) {
+	switch {
+	case err == nil:
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": data})
+	case errors.Is(err, store.ErrInvalidDocumentCenter):
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "文书中心字段无效")
+	case errors.Is(err, store.ErrNotFound):
+		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "文书中心资源不存在")
+	case errors.Is(err, store.ErrConflict):
+		s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "文书中心资源已被其他用户修改，请刷新后重试")
+	default:
+		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", fallback)
+	}
+}

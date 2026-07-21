@@ -17,6 +17,8 @@ tags:
     description: 超级管理员专属的院区与项目绑定配置。
   - name: Projects
     description: 项目接入、项目菜单按钮与登录用户项目权限接口。
+  - name: Application Center
+    description: 急诊业务项目内的动态应用目录、应用配置与应用内菜单配置。
   - name: Admin Resources
   - name: Dictionaries
     description: 项目级业务参考字典；与平台管理端系统字典隔离。
@@ -34,6 +36,10 @@ tags:
     description: 项目级护士患者、医嘱执行、费用、交班、检验、会诊、交接和文书资源。
   - name: Doctor Workstation
     description: 项目级医生在床患者、医嘱开立/停止/撤销和费用撤销资源；医嘱与护士执行共享版本化记录。
+  - name: Document Center
+    description: 项目隔离的文书模板、文书内容和 PDF 渲染任务。
+  - name: Gradeforms
+    description: 项目和患者隔离的评分量表、每日系统评估及院区量表记录。
   - name: Consultation Registration
     description: 旧版会诊登记审签的项目 REST 边界；数据源契约确认前返回 501。
   - name: Not Menu Iframe
@@ -224,6 +230,134 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/application-center:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Application Center]
+      summary: 获取当前用户可访问的动态应用目录
+      description: |
+        当前用户必须是项目成员。只返回已启用的应用及菜单；配置了 permissionModule
+        的菜单还需要当前用户拥有该模块的 Query 位。应用没有可访问菜单时不会返回。
+        componentKey 只是符号键，前端必须通过本地白名单解析，不能作为动态 import 路径。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 当前用户的应用目录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplicationCatalogResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/application-center/applications:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Application Center]
+      summary: 查询项目全部应用配置
+      description: 需要 APPLICATION_CENTER_CONFIG Query 位，返回启用和停用配置。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Application Center]
+      summary: 新增项目应用
+      description: 需要 APPLICATION_CENTER_CONFIG Create 位。applicationId、projectId、version 和时间字段由后端生成。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusinessApplicationInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/application-center/applications/{applicationId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/ApplicationId' }
+    put:
+      tags: [Application Center]
+      summary: 修改项目应用
+      description: 需要 APPLICATION_CENTER_CONFIG Update 位和最近查询得到的 version；applicationKey 不可修改。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusinessApplicationUpdate' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Application Center]
+      summary: 删除项目应用及其菜单
+      description: 需要 APPLICATION_CENTER_CONFIG Delete 位。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/application-center/applications/{applicationId}/menus:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/ApplicationId' }
+    get:
+      tags: [Application Center]
+      summary: 查询应用的全部菜单配置
+      description: 需要 APPLICATION_CENTER_CONFIG Query 位。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Application Center]
+      summary: 新增应用菜单
+      description: 需要 APPLICATION_CENTER_CONFIG Create 位。路径在当前项目内唯一，组件只能保存符号 componentKey。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusinessApplicationMenuInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/application-center/applications/{applicationId}/menus/{menuId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/ApplicationId' }
+      - { $ref: '#/components/parameters/ApplicationMenuId' }
+    put:
+      tags: [Application Center]
+      summary: 修改应用菜单
+      description: 需要 APPLICATION_CENTER_CONFIG Update 位和最近查询得到的 version；menuKey 不可修改。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusinessApplicationMenuUpdate' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Application Center]
+      summary: 删除应用菜单
+      description: 需要 APPLICATION_CENTER_CONFIG Delete 位。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /v1/projects/{projectId}/not-menu-iframe:
     parameters: [{ $ref: '#/components/parameters/ProjectId' }]
     get:
@@ -506,6 +640,40 @@ paths:
         - { in: query, name: vstCad, schema: { type: string }, description: 就诊卡号。 }
       responses:
         '200': { $ref: '#/components/responses/PatientListResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/pre-triage/base-parm-code:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Triage]
+      summary: 查询预检登记表单控制规则
+      description: 返回当前项目真实维护的必填、显示和弹窗规则，不补默认或模拟规则。需要 PRE_TRIAGE Query 位。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: type, schema: { type: string, default: '1', maxLength: 16 }, description: 旧版表单参数类型。 }
+      responses:
+        '200':
+          description: 表单规则列表。
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  message: { type: string }
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, paramCode, info, isRequired, isShow, isAlert, orderNum]
+                      properties:
+                        id: { type: integer, format: int64 }
+                        paramCode: { type: string }
+                        info: { type: string }
+                        isRequired: { type: boolean }
+                        isShow: { type: boolean }
+                        isAlert: { type: boolean }
+                        orderNum: { type: integer }
         '401': { $ref: '#/components/responses/AuthenticationRequired' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /v1/projects/{projectId}/pre-triage/outtimelist:
@@ -1364,6 +1532,91 @@ paths:
               schema: { $ref: '#/components/schemas/NursePatientPageResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/nurse-workstation/infusion-labels:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+    get:
+      tags: [Nurse Workstation]
+      summary: 查询输液贴
+      description: 使用 NURSE_INFUSION_LABEL Query 权限从 HIS 查询；后端传入项目和部门/本人数据范围并再次校验返回行。仅该幂等读取允许按 HIS 配置重试。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: emgSeq
+          schema: { type: integer, format: int64, minimum: 1 }
+          description: 可选急诊就诊序号，来自在床患者列表。
+        - in: query
+          name: executionDate
+          schema: { type: string, format: date }
+        - in: query
+          name: printStatus
+          schema: { type: string, enum: [UNPRINTED, PRINTED], default: UNPRINTED }
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: 当前数据范围内的输液贴分页
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InfusionLabelPageResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+  /v1/projects/{projectId}/nurse-workstation/infusion-labels/{prescriptionNo}/sort:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: prescriptionNo
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 120 }
+    patch:
+      tags: [Nurse Workstation]
+      summary: 调整输液贴排序
+      description: 使用 NURSE_INFUSION_LABEL Update 权限；修改前重新查询目标处方以校验行级范围，HIS 写操作只尝试一次。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InfusionLabelSortInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+  /v1/projects/{projectId}/nurse-workstation/infusion-labels/print-jobs:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+    post:
+      tags: [Nurse Workstation]
+      summary: 预览或打印输液贴
+      description: 使用 NURSE_INFUSION_LABEL Export 权限。浏览器只提交处方号和模式；服务端固定模板编码。PREVIEW 调用 Render 且不改 HIS，PRINT 调用 Submit 后标记已打印，所有外部写操作只尝试一次。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InfusionLabelPrintInput' }
+      responses:
+        '201':
+          description: 预览文件或已接受的打印任务
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InfusionLabelPrintResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
   /v1/projects/{projectId}/nurse-workstation/statistics/departments:
     parameters:
       - { $ref: '#/components/parameters/ProjectId' }
@@ -1800,6 +2053,310 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         '200': { $ref: '#/components/responses/Success' }
+  /v1/projects/{projectId}/document-center/templates:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+    get:
+      tags: [Document Center]
+      summary: 查询当前项目文书模板
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/DocumentTemplateListResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Document Center]
+      summary: 创建文书模板
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DocumentTemplateInput' }
+      responses:
+        '201': { $ref: '#/components/responses/DocumentTemplateResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Document Center]
+      summary: 使用乐观锁更新文书模板
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/DocumentTemplateInput' }
+                - type: object
+                  required: [id, version]
+      responses:
+        '200': { $ref: '#/components/responses/DocumentTemplateResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/document-center/templates/{templateId}/publish:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - name: templateId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    post:
+      tags: [Document Center]
+      summary: 发布文书模板
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/DocumentTemplateResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/document-center/templates/{templateId}/permissions:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - name: templateId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    put:
+      tags: [Document Center]
+      summary: 替换文书模板角色权限
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DocumentTemplatePermissionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/DocumentTemplatePermissionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/document-center/documents:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+    get:
+      tags: [Document Center]
+      summary: 分页查询项目文书
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: templateId, in: query, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: patientId, in: query, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: visitNo, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [DRAFT, FINAL, VOID] } }
+        - { name: pageNum, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { $ref: '#/components/responses/DocumentPageResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Document Center]
+      summary: 创建项目文书
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DocumentInput' }
+      responses:
+        '201': { $ref: '#/components/responses/DocumentResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/document-center/documents/{documentId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - name: documentId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Document Center]
+      summary: 查询项目文书详情
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/DocumentResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Document Center]
+      summary: 保存指定文书
+      description: 与 PUT 使用同一乐观锁契约；该 POST 形式用于兼容公共 Document Center REST 客户端。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/DocumentInput' }
+                - type: object
+                  required: [version]
+      responses:
+        '200': { $ref: '#/components/responses/DocumentResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    put:
+      tags: [Document Center]
+      summary: 使用乐观锁更新项目文书
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/DocumentInput' }
+                - type: object
+                  required: [version]
+      responses:
+        '200': { $ref: '#/components/responses/DocumentResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/document-center/documents/{documentId}/render:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - name: documentId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    post:
+      tags: [Document Center]
+      summary: 创建并执行 PDF 渲染任务
+      description: 服务端必须配置 Go PrintService/Playwright PDF 渲染适配器；未配置时返回 501 NOT_CONFIGURED，不返回假 PDF。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/RenderJobResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '501': { $ref: '#/components/responses/NotConfigured' }
+  /v1/projects/{projectId}/document-center/render-jobs/{jobId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Document Center]
+      summary: 查询 PDF 渲染任务
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/RenderJobResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/document-center/render-jobs/{jobId}/file:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Document Center]
+      summary: 读取已完成的 PDF 产物
+      description: 仅返回真实渲染服务写入的 PDF；任务未完成时返回 OUTPUT_NOT_READY。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: PDF 文件
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/gradeforms/{formType}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/GradeformType' }
+    get:
+      tags: [Gradeforms]
+      summary: 查询指定患者的评分评估记录
+      description: 结果同时按 projectId、患者、评分类型和当前用户数据范围过滤；系统评估可使用 assessmentKind 区分独立量表。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: emgSeq
+          in: query
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+        - name: assessmentKind
+          in: query
+          required: false
+          description: 系统评估内的稳定量表键；省略时仅查询历史无量表键记录及 daily-system-assessment。
+          schema: { $ref: '#/components/schemas/GradeformAssessmentKind' }
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200': { $ref: '#/components/responses/GradeformPageResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Gradeforms]
+      summary: 创建评分评估记录
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GradeformInput' }
+      responses:
+        '201': { $ref: '#/components/responses/GradeformResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/gradeforms/{formType}/{recordId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/GradeformType' }
+      - name: recordId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Gradeforms]
+      summary: 查询评分评估详情
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/GradeformResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Gradeforms]
+      summary: 使用乐观锁更新评分评估记录
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/GradeformInput' }
+                - type: object
+                  required: [version]
+      responses:
+        '200': { $ref: '#/components/responses/GradeformResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Gradeforms]
+      summary: 使用乐观锁删除评分评估记录
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: version
+          in: query
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '204': { description: 已删除 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 components:
   securitySchemes:
     bearerAuth:
@@ -1818,6 +2375,24 @@ components:
       name: menuId
       required: true
       schema: { type: integer, format: int64, minimum: 1 }
+    ApplicationId:
+      in: path
+      name: applicationId
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+    ApplicationMenuId:
+      in: path
+      name: menuId
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+    GradeformType:
+      in: path
+      name: formType
+      required: true
+      description: 顶层评分资源类型；独立系统量表继续通过 assessmentKind 区分。
+      schema:
+        type: string
+        enum: [braden, rating, sys-assess]
     RegistrationResource:
       in: path
       name: registrationResource
@@ -1907,6 +2482,105 @@ components:
       name: endDate
       schema: { type: string, format: date, example: '2026-07-14' }
   responses:
+    DocumentTemplateResponse:
+      description: 文书模板响应
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/DocumentTemplate' }
+    DocumentTemplateListResponse:
+      description: 文书模板列表响应
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DocumentTemplate' } }
+    DocumentTemplatePermissionResponse:
+      description: 文书模板权限响应
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DocumentTemplatePermission' } }
+    DocumentResponse:
+      description: 文书响应
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Document' }
+    DocumentPageResponse:
+      description: 文书分页响应
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/DocumentPage' }
+    GradeformResponse:
+      description: 评分评估记录响应
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/GradeformRecord' }
+    GradeformPageResponse:
+      description: 评分评估分页响应
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/GradeformPage' }
+    RenderJobResponse:
+      description: PDF 渲染任务响应
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/RenderJob' }
+    NotConfigured:
+      description: PDF 渲染依赖未配置，不返回假 PDF
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/ErrorResponse' }
+              - type: object
+                properties:
+                  errorCode: { type: string, enum: [NOT_CONFIGURED] }
+                  data: { $ref: '#/components/schemas/RenderJob' }
     Success:
       description: 请求成功
       content:
@@ -2185,6 +2859,279 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
   schemas:
+    GradeformInput:
+      type: object
+      additionalProperties: true
+      required: [emgSeq, fields]
+      properties:
+        emgSeq: { type: integer, format: int64, minimum: 1 }
+        version: { type: integer, format: int64, minimum: 1, description: 更新时必填，新增时不得提交。 }
+        fields:
+          $ref: '#/components/schemas/GradeformFields'
+    GradeformAssessmentKind:
+      type: string
+      description: 旧 sysAssess 目录量表的稳定类型键。
+      enum:
+        - daily-system-assessment
+        - adl
+        - analgesia
+        - braden
+        - braden-qs
+        - braden-qs-copy
+        - braden-qs-yw
+        - caprini
+        - fall-bed-xh
+        - fall-bed-yh
+        - fall-bed-yw
+        - fall-bed-zcdd
+        - fall-bed-children-jy
+        - gcs
+        - gcs-yw
+        - nrs
+        - nsars
+        - padua
+        - incontinence-dermatitis
+        - nutrition
+        - ts
+    GradeformFields:
+      type: object
+      minProperties: 1
+      maxProperties: 512
+      description: 经过字段名、嵌套深度和值大小校验的旧量表字段；sys-assess 独立量表必须同时提交配对的 assessmentKind 与 legacyFormKey。
+      properties:
+        assessmentKind: { $ref: '#/components/schemas/GradeformAssessmentKind' }
+        legacyFormKey:
+          type: string
+          enum: [editForm, ADL, Analgesia, Braden, BradenQS, BradenQS-copy, BradenQS-yw, Caprini, FallBed-Xh, FallBed-Yh, FallBed-Yw, FallBed-Zcdd, FallBed-children-jy, GCS, GCS-YW, NRS, NSARS, Padua, incontinenceDermatitis, nutrition, ts]
+      additionalProperties: true
+    GradeformRecord:
+      type: object
+      additionalProperties: true
+      required: [recordId, projectId, formType, emgSeq, fields, departmentId, ownerUserId, version, createTime, updateTime]
+      properties:
+        recordId: { type: integer, format: int64, minimum: 1, readOnly: true }
+        projectId: { type: integer, format: int64, minimum: 1, readOnly: true }
+        formType: { type: string, enum: [braden, rating, sys-assess], readOnly: true }
+        emgSeq: { type: integer, format: int64, minimum: 1, readOnly: true }
+        fields: { $ref: '#/components/schemas/GradeformFields' }
+        departmentId: { type: integer, format: int64, minimum: 0, readOnly: true }
+        ownerUserId: { type: integer, format: int64, minimum: 0, readOnly: true }
+        version: { type: integer, format: int64, minimum: 1, readOnly: true }
+        createTime: { type: string, readOnly: true }
+        updateTime: { type: string, readOnly: true }
+    GradeformPermissionSet:
+      type: object
+      required: [query, create, update, delete]
+      properties:
+        query: { type: boolean }
+        create: { type: boolean }
+        update: { type: boolean }
+        delete: { type: boolean }
+    GradeformPage:
+      type: object
+      required: [rows, total, pageNum, pageSize, permissions]
+      properties:
+        rows: { type: array, items: { $ref: '#/components/schemas/GradeformRecord' } }
+        total: { type: integer, minimum: 0 }
+        pageNum: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        permissions: { $ref: '#/components/schemas/GradeformPermissionSet' }
+    BusinessApplicationMenu:
+      type: object
+      required: [menuId, projectId, applicationId, menuKey, title, path, componentKey, iconKey, groupName, permissionModule, orderNum, enabled, version, createdAt, updatedAt]
+      properties:
+        menuId: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        applicationId: { type: integer, format: int64, readOnly: true }
+        menuKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
+        title: { type: string, minLength: 1, maxLength: 80 }
+        path: { type: string, pattern: '^/', maxLength: 180 }
+        componentKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$', description: 前端本地组件白名单键，不是文件路径。 }
+        iconKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
+        groupName: { type: string, maxLength: 60 }
+        permissionModule: { type: string, maxLength: 64, description: 为空时项目成员均可见；非空时目录读取要求该模块 Query 位。 }
+        orderNum: { type: integer, minimum: 0, maximum: 9999 }
+        enabled: { type: boolean }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    BusinessApplication:
+      type: object
+      required: [applicationId, projectId, applicationKey, name, shortName, description, iconKey, color, softColor, orderNum, enabled, defaultPath, version, createdAt, updatedAt, menus]
+      properties:
+        applicationId: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        applicationKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        shortName: { type: string, maxLength: 30 }
+        description: { type: string, maxLength: 300 }
+        iconKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
+        color: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+        softColor: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+        orderNum: { type: integer, minimum: 0, maximum: 9999 }
+        enabled: { type: boolean }
+        defaultPath: { type: string, maxLength: 180 }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+        menus: { type: array, items: { $ref: '#/components/schemas/BusinessApplicationMenu' } }
+    BusinessApplicationInput:
+      type: object
+      additionalProperties: false
+      required: [applicationKey, name, iconKey, color, softColor, orderNum, enabled]
+      properties:
+        applicationKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        shortName: { type: string, maxLength: 30 }
+        description: { type: string, maxLength: 300 }
+        iconKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
+        color: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+        softColor: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+        orderNum: { type: integer, minimum: 0, maximum: 9999 }
+        enabled: { type: boolean }
+        defaultPath: { type: string, maxLength: 180 }
+    BusinessApplicationUpdate:
+      allOf:
+        - { $ref: '#/components/schemas/BusinessApplicationInput' }
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, format: int64, minimum: 1 }
+    BusinessApplicationMenuInput:
+      type: object
+      additionalProperties: false
+      required: [menuKey, title, path, componentKey, iconKey, orderNum, enabled]
+      properties:
+        menuKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
+        title: { type: string, minLength: 1, maxLength: 80 }
+        path: { type: string, pattern: '^/', maxLength: 180 }
+        componentKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
+        iconKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
+        groupName: { type: string, maxLength: 60 }
+        permissionModule: { type: string, maxLength: 64 }
+        orderNum: { type: integer, minimum: 0, maximum: 9999 }
+        enabled: { type: boolean }
+    BusinessApplicationMenuUpdate:
+      allOf:
+        - { $ref: '#/components/schemas/BusinessApplicationMenuInput' }
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, format: int64, minimum: 1 }
+    ApplicationCatalogResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [applications, canManage]
+              properties:
+                applications: { type: array, items: { $ref: '#/components/schemas/BusinessApplication' } }
+                canManage: { type: boolean }
+    DocumentTemplate:
+      type: object
+      required: [id, projectId, code, name, description, version, status, paperSize, orientation, margins, bodyHtml, printCss, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        code: { type: string, maxLength: 100 }
+        name: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 1000 }
+        version: { type: integer, format: int64, minimum: 1, readOnly: true }
+        status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED], readOnly: true }
+        paperSize: { type: string, example: A4 }
+        orientation: { type: string, enum: [PORTRAIT, LANDSCAPE] }
+        margins: { type: object, additionalProperties: true }
+        bodyHtml: { type: string }
+        printCss: { type: string }
+        permissions: { type: array, items: { $ref: '#/components/schemas/DocumentTemplatePermission' } }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    DocumentTemplateInput:
+      type: object
+      additionalProperties: false
+      required: [code, name, paperSize, orientation, margins, bodyHtml, printCss]
+      properties:
+        id: { type: integer, format: int64, minimum: 1, description: PUT 必填。 }
+        code: { type: string, minLength: 1, maxLength: 100 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 1000 }
+        paperSize: { type: string, maxLength: 20 }
+        orientation: { type: string, enum: [PORTRAIT, LANDSCAPE] }
+        margins: { type: object, additionalProperties: true }
+        bodyHtml: { type: string, minLength: 1 }
+        printCss: { type: string }
+        version: { type: integer, format: int64, minimum: 1, description: PUT 当前版本。 }
+    DocumentTemplatePermission:
+      type: object
+      required: [roleId, permissionMask]
+      properties:
+        roleId: { type: integer, format: int64, minimum: 1 }
+        permissionMask: { type: string, pattern: '^[01]{4,64}$', example: '0011' }
+    DocumentTemplatePermissionInput:
+      type: object
+      additionalProperties: false
+      required: [permissions]
+      properties:
+        permissions: { type: array, items: { $ref: '#/components/schemas/DocumentTemplatePermission' } }
+    Document:
+      type: object
+      required: [id, projectId, templateId, templateVersion, title, patientId, patientName, visitNo, contentHtml, status, version, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        templateId: { type: integer, format: int64 }
+        templateVersion: { type: integer, format: int64, minimum: 1, readOnly: true }
+        title: { type: string, maxLength: 300 }
+        patientId: { type: integer, format: int64, minimum: 0 }
+        patientName: { type: string, maxLength: 150 }
+        visitNo: { type: string, maxLength: 100 }
+        contentHtml: { type: string }
+        status: { type: string, enum: [DRAFT, FINAL, VOID] }
+        version: { type: integer, format: int64, minimum: 1, readOnly: true }
+        createdAt: { type: string, readOnly: true }
+        updatedAt: { type: string, readOnly: true }
+    DocumentInput:
+      type: object
+      additionalProperties: false
+      required: [templateId, title, contentHtml]
+      properties:
+        templateId: { type: integer, format: int64, minimum: 1 }
+        templateVersion: { type: integer, format: int64, minimum: 1 }
+        title: { type: string, minLength: 1, maxLength: 300 }
+        patientId: { type: integer, format: int64, minimum: 0 }
+        patientName: { type: string, maxLength: 150 }
+        visitNo: { type: string, maxLength: 100 }
+        contentHtml: { type: string, minLength: 1 }
+        status: { type: string, enum: [DRAFT, FINAL, VOID] }
+        version: { type: integer, format: int64, minimum: 1, description: PUT 必填。 }
+    DocumentPage:
+      type: object
+      required: [rows, total, pageNum, pageSize]
+      properties:
+        rows: { type: array, items: { $ref: '#/components/schemas/Document' } }
+        total: { type: integer, minimum: 0 }
+        pageNum: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+    RenderJob:
+      type: object
+      required: [id, projectId, documentId, status, outputSize, hasOutput, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64, readOnly: true }
+        projectId: { type: integer, format: int64, readOnly: true }
+        documentId: { type: integer, format: int64, readOnly: true }
+        status: { type: string, enum: [QUEUED, COMPLETED, FAILED] }
+        errorCode: { type: string, nullable: true }
+        errorMessage: { type: string, nullable: true }
+        contentType: { type: string, nullable: true }
+        fileName: { type: string, nullable: true }
+        outputSize: { type: integer, format: int64, minimum: 0 }
+        hasOutput: { type: boolean }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+        completedAt: { type: string, nullable: true }
     SuccessResponse:
       type: object
       required: [code, message]
@@ -2201,7 +3148,7 @@ components:
         errorCode:
           type: string
           example: CONCURRENT_MODIFICATION
-          enum: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, PERMISSION_DENIED, DATA_SCOPE_DENIED, RESOURCE_NOT_FOUND, METHOD_NOT_ALLOWED, CONCURRENT_MODIFICATION, EQUIPMENT_STATE_CONFLICT, EXTERNAL_SYSTEM_UNAVAILABLE, EXTERNAL_SYSTEM_TIMEOUT, EXTERNAL_SYSTEM_ERROR, INTERNAL_ERROR, MODULE_UNAVAILABLE, NOT_IMPLEMENTED]
+          enum: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, PERMISSION_DENIED, PROJECT_ACCESS_DENIED, DATA_SCOPE_DENIED, RESOURCE_NOT_FOUND, TEMPLATE_NOT_FOUND, OUTPUT_NOT_READY, METHOD_NOT_ALLOWED, CONCURRENT_MODIFICATION, EQUIPMENT_STATE_CONFLICT, EXTERNAL_SYSTEM_UNAVAILABLE, EXTERNAL_SYSTEM_TIMEOUT, EXTERNAL_SYSTEM_ERROR, INTERNAL_ERROR, MODULE_UNAVAILABLE, NOT_IMPLEMENTED, NOT_CONFIGURED, RENDER_FAILED]
     ConsultationRegistrationSignInput:
       type: object
       additionalProperties: false
@@ -3026,6 +3973,92 @@ components:
         update: { type: boolean }
         delete: { type: boolean }
         export: { type: boolean }
+    InfusionMedication:
+      type: object
+      required: [administrationRoute, orderName, dosage, warning]
+      properties:
+        administrationRoute: { type: string }
+        orderName: { type: string }
+        dosage: { type: string }
+        warning: { type: boolean }
+    InfusionLabel:
+      type: object
+      required: [prescriptionNumber, sortOrder, encounterSequence, departmentName, printHour, printDate, patientName, patientId, medicalRecordNumber, outpatientNumber, bedNumber, ageValue, ageUnit, birthDate, administrationRoute, infusionDrops, startedAt, printedAt, printStatus, medications]
+      properties:
+        prescriptionNumber: { type: string, maxLength: 120 }
+        sortOrder: { type: integer, minimum: 0 }
+        encounterSequence: { type: integer, format: int64, minimum: 0 }
+        departmentName: { type: string }
+        printHour: { type: string }
+        printDate: { type: string }
+        patientName: { type: string }
+        patientId: { type: string, format: sensitive }
+        medicalRecordNumber: { type: string, format: sensitive }
+        outpatientNumber: { type: string, format: sensitive }
+        bedNumber: { type: string }
+        ageValue: { type: string }
+        ageUnit: { type: string }
+        birthDate: { type: string, format: date }
+        administrationRoute: { type: string }
+        infusionDrops: { type: string }
+        startedAt: { type: string }
+        printedAt: { type: string }
+        printStatus: { type: string, enum: [UNPRINTED, PRINTED] }
+        medications:
+          type: array
+          items: { $ref: '#/components/schemas/InfusionMedication' }
+    InfusionLabelPageResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [rows, total, pageNum, pageSize, permissions]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/InfusionLabel' } }
+                total: { type: integer, minimum: 0 }
+                pageNum: { type: integer, minimum: 1 }
+                pageSize: { type: integer, minimum: 1, maximum: 100 }
+                permissions: { $ref: '#/components/schemas/NursePermissionSet' }
+    InfusionLabelSortInput:
+      type: object
+      additionalProperties: false
+      required: [sortOrder]
+      properties:
+        sortOrder: { type: integer, minimum: 0 }
+    InfusionLabelPrintInput:
+      type: object
+      additionalProperties: false
+      required: [prescriptionNumbers, mode]
+      properties:
+        prescriptionNumbers:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 120 }
+        mode: { type: string, enum: [PREVIEW, PRINT] }
+    InfusionLabelPrintResult:
+      type: object
+      required: [mode, templateCode, labelCount, status]
+      properties:
+        mode: { type: string, enum: [PREVIEW, PRINT] }
+        templateCode: { type: string, readOnly: true, example: EMIS_INFUSION_LABEL }
+        labelCount: { type: integer, minimum: 1, maximum: 100 }
+        jobId: { type: string, readOnly: true }
+        status: { type: string, readOnly: true }
+        contentType: { type: string, readOnly: true }
+        fileName: { type: string, readOnly: true }
+        previewContent: { type: string, format: byte, readOnly: true }
+    InfusionLabelPrintResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: '#/components/schemas/InfusionLabelPrintResult' }
     NurseRecordState:
       type: string
       enum: [ACTIVE, PENDING, EXECUTED, SPLIT, STOPPED, CHARGED, VERIFIED, COMPLETED, CANCELLED]

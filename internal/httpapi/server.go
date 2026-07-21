@@ -22,6 +22,7 @@ import (
 	"emis-unified-go/internal/config"
 	"emis-unified-go/internal/dictionary"
 	"emis-unified-go/internal/equipment"
+	"emis-unified-go/internal/infusionlabel"
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/nurseworkstation"
@@ -40,6 +41,7 @@ type Server struct {
 	userDirectoryService      *userdirectory.Service
 	registrationService       *registration.Service
 	nurseWorkstationService   *nurseworkstation.Service
+	infusionLabelService      *infusionlabel.Service
 	triageService             *triage.Service
 	massCasualtyService       *triage.MassCasualtyService
 	coordinationService       *triage.CoordinationService
@@ -62,6 +64,10 @@ func New(cfg config.Config, dataStore *store.Store) http.Handler {
 // real adapters or retain the disabled adapters that return HTTP 503.
 func NewWithAdapters(cfg config.Config, dataStore *store.Store, adapters integration.Adapters) http.Handler {
 	adapters = normalizedAdapters(adapters)
+	var infusionLabelRepository infusionlabel.Repository
+	if dataStore != nil {
+		infusionLabelRepository = dataStore
+	}
 	server := &Server{
 		config:                  cfg,
 		store:                   dataStore,
@@ -71,9 +77,14 @@ func NewWithAdapters(cfg config.Config, dataStore *store.Store, adapters integra
 		userDirectoryService:    userdirectory.NewService(dataStore),
 		registrationService:     registration.NewService(dataStore),
 		nurseWorkstationService: nurseworkstation.NewService(dataStore),
-		triageService:           triage.NewService(dataStore),
-		massCasualtyService:     triage.NewMassCasualtyService(dataStore),
-		coordinationService:     triage.NewCoordinationService(dataStore),
+		infusionLabelService: infusionlabel.NewService(infusionLabelRepository, adapters.HIS, adapters.Print, infusionlabel.ExternalPolicy{
+			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,
+			PrintTimeout:  time.Duration(cfg.Integrations.Print.TimeoutSeconds) * time.Second,
+			HISMaxRetries: cfg.Integrations.HIS.RetryMax,
+		}),
+		triageService:       triage.NewService(dataStore),
+		massCasualtyService: triage.NewMassCasualtyService(dataStore),
+		coordinationService: triage.NewCoordinationService(dataStore),
 		massCasualtyMemberService: triage.NewMassCasualtyMemberService(dataStore, adapters.MPI, adapters.HIS, triage.MassCasualtyExternalPolicy{
 			MPITimeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
 			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,

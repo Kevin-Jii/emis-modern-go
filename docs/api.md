@@ -12,6 +12,7 @@
 | 项目 | `/api/v1/projects`、`/api/v1/projects/{projectId}` |
 | 项目会话 | `GET /api/v1/projects/{projectId}/session` |
 | 项目菜单 | `/api/v1/projects/{projectId}/menus` |
+| 应用中心 | `/api/v1/projects/{projectId}/application-center*` |
 | 管理资源 | `/api/v1/admin/{resource}` |
 | 患者列表 | `/api/v1/projects/{projectId}/patients` |
 | 项目业务字典 | `/api/v1/projects/{projectId}/dictionaries/items` |
@@ -22,6 +23,8 @@
 | 设备台账与租借维修 | `/api/v1/projects/{projectId}/equipment/*` |
 | 护士工作站 | `/api/v1/projects/{projectId}/nurse-workstation/*` |
 | 医生工作站 | `/api/v1/projects/{projectId}/doctor-workstation/*` |
+| 评分评估 | `/api/v1/projects/{projectId}/gradeforms/{formType}*` |
+| Document Center | `/api/v1/projects/{projectId}/document-center/*` |
 
 完整规范见 [openapi.yaml](openapi.yaml)，服务运行后可访问 `/swagger/` 和 `/docs/openapi.yaml`。
 
@@ -67,6 +70,80 @@ Content-Type: application/json
 
 当前患者和挂号接口暂时保留顶层 `page`、`total` 供旧 Vue Adapter 使用，新模块不得继续依赖这些兼容字段。
 
+## 动态应用中心
+
+急诊业务系统的应用中心是项目级动态目录，不属于认证平台菜单。认证平台只负责签发登录上下文并打开急诊项目；进入项目后，前端读取：
+
+```text
+GET /api/v1/projects/{projectId}/application-center
+```
+
+该接口返回当前用户可访问的已启用应用及应用内菜单。菜单配置 `permissionModule` 时，后端要求当前用户拥有同一项目、同一模块的 Query 位；没有可访问菜单的应用不显示。`defaultPath` 不可访问时，后端回退到第一个可访问菜单。
+
+项目管理员或拥有 `APPLICATION_CENTER_CONFIG` 对应 CRUD 位的角色可使用：
+
+```text
+GET/POST    /api/v1/projects/{projectId}/application-center/applications
+PUT/DELETE  /api/v1/projects/{projectId}/application-center/applications/{applicationId}
+GET/POST    /api/v1/projects/{projectId}/application-center/applications/{applicationId}/menus
+PUT/DELETE  /api/v1/projects/{projectId}/application-center/applications/{applicationId}/menus/{menuId}
+```
+
+应用和菜单更新必须提交最近查询得到的 `version`，并发冲突返回 `409 CONCURRENT_MODIFICATION`。`applicationId`、`menuId`、`projectId`、版本和审计时间均由后端生成。菜单只保存符号 `componentKey`，Vue 前端通过本地白名单解析；未知键展示不可用状态，不能执行数据库中的动态 import 路径。
+
+## Document Center
+
+公共资源边界为 `/api/v1/projects/{projectId}/document-center`，所有 JSON 字段使用 camelCase：
+
+```text
+GET    /templates
+POST   /templates
+PUT    /templates
+POST   /templates/{templateId}/publish
+PUT    /templates/{templateId}/permissions
+GET    /documents
+POST   /documents
+GET    /documents/{documentId}
+PUT    /documents/{documentId}
+POST   /documents/{documentId}/render
+GET    /render-jobs/{jobId}
+GET    /render-jobs/{jobId}/file
+```
+
+模板保存 `code/name/description/version/status/paperSize/orientation/margins/bodyHtml/printCss`；文书保存 `templateId/templateVersion/title/patientId/patientName/visitNo/contentHtml/status`。模板和文书更新要求携带当前 `version`，服务端按项目条件执行乐观锁更新。
+
+Document Center 使用项目业务模块 `DOCUMENT_CENTER`。查询、新增、修改分别使用掩码位 `1/2/4`；发布、模板权限替换、PDF 渲染使用自定义权限 `PUBLISH`、`PERMISSIONS`、`RENDER`。渲染复用 Go `integration.PrintService`；部署未注入 PDF 适配器（例如 Playwright 实现）时返回 `501 NOT_CONFIGURED`，不会返回假 PDF。
+
+## 评分评估
+
+评分评估使用项目业务模块 `GRADEFORMS`，数据写入 `gradeform_records`，并以 `project_id + emg_seq` 关联真实患者。接口同时应用项目、部门/本人数据范围和 CRUD 权限，不允许跨项目读取或改写量表：
+
+```text
+GET/POST    /api/v1/projects/{projectId}/gradeforms/{formType}
+GET/PUT     /api/v1/projects/{projectId}/gradeforms/{formType}/{recordId}
+DELETE      /api/v1/projects/{projectId}/gradeforms/{formType}/{recordId}?version=1
+```
+
+`formType` 为 `rating`、`braden` 或 `sys-assess`。旧 `sysAssess/forms` 下的独立量表统一使用 `sys-assess` 资源，并在 `fields.assessmentKind` 中保存稳定量表键；列表可传同名查询参数，避免 ADL、GCS、NRS、Padua 等记录混排。每日综合系统评估兼容旧版没有量表键的历史数据。
+
+`assessmentKind` 与 `legacyFormKey` 必须同时提交且保持下列配对，记录创建后不能改成另一类量表：
+
+```text
+daily-system-assessment/editForm
+adl/ADL                         analgesia/Analgesia
+braden/Braden                   braden-qs/BradenQS
+braden-qs-copy/BradenQS-copy    braden-qs-yw/BradenQS-yw
+caprini/Caprini                 fall-bed-xh/FallBed-Xh
+fall-bed-yh/FallBed-Yh          fall-bed-yw/FallBed-Yw
+fall-bed-zcdd/FallBed-Zcdd      fall-bed-children-jy/FallBed-children-jy
+gcs/GCS                         gcs-yw/GCS-YW
+nrs/NRS                         nsars/NSARS
+padua/Padua                     incontinence-dermatitis/incontinenceDermatitis
+nutrition/nutrition             ts/ts
+```
+
+临床字段保留旧 Vue 使用的 camelCase 键，并在 `fields` 中真实持久化；响应同时提供 `fields` 和旧表格需要的顶层扁平字段。服务端只校验字段结构、大小、患者和并发版本，不伪造临床选项、分值、护士签名或评估结论。更新和删除必须提交最新 `version`，冲突返回 `409 CONCURRENT_MODIFICATION`。
+
 ## 医生工作站
 
 医生工作站的三个页面使用独立权限模块，但与护士工作站共享 `orders` 和 `charges` 记录。医生开立、修改、停止或撤销医嘱后，护士工作站读取的是同一条版本化记录。
@@ -89,12 +166,15 @@ PATCH  /api/v1/projects/{projectId}/doctor-workstation/charges/{id}/cancel
 
 ## 护士工作站
 
-护士工作站不再调用旧 `/emis/*.json`。18 个菜单共用项目级在床患者、科室统计和 10 类记录资源：`orders`、`executions`、`charges`、`shifts`、`shift-templates`、`inspections`、`consultations`、`handovers`、`documents`、`advice-groups`。
+护士工作站不再调用旧 `/emis/*.json`。除输液贴外的菜单共用项目级在床患者、科室统计和 10 类本地记录资源：`orders`、`executions`、`charges`、`shifts`、`shift-templates`、`inspections`、`consultations`、`handovers`、`documents`、`advice-groups`。输液贴由 HIS 和 PrintService 提供独立类型安全契约，不存入通用 `fields` JSON。
 
 ```text
 GET    /api/v1/projects/{projectId}/nurse-workstation/status
 GET    /api/v1/projects/{projectId}/nurse-workstation/patients
 GET    /api/v1/projects/{projectId}/nurse-workstation/statistics/departments
+GET    /api/v1/projects/{projectId}/nurse-workstation/infusion-labels
+PATCH  /api/v1/projects/{projectId}/nurse-workstation/infusion-labels/{prescriptionNo}/sort
+POST   /api/v1/projects/{projectId}/nurse-workstation/infusion-labels/print-jobs
 GET    /api/v1/projects/{projectId}/nurse-workstation/records/{resource}
 POST   /api/v1/projects/{projectId}/nurse-workstation/records/{resource}
 GET    /api/v1/projects/{projectId}/nurse-workstation/records/{resource}/{id}
@@ -103,9 +183,11 @@ DELETE /api/v1/projects/{projectId}/nurse-workstation/records/{resource}/{id}?ve
 PATCH  /api/v1/projects/{projectId}/nurse-workstation/records/{resource}/{id}/{action}
 ```
 
-除 `status` 外，每次请求必须携带当前菜单的 `moduleCode`。后端先验证菜单是否允许访问目标资源，再按 Query/Create/Update/Delete/Export 权限位鉴权；客户端不能用费用菜单权限读取交班数据。列表及单条记录均应用部门、部门树、自定义部门或本人数据范围。
+通用 patients/statistics/records 请求必须携带当前菜单的 `moduleCode`。后端先验证菜单是否允许访问目标资源，再按 Query/Create/Update/Delete/Export 权限位鉴权；客户端不能用费用菜单权限读取交班数据。输液贴专用路径固定使用 `NURSE_INFUSION_LABEL`，查询、排序、打印分别要求 Query、Update、Export。所有列表及目标处方均应用部门、部门树、自定义部门或本人数据范围。
 
 旧页面的院区差异字段位于 `fields` 对象，并按资源字段白名单校验；患者标识、业务号、业务时间、状态、部门、所有人和 `version` 是独立字段。更新、删除及状态动作必须提交最新 `version`，冲突返回 `409 CONCURRENT_MODIFICATION`。写操作与审计日志同事务提交，医嘱 `execute` 会在同一事务生成一条 `executions` 记录。
+
+输液贴列表是可重试的幂等 HIS 查询；排序、PrintService 提交和 HIS 已打印标记均只执行一次。预览返回真实渲染文件，打印返回任务编号。外部适配器未配置时返回 `503 EXTERNAL_SYSTEM_UNAVAILABLE`，不会生成模拟医嘱或打印结果。打印请求只向 PrintService 传递处方号列表和服务端模板编码，不包含患者姓名、电话等身份字段。
 
 ## SSO 项目入口
 
@@ -200,6 +282,10 @@ PUT /api/v1/projects/{projectId}/registrations/fever-patients/{id}/epidemiology
 ```
 
 公共患者字段、各表单业务字段、必填校验和响应 schema 以 [openapi.yaml](openapi.yaml) 的 `RegistrationBase`、`DogVaccination`、`DogInjuryRegistration`、`GeneralRegistration`、`FeverRegistration`、`InfectiousRegistration`、`EpidemiologySurvey` 为准。
+
+## 预检登记表单规则
+
+预检登记通过 `GET /api/v1/projects/{projectId}/pre-triage/base-parm-code?type=1` 读取项目真实维护的表单规则。响应保留旧版 `paramCode`、`info`、`isRequired`、`isShow`、`isAlert` 字段；规则存储在 `pre_triage_form_parameters`，迁移不预置任何模拟规则。接口需要 `PRE_TRIAGE` Query 位。
 
 ## 分诊超时规则
 

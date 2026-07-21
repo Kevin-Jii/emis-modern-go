@@ -19,6 +19,20 @@ func TestDisabledAdaptersReturnStructuredUnavailableError(t *testing.T) {
 	}
 }
 
+func TestDisabledHISInfusionLabelOperationsNeverReturnSyntheticData(t *testing.T) {
+	his := NewDisabledAdapters().HIS
+	page, err := his.ListInfusionLabels(context.Background(), InfusionLabelQuery{ProjectID: 12, PageNumber: 1, PageSize: 15})
+	if err == nil || len(page.Rows) != 0 || HTTPStatus(err) != http.StatusServiceUnavailable {
+		t.Fatalf("disabled HIS label query must fail without synthetic rows: page=%#v err=%v", page, err)
+	}
+	if err := his.UpdateInfusionLabelSort(context.Background(), InfusionLabelSortRequest{ProjectID: 12, PrescriptionNumber: "RX-1"}); err == nil {
+		t.Fatal("disabled HIS sort mutation must fail explicitly")
+	}
+	if err := his.MarkInfusionLabelsPrinted(context.Background(), InfusionLabelsPrintedRequest{ProjectID: 12, PrescriptionNumbers: []string{"RX-1"}}); err == nil {
+		t.Fatal("disabled HIS print-state mutation must fail explicitly")
+	}
+}
+
 func TestDoRetriesOnlyIdempotentOperations(t *testing.T) {
 	attempts := 0
 	err := Do(context.Background(), RetryPolicy{MaxRetries: 2}, true, func(context.Context) error {

@@ -1,20 +1,21 @@
 package model
 
-import "testing"
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+)
 
-func TestThirdLoginForSzyyyEntryValidation(t *testing.T) {
-	valid := ThirdLoginForSzyyyEntry{
-		EmployeeNo:    "1001",
-		SystemID:      "2002903",
-		HospitalCode:  "11",
-		ContextSource: "query",
+func TestThirdLoginForSzyyyEntryHasNoClientControlledFields(t *testing.T) {
+	entryType := reflect.TypeOf(ThirdLoginForSzyyyEntry{})
+	if entryType.NumField() != 0 {
+		t.Fatalf("entry request must remain empty, got %d fields", entryType.NumField())
 	}
-	if err := valid.Validate(); err != nil {
-		t.Fatalf("valid entry rejected: %v", err)
+	encoded, err := json.Marshal(ThirdLoginForSzyyyEntry{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	invalid := valid
-	invalid.ContextSource = "password"
-	if err := invalid.Validate(); err == nil {
-		t.Fatal("unsupported context source should be rejected")
+	if string(encoded) != "{}" {
+		t.Fatalf("unexpected empty command encoding: %s", encoded)
 	}
 }

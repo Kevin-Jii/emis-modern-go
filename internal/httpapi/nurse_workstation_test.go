@@ -30,7 +30,7 @@ func TestNurseWorkstationPermissionUsesAnyPageQueryBitWithinProject(t *testing.T
 
 func TestNurseWorkstationReadyAdvertisesVerifiedResources(t *testing.T) {
 	availability := model.NurseWorkstationReady(12)
-	if availability.Availability != "READY" || availability.LegacyPageCount != 18 || availability.DirectAPIContractCount != 7 {
+	if availability.Availability != "READY" || availability.LegacyPageCount != 18 || availability.DirectAPIContractCount != 10 {
 		t.Fatalf("unexpected nurse workstation capability: %+v", availability)
 	}
 	if availability.TableName != "nurse_workstation_records" || len(availability.SupportedResources) != 10 {
@@ -53,6 +53,9 @@ func TestNurseWorkstationResourceModulesDoNotCrossMenuBoundaries(t *testing.T) {
 	}
 	if nurseResourceModules[model.NurseResourceCharges]["NURSE_SHIFT_CHANGE"] {
 		t.Fatal("shift permission must not authorize charge records")
+	}
+	if nurseResourceModules[model.NurseResourceOrders]["NURSE_INFUSION_LABEL"] {
+		t.Fatal("infusion labels must use the dedicated HIS and print workflow")
 	}
 	if nurseRecordMethodAllowed(0, "", http.MethodDelete) || !nurseRecordMethodAllowed(1, "cancel", http.MethodPatch) {
 		t.Fatal("record route method boundary is incorrect")

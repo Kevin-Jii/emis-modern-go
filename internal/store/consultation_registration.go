@@ -2,25 +2,208 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 
 	"emis-unified-go/internal/model"
 )
 
-// ErrConsultationRegistrationUnavailable is returned until the legacy
-// consultation source and its table/transaction contract are verified.
-var ErrConsultationRegistrationUnavailable = errors.New("consultation registration source contract is unavailable")
+// ErrConsultationRegistrationExternalContractUnavailable protects the
+// Jinyun path: the legacy flow loads a second HIS payload before signing, but
+// that payload is absent from the migrated Vue contract.
+var ErrConsultationRegistrationExternalContractUnavailable = errors.New("consultation registration external contract is unavailable")
 
-// ListConsultationRegistrations intentionally has no fallback data path. The
-// old endpoint reads an external/legacy consultation queue, but this service
-// has no verified source or project-isolation contract for it yet.
-func (s *Store) ListConsultationRegistrations(context.Context, int64, model.User, model.ConsultationRegistrationListQuery) ([]model.ConsultationRegistrationRow, error) {
-	return nil, ErrConsultationRegistrationUnavailable
+const consultationRegistrationSelect = `SELECT
+	cr.consultation_sequence,
+	p.cst_nam,
+	COALESCE(NULLIF(cr.diagnosis, ''), NULLIF(p.his_ys_zd, ''), NULLIF(p.pre_dgn_cod, ''), ''),
+	cr.topic,
+	cr.consultation_department_name,
+	p.vst_cad,
+	COALESCE(DATE_FORMAT(cr.notified_at, '%Y-%m-%d %H:%i:%s'), ''),
+	cr.version
+	FROM consultation_registrations cr
+	JOIN patients p ON p.project_id=cr.project_id AND p.emg_seq=cr.emg_seq`
+
+// ListConsultationRegistrations returns only pending records for the current
+// employee and applies the same patient row scope as the patient APIs.
+func (s *Store) ListConsultationRegistrations(ctx context.Context, projectID int64, user model.User, query model.ConsultationRegistrationListQuery) ([]model.ConsultationRegistrationRow, error) {
+	if projectID <= 0 {
+		return nil, fmt.Errorf("%w: 项目 ID 无效", model.ErrConsultationRegistrationValidation)
+	}
+	employeeNo, err := query.Normalize(user)
+	if err != nil {
+		return nil, err
+	}
+	if s == nil || s.db == nil {
+		return nil, errors.New("consultation registration storage is unavailable")
+	}
+
+	where, args := consultationRegistrationWhere(projectID, user, employeeNo)
+	where = append(where, "cr.sign_state='PENDING'")
+	rows, err := s.db.QueryContext(ctx, consultationRegistrationSelect+" WHERE "+strings.Join(where, " AND ")+" ORDER BY cr.notified_at, cr.registration_id", args...)
+	if err != nil {
+		return nil, fmt.Errorf("list consultation registrations: %w", err)
+	}
+	defer rows.Close()
+
+	result := make([]model.ConsultationRegistrationRow, 0)
+	for rows.Next() {
+		var row model.ConsultationRegistrationRow
+		if err := rows.Scan(
+			&row.ConsultationSequence, &row.PatientName, &row.Diagnosis,
+			&row.Topic, &row.DepartmentName, &row.VisitCard,
+			&row.NotifiedAt, &row.Version,
+		); err != nil {
+			return nil, fmt.Errorf("scan consultation registration: %w", err)
+		}
+		result = append(result, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate consultation registrations: %w", err)
+	}
+	return result, nil
 }
 
-// SignConsultationRegistrations intentionally remains an explicit boundary;
-// acknowledging a consultation without the legacy transaction contract could
-// create a clinical state change that cannot be audited or rolled back.
-func (s *Store) SignConsultationRegistrations(context.Context, int64, model.User, model.ConsultationRegistrationSignInput) error {
-	return ErrConsultationRegistrationUnavailable
+// SignConsultationRegistrations atomically locks, validates, signs, versions,
+// and audits the complete requested batch. Any missing, out-of-scope, or stale
+// row causes the transaction to roll back.
+func (s *Store) SignConsultationRegistrations(ctx context.Context, projectID int64, user model.User, input model.ConsultationRegistrationSignInput, event model.ConsultationRegistrationAuditEvent) error {
+	if projectID <= 0 {
+		return fmt.Errorf("%w: 项目 ID 无效", model.ErrConsultationRegistrationValidation)
+	}
+	command, err := input.Normalize(user)
+	if err != nil {
+		return err
+	}
+	if s == nil || s.db == nil {
+		return errors.New("consultation registration storage is unavailable")
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin consultation registration sign: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	candidates, err := lockConsultationRegistrationCandidates(ctx, tx, projectID, user, command)
+	if err != nil {
+		return err
+	}
+	if len(candidates) != len(command.ConsultationSequences) {
+		return ErrNotFound
+	}
+	bySequence := make(map[string]consultationRegistrationCandidate, len(candidates))
+	for _, candidate := range candidates {
+		bySequence[candidate.Sequence] = candidate
+	}
+	for _, sequence := range command.ConsultationSequences {
+		candidate, exists := bySequence[sequence]
+		if !exists {
+			return ErrNotFound
+		}
+		if candidate.SignState != "PENDING" {
+			return ErrConflict
+		}
+		if !strings.EqualFold(candidate.SourceSystem, model.ConsultationRegistrationSourceEMIS) {
+			return ErrConsultationRegistrationExternalContractUnavailable
+		}
+		result, updateErr := tx.ExecContext(ctx, `UPDATE consultation_registrations
+			SET sign_state='SIGNED', signed_at=?, signed_by_user_id=?,
+				signed_employee_no=?, signed_department_code=?, version=version+1
+			WHERE registration_id=? AND project_id=? AND status='ACTIVE'
+				AND sign_state='PENDING' AND version=?`,
+			command.SignTime, user.ID, command.EmployeeNo, command.DepartmentCode,
+			candidate.ID, projectID, candidate.Version)
+		if updateErr != nil {
+			return fmt.Errorf("sign consultation registration %s: %w", sequence, updateErr)
+		}
+		if err := expectAffected(result); err != nil {
+			return ErrConflict
+		}
+	}
+	if err := writeConsultationRegistrationAudit(ctx, tx, user, event, projectID, command); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit consultation registration sign: %w", err)
+	}
+	return nil
+}
+
+type consultationRegistrationCandidate struct {
+	ID           int64
+	Sequence     string
+	SourceSystem string
+	SignState    string
+	Version      int64
+}
+
+func lockConsultationRegistrationCandidates(ctx context.Context, tx *sql.Tx, projectID int64, user model.User, command model.ConsultationRegistrationSignCommand) ([]consultationRegistrationCandidate, error) {
+	where, args := consultationRegistrationWhere(projectID, user, command.EmployeeNo)
+	placeholders := make([]string, len(command.ConsultationSequences))
+	for index, sequence := range command.ConsultationSequences {
+		placeholders[index] = "?"
+		args = append(args, sequence)
+	}
+	where = append(where, "cr.consultation_sequence IN ("+strings.Join(placeholders, ",")+")")
+	rows, err := tx.QueryContext(ctx, `SELECT cr.registration_id, cr.consultation_sequence,
+		cr.source_system, cr.sign_state, cr.version
+		FROM consultation_registrations cr
+		JOIN patients p ON p.project_id=cr.project_id AND p.emg_seq=cr.emg_seq
+		WHERE `+strings.Join(where, " AND ")+` FOR UPDATE`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("lock consultation registrations: %w", err)
+	}
+	defer rows.Close()
+	candidates := make([]consultationRegistrationCandidate, 0, len(command.ConsultationSequences))
+	for rows.Next() {
+		var candidate consultationRegistrationCandidate
+		if err := rows.Scan(&candidate.ID, &candidate.Sequence, &candidate.SourceSystem, &candidate.SignState, &candidate.Version); err != nil {
+			return nil, fmt.Errorf("scan consultation registration lock: %w", err)
+		}
+		candidates = append(candidates, candidate)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate consultation registration locks: %w", err)
+	}
+	return candidates, nil
+}
+
+func consultationRegistrationWhere(projectID int64, user model.User, employeeNo string) ([]string, []any) {
+	where := []string{"cr.project_id=?", "cr.status='ACTIVE'", "cr.consultant_employee_no=?"}
+	args := []any{projectID, employeeNo}
+	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
+		where = append(where, scope)
+		args = append(args, scopeArgs...)
+	}
+	return where, args
+}
+
+func writeConsultationRegistrationAudit(ctx context.Context, executor sqlExecutor, user model.User, event model.ConsultationRegistrationAuditEvent, projectID int64, command model.ConsultationRegistrationSignCommand) error {
+	if strings.TrimSpace(event.Module) == "" {
+		event.Module = model.ConsultationRegistrationModule
+	}
+	if strings.TrimSpace(event.Action) == "" {
+		event.Action = "approve"
+	}
+	detail, err := json.Marshal(map[string]any{
+		"message": event.Detail, "projectId": projectID,
+		"consultationSequences": command.ConsultationSequences,
+		"signTime":              command.SignTime.Format("2006-01-02 15:04:05"),
+		"departmentCode":        command.DepartmentCode,
+	})
+	if err != nil {
+		return fmt.Errorf("encode consultation registration audit: %w", err)
+	}
+	_, err = executor.ExecContext(ctx, `INSERT INTO audit_logs(user_id, username, module, action, method, path, ip, detail)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		user.ID, user.Username, event.Module, event.Action, event.Method, event.Path, event.IP, detail)
+	if err != nil {
+		return fmt.Errorf("write consultation registration audit: %w", err)
+	}
+	return nil
 }

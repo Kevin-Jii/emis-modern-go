@@ -93,6 +93,94 @@ type Charge struct {
 	Status     string `json:"status"`
 }
 
+// InfusionLabelDataScope limits HIS infusion-label reads to the authenticated
+// user's project data scope. The service still validates every returned row so
+// an upstream adapter cannot accidentally widen access.
+type InfusionLabelDataScope struct {
+	All                  bool    `json:"all"`
+	OwnerUserID          int64   `json:"ownerUserId,omitempty"`
+	AllowedDepartmentIDs []int64 `json:"allowedDepartmentIds,omitempty"`
+}
+
+// InfusionLabelQuery contains the project-owned HIS filters used by the
+// infusion-label page. PrescriptionNumbers is server-only and supports the
+// authorization check performed before sort and print mutations.
+type InfusionLabelQuery struct {
+	ProjectID           int64                  `json:"projectId"`
+	EncounterSequence   int64                  `json:"encounterSequence,omitempty"`
+	ExecutionDate       string                 `json:"executionDate,omitempty"`
+	PrintStatus         string                 `json:"printStatus,omitempty"`
+	PrescriptionNumbers []string               `json:"prescriptionNumbers,omitempty"`
+	PageNumber          int                    `json:"pageNumber"`
+	PageSize            int                    `json:"pageSize"`
+	Scope               InfusionLabelDataScope `json:"scope"`
+}
+
+// InfusionMedication is one medication line rendered inside an infusion label.
+type InfusionMedication struct {
+	AdministrationRoute string `json:"administrationRoute"`
+	OrderName           string `json:"orderName"`
+	Dosage              string `json:"dosage"`
+	Warning             bool   `json:"warning"`
+}
+
+// InfusionLabel is one HIS prescription group ready for screen display. The
+// department and owner IDs are mandatory authorization metadata and are not
+// intended for printing.
+type InfusionLabel struct {
+	PrescriptionNumber  string               `json:"prescriptionNumber"`
+	SortOrder           int                  `json:"sortOrder"`
+	EncounterSequence   int64                `json:"encounterSequence"`
+	DepartmentName      string               `json:"departmentName"`
+	PrintHour           string               `json:"printHour"`
+	PrintDate           string               `json:"printDate"`
+	PatientName         string               `json:"patientName"`
+	PatientID           string               `json:"patientId"`
+	MedicalRecordNumber string               `json:"medicalRecordNumber"`
+	OutpatientNumber    string               `json:"outpatientNumber"`
+	BedNumber           string               `json:"bedNumber"`
+	AgeValue            string               `json:"ageValue"`
+	AgeUnit             string               `json:"ageUnit"`
+	BirthDate           string               `json:"birthDate"`
+	AdministrationRoute string               `json:"administrationRoute"`
+	InfusionDrops       string               `json:"infusionDrops"`
+	StartedAt           string               `json:"startedAt"`
+	PrintedAt           string               `json:"printedAt"`
+	PrintStatus         string               `json:"printStatus"`
+	Medications         []InfusionMedication `json:"medications"`
+	DepartmentID        int64                `json:"departmentId"`
+	OwnerUserID         int64                `json:"ownerUserId"`
+}
+
+// InfusionLabelPage is the row-scoped HIS page returned to the domain service.
+type InfusionLabelPage struct {
+	Rows       []InfusionLabel `json:"rows"`
+	Total      int             `json:"total"`
+	PageNumber int             `json:"pageNumber"`
+	PageSize   int             `json:"pageSize"`
+}
+
+// InfusionLabelSortRequest changes one prescription group's display order.
+// This mutation must be attempted once because legacy HIS has no idempotency key.
+type InfusionLabelSortRequest struct {
+	ProjectID          int64  `json:"projectId"`
+	PrescriptionNumber string `json:"prescriptionNumber"`
+	SortOrder          int    `json:"sortOrder"`
+	OperatorUserID     int64  `json:"operatorUserId"`
+	OperatorEmployeeNo string `json:"operatorEmployeeNo"`
+}
+
+// InfusionLabelsPrintedRequest marks submitted labels as printed in HIS after
+// PrintService accepts the print job. It must never be retried automatically.
+type InfusionLabelsPrintedRequest struct {
+	ProjectID           int64     `json:"projectId"`
+	PrescriptionNumbers []string  `json:"prescriptionNumbers"`
+	PrintJobID          string    `json:"printJobId"`
+	PrintedAt           time.Time `json:"printedAt"`
+	OperatorUserID      int64     `json:"operatorUserId"`
+	OperatorEmployeeNo  string    `json:"operatorEmployeeNo"`
+}
+
 // LabResult contains a typed LIS result summary.
 type LabResult struct {
 	ReportID   string    `json:"reportId"`
@@ -176,6 +264,9 @@ type HISClient interface {
 	ListOrders(context.Context, string) ([]ClinicalOrder, error)
 	ListCharges(context.Context, string) ([]Charge, error)
 	CreateEmergencyRegistration(context.Context, EmergencyRegistrationRequest) (Encounter, error)
+	ListInfusionLabels(context.Context, InfusionLabelQuery) (InfusionLabelPage, error)
+	UpdateInfusionLabelSort(context.Context, InfusionLabelSortRequest) error
+	MarkInfusionLabelsPrinted(context.Context, InfusionLabelsPrintedRequest) error
 }
 
 // LISClient provides laboratory result queries for one encounter.

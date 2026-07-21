@@ -20,15 +20,15 @@
 
 | 项目 | 计划基线 | 当前 AST 实测 | 说明 |
 | --- | ---: | ---: | --- |
-| 请求定义 | 1058 | 1094 | 当前 132 个 `src/api` JavaScript 文件中的请求定义；设备新增/更新包装对应两条 REST |
-| 导出函数 | 1093 | 1106 | 包含 API 包装和公共 Adapter 导出；Adapter 不应被误当成旧业务请求 |
-| 剩余旧请求 | - | 1014 | 77 个本地包装已切换 `projectRequest`；另有 MPI 租借人查询和 MPI/HIS 群伤急诊建档两个 `WAITING_EXTERNAL` 包装 |
-| 唯一旧 URL | 753 | 728 | 剩余 legacy 请求按源码字符串精确去重 |
-| 已迁移 REST 函数 | - | 77 | 原 71 个本地函数，加群伤人员列表/统计/负责人/删除 6 个本地函数；2 个外部包装不计入本数 |
-| 已引用函数 | 962 | 873 | 按实际 ES import 解析去重 |
+| 请求定义 | 1058 | 1095 | 当前 132 个 `src/api` JavaScript 文件中的请求定义；输液贴列表、批量列表、排序和打印均已登记新 REST |
+| 导出函数 | 1093 | 1107 | 包含 API 包装和公共 Adapter 导出；Adapter 不应被误当成旧业务请求 |
+| 剩余旧请求 | - | 1010 | 输液贴移除 4 条旧请求；HIS/PrintService 包装保留 `WAITING_EXTERNAL`，不计作本地完成 |
+| 唯一旧 URL | 753 | 725 | 剩余 legacy 请求按源码字符串精确去重 |
+| 已迁移 REST 函数 | - | 78 | AST 仅统计无外部依赖且已切换 `projectRequest` 的函数；输液贴在床患者计入，3 类 HIS/打印包装保持 `WAITING_EXTERNAL` |
+| 已引用函数 | 962 | 874 | 按实际 ES import 解析去重 |
 | `UNUSED_LEGACY` | 131 | 233 | 没有页面或组件 import 的包装函数；公共 Adapter 导出也保留在 AST 清单中 |
-| 调用点 | - | 2305 | Babel AST 解析的实际函数调用 |
-| 人工确认函数 | - | 215 | 动态 URL、动态 payload 或无法静态确定字段的函数，保留到对应模块人工审核 |
+| 调用点 | - | 2301 | Babel AST 解析的实际函数调用 |
+| 人工确认函数 | - | 214 | 动态 URL、动态 payload 或无法静态确定字段的函数，保留到对应模块人工审核 |
 | 解析失败 | - | 0 | JavaScript 与 Vue script 均可解析 |
 
 计划统计与当前源码存在漂移，迁移以可重复生成的 AST 实测结果为准，不修改数据以迎合旧数字。机器清单位于旧 Vue 项目的 `docs/api-contracts/legacy-api-inventory.json`。
@@ -42,13 +42,13 @@
 | 3 | 预检分诊 | `FRONTEND_MIGRATED` | 分诊超时规则、群伤事件/协调/人员/统计、设备租借/归还/维修已实现；群伤急诊建档具备 MPI/HIS 类型契约 | 分诊规则、群伤和设备租借页面已切换 REST；人员写操作使用 memberId/version，外部未配置时显示真实失败 | MPI、HIS、LIS、实时消息 | 群伤急诊建档外部联调、候诊/超时患者列表、提醒确认、WebSocket、隔离 MySQL 行为测试和院区页面验证 |
 | 4 | 抢救留观与床位 | `ANALYZED` | 未实现 | 未迁移 | HIS | 数据库、REST、换床事务和 Vue 迁移 |
 | 5 | 医生医嘱与费用 | `FRONTEND_MIGRATED` | 在床患者、共享医嘱 CRUD/停止/撤销和共享费用撤销 REST 已实现；项目/行级隔离、version 和事务审计已接入 | 医嘱管理、医嘱撤销、费用撤销三个 Vue 页面已接入真实 REST | HIS、LIS、PACS 和打印仅用于历史/实时同步及外部检查检验、打印 | 生产 Adapter 和真实院区数据联调；本地核心流程已完成 |
-| 6 | 护士执行与交接 | `FRONTEND_MIGRATED` | 在床患者、医嘱/执行、费用、交班、检验、会诊、交接、文书和统计 REST 已实现 | 18 个护士菜单已接入真实 REST、权限能力和操作反馈 | HIS、LIS、打印仅用于外部数据同步与打印 | 配置生产数据同步 Adapter、打印联调和隔离 MySQL 行为测试 |
+| 6 | 护士执行与交接 | `WAITING_EXTERNAL` | 通用在床患者和 10 类 records 已实现；输液贴新增 HIS 列表、排序和 PrintService 预览/打印专用 REST | 17 个菜单使用通用工作台；输液贴使用独立 Vue 3 页面，旧 Vue 2 同步切换新 REST | 输液贴等待真实 HIS 与 PrintService Adapter；LIS 和其他历史同步仍待接入 | 配置生产 Adapter、验证真实处方字段和打印模板、补隔离 MySQL 行为测试 |
 | 7 | 护理文书与评分 | `ANALYZED` | 未实现 | 未迁移 | CA、打印 | 数据库、REST、签名/打印适配和 Vue 迁移 |
 | 8 | 基础管理 | `IMPLEMENTING` | 平台管理资源已存在；`BASIC_DEVICE` 设备台账 CRUD 已完成项目/行级隔离、version 和事务审计 | 设备管理页面已切换 REST；其余基础配置未迁移 | HIS、LIS、PACS、打印 | 迁移其余业务基础资源并补隔离 MySQL 行为测试 |
 | 9 | 人员维护 | `ANALYZED` | 平台用户/角色/部门已存在，排班业务未迁移 | 未迁移 | HIS | 排班和交接资源、Vue 迁移 |
 | 10 | 报表与急救中心 | `ANALYZED` | 未实现 | 未迁移 | HIS | 统计口径、查询接口和 Vue 迁移 |
 | 11 | 会诊登记（not_menu_consultation_reg） | `WAITING_EXTERNAL` | 项目 REST 已注册，认证/权限后明确返回 `501 NOT_IMPLEMENTED` | Vue 页面和真实 API 适配已完成 | 旧 EMIS/HIS 会诊队列与审签事务 | 提供 `emis_not_menu_consultation_reg` 的字段、项目隔离、队列来源、幂等与回滚契约后实现 store、迁移表和金云详情 |
-| 12 | 护士执行与交接（menu_workstation_nurse） | `FRONTEND_MIGRATED` | `status` 返回 READY；已注册 patients、department statistics、10 类 records CRUD 和 execute/split/cancel/verify/complete 动作 | 18 个 Vue 菜单按旧字段显示患者、筛选、分页、表格、表单和权限按钮，不再显示 501 状态页 | HIS/LIS 历史与实时数据同步、打印 | 生产 Adapter 和真实院区数据联调；本地记录、RBAC、行级范围、version、事务审计和 OpenAPI 已完成 |
+| 12 | 护士执行与交接（menu_workstation_nurse） | `WAITING_EXTERNAL` | `status` 返回 READY；patients、department statistics、10 类 records 及 3 个输液贴专用接口已注册 | 输液贴已迁移患者筛选、状态/日期查询、选择、二维码、拖拽排序、预览和打印；其余菜单保持通用工作台 | HIS/LIS 历史与实时同步；输液贴 HIS/打印 Adapter 未配置 | 完成真实院区输液贴字段、排序与打印机联调；本地 RBAC、行级范围、审计、错误契约和 OpenAPI 已完成 |
 | 13 | 医生工作站（menu_workstation_doctor） | `FRONTEND_MIGRATED` | `status` 返回 READY；patients、orders、charges 及 stop/revoke/cancel 已注册，三组权限互相隔离 | 三个正式路由、旧组件路径和 `/doctorAdviceTab` 已映射到真实工作区 | HIS/LIS/PACS 同步与打印 | 真实院区业务数据联调；本地共享记录、状态机、RBAC、version、审计和 OpenAPI 已完成 |
 
 ## 已完成产物
@@ -78,12 +78,14 @@
 - 借出/送修原子更新设备和业务记录，归还/维修完成校验业务记录与设备双 version；七类写操作均与审计日志同事务提交。
 - 设备模块 11 个旧包装已移除 `/emis/device/*`：10 个本地 REST 完成迁移，MPI 租借人查询使用类型安全 Adapter 并保持 `WAITING_EXTERNAL`，未配置时返回 503。
 - 医生工作站使用 `nurse_workstation_records` 与护士工作站共享医嘱和费用；迁移 `026_doctor_workstation_resources.sql` 增加 `STOPPED` 状态并补齐三个独立菜单权限。医生新建的业务编号和身份字段由后端写入，停止、撤销、删除均校验状态与 version。
+- 输液贴从通用 `orders.fields` 中拆出：`internal/infusionlabel` 负责类型安全 HIS 查询、行级复核、排序、PrintService 预览/打印和无敏感字段审计；查询可按配置重试，排序、打印提交和已打印标记均只执行一次。迁移 `052_infusion_label_component.sql` 将应用菜单切换到专用组件白名单键。
 
 ## 最近验证
 
 2026-07-15 已通过：`go test ./...`、`go vet ./...`、`go mod verify`、OpenAPI 路径与 Schema 测试、35 个菜单/AST/Adapter 工具测试、群伤 API/页面定向 ESLint、两个仓库 `git diff --check` 和旧 Vue 生产构建。Vue 构建仍报告 87 条历史告警，主要是旧模块缺失导出和 CSS chunk 顺序冲突；本轮没有新增构建错误。全仓 ESLint 仍因大量既有未使用变量、缺少 `v-for key` 和旧模板解析错误而失败。设备和群伤人员迁移 SQL 已随服务启动自动执行，隔离 MySQL 8 行为测试仍是模块进入 `VERIFIED` 前的剩余项。
 2026-07-16 本轮设备租借维修页面已完成 Vue 路由白名单、旧组件路径映射、设备/租借/维修 REST 联调和 MPI 真实 `503` 边界验证；浏览器空数据状态无控制台错误。
 2026-07-17 医生工作站三个页面已迁移到 Vue 3，并接入项目级 patients/orders/charges REST；Go 定向测试、OpenAPI 解析、Vue typecheck 和生产构建通过，未写入模拟临床数据。
+2026-07-21 输液贴页面已拆分为专用 Vue 3 页面和 3 个 REST 接口；`go test ./...`、`go vet ./...`、`go mod verify`、OpenAPI 解析、现代前端 typecheck/build、旧 Vue 定向 ESLint/build、35 个 AST/导航/Adapter 工具测试均通过。旧 Vue 构建仍有 87 条既有导出和 CSS 顺序警告，本轮未新增构建错误。真实 HIS 与 PrintService 尚未配置，因此模块保持 `WAITING_EXTERNAL`。
 
 ## 更新规则
 

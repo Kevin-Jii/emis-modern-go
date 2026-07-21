@@ -35,6 +35,12 @@
 - 后端先过滤 `visible`、`status` 和当前用户可访问范围；目录、页面和按钮分别由 `M`、`C`、`F` 标识。
 - 菜单目录编码用于导航，按钮权限必须读取 `buttonPermissions` 或项目权限集合，不能只根据菜单标题判断。
 
+## 应用中心权限
+
+项目应用中心来自 `project_business_applications` 和 `project_business_application_menus`，与认证平台 `platform_menus`、项目 RBAC `project_menus` 分开存储。应用目录读取要求当前用户是项目成员；应用内菜单的 `permission_module` 非空时，还要求该项目业务模块的 Query 位。
+
+应用和应用内菜单配置统一使用业务模块 `APPLICATION_CENTER_CONFIG`：Query 查看全部启停配置，Create 新增应用或菜单，Update 修改并排序，Delete 删除。项目管理员自动通过；普通角色需要在项目权限中显式授予对应位。配置菜单只保存前端组件白名单键，不授予执行任意组件或外部地址的能力。
+
 ## 业务权限位
 
 业务权限由后端生成，格式为：
@@ -55,7 +61,13 @@
 
 例如 `101:PATIENT:0011` 表示项目 101 的患者模块拥有查询和新增权限。自定义按钮不使用位掩码，格式为 `{project_id}:{MODULE_CODE}:{CUSTOM_ACTION}`，例如 `101:PATIENT:PRINT_LABEL`。
 
+输液贴使用独立模块 `NURSE_INFUSION_LABEL`：Query 位查询 HIS 标签，Update 位调整处方排序，Export 位预览或提交打印。后端在排序和打印前按 `projectId`、部门范围和本人范围重新查询目标处方；浏览器传入处方号不能绕过行级权限。超级管理员仍按当前项目拥有全部操作位。
+
+评分评估使用独立模块 `GRADEFORMS`：Query、Create、Update、Delete 分别控制量表列表/详情、新增、修改和删除。每条 `gradeform_records` 记录保存 `project_id`、真实患者 `emg_seq`、`department_id`、`owner_user_id` 和 `version`；后端在数据库查询和写入前同时应用项目与行级数据范围，前端传入患者序号或记录 ID 不能绕过范围校验。
+
 ## 行级数据范围
+
+Document Center 的业务权限模块为 `DOCUMENT_CENTER`。权限码示例：`101:DOCUMENT_CENTER:0001`（查询）、`101:DOCUMENT_CENTER:0010`（新增）、`101:DOCUMENT_CENTER:0100`（修改），以及 `101:DOCUMENT_CENTER:PUBLISH`、`101:DOCUMENT_CENTER:PERMISSIONS`、`101:DOCUMENT_CENTER:RENDER` 三个自定义操作。请求还必须属于 URL 中的同一 `projectId`，服务端不会跨项目合并角色或读取模板、文书和渲染任务。
 
 `roles.data_scope` 支持：
 

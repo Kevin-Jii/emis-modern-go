@@ -15,7 +15,7 @@ import (
 )
 
 var nurseResourceModules = map[string]map[string]bool{
-	model.NurseResourceOrders:         modules("NURSE_ORDER_EXECUTION", "NURSE_ORDER_SPLIT", "NURSE_INFUSION_LABEL", "NURSE_LONG_TERM_ORDER"),
+	model.NurseResourceOrders:         modules("NURSE_ORDER_EXECUTION", "NURSE_ORDER_SPLIT", "NURSE_LONG_TERM_ORDER"),
 	model.NurseResourceExecutions:     modules("NURSE_ORDER_RECORD", "NURSE_ORDER_EXECUTION"),
 	model.NurseResourceCharges:        modules("NURSE_FEE_CANCELLATION", "NURSE_BILLING_CHECK", "NURSE_COST_ENTRY", "NURSE_EXPENSE_INQUIRY"),
 	model.NurseResourceShifts:         modules("NURSE_SHIFT_CHANGE"),

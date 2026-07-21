@@ -1,0 +1,324 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"emis-unified-go/internal/model"
+)
+
+var ErrNursingManagementRecordNotFound = errors.New("nursing management record not found")
+
+const nursingManagementRecordSelect = `
+r.record_id, r.project_id, r.record_type, r.emg_seq, r.patient_id,
+	r.visit_card, r.patient_name, r.business_no,
+	DATE_FORMAT(r.occurred_at, '%Y-%m-%d %H:%i:%s'), r.record_state, r.fields,
+	r.department_id, r.owner_user_id, r.version,
+	DATE_FORMAT(r.create_time, '%Y-%m-%d %H:%i:%s'),
+	DATE_FORMAT(r.update_time, '%Y-%m-%d %H:%i:%s')`
+
+type nursingManagementRecord struct {
+	RecordID     int64
+	ProjectID    int64
+	RecordType   string
+	EmgSeq       int64
+	PatientID    int64
+	VisitCard    string
+	PatientName  string
+	BusinessNo   string
+	OccurredAt   string
+	State        string
+	Fields       map[string]any
+	DepartmentID int64
+	OwnerUserID  int64
+	Version      int64
+	CreatedAt    string
+	UpdatedAt    string
+}
+
+func (s *Store) ListNursingManagementRecords(ctx context.Context, projectID int64, user model.User, kind model.NursingManagementRecordKind, query model.NursingManagementQuery) (model.NursingManagementPage, error) {
+	if projectID <= 0 || query.EmgSeq <= 0 {
+		return model.NursingManagementPage{}, errors.New("project and emgSeq are required")
+	}
+	normalizeNursingManagementPage(&query)
+	where, args, err := nursingManagementWhere(projectID, user, kind, query, 0)
+	if err != nil {
+		return model.NursingManagementPage{}, err
+	}
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM nurse_workstation_records r WHERE "+whereSQL, args...).Scan(&total); err != nil {
+		return model.NursingManagementPage{}, err
+	}
+
+	listArgs := append([]any{}, args...)
+	listArgs = append(listArgs, query.PageSize, (query.PageNum-1)*query.PageSize)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+nursingManagementRecordSelect+" FROM nurse_workstation_records r WHERE "+whereSQL+" ORDER BY r.occurred_at DESC, r.record_id DESC LIMIT ? OFFSET ?", listArgs...)
+	if err != nil {
+		return model.NursingManagementPage{}, err
+	}
+	defer rows.Close()
+
+	result := make([]map[string]any, 0)
+	for rows.Next() {
+		record, scanErr := scanNursingManagementRecord(rows)
+		if scanErr != nil {
+			return model.NursingManagementPage{}, scanErr
+		}
+		result = append(result, nursingManagementResponse(kind, record))
+	}
+	if err := rows.Err(); err != nil {
+		return model.NursingManagementPage{}, err
+	}
+	return model.NursingManagementPage{Rows: result, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
+}
+
+func (s *Store) GetNursingAdmissionAssessment(ctx context.Context, projectID int64, user model.User, emgSeq int64) (map[string]any, error) {
+	page, err := s.ListNursingManagementRecords(ctx, projectID, user, model.NursingKindAdmissionAssessment, model.NursingManagementQuery{
+		EmgSeq: emgSeq, PageNum: 1, PageSize: 1,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(page.Rows) == 0 {
+		return map[string]any{}, nil
+	}
+	return page.Rows[0], nil
+}
+
+func (s *Store) DeleteNursingManagementRecord(ctx context.Context, projectID int64, user model.User, kind model.NursingManagementRecordKind, recordID int64, event model.NursingManagementAuditEvent) error {
+	if projectID <= 0 || recordID <= 0 {
+		return errors.New("project and record ID are required")
+	}
+	where, args, err := nursingManagementWhere(projectID, user, kind, model.NursingManagementQuery{}, recordID)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var persistedRecordID, version int64
+	var recordType, state string
+	err = tx.QueryRowContext(ctx, "SELECT r.record_id, r.record_type, r.record_state, r.version FROM nurse_workstation_records r WHERE "+strings.Join(where, " AND ")+" FOR UPDATE", args...).Scan(&persistedRecordID, &recordType, &state, &version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNursingManagementRecordNotFound
+	}
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE nurse_workstation_records
+		SET status='DELETED', version=version+1
+		WHERE project_id=? AND record_id=? AND status='ACTIVE' AND version=?`, projectID, persistedRecordID, version)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrNursingManagementRecordNotFound
+	}
+	if err := writeNursingManagementAudit(ctx, tx, user, event, recordType, persistedRecordID, version+1, "DELETED"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func nursingManagementWhere(projectID int64, user model.User, kind model.NursingManagementRecordKind, query model.NursingManagementQuery, recordID int64) ([]string, []any, error) {
+	predicate, predicateArgs, err := nursingManagementResourcePredicate(kind)
+	if err != nil {
+		return nil, nil, err
+	}
+	where := []string{"r.project_id=?", "r.status='ACTIVE'", predicate}
+	args := []any{projectID}
+	args = append(args, predicateArgs...)
+	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+		where = append(where, scope)
+		args = append(args, scopeArgs...)
+	}
+	if recordID > 0 {
+		idPredicate, idArgs := nursingManagementIDPredicate(kind, recordID)
+		where = append(where, idPredicate)
+		args = append(args, idArgs...)
+		return where, args, nil
+	}
+	where = append(where, "r.emg_seq=?")
+	args = append(args, query.EmgSeq)
+	if query.TempNo != "" {
+		where = append(where, "JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.tempno'))=?")
+		args = append(args, query.TempNo)
+	}
+	if query.StartTime != "" {
+		where = append(where, "r.occurred_at>=?")
+		args = append(args, query.StartTime+" 00:00:00")
+	}
+	if query.EndTime != "" {
+		where = append(where, "r.occurred_at<=?")
+		args = append(args, query.EndTime+" 23:59:59")
+	}
+	if query.PatientName != "" {
+		where = append(where, "(r.patient_name LIKE ? OR JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.cstNam')) LIKE ?)")
+		value := "%" + query.PatientName + "%"
+		args = append(args, value, value)
+	}
+	if query.DrugName != "" {
+		where = append(where, "(JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.ypmc')) LIKE ? OR JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.orderName')) LIKE ?)")
+		value := "%" + query.DrugName + "%"
+		args = append(args, value, value)
+	}
+	return where, args, nil
+}
+
+func nursingManagementIDPredicate(kind model.NursingManagementRecordKind, recordID int64) (string, []any) {
+	legacyID := strconv.FormatInt(recordID, 10)
+	switch kind {
+	case model.NursingKindCondition:
+		return "(r.record_id=? OR JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.bqhiSeq'))=? OR JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.hljldSeq'))=?)", []any{recordID, legacyID, legacyID}
+	case model.NursingKindHandover:
+		return "(r.record_id=? OR JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.seqno'))=? OR JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.nrsConsentId'))=?)", []any{recordID, legacyID, legacyID}
+	case model.NursingKindDrugRegistration:
+		return "(r.record_id=? OR JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.drugId'))=?)", []any{recordID, legacyID}
+	case model.NursingKindSystemAssessment:
+		return "(r.record_id=? OR JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.xtpgSeq'))=?)", []any{recordID, legacyID}
+	default:
+		return "r.record_id=?", []any{recordID}
+	}
+}
+
+func nursingManagementResourcePredicate(kind model.NursingManagementRecordKind) (string, []any, error) {
+	markedDocument := `(r.record_type=? AND (JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.nursingManagementType'))=? OR JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.legacyContract'))=?))`
+	switch kind {
+	case model.NursingKindCondition:
+		return "(r.record_type=? OR " + markedDocument + ")", []any{model.NursingRecordCondition, model.NurseResourceDocuments, string(kind), "/emis/hlpg/getEmisHljldList.json"}, nil
+	case model.NursingKindHandover:
+		return "(r.record_type=? OR r.record_type=?)", []any{model.NursingRecordHandover, model.NurseResourceHandovers}, nil
+	case model.NursingKindDrugRegistration:
+		markedExecution := `(r.record_type=? AND (JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.nursingManagementType'))=? OR JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.legacyContract'))=?))`
+		return "(r.record_type=? OR " + markedExecution + ")", []any{model.NursingRecordDrugRegistration, model.NurseResourceExecutions, string(kind), "/emis/burlap/burlapDrugList"}, nil
+	case model.NursingKindAdmissionAssessment:
+		return "(r.record_type=? OR " + markedDocument + ")", []any{model.NursingRecordAdmissionAssessment, model.NurseResourceDocuments, string(kind), "/emis/hlpg/selectRuYuanHlpgByEmgSeq.json"}, nil
+	case model.NursingKindSystemAssessment:
+		return "(r.record_type=? OR " + markedDocument + ")", []any{model.NursingRecordSystemAssessment, model.NurseResourceDocuments, string(kind), "/emis/xtpg/getEmisXtpgListByEmgSeq.json"}, nil
+	default:
+		return "", nil, fmt.Errorf("unsupported nursing management record kind %q", kind)
+	}
+}
+
+type nursingManagementScanner interface{ Scan(...any) error }
+
+func scanNursingManagementRecord(scanner nursingManagementScanner) (nursingManagementRecord, error) {
+	var record nursingManagementRecord
+	var fields []byte
+	if err := scanner.Scan(
+		&record.RecordID, &record.ProjectID, &record.RecordType, &record.EmgSeq, &record.PatientID,
+		&record.VisitCard, &record.PatientName, &record.BusinessNo, &record.OccurredAt, &record.State,
+		&fields, &record.DepartmentID, &record.OwnerUserID, &record.Version, &record.CreatedAt, &record.UpdatedAt,
+	); err != nil {
+		return nursingManagementRecord{}, err
+	}
+	if err := json.Unmarshal(fields, &record.Fields); err != nil {
+		return nursingManagementRecord{}, fmt.Errorf("decode nursing management fields: %w", err)
+	}
+	if record.Fields == nil {
+		record.Fields = map[string]any{}
+	}
+	return record, nil
+}
+
+func nursingManagementResponse(kind model.NursingManagementRecordKind, source nursingManagementRecord) map[string]any {
+	result := make(map[string]any, len(source.Fields)+12)
+	for key, value := range source.Fields {
+		result[key] = value
+	}
+	delete(result, "nursingManagementType")
+	delete(result, "legacyContract")
+	if kind == model.NursingKindAdmissionAssessment {
+		return result
+	}
+
+	setNursingField(result, "recordId", source.RecordID)
+	setNursingField(result, "projectId", source.ProjectID)
+	setNursingField(result, "emgSeq", source.EmgSeq)
+	setNursingField(result, "patientId", source.PatientID)
+	setNursingField(result, "version", source.Version)
+	setNursingField(result, "createTime", source.CreatedAt)
+	setNursingField(result, "updateTime", source.UpdatedAt)
+	switch kind {
+	case model.NursingKindCondition:
+		setNursingField(result, "bqhiSeq", source.RecordID)
+		setNursingField(result, "hljldSeq", source.RecordID)
+		setNursingField(result, "hlDate", source.OccurredAt)
+		copyNursingField(result, "sbpupNbr", "sbpUpNbr")
+		copyNursingField(result, "sbpdownNbr", "sbpDownNbr")
+	case model.NursingKindHandover:
+		setNursingField(result, "seqno", source.RecordID)
+		setNursingField(result, "nrsConsentId", source.RecordID)
+		setNursingField(result, "hlDate", source.OccurredAt)
+		setNursingField(result, "statusName", source.State)
+	case model.NursingKindDrugRegistration:
+		setNursingField(result, "drugId", source.RecordID)
+		setNursingField(result, "fillDate", source.OccurredAt)
+		setNursingField(result, "cstNam", source.PatientName)
+		if source.BusinessNo != "" {
+			setNursingField(result, "mzh", source.BusinessNo)
+		} else {
+			setNursingField(result, "mzh", source.VisitCard)
+		}
+		copyNursingField(result, "ypmc", "orderName")
+		copyNursingField(result, "ypNum", "drugQuan")
+	case model.NursingKindSystemAssessment:
+		setNursingField(result, "xtpgSeq", source.RecordID)
+		setNursingField(result, "hlDate", source.OccurredAt)
+	}
+	return result
+}
+
+func setNursingField(fields map[string]any, key string, value any) {
+	current, exists := fields[key]
+	if !exists || current == nil || current == "" {
+		fields[key] = value
+	}
+}
+
+func copyNursingField(fields map[string]any, target, source string) {
+	if value, exists := fields[source]; exists {
+		setNursingField(fields, target, value)
+	}
+}
+
+func normalizeNursingManagementPage(query *model.NursingManagementQuery) {
+	if query.PageNum <= 0 {
+		query.PageNum = 1
+	}
+	if query.PageSize <= 0 {
+		query.PageSize = 50
+	}
+	if query.PageSize > 100 {
+		query.PageSize = 100
+	}
+}
+
+func writeNursingManagementAudit(ctx context.Context, executor sqlExecutor, user model.User, event model.NursingManagementAuditEvent, recordType string, recordID, version int64, state string) error {
+	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
+		return errors.New("nursing management audit metadata is required")
+	}
+	detail, err := json.Marshal(map[string]any{
+		"message": event.Detail, "recordType": recordType, "recordId": recordID,
+		"version": version, "state": state,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = executor.ExecContext(ctx, `INSERT INTO audit_logs(user_id, username, module, action, method, path, ip, detail)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, user.ID, user.Username, event.Module, event.Action, event.Method, event.Path, event.IP, detail)
+	return err
+}

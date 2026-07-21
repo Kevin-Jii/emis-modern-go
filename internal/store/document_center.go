@@ -1,0 +1,449 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/integration"
+	"emis-unified-go/internal/model"
+)
+
+var ErrInvalidDocumentCenter = errors.New("document center input is invalid")
+
+const documentTemplateSelect = `SELECT template_id, project_id, code, name,
+ COALESCE(description, ''), version, status, paper_size, orientation,
+ COALESCE(margins_json, '{}'), body_html, print_css,
+ DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
+ FROM document_templates`
+
+const documentSelect = `SELECT document_id, project_id, template_id, template_version,
+ title, patient_id, patient_name, visit_no, content_html, status, version,
+ DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
+ FROM documents`
+
+func encodeMargins(margins map[string]any) (string, error) {
+	if margins == nil {
+		return "{}", nil
+	}
+	data, err := json.Marshal(margins)
+	if err != nil {
+		return "", fmt.Errorf("encode margins: %w", err)
+	}
+	return string(data), nil
+}
+
+func decodeMargins(raw string) map[string]any {
+	margins := map[string]any{}
+	if err := json.Unmarshal([]byte(raw), &margins); err != nil || margins == nil {
+		return map[string]any{}
+	}
+	return margins
+}
+
+func scanTemplate(scanner interface{ Scan(...any) error }) (model.DocumentTemplate, error) {
+	var item model.DocumentTemplate
+	var margins string
+	if err := scanner.Scan(&item.ID, &item.ProjectID, &item.Code, &item.Name, &item.Description,
+		&item.Version, &item.Status, &item.PaperSize, &item.Orientation, &margins,
+		&item.BodyHTML, &item.PrintCSS, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		return model.DocumentTemplate{}, err
+	}
+	item.Margins = decodeMargins(margins)
+	return item, nil
+}
+
+func scanDocument(scanner interface{ Scan(...any) error }) (model.Document, error) {
+	var item model.Document
+	if err := scanner.Scan(&item.ID, &item.ProjectID, &item.TemplateID, &item.TemplateVersion,
+		&item.Title, &item.PatientID, &item.PatientName, &item.VisitNo, &item.ContentHTML,
+		&item.Status, &item.Version, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		return model.Document{}, err
+	}
+	return item, nil
+}
+
+func (s *Store) ListDocumentTemplates(ctx context.Context, projectID int64) ([]model.DocumentTemplate, error) {
+	rows, err := s.db.QueryContext(ctx, documentTemplateSelect+` WHERE project_id=? ORDER BY code, template_id`, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("list document templates: %w", err)
+	}
+	items := make([]model.DocumentTemplate, 0)
+	for rows.Next() {
+		item, scanErr := scanTemplate(rows)
+		if scanErr != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("scan document template: %w", scanErr)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for index := range items {
+		items[index].Permissions, err = s.ListDocumentTemplatePermissions(ctx, projectID, items[index].ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
+}
+
+func (s *Store) documentTemplate(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
+	item, err := scanTemplate(s.db.QueryRowContext(ctx, documentTemplateSelect+` WHERE project_id=? AND template_id=?`, projectID, templateID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.DocumentTemplate{}, ErrNotFound
+	}
+	if err != nil {
+		return model.DocumentTemplate{}, fmt.Errorf("get document template: %w", err)
+	}
+	item.Permissions, err = s.ListDocumentTemplatePermissions(ctx, projectID, templateID)
+	return item, err
+}
+
+func (s *Store) GetDocumentTemplateForRender(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
+	return s.documentTemplate(ctx, projectID, templateID)
+}
+
+func (s *Store) CreateDocumentTemplate(ctx context.Context, projectID int64, input model.DocumentTemplateInput) (model.DocumentTemplate, error) {
+	if projectID <= 0 || strings.TrimSpace(input.Code) == "" || strings.TrimSpace(input.Name) == "" || strings.TrimSpace(input.BodyHTML) == "" {
+		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
+	}
+	margins, err := encodeMargins(input.Margins)
+	if err != nil {
+		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
+	}
+	result, err := s.db.ExecContext(ctx, `INSERT INTO document_templates
+ (project_id, code, name, description, version, status, paper_size, orientation, margins_json, body_html, print_css, created_by, updated_by)
+ VALUES (?, ?, ?, ?, 1, 'DRAFT', ?, ?, ?, ?, ?, ?, ?)`, projectID, strings.TrimSpace(input.Code), strings.TrimSpace(input.Name), input.Description,
+		input.PaperSize, input.Orientation, margins, input.BodyHTML, input.PrintCSS, 0, 0)
+	if err != nil {
+		return model.DocumentTemplate{}, fmt.Errorf("create document template: %w", err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return model.DocumentTemplate{}, err
+	}
+	return s.documentTemplate(ctx, projectID, id)
+}
+
+func (s *Store) UpdateDocumentTemplate(ctx context.Context, projectID int64, input model.DocumentTemplateInput) (model.DocumentTemplate, error) {
+	if projectID <= 0 || input.ID <= 0 || input.Version <= 0 || strings.TrimSpace(input.Code) == "" || strings.TrimSpace(input.Name) == "" || strings.TrimSpace(input.BodyHTML) == "" {
+		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
+	}
+	margins, err := encodeMargins(input.Margins)
+	if err != nil {
+		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE document_templates SET code=?, name=?, description=?, paper_size=?, orientation=?, margins_json=?, body_html=?, print_css=?, version=version+1, updated_by=?
+ WHERE template_id=? AND project_id=? AND version=?`, strings.TrimSpace(input.Code), strings.TrimSpace(input.Name), input.Description,
+		input.PaperSize, input.Orientation, margins, input.BodyHTML, input.PrintCSS, 0, input.ID, projectID, input.Version)
+	if err != nil {
+		return model.DocumentTemplate{}, fmt.Errorf("update document template: %w", err)
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		if _, getErr := s.documentTemplate(ctx, projectID, input.ID); errors.Is(getErr, ErrNotFound) {
+			return model.DocumentTemplate{}, ErrNotFound
+		}
+		return model.DocumentTemplate{}, ErrConflict
+	}
+	return s.documentTemplate(ctx, projectID, input.ID)
+}
+
+func (s *Store) PublishDocumentTemplate(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
+	result, err := s.db.ExecContext(ctx, `UPDATE document_templates SET status='PUBLISHED', version=version+1, updated_by=? WHERE template_id=? AND project_id=?`, 0, templateID, projectID)
+	if err != nil {
+		return model.DocumentTemplate{}, fmt.Errorf("publish document template: %w", err)
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return model.DocumentTemplate{}, ErrNotFound
+	}
+	return s.documentTemplate(ctx, projectID, templateID)
+}
+
+func (s *Store) ListDocumentTemplatePermissions(ctx context.Context, projectID, templateID int64) ([]model.DocumentTemplatePermission, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT role_id, permission_mask FROM document_template_permissions WHERE project_id=? AND template_id=? ORDER BY role_id`, projectID, templateID)
+	if err != nil {
+		return nil, fmt.Errorf("list document template permissions: %w", err)
+	}
+	defer rows.Close()
+	permissions := make([]model.DocumentTemplatePermission, 0)
+	for rows.Next() {
+		var permission model.DocumentTemplatePermission
+		if err := rows.Scan(&permission.RoleID, &permission.PermissionMask); err != nil {
+			return nil, err
+		}
+		permissions = append(permissions, permission)
+	}
+	return permissions, rows.Err()
+}
+
+func (s *Store) ReplaceDocumentTemplatePermissions(ctx context.Context, projectID, templateID int64, permissions []model.DocumentTemplatePermission) ([]model.DocumentTemplatePermission, error) {
+	if projectID <= 0 || templateID <= 0 {
+		return nil, ErrInvalidDocumentCenter
+	}
+	if _, err := s.documentTemplate(ctx, projectID, templateID); errors.Is(err, ErrNotFound) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, permission := range permissions {
+		if permission.RoleID <= 0 || !authz.IsPermissionMaskCode(permission.PermissionMask) {
+			return nil, ErrInvalidDocumentCenter
+		}
+		var roleExists int
+		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM roles WHERE role_id=? AND project_id=? LIMIT 1`, permission.RoleID, projectID).Scan(&roleExists); errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrInvalidDocumentCenter
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM document_template_permissions WHERE project_id=? AND template_id=?`, projectID, templateID); err != nil {
+		return nil, err
+	}
+	for _, permission := range permissions {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO document_template_permissions(project_id, template_id, role_id, permission_mask) VALUES (?, ?, ?, ?)`, projectID, templateID, permission.RoleID, permission.PermissionMask); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.ListDocumentTemplatePermissions(ctx, projectID, templateID)
+}
+
+func (s *Store) ListDocuments(ctx context.Context, projectID int64, query model.DocumentQuery) (model.DocumentPage, error) {
+	if query.PageNum <= 0 {
+		query.PageNum = 1
+	}
+	if query.PageSize <= 0 || query.PageSize > 100 {
+		query.PageSize = 20
+	}
+	where := []string{"project_id=?"}
+	args := []any{projectID}
+	if query.TemplateID > 0 {
+		where = append(where, "template_id=?")
+		args = append(args, query.TemplateID)
+	}
+	if query.PatientID > 0 {
+		where = append(where, "patient_id=?")
+		args = append(args, query.PatientID)
+	}
+	if query.VisitNo != "" {
+		where = append(where, "visit_no=?")
+		args = append(args, query.VisitNo)
+	}
+	if query.Status != "" {
+		where = append(where, "status=?")
+		args = append(args, query.Status)
+	}
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents WHERE `+whereSQL, args...).Scan(&total); err != nil {
+		return model.DocumentPage{}, err
+	}
+	args = append(args, query.PageSize, (query.PageNum-1)*query.PageSize)
+	rows, err := s.db.QueryContext(ctx, documentSelect+` WHERE `+whereSQL+` ORDER BY update_time DESC, document_id DESC LIMIT ? OFFSET ?`, args...)
+	if err != nil {
+		return model.DocumentPage{}, err
+	}
+	defer rows.Close()
+	items := make([]model.Document, 0)
+	for rows.Next() {
+		item, scanErr := scanDocument(rows)
+		if scanErr != nil {
+			return model.DocumentPage{}, scanErr
+		}
+		items = append(items, item)
+	}
+	return model.DocumentPage{Rows: items, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, rows.Err()
+}
+
+func (s *Store) GetDocument(ctx context.Context, projectID, documentID int64) (model.Document, error) {
+	item, err := scanDocument(s.db.QueryRowContext(ctx, documentSelect+` WHERE project_id=? AND document_id=?`, projectID, documentID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.Document{}, ErrNotFound
+	}
+	return item, err
+}
+
+func (s *Store) templateVersion(ctx context.Context, projectID, templateID int64) (int64, error) {
+	var version int64
+	err := s.db.QueryRowContext(ctx, `SELECT version FROM document_templates WHERE project_id=? AND template_id=?`, projectID, templateID).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return version, err
+}
+
+func (s *Store) validateDocumentPatient(ctx context.Context, projectID, patientID int64) error {
+	if patientID <= 0 {
+		return nil
+	}
+	var exists int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM patients WHERE patient_id=? AND project_id=? LIMIT 1`, patientID, projectID).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrInvalidDocumentCenter
+	}
+	return err
+}
+
+func (s *Store) CreateDocument(ctx context.Context, projectID int64, input model.DocumentInput) (model.Document, error) {
+	if projectID <= 0 || input.TemplateID <= 0 || strings.TrimSpace(input.Title) == "" || strings.TrimSpace(input.ContentHTML) == "" {
+		return model.Document{}, ErrInvalidDocumentCenter
+	}
+	templateVersion, err := s.templateVersion(ctx, projectID, input.TemplateID)
+	if err != nil {
+		return model.Document{}, err
+	}
+	if input.TemplateVersion > 0 && input.TemplateVersion != templateVersion {
+		return model.Document{}, ErrConflict
+	}
+	if err := s.validateDocumentPatient(ctx, projectID, input.PatientID); err != nil {
+		return model.Document{}, err
+	}
+	status := strings.TrimSpace(input.Status)
+	if status == "" {
+		status = "DRAFT"
+	}
+	if !validDocumentStatus(status) {
+		return model.Document{}, ErrInvalidDocumentCenter
+	}
+	result, err := s.db.ExecContext(ctx, `INSERT INTO documents(project_id, template_id, template_version, title, patient_id, patient_name, visit_no, content_html, status, version, created_by, updated_by)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`, projectID, input.TemplateID, templateVersion, strings.TrimSpace(input.Title), input.PatientID, strings.TrimSpace(input.PatientName), strings.TrimSpace(input.VisitNo), input.ContentHTML, status, 0, 0)
+	if err != nil {
+		return model.Document{}, fmt.Errorf("create document: %w", err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return model.Document{}, err
+	}
+	return s.GetDocument(ctx, projectID, id)
+}
+
+func (s *Store) UpdateDocument(ctx context.Context, projectID, documentID int64, input model.DocumentInput) (model.Document, error) {
+	if projectID <= 0 || documentID <= 0 || input.TemplateID <= 0 || input.Version <= 0 || strings.TrimSpace(input.Title) == "" || strings.TrimSpace(input.ContentHTML) == "" {
+		return model.Document{}, ErrInvalidDocumentCenter
+	}
+	templateVersion, err := s.templateVersion(ctx, projectID, input.TemplateID)
+	if err != nil {
+		return model.Document{}, err
+	}
+	if input.TemplateVersion > 0 && input.TemplateVersion != templateVersion {
+		return model.Document{}, ErrConflict
+	}
+	if err := s.validateDocumentPatient(ctx, projectID, input.PatientID); err != nil {
+		return model.Document{}, err
+	}
+	status := strings.TrimSpace(input.Status)
+	if status == "" {
+		status = "DRAFT"
+	}
+	if !validDocumentStatus(status) {
+		return model.Document{}, ErrInvalidDocumentCenter
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE documents SET template_id=?, template_version=?, title=?, patient_id=?, patient_name=?, visit_no=?, content_html=?, status=?, version=version+1, updated_by=?
+ WHERE document_id=? AND project_id=? AND version=?`, input.TemplateID, templateVersion, strings.TrimSpace(input.Title), input.PatientID, strings.TrimSpace(input.PatientName), strings.TrimSpace(input.VisitNo), input.ContentHTML, status, 0, documentID, projectID, input.Version)
+	if err != nil {
+		return model.Document{}, err
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		if _, getErr := s.GetDocument(ctx, projectID, documentID); errors.Is(getErr, ErrNotFound) {
+			return model.Document{}, ErrNotFound
+		}
+		return model.Document{}, ErrConflict
+	}
+	return s.GetDocument(ctx, projectID, documentID)
+}
+
+func (s *Store) CreateRenderJob(ctx context.Context, projectID, documentID, userID int64) (model.RenderJob, error) {
+	if _, err := s.GetDocument(ctx, projectID, documentID); err != nil {
+		return model.RenderJob{}, err
+	}
+	result, err := s.db.ExecContext(ctx, `INSERT INTO document_render_jobs(project_id, document_id, status, requested_by) VALUES (?, ?, 'QUEUED', ?)`, projectID, documentID, userID)
+	if err != nil {
+		return model.RenderJob{}, err
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return model.RenderJob{}, err
+	}
+	return s.GetRenderJob(ctx, projectID, id)
+}
+
+func (s *Store) CompleteRenderJob(ctx context.Context, projectID, jobID int64, rendered integration.RenderedDocument) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE document_render_jobs SET status='COMPLETED', content_type=?, file_name=?, output_blob=?, error_code=NULL, error_message=NULL, completed_at=CURRENT_TIMESTAMP(6) WHERE job_id=? AND project_id=? AND status='QUEUED'`, rendered.ContentType, rendered.FileName, rendered.Content, jobID, projectID)
+	if err != nil {
+		return err
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) FailRenderJob(ctx context.Context, projectID, jobID int64, errorCode, message string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE document_render_jobs SET status='FAILED', error_code=?, error_message=?, completed_at=CURRENT_TIMESTAMP(6) WHERE job_id=? AND project_id=? AND status='QUEUED'`, errorCode, message, jobID, projectID)
+	if err != nil {
+		return err
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) GetRenderJob(ctx context.Context, projectID, jobID int64) (model.RenderJob, error) {
+	var job model.RenderJob
+	var contentType, fileName, errorCode, errorMessage sql.NullString
+	var outputSize int64
+	var completedAt sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT job_id, project_id, document_id, status, error_code, error_message, content_type, file_name, COALESCE(OCTET_LENGTH(output_blob), 0), create_time, update_time, COALESCE(DATE_FORMAT(completed_at, '%Y-%m-%dT%H:%i:%s'), '')
+ FROM document_render_jobs WHERE project_id=? AND job_id=?`, projectID, jobID).Scan(&job.ID, &job.ProjectID, &job.DocumentID, &job.Status, &errorCode, &errorMessage, &contentType, &fileName, &outputSize, &job.CreatedAt, &job.UpdatedAt, &completedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.RenderJob{}, ErrNotFound
+	}
+	if err != nil {
+		return model.RenderJob{}, err
+	}
+	job.ErrorCode, job.ErrorMessage, job.ContentType, job.FileName = errorCode.String, errorMessage.String, contentType.String, fileName.String
+	job.OutputSize, job.HasOutput, job.CompletedAt = outputSize, outputSize > 0, completedAt.String
+	return job, nil
+}
+
+func (s *Store) ReadRenderJobOutput(ctx context.Context, projectID, jobID int64) (model.RenderJob, []byte, error) {
+	job, err := s.GetRenderJob(ctx, projectID, jobID)
+	if err != nil {
+		return model.RenderJob{}, nil, err
+	}
+	var output []byte
+	if err := s.db.QueryRowContext(ctx, `SELECT output_blob FROM document_render_jobs WHERE project_id=? AND job_id=?`, projectID, jobID).Scan(&output); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.RenderJob{}, nil, ErrNotFound
+		}
+		return model.RenderJob{}, nil, err
+	}
+	return job, output, nil
+}
+
+func validDocumentStatus(status string) bool {
+	switch status {
+	case "DRAFT", "FINAL", "VOID":
+		return true
+	default:
+		return false
+	}
+}

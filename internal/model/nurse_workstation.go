@@ -130,6 +130,6 @@ func NurseWorkstationReady(projectID int64) NurseWorkstationAvailability {
 	return NurseWorkstationAvailability{
 		ProjectID: projectID, ModuleCode: NurseWorkstationModuleCode, Title: NurseWorkstationTitle,
 		SourcePrefix: NurseWorkstationSource, TableName: NurseWorkstationTable, Availability: "READY",
-		LegacyPageCount: 18, DirectAPIContractCount: 7, SupportedResources: resources,
+		LegacyPageCount: 18, DirectAPIContractCount: 10, SupportedResources: resources,
 	}
 }

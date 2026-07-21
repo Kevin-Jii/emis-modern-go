@@ -35,6 +35,18 @@ func (disabledAdapters) CreateEmergencyRegistration(context.Context, EmergencyRe
 	return Encounter{}, unavailable("HIS", "CreateEmergencyRegistration")
 }
 
+func (disabledAdapters) ListInfusionLabels(context.Context, InfusionLabelQuery) (InfusionLabelPage, error) {
+	return InfusionLabelPage{}, unavailable("HIS", "ListInfusionLabels")
+}
+
+func (disabledAdapters) UpdateInfusionLabelSort(context.Context, InfusionLabelSortRequest) error {
+	return unavailable("HIS", "UpdateInfusionLabelSort")
+}
+
+func (disabledAdapters) MarkInfusionLabelsPrinted(context.Context, InfusionLabelsPrintedRequest) error {
+	return unavailable("HIS", "MarkInfusionLabelsPrinted")
+}
+
 func (disabledAdapters) ListLabResults(context.Context, string) ([]LabResult, error) {
 	return nil, unavailable("LIS", "ListLabResults")
 }

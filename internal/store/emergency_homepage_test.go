@@ -1,0 +1,40 @@
+package store
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"emis-unified-go/internal/model"
+)
+
+func TestEmergencyPatientRangeKeepsProjectAndDepartmentScope(t *testing.T) {
+	start := time.Date(2026, time.July, 1, 0, 0, 0, 0, time.Local)
+	end := start.AddDate(0, 0, 1)
+	user := model.User{ProjectDataScopes: map[int64][]model.DataScopeGrant{
+		12: {{Scope: "DEPARTMENT", DepartmentIDs: []int64{21, 22}}},
+	}}
+
+	where, args, err := emergencyPatientRange(user, 12, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, clause := range []string{"project_id = ?", "emg_dat >= ?", "emg_dat < ?", "department_id IN (?,?)"} {
+		if !strings.Contains(where, clause) {
+			t.Fatalf("emergency range lost %q: %s", clause, where)
+		}
+	}
+	if len(args) != 5 || args[0] != int64(12) || args[1] != "2026-07-01" || args[2] != "2026-07-02" || args[3] != int64(21) || args[4] != int64(22) {
+		t.Fatalf("unexpected emergency range arguments: %#v", args)
+	}
+}
+
+func TestEmergencyPatientRangeRejectsInvalidBoundary(t *testing.T) {
+	start := time.Date(2026, time.July, 1, 0, 0, 0, 0, time.Local)
+	if _, _, err := emergencyPatientRange(model.User{}, 12, start, start); err == nil {
+		t.Fatal("equal emergency date boundaries must be rejected")
+	}
+	if _, _, err := emergencyPatientRange(model.User{}, 0, start, start.AddDate(0, 0, 1)); err == nil {
+		t.Fatal("missing project must be rejected")
+	}
+}

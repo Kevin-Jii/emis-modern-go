@@ -87,6 +87,18 @@ func (h *massCasualtyHISStub) CreateEmergencyRegistration(_ context.Context, req
 	return h.encounter, h.err
 }
 
+func (h *massCasualtyHISStub) ListInfusionLabels(context.Context, integration.InfusionLabelQuery) (integration.InfusionLabelPage, error) {
+	return integration.InfusionLabelPage{}, h.err
+}
+
+func (h *massCasualtyHISStub) UpdateInfusionLabelSort(context.Context, integration.InfusionLabelSortRequest) error {
+	return h.err
+}
+
+func (h *massCasualtyHISStub) MarkInfusionLabelsPrinted(context.Context, integration.InfusionLabelsPrintedRequest) error {
+	return h.err
+}
+
 func TestMassCasualtyMemberServiceNormalizesPagesAndVersions(t *testing.T) {
 	repository := &massCasualtyMemberRepositoryStub{}
 	disabled := integration.NewDisabledAdapters()

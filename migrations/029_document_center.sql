@@ -1,0 +1,80 @@
+CREATE TABLE IF NOT EXISTS document_templates (
+  template_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  project_id BIGINT NOT NULL,
+  code VARCHAR(100) NOT NULL,
+  name VARCHAR(200) NOT NULL,
+  description VARCHAR(1000) NULL,
+  version BIGINT NOT NULL DEFAULT 1,
+  status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+  paper_size VARCHAR(20) NOT NULL DEFAULT 'A4',
+  orientation VARCHAR(20) NOT NULL DEFAULT 'PORTRAIT',
+  margins_json JSON NOT NULL,
+  body_html MEDIUMTEXT NOT NULL,
+  print_css MEDIUMTEXT NOT NULL,
+  created_by BIGINT NOT NULL DEFAULT 0,
+  updated_by BIGINT NOT NULL DEFAULT 0,
+  create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  UNIQUE KEY uk_document_templates_project_code (project_id, code),
+  UNIQUE KEY uk_document_templates_id_project (template_id, project_id),
+  KEY idx_document_templates_project_status (project_id, status, template_id),
+  CONSTRAINT fk_document_templates_project FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE,
+  CONSTRAINT chk_document_template_status CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED')),
+  CONSTRAINT chk_document_template_orientation CHECK (orientation IN ('PORTRAIT', 'LANDSCAPE'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS document_template_permissions (
+  project_id BIGINT NOT NULL,
+  template_id BIGINT NOT NULL,
+  role_id BIGINT NOT NULL,
+  permission_mask VARCHAR(64) NOT NULL,
+  create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (project_id, template_id, role_id),
+  KEY idx_document_template_permissions_role (project_id, role_id),
+  CONSTRAINT fk_document_template_permissions_template FOREIGN KEY (template_id, project_id) REFERENCES document_templates(template_id, project_id) ON DELETE CASCADE,
+  CONSTRAINT chk_document_template_permission_mask CHECK (permission_mask REGEXP '^[01]{4,64}$')
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS documents (
+  document_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  project_id BIGINT NOT NULL,
+  template_id BIGINT NOT NULL,
+  template_version BIGINT NOT NULL,
+  title VARCHAR(300) NOT NULL,
+  patient_id BIGINT NOT NULL DEFAULT 0,
+  patient_name VARCHAR(150) NOT NULL DEFAULT '',
+  visit_no VARCHAR(100) NOT NULL DEFAULT '',
+  content_html MEDIUMTEXT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+  version BIGINT NOT NULL DEFAULT 1,
+  created_by BIGINT NOT NULL DEFAULT 0,
+  updated_by BIGINT NOT NULL DEFAULT 0,
+  create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  UNIQUE KEY uk_documents_id_project (document_id, project_id),
+  KEY idx_documents_project_updated (project_id, update_time, document_id),
+  KEY idx_documents_project_template (project_id, template_id, status),
+  KEY idx_documents_project_patient (project_id, patient_id, visit_no),
+  CONSTRAINT fk_documents_project FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE,
+  CONSTRAINT fk_documents_template FOREIGN KEY (template_id, project_id) REFERENCES document_templates(template_id, project_id) ON DELETE RESTRICT,
+  CONSTRAINT chk_document_status CHECK (status IN ('DRAFT', 'FINAL', 'VOID'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS document_render_jobs (
+  job_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  project_id BIGINT NOT NULL,
+  document_id BIGINT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'QUEUED',
+  error_code VARCHAR(64) NULL,
+  error_message VARCHAR(500) NULL,
+  content_type VARCHAR(100) NULL,
+  file_name VARCHAR(255) NULL,
+  output_blob MEDIUMBLOB NULL,
+  requested_by BIGINT NOT NULL DEFAULT 0,
+  create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  completed_at DATETIME(6) NULL,
+  KEY idx_document_render_jobs_project_created (project_id, create_time, job_id),
+  CONSTRAINT fk_document_render_jobs_document FOREIGN KEY (document_id, project_id) REFERENCES documents(document_id, project_id) ON DELETE CASCADE,
+  CONSTRAINT chk_document_render_job_status CHECK (status IN ('QUEUED', 'COMPLETED', 'FAILED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

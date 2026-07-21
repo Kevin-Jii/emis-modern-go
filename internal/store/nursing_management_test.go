@@ -1,0 +1,100 @@
+package store
+
+import (
+	"strings"
+	"testing"
+
+	"emis-unified-go/internal/model"
+)
+
+func TestNursingManagementWhereAppliesProjectEncounterAndDataScope(t *testing.T) {
+	user := model.User{ID: 7, ProjectDataScopes: map[int64][]model.DataScopeGrant{
+		12: {{Scope: "SELF"}, {Scope: "CUSTOM", DepartmentIDs: []int64{20, 21}}},
+	}}
+	where, args, err := nursingManagementWhere(12, user, model.NursingKindCondition, model.NursingManagementQuery{EmgSeq: 99}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(where, " AND ")
+	for _, required := range []string{"r.project_id=?", "r.status='ACTIVE'", "r.emg_seq=?", "r.owner_user_id=?", "r.department_id IN (?,?)"} {
+		if !strings.Contains(joined, required) {
+			t.Fatalf("missing scoped condition %q in %s", required, joined)
+		}
+	}
+	if args[0] != int64(12) || args[len(args)-1] != int64(99) {
+		t.Fatalf("project and encounter arguments must remain scoped: %#v", args)
+	}
+}
+
+func TestNursingManagementReusesOnlyExplicitlyMarkedWorkstationData(t *testing.T) {
+	predicate, args, err := nursingManagementResourcePredicate(model.NursingKindDrugRegistration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(predicate, "nursingManagementType") || !strings.Contains(predicate, "legacyContract") {
+		t.Fatalf("shared execution rows require an explicit nursing marker: %s", predicate)
+	}
+	if args[1] != model.NurseResourceExecutions || args[2] != string(model.NursingKindDrugRegistration) {
+		t.Fatalf("unexpected shared resource predicate arguments: %#v", args)
+	}
+
+	handoverPredicate, handoverArgs, err := nursingManagementResourcePredicate(model.NursingKindHandover)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(handoverPredicate, "r.record_type=?") || handoverArgs[1] != model.NurseResourceHandovers {
+		t.Fatalf("verified handover resource should be reused: %s %#v", handoverPredicate, handoverArgs)
+	}
+}
+
+func TestNursingManagementResponseUsesStoredClinicalValues(t *testing.T) {
+	record := nursingManagementRecord{
+		RecordID: 8, ProjectID: 12, EmgSeq: 99, OccurredAt: "2026-07-21 08:00:00",
+		Fields: map[string]any{
+			"nursingManagementType": "condition-record",
+			"tmpNbr":                "36.7",
+			"sbpUpNbr":              "120",
+		},
+	}
+	result := nursingManagementResponse(model.NursingKindCondition, record)
+	if result["tmpNbr"] != "36.7" || result["sbpupNbr"] != "120" || result["bqhiSeq"] != int64(8) {
+		t.Fatalf("stored values or real record metadata were lost: %#v", result)
+	}
+	if _, exists := result["nursingManagementType"]; exists {
+		t.Fatal("internal compatibility marker must not leak to the frontend")
+	}
+	if _, exists := result["hrtRte"]; exists {
+		t.Fatal("missing clinical values must not be fabricated")
+	}
+}
+
+func TestNursingManagementDeleteAcceptsLegacyContractKeys(t *testing.T) {
+	tests := []struct {
+		kind model.NursingManagementRecordKind
+		key  string
+	}{
+		{model.NursingKindCondition, "bqhiSeq"},
+		{model.NursingKindHandover, "seqno"},
+		{model.NursingKindDrugRegistration, "drugId"},
+		{model.NursingKindSystemAssessment, "xtpgSeq"},
+	}
+	for _, test := range tests {
+		predicate, args := nursingManagementIDPredicate(test.kind, 81)
+		if !strings.Contains(predicate, "r.record_id=?") || !strings.Contains(predicate, "$."+test.key) {
+			t.Fatalf("%s delete predicate lost canonical or legacy ID: %s", test.kind, predicate)
+		}
+		if args[0] != int64(81) || args[1] != "81" {
+			t.Fatalf("%s delete arguments are not normalized: %#v", test.kind, args)
+		}
+	}
+}
+
+func TestAdmissionAssessmentReturnsOnlyPersistedFormFields(t *testing.T) {
+	result := nursingManagementResponse(model.NursingKindAdmissionAssessment, nursingManagementRecord{
+		RecordID: 8, ProjectID: 12, EmgSeq: 99,
+		Fields: map[string]any{"nursingManagementType": "admission-assessment", "allergy": "已核验"},
+	})
+	if len(result) != 1 || result["allergy"] != "已核验" {
+		t.Fatalf("admission assessment must expose only persisted form fields: %#v", result)
+	}
+}
