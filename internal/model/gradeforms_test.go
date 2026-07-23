@@ -141,7 +141,7 @@ func TestGradeformAPIRecordUsesLegacyPrimaryKeyNames(t *testing.T) {
 	aliases := map[string]string{
 		"Analgesia": "ztId", "BradenQS": "seqno", "BradenQS-copy": "seqno",
 		"BradenQS-yw": "seqno", "FallBed-children-jy": "seqno", "NSARS": "seqno",
-		"FallBed-Xh": "pgSeq",
+		"FallBed-Xh": "pgSeq", "GCS": "gcsSeq", "GCS-YW": "gcsSeq",
 	}
 	for legacyFormKey, alias := range aliases {
 		record := GradeformRecord{RecordID: 10, FormType: GradeformSysAssess, Fields: map[string]any{

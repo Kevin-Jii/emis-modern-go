@@ -31,4 +31,10 @@ integrations:
   lis: *disabled_external
   pacs: *disabled_external
   ca: *disabled_external
-  print: *disabled_external
+  print:
+    enabled: false
+    base_url: ""
+    token: ""
+    chrome_path: ""
+    timeout_seconds: 30
+    retry_max: 0

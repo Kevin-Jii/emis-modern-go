@@ -57,6 +57,7 @@ type ExternalSystemConfig struct {
 	Enabled        bool   `yaml:"enabled"`
 	BaseURL        string `yaml:"base_url"`
 	Token          string `yaml:"token"`
+	ChromePath     string `yaml:"chrome_path"`
 	TimeoutSeconds int    `yaml:"timeout_seconds"`
 	RetryMax       int    `yaml:"retry_max"`
 }

@@ -32,3 +32,24 @@ func TestApplicationCenterMigrationIsProjectScopedAndSeedsExistingApplications(t
 		}
 	}
 }
+
+func TestNursingPatientContextNavigationMigrationKeepsRoutesButHidesMenus(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "055_nursing_patient_context_navigation.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"navigation_visible", "patient_context_required",
+		"'nursing-system-assessment'", "'nursing-drug-registration'",
+		"'/menu_manage_nursing_nursing_sys_assessment'",
+		"'/menu_manage_nursing_nursing_drug_registration'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("nursing navigation migration is missing %q", required)
+		}
+	}
+	if strings.Contains(sqlText, "SET menu.enabled = 0") {
+		t.Fatal("patient nursing routes must remain enabled for context navigation")
+	}
+}

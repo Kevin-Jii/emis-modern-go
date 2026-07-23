@@ -53,6 +53,7 @@ func TestDocumentCenterRoutesRequireAuthentication(t *testing.T) {
 		"/api/v1/projects/12/document-center/documents",
 		"/api/v1/projects/12/document-center/documents/1",
 		"/api/v1/projects/12/document-center/documents/1/render",
+		"/api/v1/projects/12/document-center/render-jobs",
 		"/api/v1/projects/12/document-center/render-jobs/1",
 		"/api/v1/projects/12/document-center/render-jobs/1/file",
 	}
@@ -62,6 +63,18 @@ func TestDocumentCenterRoutesRequireAuthentication(t *testing.T) {
 		if recorder.Code != http.StatusUnauthorized || !strings.Contains(recorder.Body.String(), "AUTHENTICATION_REQUIRED") {
 			t.Fatalf("unexpected unauthenticated response for %s: status=%d body=%s", path, recorder.Code, recorder.Body.String())
 		}
+	}
+}
+
+func TestRenderJobQueryValidatesPagination(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/render-jobs?pageNum=2&pageSize=50", nil)
+	query, err := renderJobQuery(request)
+	if err != nil || query.PageNum != 2 || query.PageSize != 50 {
+		t.Fatalf("unexpected render job query: %#v err=%v", query, err)
+	}
+	request = httptest.NewRequest(http.MethodGet, "/render-jobs?pageSize=101", nil)
+	if _, err := renderJobQuery(request); err == nil {
+		t.Fatal("pageSize above 100 must fail")
 	}
 }
 

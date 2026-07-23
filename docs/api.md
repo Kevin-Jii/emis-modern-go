@@ -106,13 +106,14 @@ POST   /documents
 GET    /documents/{documentId}
 PUT    /documents/{documentId}
 POST   /documents/{documentId}/render
+GET    /render-jobs
 GET    /render-jobs/{jobId}
 GET    /render-jobs/{jobId}/file
 ```
 
 模板保存 `code/name/description/version/status/paperSize/orientation/margins/bodyHtml/printCss`；文书保存 `templateId/templateVersion/title/patientId/patientName/visitNo/contentHtml/status`。模板和文书更新要求携带当前 `version`，服务端按项目条件执行乐观锁更新。
 
-Document Center 使用项目业务模块 `DOCUMENT_CENTER`。查询、新增、修改分别使用掩码位 `1/2/4`；发布、模板权限替换、PDF 渲染使用自定义权限 `PUBLISH`、`PERMISSIONS`、`RENDER`。渲染复用 Go `integration.PrintService`；部署未注入 PDF 适配器（例如 Playwright 实现）时返回 `501 NOT_CONFIGURED`，不会返回假 PDF。
+Document Center 使用项目业务模块 `DOCUMENT_CENTER`。查询、新增、修改分别使用掩码位 `1/2/4`；发布、模板权限替换、PDF 渲染使用自定义权限 `PUBLISH`、`PERMISSIONS`、`RENDER`。渲染复用 Go `integration.PrintService`；可启用本地 Chrome HTML-to-PDF 适配器，部署未注入 PDF 适配器时返回 `501 NOT_CONFIGURED`，不会返回假 PDF。任务列表和文件读取均按项目隔离并要求查询权限。
 
 ## 评分评估
 
@@ -141,6 +142,8 @@ nrs/NRS                         nsars/NSARS
 padua/Padua                     incontinence-dermatitis/incontinenceDermatitis
 nutrition/nutrition             ts/ts
 ```
+
+响应始终提供统一主键 `recordId`；同时保留旧页面主键别名：通用系统评估为 `xtpgSeq`，评分登记为 `pgId`，GCS/GCS-YW 额外提供 `gcsSeq`。NRS 的 VRS、行为学、FLACC、PAINAD、危重患者观察和 NIPS 模式依赖项目数据库中的 `TTPF_*` 字典；缺少真实字典时前端必须阻止保存，不得使用静态分值替代。
 
 临床字段保留旧 Vue 使用的 camelCase 键，并在 `fields` 中真实持久化；响应同时提供 `fields` 和旧表格需要的顶层扁平字段。服务端只校验字段结构、大小、患者和并发版本，不伪造临床选项、分值、护士签名或评估结论。更新和删除必须提交最新 `version`，冲突返回 `409 CONCURRENT_MODIFICATION`。
 

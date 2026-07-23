@@ -50,6 +50,8 @@ func (s *Server) apiProjectDocumentCenter(w http.ResponseWriter, r *http.Request
 		s.apiRenderDocument(w, r, projectID, documentID, user)
 	case path == "/documents/"+strconv.FormatInt(documentID, 10) && documentID > 0:
 		s.apiDocument(w, r, projectID, documentID, user)
+	case path == "/render-jobs" && jobID == 0:
+		s.apiRenderJobs(w, r, projectID, user)
 	case path == "/render-jobs/"+strconv.FormatInt(jobID, 10) && jobID > 0:
 		s.apiRenderJob(w, r, projectID, jobID, user)
 	case path == "/render-jobs/"+strconv.FormatInt(jobID, 10)+"/file" && jobID > 0:
@@ -283,6 +285,8 @@ func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, proje
 			"templateBodyHtml": template.BodyHTML,
 			"paperSize":        template.PaperSize, "orientation": template.Orientation,
 			"margins": string(margins), "title": document.Title,
+			"patientName": document.PatientName, "visitNo": document.VisitNo,
+			"date": document.UpdatedAt, "doctorName": user.RealName,
 		}
 		rendered, renderErr := s.adapters.Print.Render(r.Context(), integration.PrintRequest{
 			ProjectID: projectID, TemplateCode: template.Code, DocumentID: strconv.FormatInt(documentID, 10), Parameters: params,
@@ -312,6 +316,31 @@ func documentRenderFailure(err error) (int, string, string) {
 		return http.StatusNotImplemented, "NOT_CONFIGURED", "PDF 渲染依赖未配置；请配置 Go PrintService/Playwright PDF 渲染适配器"
 	}
 	return http.StatusBadGateway, "RENDER_FAILED", "文书 PDF 渲染失败"
+}
+
+func (s *Server) apiRenderJobs(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
+	if r.Method != http.MethodGet {
+		documentCenterMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	if !s.requireDocumentCenterPermission(w, user, projectID, authz.PermQuery, "") {
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
+		return
+	}
+	query, err := renderJobQuery(r)
+	if err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	page, err := s.store.ListRenderJobs(r.Context(), projectID, query)
+	if err != nil {
+		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询渲染任务失败")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": page})
 }
 
 func (s *Server) apiRenderJob(w http.ResponseWriter, r *http.Request, projectID, jobID int64, user model.User) {
@@ -418,6 +447,20 @@ func documentQuery(r *http.Request) (model.DocumentQuery, error) {
 			parsed, err := strconv.Atoi(value)
 			if err != nil || parsed <= 0 || (key == "pageSize" && parsed > 100) {
 				return model.DocumentQuery{}, fmt.Errorf("%s 无效", key)
+			}
+			*target = parsed
+		}
+	}
+	return query, nil
+}
+
+func renderJobQuery(r *http.Request) (model.RenderJobQuery, error) {
+	query := model.RenderJobQuery{}
+	for key, target := range map[string]*int{"pageNum": &query.PageNum, "pageSize": &query.PageSize} {
+		if value := strings.TrimSpace(r.URL.Query().Get(key)); value != "" {
+			parsed, err := strconv.Atoi(value)
+			if err != nil || parsed <= 0 || (key == "pageSize" && parsed > 100) {
+				return model.RenderJobQuery{}, fmt.Errorf("%s 无效", key)
 			}
 			*target = parsed
 		}

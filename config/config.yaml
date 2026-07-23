@@ -21,3 +21,22 @@ cors:
     - http://127.0.0.1:9522
     - http://localhost:9527
     - http://127.0.0.1:9527
+
+integrations:
+  mpi: &disabled_external
+    enabled: false
+    base_url: ""
+    token: ""
+    timeout_seconds: 5
+    retry_max: 1
+  his: *disabled_external
+  lis: *disabled_external
+  pacs: *disabled_external
+  ca: *disabled_external
+  print:
+    enabled: true
+    base_url: ""
+    token: ""
+    chrome_path: ""
+    timeout_seconds: 30
+    retry_max: 0

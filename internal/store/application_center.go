@@ -56,7 +56,8 @@ func (s *Store) ListBusinessApplications(ctx context.Context, projectID int64, i
 
 	menuRows, err := s.db.QueryContext(ctx, `SELECT menu_id, project_id, application_id, menu_key,
 		title, path, component_key, icon_key, group_name, permission_module, order_num,
-		enabled, version, DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s'),
+		enabled, navigation_visible, patient_context_required, version,
+		DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s'),
 		DATE_FORMAT(update_time, '%Y-%m-%d %H:%i:%s')
 		FROM project_business_application_menus WHERE `+menuWhere+`
 		ORDER BY application_id, order_num, menu_id`, projectID)
@@ -66,16 +67,19 @@ func (s *Store) ListBusinessApplications(ctx context.Context, projectID int64, i
 	defer menuRows.Close()
 	for menuRows.Next() {
 		var menu model.BusinessApplicationMenu
-		var enabled int
+		var enabled, navigationVisible, patientContextRequired int
 		if err := menuRows.Scan(
 			&menu.ID, &menu.ProjectID, &menu.ApplicationID, &menu.Key, &menu.Title,
 			&menu.Path, &menu.ComponentKey, &menu.IconKey, &menu.GroupName,
-			&menu.PermissionModule, &menu.OrderNum, &enabled, &menu.Version,
+			&menu.PermissionModule, &menu.OrderNum, &enabled, &navigationVisible,
+			&patientContextRequired, &menu.Version,
 			&menu.CreatedAt, &menu.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan business application menu: %w", err)
 		}
 		menu.Enabled = enabled == 1
+		menu.NavigationVisible = navigationVisible == 1
+		menu.PatientContextRequired = patientContextRequired == 1
 		if index, exists := byID[menu.ApplicationID]; exists {
 			applications[index].Menus = append(applications[index].Menus, menu)
 		}
@@ -154,10 +158,12 @@ func (s *Store) CreateBusinessApplicationMenu(ctx context.Context, menu model.Bu
 	}
 	result, err := s.db.ExecContext(ctx, `INSERT INTO project_business_application_menus(
 		project_id, application_id, menu_key, title, path, component_key, icon_key,
-		group_name, permission_module, order_num, enabled
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, menu.ProjectID, menu.ApplicationID,
+		group_name, permission_module, order_num, enabled, navigation_visible,
+		patient_context_required
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, menu.ProjectID, menu.ApplicationID,
 		menu.Key, menu.Title, menu.Path, menu.ComponentKey, menu.IconKey, menu.GroupName,
-		menu.PermissionModule, menu.OrderNum, menu.Enabled)
+		menu.PermissionModule, menu.OrderNum, menu.Enabled, menu.NavigationVisible,
+		menu.PatientContextRequired)
 	if err != nil {
 		return model.BusinessApplicationMenu{}, fmt.Errorf("create business application menu: %w", err)
 	}
@@ -171,11 +177,11 @@ func (s *Store) CreateBusinessApplicationMenu(ctx context.Context, menu model.Bu
 func (s *Store) UpdateBusinessApplicationMenu(ctx context.Context, menu model.BusinessApplicationMenu) (model.BusinessApplicationMenu, error) {
 	result, err := s.db.ExecContext(ctx, `UPDATE project_business_application_menus SET
 		title=?, path=?, component_key=?, icon_key=?, group_name=?, permission_module=?,
-		order_num=?, enabled=?, version=version+1
+		order_num=?, enabled=?, navigation_visible=?, patient_context_required=?, version=version+1
 		WHERE menu_id=? AND application_id=? AND project_id=? AND version=?`,
 		menu.Title, menu.Path, menu.ComponentKey, menu.IconKey, menu.GroupName,
-		menu.PermissionModule, menu.OrderNum, menu.Enabled, menu.ID, menu.ApplicationID,
-		menu.ProjectID, menu.Version)
+		menu.PermissionModule, menu.OrderNum, menu.Enabled, menu.NavigationVisible,
+		menu.PatientContextRequired, menu.ID, menu.ApplicationID, menu.ProjectID, menu.Version)
 	if err != nil {
 		return model.BusinessApplicationMenu{}, fmt.Errorf("update business application menu: %w", err)
 	}
@@ -231,15 +237,17 @@ func (s *Store) businessApplicationByID(ctx context.Context, projectID, applicat
 func (s *Store) businessApplicationMenuByID(ctx context.Context, projectID, applicationID, menuID int64) (model.BusinessApplicationMenu, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT menu_id, project_id, application_id, menu_key,
 		title, path, component_key, icon_key, group_name, permission_module, order_num,
-		enabled, version, DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s'),
+		enabled, navigation_visible, patient_context_required, version,
+		DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s'),
 		DATE_FORMAT(update_time, '%Y-%m-%d %H:%i:%s')
 		FROM project_business_application_menus
 		WHERE project_id=? AND application_id=? AND menu_id=?`, projectID, applicationID, menuID)
 	var menu model.BusinessApplicationMenu
-	var enabled int
+	var enabled, navigationVisible, patientContextRequired int
 	err := row.Scan(&menu.ID, &menu.ProjectID, &menu.ApplicationID, &menu.Key, &menu.Title,
 		&menu.Path, &menu.ComponentKey, &menu.IconKey, &menu.GroupName,
-		&menu.PermissionModule, &menu.OrderNum, &enabled, &menu.Version,
+		&menu.PermissionModule, &menu.OrderNum, &enabled, &navigationVisible,
+		&patientContextRequired, &menu.Version,
 		&menu.CreatedAt, &menu.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.BusinessApplicationMenu{}, ErrNotFound
@@ -248,6 +256,8 @@ func (s *Store) businessApplicationMenuByID(ctx context.Context, projectID, appl
 		return model.BusinessApplicationMenu{}, err
 	}
 	menu.Enabled = enabled == 1
+	menu.NavigationVisible = navigationVisible == 1
+	menu.PatientContextRequired = patientContextRequired == 1
 	return menu, nil
 }
 

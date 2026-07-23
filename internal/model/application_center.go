@@ -27,19 +27,21 @@ type BusinessApplication struct {
 // application. PermissionModule is optional; an empty value makes the menu
 // available to every member of the project.
 type BusinessApplicationMenu struct {
-	ID               int64  `json:"menuId"`
-	ProjectID        int64  `json:"projectId"`
-	ApplicationID    int64  `json:"applicationId"`
-	Key              string `json:"menuKey"`
-	Title            string `json:"title"`
-	Path             string `json:"path"`
-	ComponentKey     string `json:"componentKey"`
-	IconKey          string `json:"iconKey"`
-	GroupName        string `json:"groupName"`
-	PermissionModule string `json:"permissionModule"`
-	OrderNum         int    `json:"orderNum"`
-	Enabled          bool   `json:"enabled"`
-	Version          int64  `json:"version"`
-	CreatedAt        string `json:"createdAt"`
-	UpdatedAt        string `json:"updatedAt"`
+	ID                     int64  `json:"menuId"`
+	ProjectID              int64  `json:"projectId"`
+	ApplicationID          int64  `json:"applicationId"`
+	Key                    string `json:"menuKey"`
+	Title                  string `json:"title"`
+	Path                   string `json:"path"`
+	ComponentKey           string `json:"componentKey"`
+	IconKey                string `json:"iconKey"`
+	GroupName              string `json:"groupName"`
+	PermissionModule       string `json:"permissionModule"`
+	OrderNum               int    `json:"orderNum"`
+	Enabled                bool   `json:"enabled"`
+	NavigationVisible      bool   `json:"navigationVisible"`
+	PatientContextRequired bool   `json:"patientContextRequired"`
+	Version                int64  `json:"version"`
+	CreatedAt              string `json:"createdAt"`
+	UpdatedAt              string `json:"updatedAt"`
 }

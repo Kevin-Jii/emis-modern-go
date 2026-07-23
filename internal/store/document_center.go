@@ -26,6 +26,12 @@ const documentSelect = `SELECT document_id, project_id, template_id, template_ve
  DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
  FROM documents`
 
+const renderJobSelect = `SELECT job_id, project_id, document_id, status, error_code,
+ error_message, content_type, file_name, COALESCE(OCTET_LENGTH(output_blob), 0),
+ DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s'),
+ COALESCE(DATE_FORMAT(completed_at, '%Y-%m-%dT%H:%i:%s'), '')
+ FROM document_render_jobs`
+
 func encodeMargins(margins map[string]any) (string, error) {
 	if margins == nil {
 		return "{}", nil
@@ -65,6 +71,22 @@ func scanDocument(scanner interface{ Scan(...any) error }) (model.Document, erro
 		return model.Document{}, err
 	}
 	return item, nil
+}
+
+func scanRenderJob(scanner interface{ Scan(...any) error }) (model.RenderJob, error) {
+	var job model.RenderJob
+	var contentType, fileName, errorCode, errorMessage sql.NullString
+	if err := scanner.Scan(&job.ID, &job.ProjectID, &job.DocumentID, &job.Status,
+		&errorCode, &errorMessage, &contentType, &fileName, &job.OutputSize,
+		&job.CreatedAt, &job.UpdatedAt, &job.CompletedAt); err != nil {
+		return model.RenderJob{}, err
+	}
+	job.ErrorCode = errorCode.String
+	job.ErrorMessage = errorMessage.String
+	job.ContentType = contentType.String
+	job.FileName = fileName.String
+	job.HasOutput = job.OutputSize > 0
+	return job, nil
 }
 
 func (s *Store) ListDocumentTemplates(ctx context.Context, projectID int64) ([]model.DocumentTemplate, error) {
@@ -406,21 +428,45 @@ func (s *Store) FailRenderJob(ctx context.Context, projectID, jobID int64, error
 	return nil
 }
 
+func (s *Store) ListRenderJobs(ctx context.Context, projectID int64, query model.RenderJobQuery) (model.RenderJobPage, error) {
+	if query.PageNum <= 0 {
+		query.PageNum = 1
+	}
+	if query.PageSize <= 0 || query.PageSize > 100 {
+		query.PageSize = 30
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM document_render_jobs WHERE project_id=?`, projectID).Scan(&total); err != nil {
+		return model.RenderJobPage{}, err
+	}
+	rows, err := s.db.QueryContext(ctx, renderJobSelect+` WHERE project_id=? ORDER BY create_time DESC, job_id DESC LIMIT ? OFFSET ?`,
+		projectID, query.PageSize, (query.PageNum-1)*query.PageSize)
+	if err != nil {
+		return model.RenderJobPage{}, err
+	}
+	defer rows.Close()
+	items := make([]model.RenderJob, 0)
+	for rows.Next() {
+		item, scanErr := scanRenderJob(rows)
+		if scanErr != nil {
+			return model.RenderJobPage{}, scanErr
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return model.RenderJobPage{}, err
+	}
+	return model.RenderJobPage{Rows: items, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
+}
+
 func (s *Store) GetRenderJob(ctx context.Context, projectID, jobID int64) (model.RenderJob, error) {
-	var job model.RenderJob
-	var contentType, fileName, errorCode, errorMessage sql.NullString
-	var outputSize int64
-	var completedAt sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT job_id, project_id, document_id, status, error_code, error_message, content_type, file_name, COALESCE(OCTET_LENGTH(output_blob), 0), create_time, update_time, COALESCE(DATE_FORMAT(completed_at, '%Y-%m-%dT%H:%i:%s'), '')
- FROM document_render_jobs WHERE project_id=? AND job_id=?`, projectID, jobID).Scan(&job.ID, &job.ProjectID, &job.DocumentID, &job.Status, &errorCode, &errorMessage, &contentType, &fileName, &outputSize, &job.CreatedAt, &job.UpdatedAt, &completedAt)
+	job, err := scanRenderJob(s.db.QueryRowContext(ctx, renderJobSelect+` WHERE project_id=? AND job_id=?`, projectID, jobID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.RenderJob{}, ErrNotFound
 	}
 	if err != nil {
 		return model.RenderJob{}, err
 	}
-	job.ErrorCode, job.ErrorMessage, job.ContentType, job.FileName = errorCode.String, errorMessage.String, contentType.String, fileName.String
-	job.OutputSize, job.HasOutput, job.CompletedAt = outputSize, outputSize > 0, completedAt.String
 	return job, nil
 }
 

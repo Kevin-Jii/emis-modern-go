@@ -65,9 +65,10 @@ func TestDecodeGradeformInputPreservesStructuredFieldsAndLargeNumbers(t *testing
 
 func TestDecodeGradeformInputRejectsControlledAndConflictingLegacyFields(t *testing.T) {
 	for name, body := range map[string]string{
-		"controlled owner":    `{"emgSeq":11,"ownerUserId":9,"crtDat":"2026-07-21 10:00:00"}`,
-		"conflicting patient": `{"emgSeq":11,"emgSeqStr":12,"crtDat":"2026-07-21 10:00:00"}`,
-		"conflicting record":  `{"emgSeq":11,"xtpgSeq":8,"version":1,"crtDat":"2026-07-21 10:00:00"}`,
+		"controlled owner":       `{"emgSeq":11,"ownerUserId":9,"crtDat":"2026-07-21 10:00:00"}`,
+		"conflicting patient":    `{"emgSeq":11,"emgSeqStr":12,"crtDat":"2026-07-21 10:00:00"}`,
+		"conflicting record":     `{"emgSeq":11,"xtpgSeq":8,"version":1,"crtDat":"2026-07-21 10:00:00"}`,
+		"conflicting gcs record": `{"emgSeq":11,"gcsSeq":8,"version":1,"crtDat":"2026-07-21 10:00:00"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))

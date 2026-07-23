@@ -32,6 +32,7 @@ func (s *Server) routes() http.Handler {
 		project.Handle("/document-center/documents", http.HandlerFunc(s.apiProjectDocumentCenter))
 		project.Handle("/document-center/documents/{documentId}/render", http.HandlerFunc(s.apiProjectDocumentCenter))
 		project.Handle("/document-center/documents/{documentId}", http.HandlerFunc(s.apiProjectDocumentCenter))
+		project.Handle("/document-center/render-jobs", http.HandlerFunc(s.apiProjectDocumentCenter))
 		project.Handle("/document-center/render-jobs/{jobId}", http.HandlerFunc(s.apiProjectDocumentCenter))
 		project.Handle("/document-center/render-jobs/{jobId}/file", http.HandlerFunc(s.apiProjectDocumentCenter))
 		project.Get("/dictionaries/items", s.apiProjectDictionaryItems)

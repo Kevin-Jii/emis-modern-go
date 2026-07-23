@@ -23,6 +23,7 @@ var (
 		"emgSeq": true, "emgSeqStr": true, "version": true, "fields": true,
 		"departmentId": true, "ownerUserId": true, "status": true,
 		"createTime": true, "updateTime": true, "xtpgSeq": true, "pgId": true,
+		"gcsSeq": true,
 	}
 	gradeformClinicalTimeFields = map[string][]string{
 		GradeformBraden:    {"hlDate"},
@@ -287,6 +288,8 @@ func (record GradeformRecord) APIRecord() map[string]any {
 	switch record.Fields["legacyFormKey"] {
 	case "Analgesia":
 		result["ztId"] = record.RecordID
+	case "GCS", "GCS-YW":
+		result["gcsSeq"] = record.RecordID
 	case "BradenQS", "BradenQS-copy", "BradenQS-yw", "FallBed-children-jy", "NSARS":
 		result["seqno"] = record.RecordID
 	case "FallBed-Xh":

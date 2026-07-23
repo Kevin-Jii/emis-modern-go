@@ -275,7 +275,7 @@ func decodeGradeformInput(r *http.Request, formType string, recordID int64) (mod
 			if err := json.Unmarshal(raw, &value); err != nil || value != formType {
 				return model.GradeformInput{}, errors.New("formType 与请求路径不一致")
 			}
-		case "recordId", "id", "xtpgSeq", "pgId":
+		case "recordId", "id", "xtpgSeq", "pgId", "gcsSeq":
 			value, err := gradeformRawInt64(raw)
 			if err != nil {
 				return model.GradeformInput{}, fmt.Errorf("%s 无效", key)

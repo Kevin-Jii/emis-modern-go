@@ -2229,6 +2229,20 @@ paths:
         '200': { $ref: '#/components/responses/RenderJobResponse' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '501': { $ref: '#/components/responses/NotConfigured' }
+  /v1/projects/{projectId}/document-center/render-jobs:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+    get:
+      tags: [Document Center]
+      summary: 分页查询项目 PDF 渲染任务
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200': { $ref: '#/components/responses/RenderJobPageResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /v1/projects/{projectId}/document-center/render-jobs/{jobId}:
     parameters:
       - { $ref: '#/components/parameters/ProjectId' }
@@ -2570,6 +2584,17 @@ components:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/RenderJob' }
+    RenderJobPageResponse:
+      description: PDF 渲染任务分页响应
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/RenderJobPage' }
     NotConfigured:
       description: PDF 渲染依赖未配置，不返回假 PDF
       content:
@@ -2910,6 +2935,7 @@ components:
       required: [recordId, projectId, formType, emgSeq, fields, departmentId, ownerUserId, version, createTime, updateTime]
       properties:
         recordId: { type: integer, format: int64, minimum: 1, readOnly: true }
+        gcsSeq: { type: integer, format: int64, minimum: 1, readOnly: true, description: GCS 与 GCS-YW 旧页面使用的记录主键别名。 }
         projectId: { type: integer, format: int64, minimum: 1, readOnly: true }
         formType: { type: string, enum: [braden, rating, sys-assess], readOnly: true }
         emgSeq: { type: integer, format: int64, minimum: 1, readOnly: true }
@@ -3132,6 +3158,14 @@ components:
         createdAt: { type: string }
         updatedAt: { type: string }
         completedAt: { type: string, nullable: true }
+    RenderJobPage:
+      type: object
+      required: [rows, total, pageNum, pageSize]
+      properties:
+        rows: { type: array, items: { $ref: '#/components/schemas/RenderJob' } }
+        total: { type: integer, minimum: 0 }
+        pageNum: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
     SuccessResponse:
       type: object
       required: [code, message]

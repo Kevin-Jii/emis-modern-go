@@ -101,3 +101,15 @@ type RenderJob struct {
 	UpdatedAt    string `json:"updatedAt"`
 	CompletedAt  string `json:"completedAt,omitempty"`
 }
+
+type RenderJobQuery struct {
+	PageNum  int
+	PageSize int
+}
+
+type RenderJobPage struct {
+	Rows     []RenderJob `json:"rows"`
+	Total    int         `json:"total"`
+	PageNum  int         `json:"pageNum"`
+	PageSize int         `json:"pageSize"`
+}

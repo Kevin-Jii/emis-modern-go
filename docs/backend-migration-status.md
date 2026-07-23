@@ -43,7 +43,7 @@
 | 4 | 抢救留观与床位 | `ANALYZED` | 未实现 | 未迁移 | HIS | 数据库、REST、换床事务和 Vue 迁移 |
 | 5 | 医生医嘱与费用 | `FRONTEND_MIGRATED` | 在床患者、共享医嘱 CRUD/停止/撤销和共享费用撤销 REST 已实现；项目/行级隔离、version 和事务审计已接入 | 医嘱管理、医嘱撤销、费用撤销三个 Vue 页面已接入真实 REST | HIS、LIS、PACS 和打印仅用于历史/实时同步及外部检查检验、打印 | 生产 Adapter 和真实院区数据联调；本地核心流程已完成 |
 | 6 | 护士执行与交接 | `WAITING_EXTERNAL` | 通用在床患者和 10 类 records 已实现；输液贴新增 HIS 列表、排序和 PrintService 预览/打印专用 REST | 17 个菜单使用通用工作台；输液贴使用独立 Vue 3 页面，旧 Vue 2 同步切换新 REST | 输液贴等待真实 HIS 与 PrintService Adapter；LIS 和其他历史同步仍待接入 | 配置生产 Adapter、验证真实处方字段和打印模板、补隔离 MySQL 行为测试 |
-| 7 | 护理文书与评分 | `ANALYZED` | 未实现 | 未迁移 | CA、打印 | 数据库、REST、签名/打印适配和 Vue 迁移 |
+| 7 | 护理文书与评分 | `IMPLEMENTING` | `gradeform_records`、项目/患者/行级隔离、`GRADEFORMS` CRUD、version、事务审计和 OpenAPI 已实现 | 评分首页、Braden 列表、每日综合评估 188 字段及 20 个独立量表已接入 REST；NRS 分项模式读取项目真实 `TTPF_*` 字典 | CA、医院打印/PDF | 配置缺失 NRS 临床字典，接入 CA 与正式打印模板，完成真实院区临床验收后再升级状态 |
 | 8 | 基础管理 | `IMPLEMENTING` | 平台管理资源已存在；`BASIC_DEVICE` 设备台账 CRUD 已完成项目/行级隔离、version 和事务审计 | 设备管理页面已切换 REST；其余基础配置未迁移 | HIS、LIS、PACS、打印 | 迁移其余业务基础资源并补隔离 MySQL 行为测试 |
 | 9 | 人员维护 | `ANALYZED` | 平台用户/角色/部门已存在，排班业务未迁移 | 未迁移 | HIS | 排班和交接资源、Vue 迁移 |
 | 10 | 报表与急救中心 | `ANALYZED` | 未实现 | 未迁移 | HIS | 统计口径、查询接口和 Vue 迁移 |
@@ -79,6 +79,7 @@
 - 设备模块 11 个旧包装已移除 `/emis/device/*`：10 个本地 REST 完成迁移，MPI 租借人查询使用类型安全 Adapter 并保持 `WAITING_EXTERNAL`，未配置时返回 503。
 - 医生工作站使用 `nurse_workstation_records` 与护士工作站共享医嘱和费用；迁移 `026_doctor_workstation_resources.sql` 增加 `STOPPED` 状态并补齐三个独立菜单权限。医生新建的业务编号和身份字段由后端写入，停止、撤销、删除均校验状态与 version。
 - 输液贴从通用 `orders.fields` 中拆出：`internal/infusionlabel` 负责类型安全 HIS 查询、行级复核、排序、PrintService 预览/打印和无敏感字段审计；查询可按配置重试，排序、打印提交和已打印标记均只执行一次。迁移 `052_infusion_label_component.sql` 将应用菜单切换到专用组件白名单键。
+- 评分评估使用 `gradeform_records` 统一资源和 `GRADEFORMS` 独立权限；迁移 `041_gradeforms.sql` 建表，`054_gradeforms_application.sql` 注册评分应用及 3 个菜单。每日综合评估与 20 个独立量表通过 `assessmentKind/legacyFormKey` 严格配对，GCS 兼容 `gcsSeq`，NRS 分项评分读取项目真实 `TTPF_*` 字典，缺字典时明确阻塞。
 
 ## 最近验证
 
@@ -86,6 +87,7 @@
 2026-07-16 本轮设备租借维修页面已完成 Vue 路由白名单、旧组件路径映射、设备/租借/维修 REST 联调和 MPI 真实 `503` 边界验证；浏览器空数据状态无控制台错误。
 2026-07-17 医生工作站三个页面已迁移到 Vue 3，并接入项目级 patients/orders/charges REST；Go 定向测试、OpenAPI 解析、Vue typecheck 和生产构建通过，未写入模拟临床数据。
 2026-07-21 输液贴页面已拆分为专用 Vue 3 页面和 3 个 REST 接口；`go test ./...`、`go vet ./...`、`go mod verify`、OpenAPI 解析、现代前端 typecheck/build、旧 Vue 定向 ESLint/build、35 个 AST/导航/Adapter 工具测试均通过。旧 Vue 构建仍有 87 条既有导出和 CSS 顺序警告，本轮未新增构建错误。真实 HIS 与 PrintService 尚未配置，因此模块保持 `WAITING_EXTERNAL`。
+2026-07-21 评分评估迁移已落地真实数据库 CRUD、权限/行级隔离、OpenAPI、应用菜单和 Vue 3 表单；旧 `sysAssess` 的每日综合评估 188 字段及 20 个独立量表均有稳定类型。CA、正式打印模板和部分项目 NRS 字典尚未完成真实联调，因此护理文书与评分保持 `IMPLEMENTING`，不得标为 `VERIFIED`。
 
 ## 更新规则
 
