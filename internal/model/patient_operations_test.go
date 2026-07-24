@@ -51,6 +51,38 @@ func TestValidatePatientOutcomeCreateInputKeepsClinicalOutcomeFields(t *testing.
 	}
 }
 
+func TestValidatePatientOutcomeCreateInputRequiresMatchingBedDestination(t *testing.T) {
+	for status, bedType := range map[string]string{
+		"1":  RoomObservationBedTypeResuscitation,
+		"6":  RoomObservationBedTypeRescue,
+		"11": RoomObservationBedTypeObservation,
+		"19": RoomObservationBedTypeFever,
+	} {
+		input := PatientOutcomeCreateInput{
+			Version: 1, OutcomeAt: "2026-07-23 10:30:00", StatusCode: status,
+			BedID: 8, BedVersion: 2,
+		}
+		if err := ValidatePatientOutcomeCreateInput(input); err != nil {
+			t.Fatalf("bed outcome %s was rejected: %v", status, err)
+		}
+		if actual, ok := PatientOutcomeBedType(status); !ok || actual != bedType {
+			t.Fatalf("outcome %s mapped to %q, ok=%v", status, actual, ok)
+		}
+		input.BedID, input.BedVersion = 0, 0
+		if err := ValidatePatientOutcomeCreateInput(input); err == nil {
+			t.Fatalf("bed outcome %s accepted without a bed", status)
+		}
+	}
+
+	input := PatientOutcomeCreateInput{
+		Version: 1, OutcomeAt: "2026-07-23 10:30:00", StatusCode: "5",
+		BedID: 8, BedVersion: 2,
+	}
+	if err := ValidatePatientOutcomeCreateInput(input); err == nil {
+		t.Fatal("non-bed outcome accepted a room-observation bed")
+	}
+}
+
 func TestValidatePatientHealthEducationInputRequiresLegacyFields(t *testing.T) {
 	input := PatientHealthEducationInput{
 		EducationAt: "2026-07-23 11:00:00", EducationContent: "用药指导",

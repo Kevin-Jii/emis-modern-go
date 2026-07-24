@@ -27,7 +27,9 @@ type RoomObservationBed struct {
 	Type       string `json:"type"`
 	OrderNum   int    `json:"orderNum"`
 	AssignedAt string `json:"assignedAt,omitempty"`
-	Version    int64  `json:"version"`
+	// PatientVersion remains distinct from the bed inventory version used by assignment updates.
+	PatientVersion int64 `json:"patientVersion,omitempty"`
+	Version        int64 `json:"version"`
 }
 
 type RoomObservationBedListQuery struct {

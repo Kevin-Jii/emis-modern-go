@@ -11,7 +11,6 @@ import (
 
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 )
 
 func TestRoomObservationRoutesRequireAuthentication(t *testing.T) {
@@ -112,14 +111,5 @@ func TestRoomObservationBedFilterMatchesMigratedVueContract(t *testing.T) {
 	}
 	if _, err := parseRoomObservationInBed("true"); err == nil {
 		t.Fatal("unsupported legacy inBed value must be rejected")
-	}
-}
-
-func TestRoomObservationUnavailableBedInventoryReturns503(t *testing.T) {
-	server := &Server{}
-	response := httptest.NewRecorder()
-	server.writeRoomObservationError(response, store.ErrRoomObservationBedsNotConfigured, "fallback")
-	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "ROOM_OBSERVATION_BEDS_NOT_CONFIGURED") {
-		t.Fatalf("unexpected unconfigured response: code=%d body=%s", response.Code, response.Body.String())
 	}
 }

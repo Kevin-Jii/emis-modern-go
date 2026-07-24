@@ -717,7 +717,7 @@ func validatePatientGreenChannelProfile(record patientOperationRecord, enabled b
 }
 
 func applyPatientOutcomeBed(ctx context.Context, tx *sql.Tx, projectID, emgSeq int64, input model.PatientOutcomeCreateInput) (string, error) {
-	expectedType := map[string]string{"6": model.RoomObservationBedTypeRescue, "11": model.RoomObservationBedTypeObservation, "1": model.RoomObservationBedTypeResuscitation}[strings.TrimSpace(input.StatusCode)]
+	expectedType, requiresBed := model.PatientOutcomeBedType(input.StatusCode)
 	var currentBedID sql.NullInt64
 	err := tx.QueryRowContext(ctx, `SELECT bed_id FROM room_observation_beds
 		WHERE project_id=? AND emg_seq=? AND status='ACTIVE' LIMIT 1`, projectID, emgSeq).Scan(&currentBedID)
@@ -725,7 +725,7 @@ func applyPatientOutcomeBed(ctx context.Context, tx *sql.Tx, projectID, emgSeq i
 		return "", err
 	}
 	if input.BedID == 0 {
-		if expectedType != "" || !currentBedID.Valid {
+		if requiresBed || !currentBedID.Valid {
 			return "", nil
 		}
 		beds, err := lockedRoomObservationBeds(ctx, tx, projectID, currentBedID.Int64)
@@ -749,7 +749,7 @@ func applyPatientOutcomeBed(ctx context.Context, tx *sql.Tx, projectID, emgSeq i
 		return "", err
 	}
 	target := beds[input.BedID]
-	if expectedType == "" || target.BedType != expectedType {
+	if !requiresBed || target.BedType != expectedType {
 		return "", ErrRoomObservationBedTypeMismatch
 	}
 	if target.Version != input.BedVersion {

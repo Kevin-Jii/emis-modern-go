@@ -8,14 +8,15 @@ import (
 
 func TestRoomObservationBedJSONFlattensPersistedPatient(t *testing.T) {
 	encoded, err := json.Marshal(RoomObservationBed{
-		Patient: &Patient{EmgSeq: 91, CstNam: "真实患者", VstCad: "V-1"},
-		BedID:   7, ProjectID: 12, BedNum: "L-01", Type: RoomObservationBedTypeObservation, Version: 3,
+		Patient:        &Patient{EmgSeq: 91, CstNam: "真实患者", VstCad: "V-1", Version: 8},
+		PatientVersion: 8,
+		BedID:          7, ProjectID: 12, BedNum: "L-01", Type: RoomObservationBedTypeObservation, Version: 3,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(encoded)
-	for _, required := range []string{`"bedid":7`, `"emgSeq":91`, `"cstNam":"真实患者"`, `"bedNum":"L-01"`, `"version":3`} {
+	for _, required := range []string{`"bedid":7`, `"emgSeq":91`, `"cstNam":"真实患者"`, `"bedNum":"L-01"`, `"patientVersion":8`, `"version":3`} {
 		if !strings.Contains(text, required) {
 			t.Fatalf("flattened bed response is missing %s: %s", required, text)
 		}

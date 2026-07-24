@@ -208,6 +208,13 @@ func ValidatePatientOutcomeCreateInput(input PatientOutcomeCreateInput) error {
 	if input.BedID < 0 || input.BedVersion < 0 || (input.BedID == 0) != (input.BedVersion == 0) {
 		return errors.New("bedId 和 bedVersion 必须同时提供")
 	}
+	_, requiresBed := PatientOutcomeBedType(status)
+	if requiresBed && input.BedID == 0 {
+		return errors.New("当前转归必须选择床位")
+	}
+	if !requiresBed && input.BedID > 0 {
+		return errors.New("当前转归不能分配留观床位")
+	}
 	if input.DisposalFlag != 0 && input.DisposalFlag != 1 {
 		return errors.New("czqkFlag 仅支持 0 或 1")
 	}
@@ -232,6 +239,21 @@ func ValidatePatientOutcomeCreateInput(input PatientOutcomeCreateInput) error {
 		}
 	}
 	return nil
+}
+
+func PatientOutcomeBedType(statusCode string) (string, bool) {
+	switch strings.TrimSpace(statusCode) {
+	case "1":
+		return RoomObservationBedTypeResuscitation, true
+	case "6":
+		return RoomObservationBedTypeRescue, true
+	case "11":
+		return RoomObservationBedTypeObservation, true
+	case "19":
+		return RoomObservationBedTypeFever, true
+	default:
+		return "", false
+	}
 }
 
 func ValidatePatientHealthEducationInput(input PatientHealthEducationInput) error {

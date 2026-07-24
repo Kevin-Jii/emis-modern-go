@@ -12,11 +12,10 @@ import (
 )
 
 var (
-	ErrRoomObservationBedsNotConfigured = errors.New("room observation beds are not configured")
-	ErrRoomObservationBedExists         = errors.New("room observation bed already exists")
-	ErrRoomObservationBedOccupied       = errors.New("room observation bed is occupied")
-	ErrRoomObservationBedTypeMismatch   = errors.New("room observation beds have different types")
-	ErrRoomObservationPatientMismatch   = errors.New("room observation bed patient changed")
+	ErrRoomObservationBedExists       = errors.New("room observation bed already exists")
+	ErrRoomObservationBedOccupied     = errors.New("room observation bed is occupied")
+	ErrRoomObservationBedTypeMismatch = errors.New("room observation beds have different types")
+	ErrRoomObservationPatientMismatch = errors.New("room observation bed patient changed")
 )
 
 type roomObservationBedRecord struct {
@@ -150,6 +149,7 @@ func (s *Store) UpdateRoomObservationBedAudited(ctx context.Context, projectID, 
 		}
 		if patient, ok := patients[current.EmgSeq.Int64]; ok {
 			bed.Patient = &patient
+			bed.PatientVersion = patient.Version
 			bed.AssignedAt = current.AssignedAt.String
 		}
 	}
@@ -204,14 +204,6 @@ func (s *Store) ListRoomObservationBeds(ctx context.Context, projectID int64, us
 	if projectID <= 0 {
 		return nil, errors.New("project is required")
 	}
-	var configured int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_observation_beds WHERE project_id=? AND status='ACTIVE'`, projectID).Scan(&configured); err != nil {
-		return nil, err
-	}
-	if configured == 0 {
-		return nil, ErrRoomObservationBedsNotConfigured
-	}
-
 	where := "project_id=? AND status='ACTIVE'"
 	if query.InBed {
 		where += " AND emg_seq IS NOT NULL"
@@ -260,6 +252,7 @@ func (s *Store) ListRoomObservationBeds(ctx context.Context, projectID int64, us
 				continue
 			}
 			bed.Patient = &patient
+			bed.PatientVersion = patient.Version
 		}
 		beds = append(beds, bed)
 	}

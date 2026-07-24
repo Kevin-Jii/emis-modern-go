@@ -54,6 +54,28 @@ func TestRoomObservationInventoryMigrationBackfillsOnlyPersistedPatientBeds(t *t
 	}
 }
 
+func TestRoomObservationApplicationMigrationRegistersBedCards(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "061_room_observation_application.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'observation-room'", "'留观病区'", "'/observation-room/bed-cards'",
+		"'observation-room-bed-cards'", "'床位卡'", "'MENU_ROOM_OBSERVATION'",
+		"'observation-room'", "navigation_visible", "patient_context_required",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("room observation application migration is missing %q", required)
+		}
+	}
+	for _, forbidden := range []string{"src/views", ".vue'"} {
+		if strings.Contains(sqlText, forbidden) {
+			t.Fatalf("room observation application migration contains executable component path %q", forbidden)
+		}
+	}
+}
+
 func TestRoomObservationWaitingWhereAppliesPatientScopeAndExcludesAssignments(t *testing.T) {
 	user := model.User{ID: 7, ProjectDataScopes: map[int64][]model.DataScopeGrant{
 		12: {{Scope: "SELF"}, {Scope: "DEPARTMENT", DepartmentIDs: []int64{20}}},

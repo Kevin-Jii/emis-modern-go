@@ -366,8 +366,6 @@ func roomObservationValidationMessage(err error) string {
 
 func (s *Server) writeRoomObservationError(w http.ResponseWriter, err error, fallback string) {
 	switch {
-	case errors.Is(err, store.ErrRoomObservationBedsNotConfigured):
-		s.writeAPIError(w, http.StatusServiceUnavailable, "ROOM_OBSERVATION_BEDS_NOT_CONFIGURED", "当前项目尚未接入真实留观床位库存")
 	case errors.Is(err, store.ErrRoomObservationBedExists):
 		s.writeAPIError(w, http.StatusConflict, "BED_ALREADY_EXISTS", "当前病区已存在相同床位号")
 	case errors.Is(err, store.ErrRoomObservationBedOccupied):
