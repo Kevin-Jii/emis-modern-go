@@ -87,11 +87,7 @@ func (s *Server) requirePatientPermission(w http.ResponseWriter, r *http.Request
 		s.writeMessage(w, http.StatusBadRequest, "项目 ID 无效")
 		return false
 	}
-	if !authz.HasBusinessPermission(user, projectID, patientModuleCode, authz.PermQuery) {
-		s.writeJSON(w, http.StatusForbidden, map[string]any{
-			"code": http.StatusForbidden, "message": "没有患者列表查询权限",
-			"projectId": projectID, "permission": authz.BusinessCode(projectID, patientModuleCode, authz.PermissionMaskCode(authz.PermQuery)),
-		})
+	if !s.requirePatientOperationPermission(w, user, projectID, authz.PermQuery) {
 		return false
 	}
 	return true

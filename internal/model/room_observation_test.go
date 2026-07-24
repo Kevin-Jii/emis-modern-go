@@ -49,3 +49,30 @@ func TestRoomObservationBedTypeMapsToPersistedPatientColumn(t *testing.T) {
 		}
 	}
 }
+
+func TestRoomObservationBedInventoryInputNormalizesAndValidates(t *testing.T) {
+	input := RoomObservationBedInput{BedNum: " L-01 ", BedPlace: " 留观室 ", Type: " 290 ", OrderNum: 1}
+	input.Normalize()
+	if input.BedNum != "L-01" || input.BedPlace != "留观室" || input.Type != RoomObservationBedTypeObservation {
+		t.Fatalf("inventory input was not normalized: %+v", input)
+	}
+	if err := ValidateRoomObservationBedInput(input, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateRoomObservationBedInput(input, true); err == nil {
+		t.Fatal("update without a version must be rejected")
+	}
+	input.Version = 1
+	if err := ValidateRoomObservationBedInput(input, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []RoomObservationBedInput{
+		{Type: "290"},
+		{BedNum: "L-01", Type: "999"},
+		{BedNum: "L-01", Type: "290", OrderNum: -1},
+	} {
+		if err := ValidateRoomObservationBedInput(invalid, false); err == nil {
+			t.Fatalf("invalid inventory input was accepted: %+v", invalid)
+		}
+	}
+}

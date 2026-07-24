@@ -77,7 +77,7 @@ type registrationEditScanner interface{ Scan(...any) error }
 
 func (s *Store) GetRegistrationEditDetail(ctx context.Context, projectID, emgSeq int64, user model.User) (model.RegistrationEditDetail, error) {
 	patient, err := scanRegistrationEditPatient(s.db.QueryRowContext(ctx,
-		"SELECT "+registrationEditPatientSelect+" FROM patients p WHERE p.project_id=? AND p.emg_seq=?",
+		"SELECT "+registrationEditPatientSelect+" FROM patients p WHERE p.project_id=? AND p.emg_seq=? AND p.deleted_at IS NULL",
 		projectID, emgSeq))
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.RegistrationEditDetail{}, ErrNotFound
@@ -474,7 +474,7 @@ func (s *Store) visibleRegistrationEditPatient(ctx context.Context, projectID, e
 
 func lockedRegistrationEditPatient(ctx context.Context, tx *sql.Tx, projectID, emgSeq int64, user model.User) (registrationEditPatient, error) {
 	patient, err := scanRegistrationEditPatient(tx.QueryRowContext(ctx,
-		"SELECT "+registrationEditPatientSelect+" FROM patients p WHERE p.project_id=? AND p.emg_seq=? FOR UPDATE",
+		"SELECT "+registrationEditPatientSelect+" FROM patients p WHERE p.project_id=? AND p.emg_seq=? AND p.deleted_at IS NULL FOR UPDATE",
 		projectID, emgSeq))
 	if errors.Is(err, sql.ErrNoRows) {
 		return registrationEditPatient{}, ErrNotFound

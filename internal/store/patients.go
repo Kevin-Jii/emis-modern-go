@@ -23,6 +23,8 @@ SELECT patient_id, project_id, emg_seq, bingrenid, vst_cad, mzh, binganhao,
        cy_bed, bed_num, emg_bed, pre_usr_nam, doctor_name, mod_usr_nam,
        shenqianr_name, shenqian_status, sz_status, no_write_ws, lssy_flag,
        new_emis_flag, twice_triage, state, department_id, owner_user_id
+       , version, signed_by_user_id,
+       COALESCE(DATE_FORMAT(signed_at, '%Y-%m-%d %H:%i:%s'), '')
 FROM patients`
 
 type patientScanner interface {
@@ -124,7 +126,7 @@ func scanPatient(scanner patientScanner) (model.Patient, error) {
 		&patient.EmgBed, &patient.PreUsrNam, &patient.DoctorName, &patient.ModUsrNam,
 		&patient.ShenqianrName, &patient.ShenqianStatus, &patient.SzStatus, &patient.NoWriteWs,
 		&patient.LssyFlag, &patient.NewEmisFlag, &patient.TwiceTriage, &patient.State, &patient.DepartmentID,
-		&patient.OwnerUserID,
+		&patient.OwnerUserID, &patient.Version, &patient.SignedByUserID, &patient.SignedAt,
 	)
 	return patient, err
 }
@@ -135,7 +137,11 @@ func patientWhere(user model.User, projectID int64, query model.PatientListQuery
 	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
+		if scope == "1 = 0" {
+			return where, args
+		}
 	}
+	where = append(where, "deleted_at IS NULL")
 	if query.StartTime != "" {
 		where = append(where, "emg_dat >= ?")
 		args = append(args, query.StartTime)
@@ -189,6 +195,16 @@ func patientWhere(user model.User, projectID int64, query model.PatientListQuery
 	}
 	if isTrue(query.TwiceTriage) {
 		where = append(where, "twice_triage = '1'")
+	}
+	if isTrue(query.Max24HzlFlag) || strings.TrimSpace(query.Max24HzlFlag) == "2" {
+		where = append(where,
+			"cst_dsp_cod IN ('6','11')",
+			"sql_dat = ''",
+			`COALESCE(
+				STR_TO_DATE(NULLIF(CASE WHEN cst_dsp_cod='6' THEN rq_date ELSE rg_date END, ''), '%Y-%m-%d %H:%i:%s'),
+				STR_TO_DATE(NULLIF(emg_dat, ''), '%Y-%m-%d %H:%i:%s')
+			) <= DATE_SUB(NOW(), INTERVAL 72 HOUR)`,
+		)
 	}
 	appendAgeFilter(&where, &args, query.AgeType, query.AgeOne, query.AgeTwo)
 	return where, args

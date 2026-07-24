@@ -13,6 +13,8 @@ import (
 
 var (
 	ErrRoomObservationBedsNotConfigured = errors.New("room observation beds are not configured")
+	ErrRoomObservationBedExists         = errors.New("room observation bed already exists")
+	ErrRoomObservationBedOccupied       = errors.New("room observation bed is occupied")
 	ErrRoomObservationBedTypeMismatch   = errors.New("room observation beds have different types")
 	ErrRoomObservationPatientMismatch   = errors.New("room observation bed patient changed")
 )
@@ -27,6 +29,175 @@ type roomObservationBedRecord struct {
 	EmgSeq     sql.NullInt64
 	AssignedAt sql.NullString
 	Version    int64
+}
+
+func (s *Store) CreateRoomObservationBedAudited(ctx context.Context, projectID int64, user model.User, input model.RoomObservationBedInput, event model.RoomObservationAuditEvent) (model.RoomObservationBed, error) {
+	if projectID <= 0 {
+		return model.RoomObservationBed{}, errors.New("project is required")
+	}
+	input.Normalize()
+	if err := model.ValidateRoomObservationBedInput(input, false); err != nil {
+		return model.RoomObservationBed{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return model.RoomObservationBed{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var bedID, version int64
+	var status string
+	err = tx.QueryRowContext(ctx, `SELECT bed_id, status, version FROM room_observation_beds
+		WHERE project_id=? AND bed_type=? AND bed_num=? FOR UPDATE`, projectID, input.Type, input.BedNum).
+		Scan(&bedID, &status, &version)
+	switch {
+	case err == nil && status == "ACTIVE":
+		return model.RoomObservationBed{}, ErrRoomObservationBedExists
+	case err == nil:
+		result, updateErr := tx.ExecContext(ctx, `UPDATE room_observation_beds
+			SET bed_place=?, order_num=?, emg_seq=NULL, assigned_at=NULL, status='ACTIVE', version=version+1
+			WHERE bed_id=? AND project_id=? AND status='DELETED' AND version=?`,
+			input.BedPlace, input.OrderNum, bedID, projectID, version)
+		if updateErr != nil {
+			return model.RoomObservationBed{}, updateErr
+		}
+		if err := requireRoomObservationRow(result); err != nil {
+			return model.RoomObservationBed{}, err
+		}
+		version++
+	case errors.Is(err, sql.ErrNoRows):
+		result, insertErr := tx.ExecContext(ctx, `INSERT INTO room_observation_beds(
+			project_id, bed_num, bed_place, bed_type, order_num, status, version
+		) VALUES(?,?,?,?,?,'ACTIVE',1)`, projectID, input.BedNum, input.BedPlace, input.Type, input.OrderNum)
+		if isDuplicateKey(insertErr) {
+			return model.RoomObservationBed{}, ErrRoomObservationBedExists
+		}
+		if insertErr != nil {
+			return model.RoomObservationBed{}, insertErr
+		}
+		bedID, err = result.LastInsertId()
+		if err != nil {
+			return model.RoomObservationBed{}, err
+		}
+		version = 1
+	default:
+		return model.RoomObservationBed{}, err
+	}
+
+	if err := writeRoomObservationAudit(ctx, tx, user, event, map[string]any{
+		"bedId": bedID, "bedNum": input.BedNum, "bedType": input.Type, "version": version,
+	}); err != nil {
+		return model.RoomObservationBed{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return model.RoomObservationBed{}, err
+	}
+	return roomObservationBedFromInput(projectID, bedID, version, input), nil
+}
+
+func (s *Store) UpdateRoomObservationBedAudited(ctx context.Context, projectID, bedID int64, user model.User, input model.RoomObservationBedInput, event model.RoomObservationAuditEvent) (model.RoomObservationBed, error) {
+	if projectID <= 0 || bedID <= 0 {
+		return model.RoomObservationBed{}, errors.New("project and bed are required")
+	}
+	input.Normalize()
+	if err := model.ValidateRoomObservationBedInput(input, true); err != nil {
+		return model.RoomObservationBed{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return model.RoomObservationBed{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	beds, err := lockedRoomObservationBeds(ctx, tx, projectID, bedID)
+	if err != nil {
+		return model.RoomObservationBed{}, err
+	}
+	current := beds[bedID]
+	if current.Version != input.Version {
+		return model.RoomObservationBed{}, ErrConflict
+	}
+	if current.EmgSeq.Valid && (current.BedNum != input.BedNum || current.BedType != input.Type) {
+		return model.RoomObservationBed{}, ErrRoomObservationBedOccupied
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE room_observation_beds
+		SET bed_num=?, bed_place=?, bed_type=?, order_num=?, version=version+1
+		WHERE bed_id=? AND project_id=? AND status='ACTIVE' AND version=?`,
+		input.BedNum, input.BedPlace, input.Type, input.OrderNum, bedID, projectID, input.Version)
+	if isDuplicateKey(err) {
+		return model.RoomObservationBed{}, ErrRoomObservationBedExists
+	}
+	if err != nil {
+		return model.RoomObservationBed{}, err
+	}
+	if err := requireRoomObservationRow(result); err != nil {
+		return model.RoomObservationBed{}, err
+	}
+	nextVersion := input.Version + 1
+	if err := writeRoomObservationAudit(ctx, tx, user, event, map[string]any{
+		"bedId": bedID, "bedNum": input.BedNum, "bedType": input.Type, "version": nextVersion,
+	}); err != nil {
+		return model.RoomObservationBed{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return model.RoomObservationBed{}, err
+	}
+	bed := roomObservationBedFromInput(projectID, bedID, nextVersion, input)
+	if current.EmgSeq.Valid {
+		patients, patientErr := s.roomObservationPatientsBySequence(ctx, projectID, user, []int64{current.EmgSeq.Int64})
+		if patientErr != nil {
+			return model.RoomObservationBed{}, patientErr
+		}
+		if patient, ok := patients[current.EmgSeq.Int64]; ok {
+			bed.Patient = &patient
+			bed.AssignedAt = current.AssignedAt.String
+		}
+	}
+	return bed, nil
+}
+
+func (s *Store) DeleteRoomObservationBedAudited(ctx context.Context, projectID, bedID, version int64, user model.User, event model.RoomObservationAuditEvent) error {
+	if projectID <= 0 || bedID <= 0 || version <= 0 {
+		return errors.New("project, bed and version are required")
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	beds, err := lockedRoomObservationBeds(ctx, tx, projectID, bedID)
+	if err != nil {
+		return err
+	}
+	bed := beds[bedID]
+	if bed.Version != version {
+		return ErrConflict
+	}
+	if bed.EmgSeq.Valid {
+		return ErrRoomObservationBedOccupied
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE room_observation_beds
+		SET status='DELETED', version=version+1
+		WHERE bed_id=? AND project_id=? AND status='ACTIVE' AND version=?`, bedID, projectID, version)
+	if err != nil {
+		return err
+	}
+	if err := requireRoomObservationRow(result); err != nil {
+		return err
+	}
+	if err := writeRoomObservationAudit(ctx, tx, user, event, map[string]any{
+		"bedId": bedID, "bedNum": bed.BedNum, "bedType": bed.BedType, "version": version + 1,
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func roomObservationBedFromInput(projectID, bedID, version int64, input model.RoomObservationBedInput) model.RoomObservationBed {
+	return model.RoomObservationBed{
+		BedID: bedID, ProjectID: projectID, BedNum: input.BedNum, BedPlace: input.BedPlace,
+		Type: input.Type, OrderNum: input.OrderNum, Version: version,
+	}
 }
 
 func (s *Store) ListRoomObservationBeds(ctx context.Context, projectID int64, user model.User, query model.RoomObservationBedListQuery) ([]model.RoomObservationBed, error) {
@@ -295,7 +466,7 @@ func roomObservationPatientSequenceWhere(user model.User, projectID int64, seque
 		placeholders[index] = "?"
 		args = append(args, sequence)
 	}
-	where := []string{"project_id=?", "emg_seq IN (" + strings.Join(placeholders, ",") + ")"}
+	where := []string{"project_id=?", "deleted_at IS NULL", "emg_seq IN (" + strings.Join(placeholders, ",") + ")"}
 	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)

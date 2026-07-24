@@ -218,6 +218,9 @@ type Patient struct {
 	NewEmisFlag        string `json:"newEmisFlag"`
 	TwiceTriage        string `json:"twiceTriage"`
 	State              string `json:"state"`
+	Version            int64  `json:"version"`
+	SignedByUserID     int64  `json:"shenqianr"`
+	SignedAt           string `json:"signedAt"`
 
 	DepartmentID int64 `json:"-"`
 	OwnerUserID  int64 `json:"-"`

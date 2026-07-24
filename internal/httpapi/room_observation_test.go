@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,6 +21,9 @@ func TestRoomObservationRoutesRequireAuthentication(t *testing.T) {
 	requests := []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/projects/12/room-observation/patients"},
 		{http.MethodGet, "/api/v1/projects/12/room-observation/beds"},
+		{http.MethodPost, "/api/v1/projects/12/room-observation/beds"},
+		{http.MethodPut, "/api/v1/projects/12/room-observation/beds/2"},
+		{http.MethodDelete, "/api/v1/projects/12/room-observation/beds/2?version=1"},
 		{http.MethodGet, "/api/v1/projects/12/room-observation/waiting-patients"},
 		{http.MethodPut, "/api/v1/projects/12/room-observation/beds/2/assignment"},
 		{http.MethodDelete, "/api/v1/projects/12/room-observation/beds/2/assignment"},
@@ -37,6 +41,8 @@ func TestRoomObservationPermissionsRequireModuleAndPatientAccess(t *testing.T) {
 	server := &Server{}
 	roomQuery := authz.BusinessCode(12, model.RoomObservationPermissionModule, authz.PermissionMaskCode(authz.PermQuery))
 	roomUpdate := authz.BusinessCode(12, model.RoomObservationPermissionModule, authz.PermissionMaskCode(authz.PermUpdate))
+	roomCreate := authz.BusinessCode(12, model.RoomObservationPermissionModule, authz.PermissionMaskCode(authz.PermCreate))
+	roomDelete := authz.BusinessCode(12, model.RoomObservationPermissionModule, authz.PermissionMaskCode(authz.PermDelete))
 	patientQuery := authz.BusinessCode(12, patientModuleCode, authz.PermissionMaskCode(authz.PermQuery))
 
 	queryUser := model.User{ProjectPermissions: map[int64][]string{12: {roomQuery, patientQuery}}}
@@ -57,6 +63,24 @@ func TestRoomObservationPermissionsRequireModuleAndPatientAccess(t *testing.T) {
 	updateUser := model.User{ProjectPermissions: map[int64][]string{12: {roomUpdate, patientQuery}}}
 	if !server.requireRoomObservationPermissions(httptest.NewRecorder(), updateUser, 12, authz.PermUpdate) {
 		t.Fatal("room update and patient query grants should allow mutation")
+	}
+	for permission, bit := range map[string]uint64{roomCreate: authz.PermCreate, roomDelete: authz.PermDelete} {
+		user := model.User{ProjectPermissions: map[int64][]string{12: {permission, patientQuery}}}
+		if !server.requireRoomObservationPermissions(httptest.NewRecorder(), user, 12, bit) {
+			t.Fatalf("room inventory permission %d should allow its operation", bit)
+		}
+	}
+}
+
+func TestRoomObservationInventoryValidationMessages(t *testing.T) {
+	for input, expected := range map[string]string{
+		"bedNum is required":         "床位号不能为空",
+		"unsupported bed type \"9\"": "床位类型仅支持",
+		"version must be positive":   "有效 version",
+	} {
+		if actual := roomObservationValidationMessage(errors.New(input)); !strings.Contains(actual, expected) {
+			t.Fatalf("validation %q was translated to %q", input, actual)
+		}
 	}
 }
 

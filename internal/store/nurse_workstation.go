@@ -325,6 +325,10 @@ func nurseRecordWhere(projectID int64, user model.User, query model.NurseRecordQ
 		where = append(where, "r.occurred_at<=?")
 		args = append(args, query.EndDate+" 23:59:59")
 	}
+	if query.Resource == model.NurseResourceOrders && query.OrderType != "" {
+		where = append(where, "JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.yzlx'))=?")
+		args = append(args, query.OrderType)
+	}
 	return where, args
 }
 

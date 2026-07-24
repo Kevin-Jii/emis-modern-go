@@ -95,6 +95,7 @@ type NurseRecordQuery struct {
 	StartDate   string
 	EndDate     string
 	State       string
+	OrderType   string
 	PageNum     int
 	PageSize    int
 }

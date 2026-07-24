@@ -21,9 +21,86 @@ import (
 func (s *Server) registerRoomObservationRoutes(project chi.Router) {
 	project.Get("/room-observation/patients", s.apiProjectRoomObservationPatients)
 	project.Get("/room-observation/beds", s.apiProjectRoomObservationBeds)
+	project.Post("/room-observation/beds", s.apiProjectRoomObservationBedCreate)
+	project.Put("/room-observation/beds/{bedId}", s.apiProjectRoomObservationBedUpdate)
+	project.Delete("/room-observation/beds/{bedId}", s.apiProjectRoomObservationBedDelete)
 	project.Get("/room-observation/waiting-patients", s.apiProjectRoomObservationWaitingPatients)
 	project.Put("/room-observation/beds/{bedId}/assignment", s.apiProjectRoomObservationMovePatient)
 	project.Delete("/room-observation/beds/{bedId}/assignment", s.apiProjectRoomObservationClearBed)
+}
+
+func (s *Server) apiProjectRoomObservationBedCreate(w http.ResponseWriter, r *http.Request) {
+	projectID, user, ok := s.roomObservationRequestContext(w, r, authz.PermCreate)
+	if !ok {
+		return
+	}
+	var input model.RoomObservationBedInput
+	if err := decodeStrictJSON(r, &input); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	input.Normalize()
+	if err := model.ValidateRoomObservationBedInput(input, false); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", roomObservationValidationMessage(err))
+		return
+	}
+	bed, err := s.store.CreateRoomObservationBedAudited(r.Context(), projectID, user, input,
+		roomObservationAuditEvent(r, "create_bed", fmt.Sprintf("新增留观床位 %s", input.BedNum)))
+	if err != nil {
+		s.writeRoomObservationError(w, err, "新增留观床位失败")
+		return
+	}
+	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": bed})
+}
+
+func (s *Server) apiProjectRoomObservationBedUpdate(w http.ResponseWriter, r *http.Request) {
+	projectID, user, ok := s.roomObservationRequestContext(w, r, authz.PermUpdate)
+	if !ok {
+		return
+	}
+	bedID, ok := roomObservationBedID(w, r, s)
+	if !ok {
+		return
+	}
+	var input model.RoomObservationBedInput
+	if err := decodeStrictJSON(r, &input); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	input.Normalize()
+	if err := model.ValidateRoomObservationBedInput(input, true); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", roomObservationValidationMessage(err))
+		return
+	}
+	bed, err := s.store.UpdateRoomObservationBedAudited(r.Context(), projectID, bedID, user, input,
+		roomObservationAuditEvent(r, "update_bed", fmt.Sprintf("更新留观床位 %d", bedID)))
+	if err != nil {
+		s.writeRoomObservationError(w, err, "更新留观床位失败")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": bed})
+}
+
+func (s *Server) apiProjectRoomObservationBedDelete(w http.ResponseWriter, r *http.Request) {
+	projectID, user, ok := s.roomObservationRequestContext(w, r, authz.PermDelete)
+	if !ok {
+		return
+	}
+	bedID, ok := roomObservationBedID(w, r, s)
+	if !ok {
+		return
+	}
+	version, err := requiredVersion(r)
+	if err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除床位必须携带有效 version")
+		return
+	}
+	if err := s.store.DeleteRoomObservationBedAudited(r.Context(), projectID, bedID, version, user,
+		roomObservationAuditEvent(r, "delete_bed", fmt.Sprintf("删除留观床位 %d", bedID))); err != nil {
+		s.writeRoomObservationError(w, err, "删除留观床位失败")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) apiProjectRoomObservationPatients(w http.ResponseWriter, r *http.Request) {
@@ -268,6 +345,11 @@ func roomObservationAuditEvent(r *http.Request, action, detail string) model.Roo
 func roomObservationValidationMessage(err error) string {
 	message := err.Error()
 	replacements := map[string]string{
+		"bedNum is required":                               "床位号不能为空",
+		"bedNum must not exceed 64 characters":             "床位号不能超过 64 个字符",
+		"bedPlace must not exceed 150 characters":          "床位位置不能超过 150 个字符",
+		"orderNum must not be negative":                    "床位顺序号不能小于 0",
+		"version must be positive":                         "更新床位必须携带有效 version",
 		"oldBedId, newBedId and emgSeq must be positive":   "oldBedId、newBedId 和 emgSeq 必须是正整数",
 		"oldBedId and newBedId must be different":          "原床位和目标床位不能相同",
 		"oldBedVersion and newBedVersion must be positive": "换床必须携带两个床位的有效 version",
@@ -276,6 +358,9 @@ func roomObservationValidationMessage(err error) string {
 	if translated := replacements[message]; translated != "" {
 		return translated
 	}
+	if strings.HasPrefix(message, "unsupported bed type") {
+		return "床位类型仅支持 290（留观）、291（抢救）、292（复苏）或 293（发热留观）"
+	}
 	return message
 }
 
@@ -283,6 +368,10 @@ func (s *Server) writeRoomObservationError(w http.ResponseWriter, err error, fal
 	switch {
 	case errors.Is(err, store.ErrRoomObservationBedsNotConfigured):
 		s.writeAPIError(w, http.StatusServiceUnavailable, "ROOM_OBSERVATION_BEDS_NOT_CONFIGURED", "当前项目尚未接入真实留观床位库存")
+	case errors.Is(err, store.ErrRoomObservationBedExists):
+		s.writeAPIError(w, http.StatusConflict, "BED_ALREADY_EXISTS", "当前病区已存在相同床位号")
+	case errors.Is(err, store.ErrRoomObservationBedOccupied):
+		s.writeAPIError(w, http.StatusConflict, "BED_OCCUPIED", "床位正在使用，不能修改床号、病区或删除床位")
 	case errors.Is(err, store.ErrRoomObservationBedTypeMismatch):
 		s.writeAPIError(w, http.StatusBadRequest, "BED_TYPE_MISMATCH", "仅允许在同一病区床型内调配床位")
 	case errors.Is(err, store.ErrRoomObservationPatientMismatch):

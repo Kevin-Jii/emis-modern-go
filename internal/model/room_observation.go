@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -31,6 +32,16 @@ type RoomObservationBed struct {
 
 type RoomObservationBedListQuery struct {
 	InBed bool
+}
+
+// RoomObservationBedInput is the project-scoped bed inventory contract.
+// Patient assignment is managed by the dedicated assignment endpoints.
+type RoomObservationBedInput struct {
+	BedNum   string `json:"bedNum"`
+	BedPlace string `json:"bedPlace"`
+	Type     string `json:"type"`
+	OrderNum int    `json:"orderNum"`
+	Version  int64  `json:"version,omitempty"`
 }
 
 type RoomObservationMoveInput struct {
@@ -86,6 +97,34 @@ func ValidateRoomObservationMove(input RoomObservationMoveInput) error {
 func ValidateRoomObservationClear(input RoomObservationClearInput) error {
 	if input.BedID <= 0 || input.EmgSeq <= 0 || input.Version <= 0 {
 		return errors.New("bedId, emgSeq and version must be positive")
+	}
+	return nil
+}
+
+func (input *RoomObservationBedInput) Normalize() {
+	input.BedNum = strings.TrimSpace(input.BedNum)
+	input.BedPlace = strings.TrimSpace(input.BedPlace)
+	input.Type = strings.TrimSpace(input.Type)
+}
+
+func ValidateRoomObservationBedInput(input RoomObservationBedInput, requireVersion bool) error {
+	if input.BedNum == "" {
+		return errors.New("bedNum is required")
+	}
+	if len([]rune(input.BedNum)) > 64 {
+		return errors.New("bedNum must not exceed 64 characters")
+	}
+	if len([]rune(input.BedPlace)) > 150 {
+		return errors.New("bedPlace must not exceed 150 characters")
+	}
+	if _, ok := RoomObservationPatientBedColumn(input.Type); !ok {
+		return fmt.Errorf("unsupported bed type %q", input.Type)
+	}
+	if input.OrderNum < 0 {
+		return errors.New("orderNum must not be negative")
+	}
+	if requireVersion && input.Version <= 0 {
+		return errors.New("version must be positive")
 	}
 	return nil
 }

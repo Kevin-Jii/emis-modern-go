@@ -51,6 +51,10 @@ func (s *Service) List(ctx context.Context, projectID int64, user model.User, qu
 	query.PatientName = strings.TrimSpace(query.PatientName)
 	query.BusinessNo = strings.TrimSpace(query.BusinessNo)
 	query.State = strings.ToUpper(strings.TrimSpace(query.State))
+	query.OrderType = strings.TrimSpace(query.OrderType)
+	if query.OrderType != "" && query.OrderType != "1" && query.OrderType != "2" {
+		return model.NurseRecordPage{}, fmt.Errorf("%w: orderType 仅支持 1 或 2", ErrInvalid)
+	}
 	if query.PageNum <= 0 {
 		query.PageNum = 1
 	}

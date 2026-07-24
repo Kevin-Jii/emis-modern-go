@@ -33,6 +33,27 @@ func TestRoomObservationMigrationDefinesScopedVersionedBedsWithoutClinicalSeeds(
 	}
 }
 
+func TestRoomObservationInventoryMigrationBackfillsOnlyPersistedPatientBeds(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "056_room_observation_bed_inventory.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"uk_room_observation_bed_project_type_num", "INSERT IGNORE INTO room_observation_beds",
+		"FROM patients", "lg_bed_nam", "lq_bed_nam", "emg_bed", "fss_bed_nam", "frlg_bed_nam",
+		"TRIM(COALESCE", "SELECT DISTINCT",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("real bed inventory migration is missing %q", required)
+		}
+	}
+	upper := strings.ToUpper(sqlText)
+	if strings.Contains(upper, "INSERT INTO ROOM_OBSERVATION_BEDS VALUES") || strings.Contains(upper, "BED_NUM) VALUES") {
+		t.Fatal("bed inventory migration must not contain fixed or simulated bed rows")
+	}
+}
+
 func TestRoomObservationWaitingWhereAppliesPatientScopeAndExcludesAssignments(t *testing.T) {
 	user := model.User{ID: 7, ProjectDataScopes: map[int64][]model.DataScopeGrant{
 		12: {{Scope: "SELF"}, {Scope: "DEPARTMENT", DepartmentIDs: []int64{20}}},
@@ -91,7 +112,10 @@ func TestRoomObservationMutationsKeepAuditInsideTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := string(content)
-	for _, method := range []string{"MoveRoomObservationPatient", "ClearRoomObservationBed"} {
+	for _, method := range []string{
+		"CreateRoomObservationBedAudited", "UpdateRoomObservationBedAudited", "DeleteRoomObservationBedAudited",
+		"MoveRoomObservationPatient", "ClearRoomObservationBed",
+	} {
 		start := strings.Index(source, "func (s *Store) "+method)
 		if start < 0 {
 			t.Fatalf("missing %s", method)

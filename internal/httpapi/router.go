@@ -26,6 +26,7 @@ func (s *Server) routes() http.Handler {
 		s.registerRegistrationEditRoutes(project)
 		s.registerPreTriageRoutes(project)
 		s.registerRoomObservationRoutes(project)
+		s.registerPatientOperationRoutes(project)
 		project.Handle("/document-center/templates", http.HandlerFunc(s.apiProjectDocumentCenter))
 		project.Handle("/document-center/templates/{templateId}/publish", http.HandlerFunc(s.apiProjectDocumentCenter))
 		project.Handle("/document-center/templates/{templateId}/permissions", http.HandlerFunc(s.apiProjectDocumentCenter))
