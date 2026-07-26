@@ -345,7 +345,7 @@ func (s *Server) apiProjectPersonnelWeeklyScheduleMutation(w http.ResponseWriter
 	}
 	weekDates, err := personnelWeekDates(input.WeekDates)
 	if err != nil || personnelScheduleInputInvalid(input, weekDates) {
-		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "周排班必须包含连续七天及有效人员、班次和 version")
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "排班周期必须是连续一周、两周或完整自然月，并包含有效人员、班次和 version")
 		return
 	}
 	input.WeekDates = weekDates
@@ -792,18 +792,25 @@ func personnelMorningMeetingInputInvalid(input model.PersonnelMorningMeetingInpu
 }
 
 func personnelWeekDates(values []string) ([]string, error) {
-	if len(values) != 7 {
-		return nil, errors.New("weekDate 必须包含连续七天")
+	if len(values) != 7 && len(values) != 14 && (len(values) < 28 || len(values) > 31) {
+		return nil, errors.New("weekDate 必须包含连续一周、两周或完整自然月")
 	}
-	result := make([]string, 7)
+	result := make([]string, len(values))
 	var previous time.Time
+	var first time.Time
 	for index, value := range values {
 		value = strings.TrimSpace(value)
 		parsed, err := time.Parse("2006-01-02", value)
 		if err != nil || index > 0 && !parsed.Equal(previous.AddDate(0, 0, 1)) {
-			return nil, errors.New("weekDate 必须包含连续七天")
+			return nil, errors.New("weekDate 必须包含连续一周、两周或完整自然月")
+		}
+		if index == 0 {
+			first = parsed
 		}
 		result[index], previous = value, parsed
+	}
+	if len(values) >= 28 && (first.Day() != 1 || !previous.AddDate(0, 0, 1).Equal(time.Date(first.Year(), first.Month()+1, 1, 0, 0, 0, 0, time.UTC))) {
+		return nil, errors.New("月排班必须覆盖完整自然月")
 	}
 	return result, nil
 }

@@ -1,0 +1,41 @@
+package views
+
+templ NotificationCenter(theme string) {
+	<div class={ "notification-center is-" + theme } data-notification-center>
+		<button class="notification-trigger" type="button" data-notification-trigger aria-label="消息中心" aria-haspopup="dialog" aria-expanded="false" aria-controls="global-notification-panel" title="消息中心">
+			<i data-lucide="bell" width="17" height="17" aria-hidden="true"></i>
+			<span class="notification-badge" data-notification-badge hidden>0</span>
+		</button>
+		<section id="global-notification-panel" class="notification-panel" data-notification-panel role="dialog" aria-label="消息中心" hidden>
+			<header class="notification-panel-header">
+				<div><strong>消息中心</strong><span data-notification-summary>正在同步消息</span></div>
+				<button class="notification-close" type="button" data-notification-close title="关闭" aria-label="关闭消息中心"><i data-lucide="x" width="16" height="16"></i></button>
+			</header>
+			<div class="notification-controls">
+				<div class="notification-status-tabs" role="tablist" aria-label="消息状态">
+					<button type="button" class="is-active" data-notification-status="unread" role="tab" aria-selected="true">未读</button>
+					<button type="button" data-notification-status="all" role="tab" aria-selected="false">全部</button>
+				</div>
+				<label class="notification-category-filter">
+					<span class="sr-only">消息分类</span>
+					<select data-notification-category aria-label="消息分类">
+						<option value="">全部类型</option>
+						<option value="CRITICAL_VALUE">危急值提醒</option>
+						<option value="CONSULTATION">会诊提醒</option>
+						<option value="BED">床位提醒</option>
+						<option value="EXAM_COMPLETED">检查完成</option>
+						<option value="PENDING_REVIEW">待审核</option>
+					</select>
+					<i data-lucide="chevron-down" width="14" height="14" aria-hidden="true"></i>
+				</label>
+			</div>
+			<div class="notification-list" data-notification-list aria-live="polite">
+				<div class="notification-loading"><span></span><span></span><span></span></div>
+			</div>
+			<footer class="notification-panel-footer">
+				<span data-notification-connection><i></i>实时通知连接中</span>
+				<button type="button" data-notification-read-all><i data-lucide="check-check" width="15" height="15"></i>全部标为已读</button>
+			</footer>
+		</section>
+	</div>
+}

@@ -16,6 +16,7 @@ templ dashboardContent(data PortalPageData) {
 			<div class="portal-header-meta">
 				<time class="portal-clock">{ data.CurrentTime }</time>
 				<span class="portal-status"><i></i>认证服务在线</span>
+				@NotificationCenter("portal")
 				<div class="portal-account">
 					<button class="portal-user portal-account-trigger" type="button" data-account-menu-trigger aria-haspopup="menu" aria-expanded="false" title="账户设置">
 						<span class="portal-avatar" data-account-user-initial>{ data.UserInitial }</span>

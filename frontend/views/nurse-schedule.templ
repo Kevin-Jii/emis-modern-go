@@ -1,0 +1,137 @@
+package views
+
+import "fmt"
+
+templ NurseSchedulePage(data NurseSchedulePageData) {
+	@layout("护士排班 · EMIS", nurseScheduleContent(data))
+}
+
+templ nurseScheduleContent(data NurseSchedulePageData) {
+	<div class="resource-page nurse-schedule-page" x-data="{ sidebarOpen: false }" data-nurse-schedule data-project-id={ fmt.Sprintf("%d", data.ProjectID) } data-can-update={ fmt.Sprintf("%t", data.CanUpdate) }>
+		<div class="resource-mobile-backdrop" x-show="sidebarOpen" x-on:click="sidebarOpen = false" x-cloak></div>
+		<aside class="resource-sidebar" x-bind:class="{ 'is-open': sidebarOpen }">
+			<div class="resource-brand">
+				<a href="/dashboard" class="resource-brand-link">
+					<span class="portal-brand-mark" aria-hidden="true"><span>E</span></span>
+					<span><strong>EMIS</strong><small>急诊护理工作台</small></span>
+				</a>
+				<button class="resource-close-button" type="button" title="关闭菜单" aria-label="关闭菜单" x-on:click="sidebarOpen = false"><i data-lucide="x" width="17" height="17"></i></button>
+			</div>
+			<nav class="resource-nav" aria-label="系统菜单">
+				<a href="/dashboard" class="resource-nav-link resource-nav-home"><span class="resource-nav-icon"><i data-lucide="layout-dashboard" width="16" height="16"></i></span><span>工作台</span></a>
+				<div class="resource-nav-group">
+					<p class="resource-nav-label">护理管理</p>
+					<a href={ nurseSchedulePath(data.ProjectID) } class="resource-nav-link active"><span class="resource-nav-icon"><i data-lucide="calendar-range" width="16" height="16"></i></span><span>护士排班</span></a>
+				</div>
+				for _, group := range data.MenuGroups {
+					<div class="resource-nav-group">
+						<p class="resource-nav-label">{ group.Name }</p>
+						for _, item := range group.Items {
+							<a href={ item.Path } class="resource-nav-link" data-persistent-menu x-on:click="sidebarOpen = false">
+								<span class="resource-nav-icon"><i data-lucide={ item.Icon } width="16" height="16"></i></span>
+								<span>{ item.Name }</span>
+							</a>
+						}
+					</div>
+				}
+			</nav>
+			<div class="resource-sidebar-foot"><span class="status-dot success-dot"></span><span>护理工作站在线</span></div>
+		</aside>
+
+		<section class="resource-shell">
+			<header class="resource-topbar">
+				<div class="resource-topbar-left">
+					<button class="resource-menu-button" type="button" title="打开菜单" aria-label="打开菜单" x-on:click="sidebarOpen = true"><i data-lucide="menu" width="18" height="18"></i></button>
+					<div class="resource-breadcrumb"><span>护理管理</span><i data-lucide="chevron-right" width="14" height="14"></i><strong>护士排班</strong></div>
+				</div>
+				<div class="resource-topbar-meta">
+					<span class="resource-online"><i></i>护理工作站在线</span>
+					@NotificationCenter("resource")
+					<span class="resource-user"><span class="resource-avatar">{ data.UserInitial }</span>{ data.User.RealName }</span>
+					<a class="resource-icon-button" href="/logout" title="退出登录" aria-label="退出登录"><i data-lucide="log-out" width="17" height="17"></i></a>
+				</div>
+			</header>
+
+			<main class="schedule-main">
+				<section class="schedule-heading">
+					<div>
+						<h1>护士排班</h1>
+						<p><span data-schedule-period>当前周期</span><i></i><span data-schedule-staff-count>0 名护理人员</span></p>
+					</div>
+					if len(data.Projects) > 0 {
+						<form method="get" action="/nurse-schedule" class="schedule-project-selector">
+							<label for="schedule-project">当前项目</label>
+							<select id="schedule-project" name="project_id" onchange="this.form.submit()">
+								for _, project := range data.Projects {
+									<option value={ fmt.Sprintf("%d", project.ID) } selected?={ project.ID == data.ProjectID }>{ project.Name }</option>
+								}
+							</select>
+							<i data-lucide="chevron-down" width="15" height="15"></i>
+						</form>
+					}
+				</section>
+
+				if data.Error != "" {
+					<p class="resource-alert error"><i data-lucide="circle-alert" width="16" height="16"></i>{ data.Error }</p>
+				}
+
+				<section class="schedule-command-bar" aria-label="排班工具栏">
+					<div class="schedule-period-nav">
+						<button type="button" data-schedule-previous title="上一周期" aria-label="上一周期"><i data-lucide="chevron-left" width="17" height="17"></i></button>
+						<button type="button" data-schedule-today><i data-lucide="calendar-days" width="15" height="15"></i>今天</button>
+						<button type="button" data-schedule-next title="下一周期" aria-label="下一周期"><i data-lucide="chevron-right" width="17" height="17"></i></button>
+					</div>
+					<div class="schedule-mode-switch" role="tablist" aria-label="排班周期">
+						<button type="button" class="is-active" data-schedule-mode="7" role="tab" aria-selected="true">一周</button>
+						<button type="button" data-schedule-mode="14" role="tab" aria-selected="false">两周</button>
+						<button type="button" data-schedule-mode="month" role="tab" aria-selected="false">一个月</button>
+					</div>
+					<label class="schedule-search">
+						<i data-lucide="search" width="15" height="15"></i>
+						<input type="search" data-schedule-search placeholder="姓名、工号、层级" aria-label="搜索护理人员" />
+					</label>
+					<label class="schedule-hierarchy-filter">
+						<select data-schedule-hierarchy aria-label="按人员层级筛选"><option value="">全部层级</option></select>
+						<i data-lucide="chevron-down" width="14" height="14"></i>
+					</label>
+					<button class="schedule-refresh-button" type="button" data-schedule-refresh title="刷新排班" aria-label="刷新排班"><i data-lucide="refresh-cw" width="16" height="16"></i></button>
+					<button class="schedule-save-button" type="button" data-schedule-save disabled?={ !data.CanUpdate } title={ scheduleSaveTitle(data.CanUpdate) }><i data-lucide="save" width="16" height="16"></i>保存排班</button>
+				</section>
+
+				<section class="schedule-summary-band" aria-label="排班摘要">
+					<div><span>已排班次</span><strong data-schedule-assigned>0</strong></div>
+					<div><span>夜班</span><strong data-schedule-night>0</strong></div>
+					<div><span>休息日</span><strong data-schedule-off>0</strong></div>
+					<div class="schedule-warning-summary"><span>连续值班提醒</span><strong data-schedule-warnings>0</strong></div>
+					<div class="schedule-shift-legend" data-schedule-legend></div>
+				</section>
+
+				<section class="schedule-workspace" aria-label="护士排班表">
+					<div class="schedule-table-wrap" data-schedule-table>
+						<div class="schedule-loading" aria-label="排班加载中">
+							<div></div><div></div><div></div><div></div><div></div>
+						</div>
+					</div>
+					<footer class="schedule-status-bar">
+						<span data-schedule-status><i></i>排班数据准备中</span>
+						<span data-schedule-updated>尚未加载</span>
+					</footer>
+				</section>
+			</main>
+		</section>
+	</div>
+}
+
+func nurseSchedulePath(projectID int64) string {
+	if projectID <= 0 {
+		return "/nurse-schedule"
+	}
+	return fmt.Sprintf("/nurse-schedule?project_id=%d", projectID)
+}
+
+func scheduleSaveTitle(canUpdate bool) string {
+	if canUpdate {
+		return "保存排班"
+	}
+	return "当前账号仅可查看排班"
+}

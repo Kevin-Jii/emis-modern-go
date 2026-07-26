@@ -140,6 +140,10 @@ func (s *Server) doctorCreateOrder(w http.ResponseWriter, r *http.Request, proje
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
+	if err := s.prepareDoctorOrderCreateInput(r.Context(), projectID, user, &input); err != nil {
+		s.writeDoctorOrderPreparationError(w, err)
+		return
+	}
 	orderNo, err := newDoctorOrderNumber()
 	if err != nil {
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "生成医嘱编号失败")
@@ -177,6 +181,10 @@ func (s *Server) doctorUpdateOrder(w http.ResponseWriter, r *http.Request, proje
 		return
 	}
 	input = mergeDoctorOrderInput(current, input, user)
+	if err := s.prepareDoctorOrderFields(r.Context(), projectID, user, recordID, current.EmgSeq, input.Fields); err != nil {
+		s.writeDoctorOrderPreparationError(w, err)
+		return
+	}
 	updated, err := s.nurseWorkstationService.Update(r.Context(), projectID, model.NurseResourceOrders, recordID, user, input, nurseAuditEvent(r, module, "update", fmt.Sprintf("医生修改医嘱 %d", recordID)))
 	if err != nil {
 		s.writeNurseWorkstationError(w, err, "修改医嘱失败")
@@ -220,6 +228,10 @@ func (s *Server) doctorTransitionRecord(w http.ResponseWriter, r *http.Request, 
 	transitionAction := action
 	detail := ""
 	switch action {
+	case "confirm":
+		input.Fields["confirmedAt"] = nowText
+		input.Fields["confirmedBy"] = doctorDisplayName(user)
+		detail = fmt.Sprintf("医生提交医嘱 %d", recordID)
 	case "stop":
 		input.Fields["stopTime"] = valueOr(input.Fields["stopTime"], nowText)
 		detail = fmt.Sprintf("医生停止医嘱 %d", recordID)
@@ -301,7 +313,7 @@ func (s *Server) requireDoctorModulePermission(w http.ResponseWriter, r *http.Re
 func doctorModuleAllowsOperation(module, resource, action, method string) bool {
 	switch module {
 	case model.DoctorOrderModule:
-		return resource == model.NurseResourceOrders && (action == "" || action == "stop")
+		return resource == model.NurseResourceOrders && (action == "" || action == "confirm" || action == "stop")
 	case model.DoctorOrderRevocationModule:
 		return resource == model.NurseResourceOrders && (method == http.MethodGet || action == "revoke")
 	case model.DoctorFeeCancellationModule:
@@ -316,7 +328,7 @@ func doctorRecordMethodAllowed(resource string, recordID int64, action, method s
 		if recordID <= 0 || method != http.MethodPatch {
 			return false
 		}
-		return (resource == model.NurseResourceOrders && (action == "stop" || action == "revoke")) ||
+		return (resource == model.NurseResourceOrders && (action == "confirm" || action == "stop" || action == "revoke")) ||
 			(resource == model.NurseResourceCharges && action == "cancel")
 	}
 	if recordID > 0 {
@@ -416,6 +428,8 @@ func valueOr(value any, fallback string) any {
 
 func doctorActionSuccess(action string) string {
 	switch action {
+	case "confirm":
+		return "医嘱提交成功"
 	case "stop":
 		return "医嘱停止成功"
 	case "revoke":

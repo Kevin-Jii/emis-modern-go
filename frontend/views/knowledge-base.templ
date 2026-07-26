@@ -47,6 +47,7 @@ templ knowledgeBaseContent(data KnowledgeBasePageData) {
 				</div>
 				<div class="resource-topbar-meta">
 					<span class="resource-online"><i></i>认证服务在线</span>
+					@NotificationCenter("resource")
 					<span class="resource-user"><span class="resource-avatar">{ data.UserInitial }</span>{ data.User.RealName }</span>
 					<a class="resource-icon-button" href="/logout" title="退出登录" aria-label="退出登录"><i data-lucide="log-out" width="17" height="17"></i></a>
 				</div>

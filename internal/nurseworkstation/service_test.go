@@ -103,3 +103,18 @@ func TestDoctorCanStopPendingOrder(t *testing.T) {
 		t.Fatalf("stop transition must only accept editable order states: %+v", repository.transitionSource)
 	}
 }
+
+func TestDoctorCanConfirmDraftOrder(t *testing.T) {
+	repository := &fakeRepository{}
+	service := NewService(repository)
+	updated, err := service.Transition(context.Background(), 9, model.NurseResourceOrders, 4, "confirm", model.User{}, model.NurseTransitionInput{
+		Version: 2,
+		Fields:  map[string]any{"confirmedAt": "2026-07-27 10:30:00", "confirmedBy": "医生甲"},
+	}, AuditEvent{})
+	if err != nil || updated.State != "ACTIVE" || repository.transitionState != "ACTIVE" {
+		t.Fatalf("confirm transition failed: record=%+v err=%v", updated, err)
+	}
+	if len(repository.transitionSource) != 1 || repository.transitionSource[0] != "PENDING" {
+		t.Fatalf("confirm must only accept draft orders: %+v", repository.transitionSource)
+	}
+}

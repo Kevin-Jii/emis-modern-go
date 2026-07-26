@@ -182,23 +182,28 @@ nutrition/nutrition             ts/ts
 
 ## 医生工作站
 
-医生工作站的三个页面使用独立权限模块，但与护士工作站共享 `orders` 和 `charges` 记录。医生开立、修改、停止或撤销医嘱后，护士工作站读取的是同一条版本化记录。
+医生工作站提供医嘱管理、医嘱开设、医嘱撤销和费用撤销四个能力页面，并与护士工作站共享 `orders` 和 `charges` 记录。医嘱管理与患者上下文中的医嘱开设页面共用 `DOCTOR_ORDER`，其余两个页面继续使用独立权限模块。医生开立、修改、提交、停止或撤销医嘱后，护士工作站读取的是同一条版本化记录。
 
 ```text
 GET    /api/v1/projects/{projectId}/doctor-workstation/status
 GET    /api/v1/projects/{projectId}/doctor-workstation/patients
+GET    /api/v1/projects/{projectId}/doctor-workstation/order-entry/patient
+GET    /api/v1/projects/{projectId}/doctor-workstation/order-entry/options
+GET    /api/v1/projects/{projectId}/doctor-workstation/order-entry/items
+GET    /api/v1/projects/{projectId}/doctor-workstation/order-entry/parent-orders
 GET    /api/v1/projects/{projectId}/doctor-workstation/orders
 POST   /api/v1/projects/{projectId}/doctor-workstation/orders
 GET    /api/v1/projects/{projectId}/doctor-workstation/orders/{id}
 PUT    /api/v1/projects/{projectId}/doctor-workstation/orders/{id}
 DELETE /api/v1/projects/{projectId}/doctor-workstation/orders/{id}?version=1
+PATCH  /api/v1/projects/{projectId}/doctor-workstation/orders/{id}/confirm
 PATCH  /api/v1/projects/{projectId}/doctor-workstation/orders/{id}/stop
 PATCH  /api/v1/projects/{projectId}/doctor-workstation/orders/{id}/revoke
 GET    /api/v1/projects/{projectId}/doctor-workstation/charges
 PATCH  /api/v1/projects/{projectId}/doctor-workstation/charges/{id}/cancel
 ```
 
-除 `status` 外均需携带 `moduleCode`。`DOCTOR_ORDER` 管理医嘱 CRUD 和停止，`DOCTOR_ORDER_REVOCATION` 只管理医嘱撤销，`DOCTOR_FEE_CANCELLATION` 只管理费用撤销。医嘱编号和医生身份由后端生成；写操作使用 `version`，状态变化与审计同事务提交。完整字段、状态机和错误码见 [doctor-workstation.md](doctor-workstation.md)。
+除 `status` 外均需携带 `moduleCode`。`DOCTOR_ORDER` 管理患者上下文、目录查询、医嘱 CRUD、草稿提交和停止，`DOCTOR_ORDER_REVOCATION` 只管理医嘱撤销，`DOCTOR_FEE_CANCELLATION` 只管理费用撤销。通用患者列表保持只查询在床患者；医嘱开设页通过 `order-entry/patient?emgSeq=...` 读取不受占床状态限制的完整患者。开设医嘱时患者身份按 `emgSeq` 重新解析且必须已有诊断；药品和服务编码必须来自当前项目目录。新医嘱先保存为 `PENDING`，通过 `confirm` 携带最新 `version` 提交为 `ACTIVE`。医嘱编号和医生身份由后端生成，状态变化与审计同事务提交。完整字段、状态机和错误码见 [doctor-workstation.md](doctor-workstation.md)。
 
 ## 护士工作站
 

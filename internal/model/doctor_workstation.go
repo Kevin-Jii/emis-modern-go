@@ -42,7 +42,7 @@ func DoctorWorkstationReady(projectID int64) DoctorWorkstationAvailability {
 	return DoctorWorkstationAvailability{
 		ProjectID: projectID, ModuleCode: DoctorWorkstationModuleCode, Title: DoctorWorkstationTitle,
 		SourcePrefix: DoctorWorkstationSource, TableName: DoctorWorkstationTable, Availability: "READY",
-		SupportedPages:    []string{"orders", "order-revocations", "fee-cancellations"},
+		SupportedPages:    []string{"orders", "order-entry", "order-revocations", "fee-cancellations"},
 		PermissionModules: append([]string(nil), DoctorWorkstationPermissionModules...),
 	}
 }

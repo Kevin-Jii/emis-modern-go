@@ -47,6 +47,49 @@ func TestDocumentPrintHTMLDoesNotRecursivelyInsertTemplate(t *testing.T) {
 	}
 }
 
+func TestDocumentPrintHTMLDoesNotReapplyTemplateToComposedBody(t *testing.T) {
+	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
+		"templateBodyHtml": `<section data-template-shell><main>{{document.content}}</main><span>{{page.number}} / {{page.count}}</span></section>`,
+		"bodyHtml":         `<!-- editor metadata --><article class="clinical-document" data-document-composed-template="true"><h1>{{document.title}}</h1><p>已组合正文</p></article>`,
+		"headerHtml":       `<div data-region="header">{{hospital.name}}</div>`,
+		"footerHtml":       `<div data-region="footer">医师：{{doctor.name}}</div>`,
+		"printCss":         `.clinical-document{font-size:14px;}`,
+		"title":            "急诊病历",
+		"hospitalName":     "惠亚医院",
+		"doctorName":       "李医生",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		`<article class="clinical-document" data-document-composed-template="true"><h1>急诊病历</h1><p>已组合正文</p></article>`,
+		`<div class="document-print-header"><div data-region="header">惠亚医院</div></div>`,
+		`<div class="document-print-footer"><div data-region="footer">医师：李医生</div></div>`,
+		`.clinical-document{font-size:14px;}`,
+		`@page{@bottom-center{content:"第 " counter(page) " / " counter(pages) " 页";}}`,
+	} {
+		if !strings.Contains(markup, expected) {
+			t.Fatalf("composed document print HTML is missing %q: %s", expected, markup)
+		}
+	}
+	if strings.Contains(markup, "data-template-shell") || strings.Count(markup, "已组合正文") != 1 {
+		t.Fatalf("composed document body must not be wrapped in the template again: %s", markup)
+	}
+}
+
+func TestDocumentPrintHTMLOnlyHonorsComposedMarkerOnRoot(t *testing.T) {
+	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
+		"templateBodyHtml": `<section data-template-shell>{{document.content}}</section>`,
+		"bodyHtml":         `<article><div data-document-composed-template="true">嵌套标记</div></article>`,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(markup, `<section data-template-shell><article>`) {
+		t.Fatalf("nested marker must not suppress normal template composition: %s", markup)
+	}
+}
+
 func TestDocumentPrintHTMLDoesNotPrependSlotlessTemplateToCompleteBody(t *testing.T) {
 	templateBody := `<article data-repro><h1>{{document.title}}</h1><p>病程记录</p></article>`
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{

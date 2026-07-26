@@ -47,6 +47,7 @@ type Server struct {
 	coordinationService       *triage.CoordinationService
 	massCasualtyMemberService *triage.MassCasualtyMemberService
 	equipmentService          *equipment.Service
+	notificationBroker        *notificationBroker
 }
 
 // now is a small seam for timeout calculations and deterministic HTTP tests.
@@ -94,6 +95,7 @@ func NewWithAdapters(cfg config.Config, dataStore *store.Store, adapters integra
 			Timeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
 			MaxRetries: cfg.Integrations.MPI.RetryMax,
 		}),
+		notificationBroker: newNotificationBroker(),
 	}
 	return server.routes()
 }

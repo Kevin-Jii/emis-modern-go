@@ -1,0 +1,86 @@
+package model
+
+import (
+	"strings"
+	"time"
+)
+
+const (
+	NotificationCriticalValue = "CRITICAL_VALUE"
+	NotificationConsultation  = "CONSULTATION"
+	NotificationBed           = "BED"
+	NotificationExamCompleted = "EXAM_COMPLETED"
+	NotificationPendingReview = "PENDING_REVIEW"
+
+	NotificationSeverityCritical = "CRITICAL"
+	NotificationSeverityWarning  = "WARNING"
+	NotificationSeverityInfo     = "INFO"
+)
+
+type Notification struct {
+	ID         int64  `json:"notificationId"`
+	ProjectID  int64  `json:"projectId"`
+	Category   string `json:"category"`
+	Severity   string `json:"severity"`
+	Title      string `json:"title"`
+	Content    string `json:"content"`
+	TargetURL  string `json:"targetUrl"`
+	SourceType string `json:"sourceType"`
+	SourceID   string `json:"sourceId"`
+	OccurredAt string `json:"occurredAt"`
+	Read       bool   `json:"read"`
+	ReadAt     string `json:"readAt,omitempty"`
+	CreatedAt  string `json:"createTime"`
+	UpdatedAt  string `json:"updateTime"`
+}
+
+type NotificationQuery struct {
+	UnreadOnly bool
+	Category   string
+	PageNum    int
+	PageSize   int
+}
+
+type NotificationPage struct {
+	Rows     []Notification `json:"rows"`
+	Total    int            `json:"total"`
+	PageNum  int            `json:"pageNum"`
+	PageSize int            `json:"pageSize"`
+}
+
+type NotificationSummary struct {
+	UnreadTotal    int            `json:"unreadTotal"`
+	CriticalUnread int            `json:"criticalUnread"`
+	CategoryCounts map[string]int `json:"categoryCounts"`
+}
+
+type NotificationCreateInput struct {
+	ProjectID       int64
+	RecipientUserID int64
+	Category        string
+	Severity        string
+	Title           string
+	Content         string
+	TargetURL       string
+	SourceType      string
+	SourceID        string
+	OccurredAt      time.Time
+}
+
+func ValidNotificationCategory(value string) bool {
+	switch strings.ToUpper(strings.TrimSpace(value)) {
+	case NotificationCriticalValue, NotificationConsultation, NotificationBed, NotificationExamCompleted, NotificationPendingReview:
+		return true
+	default:
+		return false
+	}
+}
+
+func ValidNotificationSeverity(value string) bool {
+	switch strings.ToUpper(strings.TrimSpace(value)) {
+	case NotificationSeverityCritical, NotificationSeverityWarning, NotificationSeverityInfo:
+		return true
+	default:
+		return false
+	}
+}

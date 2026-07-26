@@ -1906,7 +1906,7 @@ paths:
     get:
       tags: [Doctor Workstation]
       summary: 查询医生工作站能力
-      description: 具有任一医生工作站页面 Query 权限即可访问，返回三个已接入页面及权限模块。
+      description: 具有任一医生工作站页面 Query 权限即可访问，返回四个已接入能力页面及权限模块。
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -1935,6 +1935,100 @@ paths:
               schema: { $ref: '#/components/schemas/DoctorPatientPageResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/doctor-workstation/order-entry/patient:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+      - in: query
+        name: emgSeq
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Doctor Workstation]
+      summary: 查询医嘱开设患者上下文
+      description: 仅 DOCTOR_ORDER Query 位可用。按项目、数据范围和 emgSeq 返回完整患者，不要求患者已占床，也不改变通用 patients 接口固定 usingBed=true 的语义。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 完整患者上下文
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoctorOrderEntryPatientResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/doctor-workstation/order-entry/options:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+    get:
+      tags: [Doctor Workstation]
+      summary: 查询医嘱开设选项
+      description: 仅 DOCTOR_ORDER Query 位可用，返回医嘱类型、药房系统、剂量单位、给药方式、执行频次、领药频次和医生嘱托。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 医嘱开设选项
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoctorOrderEntryOptionsResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/doctor-workstation/order-entry/items:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+      - { $ref: '#/components/parameters/PageNum' }
+      - { $ref: '#/components/parameters/PageSize' }
+      - in: query
+        name: kind
+        required: true
+        schema: { type: string, enum: [MEDICATION, SERVICE, TEXT] }
+      - in: query
+        name: condition
+        schema: { type: string, maxLength: 200 }
+        description: 匹配项目编码、名称、通用名或拼音码。
+      - in: query
+        name: systemCode
+        schema: { type: string, maxLength: 100 }
+    get:
+      tags: [Doctor Workstation]
+      summary: 检索药品、收费服务或文本医嘱模板
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 医嘱项目分页
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoctorOrderCatalogPageResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/doctor-workstation/order-entry/parent-orders:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+      - in: query
+        name: emgSeq
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - in: query
+        name: condition
+        schema: { type: string, maxLength: 200 }
+    get:
+      tags: [Doctor Workstation]
+      summary: 查询当前患者可选父医嘱
+      description: 仅返回同一患者、当前数据权限内且状态为 PENDING、ACTIVE 或 SPLIT 的顶层医嘱。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 父医嘱列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoctorParentOrderListResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /v1/projects/{projectId}/doctor-workstation/orders:
     parameters:
       - { $ref: '#/components/parameters/ProjectId' }
@@ -1970,7 +2064,7 @@ paths:
     post:
       tags: [Doctor Workstation]
       summary: 开立医嘱
-      description: 仅 DOCTOR_ORDER Create 位可用。医嘱编号、医生工号/姓名、项目、部门、所有人、初始状态和 version 由后端生成；医嘱与审计日志同事务提交。
+      description: 仅 DOCTOR_ORDER Create 位可用。患者身份从 emgSeq 和当前数据范围解析；医嘱编号、医生工号/姓名、项目、部门、所有人、PENDING 初始状态和 version 由后端生成；医嘱与审计日志同事务提交。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -2034,6 +2128,27 @@ paths:
           schema: { type: integer, format: int64, minimum: 1 }
       responses:
         '204': { description: 删除成功 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/doctor-workstation/orders/{doctorRecordId}/confirm:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/DoctorRecordId' }
+      - { $ref: '#/components/parameters/DoctorModuleCode' }
+    patch:
+      tags: [Doctor Workstation]
+      summary: 提交暂存医嘱
+      description: moduleCode 必须为 DOCTOR_ORDER；仅 PENDING 可转为 ACTIVE，version、状态变更和审计在同一事务处理。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NurseTransitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/DoctorRecordSuccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
@@ -2584,7 +2699,7 @@ components:
       in: query
       name: moduleCode
       required: true
-      description: 当前医生页面的项目业务模块编码；三个模块的写操作互不授权。
+      description: 当前医生页面的项目业务模块编码；医嘱管理和医嘱开设共用 DOCTOR_ORDER，三个权限模块的写操作互不授权。
       schema:
         type: string
         enum: [DOCTOR_ORDER, DOCTOR_ORDER_REVOCATION, DOCTOR_FEE_CANCELLATION]
@@ -4453,7 +4568,7 @@ components:
         supportedPages:
           type: array
           readOnly: true
-          items: { type: string, enum: [orders, order-revocations, fee-cancellations] }
+          items: { type: string, enum: [orders, order-entry, order-revocations, fee-cancellations] }
         permissionModules:
           type: array
           readOnly: true
@@ -4475,17 +4590,156 @@ components:
         update: { type: boolean }
         delete: { type: boolean }
         export: { type: boolean }
+    DoctorOrderOption:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        legacyCode: { type: string }
+        remark: { type: string }
+    DoctorOrderEntryOptions:
+      type: object
+      required: [orderTypes, medicationSystems, dosageUnits, routes, frequencies, pickupFrequencies, physicianInstructions]
+      properties:
+        orderTypes: { type: array, items: { $ref: '#/components/schemas/DoctorOrderOption' } }
+        medicationSystems: { type: array, items: { $ref: '#/components/schemas/DoctorOrderOption' } }
+        dosageUnits: { type: array, items: { $ref: '#/components/schemas/DoctorOrderOption' } }
+        routes: { type: array, items: { $ref: '#/components/schemas/DoctorOrderOption' } }
+        frequencies: { type: array, items: { $ref: '#/components/schemas/DoctorOrderOption' } }
+        pickupFrequencies: { type: array, items: { $ref: '#/components/schemas/DoctorOrderOption' } }
+        physicianInstructions: { type: array, items: { $ref: '#/components/schemas/DoctorOrderOption' } }
+    DoctorOrderEntryOptionsResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: '#/components/schemas/DoctorOrderEntryOptions' }
+    DoctorOrderEntryPatientResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: '#/components/schemas/Patient' }
+    DoctorOrderCatalogItem:
+      type: object
+      required: [kind, itemCode, itemName]
+      properties:
+        kind: { type: string, enum: [MEDICATION, SERVICE, TEXT] }
+        itemCode: { type: string }
+        itemName: { type: string }
+        genericName: { type: string }
+        systemCode: { type: string }
+        systemName: { type: string }
+        specification: { type: string }
+        dosageForm: { type: string }
+        dosageUnit: { type: string }
+        quantityUnit: { type: string }
+        conversionRatio: { type: number, exclusiveMinimum: 0 }
+        defaultDosage: { type: number, minimum: 0 }
+        defaultRouteCode: { type: string }
+        defaultRouteName: { type: string }
+        defaultFrequencyCode: { type: string }
+        defaultFrequencyName: { type: string }
+        price: { type: number, minimum: 0 }
+        inventoryQuantity: { type: number, minimum: 0 }
+        skinTestRequired: { type: boolean }
+        warningFlag: { type: integer, minimum: 0 }
+    DoctorOrderCatalogPageResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [rows, total, pageNum, pageSize]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/DoctorOrderCatalogItem' } }
+                total: { type: integer, minimum: 0 }
+                pageNum: { type: integer, minimum: 1 }
+                pageSize: { type: integer, minimum: 1, maximum: 100 }
+    DoctorParentOrder:
+      type: object
+      required: [recordId, orderNo, orderName, state, version]
+      properties:
+        recordId: { type: integer, format: int64 }
+        orderNo: { type: string }
+        orderName: { type: string }
+        specification: { type: string }
+        dosage: { type: number }
+        dosageUnit: { type: string }
+        routeCode: { type: string }
+        routeName: { type: string }
+        frequencyCode: { type: string }
+        frequencyName: { type: string }
+        startTime: { type: string }
+        state: { $ref: '#/components/schemas/NurseRecordState' }
+        version: { type: integer, format: int64, minimum: 1 }
+    DoctorParentOrderListResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [rows, total]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/DoctorParentOrder' } }
+                total: { type: integer, minimum: 0 }
+    DoctorOrderFields:
+      type: object
+      required: [orderName, startTime]
+      properties:
+        orderKind: { type: string, enum: [MEDICATION, SERVICE, TEXT], default: TEXT }
+        orderName: { type: string, minLength: 1, maxLength: 200 }
+        itemCode: { type: string, maxLength: 100 }
+        systemCode: { type: string, maxLength: 100 }
+        systemName: { type: string, maxLength: 150 }
+        orderType: { type: string, enum: [TEMPORARY, LONG_TERM], default: TEMPORARY }
+        yzlx: { type: string, enum: ['1', '2'] }
+        spec: { type: string, maxLength: 150 }
+        dosageForm: { type: string, maxLength: 100 }
+        dosage: { type: number, exclusiveMinimum: 0 }
+        dosageUnit: { type: string, maxLength: 50 }
+        quantity: { type: number, minimum: 0 }
+        quantityUnit: { type: string, maxLength: 50 }
+        conversionRatio: { type: number, exclusiveMinimum: 0 }
+        routeCode: { type: string, maxLength: 100 }
+        routeName: { type: string, maxLength: 150 }
+        frequencyCode: { type: string, maxLength: 100 }
+        frequencyName: { type: string, maxLength: 150 }
+        pickupFrequencyCode: { type: string, maxLength: 100 }
+        pickupFrequencyName: { type: string, maxLength: 150 }
+        days: { type: number, minimum: 1, maximum: 999 }
+        startTime: { type: string, example: '2026-07-27 08:30:00' }
+        parentOrderId: { type: integer, format: int64, minimum: 1 }
+        parentOrderNo: { type: string }
+        parentOrderName: { type: string }
+        skinTest: { type: boolean }
+        infusionFee: { type: boolean }
+        description: { type: string, maxLength: 8000 }
+        physicianInstruction: { type: string, maxLength: 8000 }
+        forceSelfPay: { type: boolean }
+      additionalProperties:
+        oneOf:
+          - { type: string, maxLength: 8000 }
+          - { type: number }
+          - { type: boolean }
     DoctorOrderInput:
       type: object
       additionalProperties: false
-      required: [fields]
+      required: [emgSeq, fields]
       properties:
         emgSeq: { type: integer, format: int64, minimum: 1 }
-        patientId: { type: integer, format: int64, minimum: 1 }
-        vstCad: { type: string, maxLength: 100, format: sensitive }
-        patientName: { type: string, maxLength: 150 }
+        patientId: { type: integer, format: int64, minimum: 1, description: 客户端值被忽略，服务端按 emgSeq 解析。 }
+        vstCad: { type: string, maxLength: 100, format: sensitive, description: 客户端值被忽略。 }
+        patientName: { type: string, maxLength: 150, description: 客户端值被忽略。 }
         occurredAt: { type: string, example: '2026-07-17 08:30:00' }
-        fields: { $ref: '#/components/schemas/NurseLegacyFields' }
+        fields: { $ref: '#/components/schemas/DoctorOrderFields' }
         version: { type: integer, format: int64, minimum: 1, description: POST 忽略；PUT 必填。 }
     DoctorOrderUpdate:
       allOf:

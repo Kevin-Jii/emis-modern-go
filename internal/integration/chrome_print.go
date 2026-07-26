@@ -227,7 +227,7 @@ func documentPrintHTML(request PrintRequest) (string, error) {
 
 	// Slotless visual templates are stored as a complete document body by the editor.
 	content := body
-	if templateBody != "" {
+	if templateBody != "" && !documentHasComposedTemplateRoot(body) {
 		switch {
 		case documentContentTokenPattern.MatchString(templateBody) && body != templateBody:
 			content = documentContentTokenPattern.ReplaceAllStringFunc(templateBody, func(string) string { return body })
@@ -262,6 +262,76 @@ func documentPrintHTML(request PrintRequest) (string, error) {
 		fmt.Sprintf(".document-print-header{position:fixed;top:0;left:0;right:0;height:%dmm;overflow:hidden;z-index:1000;}.document-print-footer{position:fixed;bottom:0;left:0;right:0;height:%dmm;overflow:hidden;z-index:1000;}.document-print-content{padding-top:%dmm;padding-bottom:%dmm;box-decoration-break:clone;-webkit-box-decoration-break:clone;}.document-fillable-underline{display:inline-block;min-width:4em;padding:0 .25em;border-bottom:1px solid currentColor;text-decoration:none;}",
 			documentHeaderHeightMM, documentFooterHeightMM, headerHeight, footerHeight) +
 		printCSS + pageCSS + "</style></head><body" + bodyAttributes + ">" + header + footer + printedContent + "</body></html>", nil
+}
+
+func documentHasComposedTemplateRoot(content string) bool {
+	content = strings.TrimSpace(content)
+	for strings.HasPrefix(content, "<!--") {
+		commentEnd := strings.Index(content, "-->")
+		if commentEnd < 0 {
+			return false
+		}
+		content = strings.TrimSpace(content[commentEnd+3:])
+	}
+	if len(content) < 3 || content[0] != '<' || content[1] == '/' || content[1] == '!' || content[1] == '?' {
+		return false
+	}
+
+	index := 1
+	for index < len(content) && !documentHTMLSpace(content[index]) && content[index] != '>' && content[index] != '/' {
+		index++
+	}
+	if index == 1 {
+		return false
+	}
+
+	for index < len(content) {
+		for index < len(content) && documentHTMLSpace(content[index]) {
+			index++
+		}
+		if index >= len(content) || content[index] == '>' || content[index] == '/' {
+			return false
+		}
+		nameStart := index
+		for index < len(content) && !documentHTMLSpace(content[index]) && content[index] != '=' && content[index] != '>' && content[index] != '/' {
+			index++
+		}
+		if strings.EqualFold(content[nameStart:index], "data-document-composed-template") {
+			return true
+		}
+		for index < len(content) && documentHTMLSpace(content[index]) {
+			index++
+		}
+		if index >= len(content) || content[index] != '=' {
+			continue
+		}
+		index++
+		for index < len(content) && documentHTMLSpace(content[index]) {
+			index++
+		}
+		if index >= len(content) {
+			return false
+		}
+		if content[index] == '\'' || content[index] == '"' {
+			quote := content[index]
+			index++
+			for index < len(content) && content[index] != quote {
+				index++
+			}
+			if index < len(content) {
+				index++
+			}
+			continue
+		}
+		for index < len(content) && !documentHTMLSpace(content[index]) && content[index] != '>' {
+			index++
+		}
+	}
+	return false
+}
+
+func documentHTMLSpace(value byte) bool {
+	return value == ' ' || value == '\t' || value == '\n' || value == '\r' || value == '\f'
 }
 
 func replaceDocumentPrintTokens(content string, parameters map[string]string) string {

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -97,15 +98,29 @@ func TestPersonnelMaintenanceUsesRESTMethodsAndVersions(t *testing.T) {
 	}
 }
 
-func TestPersonnelWeekDatesRequireSevenConsecutiveDays(t *testing.T) {
+func TestPersonnelWeekDatesAcceptSupportedConsecutiveRanges(t *testing.T) {
 	valid := []string{"2026-07-19", "2026-07-20", "2026-07-21", "2026-07-22", "2026-07-23", "2026-07-24", "2026-07-25"}
 	if _, err := personnelWeekDates(valid); err != nil {
 		t.Fatalf("valid week rejected: %v", err)
+	}
+	twoWeeks := append(append([]string{}, valid...), "2026-07-26", "2026-07-27", "2026-07-28", "2026-07-29", "2026-07-30", "2026-07-31", "2026-08-01")
+	if _, err := personnelWeekDates(twoWeeks); err != nil {
+		t.Fatalf("valid two-week range rejected: %v", err)
+	}
+	month := make([]string, 31)
+	for index := range month {
+		month[index] = time.Date(2026, time.July, index+1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	}
+	if _, err := personnelWeekDates(month); err != nil {
+		t.Fatalf("valid natural month rejected: %v", err)
 	}
 	invalid := append([]string{}, valid...)
 	invalid[4] = "2026-07-25"
 	if _, err := personnelWeekDates(invalid); err == nil {
 		t.Fatal("non-consecutive week must be rejected")
+	}
+	if _, err := personnelWeekDates(month[1:]); err == nil {
+		t.Fatal("partial month must be rejected")
 	}
 }
 

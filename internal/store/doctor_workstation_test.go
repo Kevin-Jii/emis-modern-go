@@ -23,3 +23,47 @@ func TestDoctorWorkstationMigrationSharesOrdersAndSeedsThreePermissions(t *testi
 		}
 	}
 }
+
+func TestDoctorOrderEntryMigrationDefinesCatalogOptionsAndHiddenRoute(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "070_doctor_order_entry.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"doctor_order_catalog_items", "system_code", "conversion_ratio", "default_route_code", "default_frequency_code",
+		"'YIZHU_GYFS'", "'YIZHU_PL'", "'YIZHU_LYPC'", "'JLDW'",
+		"'doctor-order-entry'", "'/doctor/order-entry'", "'DOCTOR_ORDER'",
+		"navigation_visible=0", "patient_context_required=1",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("doctor order-entry migration is missing %q", required)
+		}
+	}
+}
+
+func TestDoctorOrderEntryMigrationExtendsMedicationManagementSchema(t *testing.T) {
+	medicationSQL, err := os.ReadFile(filepath.Join("..", "..", "migrations", "069_medication_management.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	orderEntrySQL, err := os.ReadFile(filepath.Join("..", "..", "migrations", "070_doctor_order_entry.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := string(medicationSQL)
+	extension := string(orderEntrySQL)
+	for _, existingColumn := range []string{"dosage_form", "unit", "category", "status"} {
+		if !strings.Contains(base, existingColumn) {
+			t.Fatalf("medication migration is missing expected base column %q", existingColumn)
+		}
+		if strings.Contains(extension, "ADD COLUMN "+existingColumn+" ") {
+			t.Fatalf("order-entry migration must reuse medication column %q instead of adding it again", existingColumn)
+		}
+	}
+	for _, addedColumn := range []string{"system_code", "dose_unit", "package_unit", "conversion_ratio", "default_dosage"} {
+		if !strings.Contains(extension, "ADD COLUMN "+addedColumn+" ") {
+			t.Fatalf("order-entry migration is missing medication extension column %q", addedColumn)
+		}
+	}
+}
