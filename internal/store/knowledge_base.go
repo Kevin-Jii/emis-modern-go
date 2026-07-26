@@ -231,25 +231,25 @@ func (s *Store) SearchKnowledgeBaseNodeOptions(ctx context.Context, projectID, k
 }
 
 func (s *Store) SearchKnowledgeBaseOptions(ctx context.Context, projectID, knowledgeBaseID int64, keyword string, activeOnly bool, limit int) (map[int64][]model.KnowledgeBaseNodeOption, error) {
-	query := `SELECT option.option_id, option.node_id, option.option_text, option.option_value,
-		COALESCE(option.pinyin_code,''), COALESCE(option.wubi_code,''), COALESCE(option.comment,''),
-		option.order_num, option.status
-		FROM knowledge_base_node_options option
-		JOIN knowledge_base_nodes node ON node.project_id=option.project_id
-			AND node.knowledge_base_id=option.knowledge_base_id AND node.node_id=option.node_id
-		WHERE option.project_id=? AND option.knowledge_base_id=?`
+	query := `SELECT opt.option_id, opt.node_id, opt.option_text, opt.option_value,
+		COALESCE(opt.pinyin_code,''), COALESCE(opt.wubi_code,''), COALESCE(opt.comment,''),
+		opt.order_num, opt.status
+		FROM knowledge_base_node_options opt
+		JOIN knowledge_base_nodes node ON node.project_id=opt.project_id
+			AND node.knowledge_base_id=opt.knowledge_base_id AND node.node_id=opt.node_id
+		WHERE opt.project_id=? AND opt.knowledge_base_id=?`
 	args := []any{projectID, knowledgeBaseID}
 	if activeOnly {
-		query += ` AND option.status='0' AND node.status='0'`
+		query += ` AND opt.status='0' AND node.status='0'`
 	}
 	if keyword = strings.TrimSpace(keyword); keyword != "" {
 		pattern := "%" + keyword + "%"
-		query += ` AND (LOWER(option.option_text) LIKE LOWER(?) OR LOWER(option.option_value) LIKE LOWER(?)
-			OR LOWER(option.pinyin_code) LIKE LOWER(?) OR LOWER(option.wubi_code) LIKE LOWER(?)
-			OR LOWER(option.comment) LIKE LOWER(?))`
+		query += ` AND (LOWER(opt.option_text) LIKE LOWER(?) OR LOWER(opt.option_value) LIKE LOWER(?)
+			OR LOWER(opt.pinyin_code) LIKE LOWER(?) OR LOWER(opt.wubi_code) LIKE LOWER(?)
+			OR LOWER(opt.comment) LIKE LOWER(?))`
 		args = append(args, pattern, pattern, pattern, pattern, pattern)
 	}
-	query += ` ORDER BY node.order_num, node.node_id, option.order_num, option.option_id`
+	query += ` ORDER BY node.order_num, node.node_id, opt.order_num, opt.option_id`
 	if limit > 0 {
 		query += ` LIMIT ?`
 		args = append(args, limit)

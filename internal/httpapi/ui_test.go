@@ -352,3 +352,25 @@ func TestUserFormUsesEmployeeIdentityAndNamedProjectOptions(t *testing.T) {
 		t.Fatal("user dialog must expose names instead of account, department IDs, or role IDs")
 	}
 }
+
+func TestMedicationResourceIsProjectScopedAndMaintainsDrugMasterFields(t *testing.T) {
+	if uiResourcePath("/medications") != "medications" {
+		t.Fatal("medication page path must be registered")
+	}
+	if !resourceUsesCampusScope("medications") {
+		t.Fatal("medication management must be scoped to the selected project")
+	}
+	definition := uiResourceDefinition("medications")
+	if definition.Title != "药品管理" {
+		t.Fatalf("unexpected medication page title: %q", definition.Title)
+	}
+	fields := make(map[string]bool, len(definition.Fields))
+	for _, field := range definition.Fields {
+		fields[field.Key] = true
+	}
+	for _, expected := range []string{"drugCode", "drugName", "genericName", "specification", "dosageForm", "unit", "manufacturer", "approvalNumber", "category", "status"} {
+		if !fields[expected] {
+			t.Fatalf("medication form is missing %q", expected)
+		}
+	}
+}

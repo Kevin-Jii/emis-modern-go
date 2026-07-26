@@ -225,7 +225,7 @@ templ resourceContent(data ResourcePageData) {
 }
 
 func resourceIDKey(resource string) string {
-	return map[string]string{"campuses": "campus_id", "projects": "project_id", "users": "user_id", "roles": "role_id", "departments": "dept_id", "dictionaries": "dict_id", "dictionary-items": "dict_code", "files": "file_id", "configs": "config_id", "logs": "log_id"}[resource]
+	return map[string]string{"campuses": "campus_id", "projects": "project_id", "users": "user_id", "roles": "role_id", "departments": "dept_id", "dictionaries": "dict_id", "dictionary-items": "dict_code", "medications": "medication_id", "files": "file_id", "configs": "config_id", "logs": "log_id"}[resource]
 }
 
 func resourcePermissionSummary(permissions ResourcePermissions) string {

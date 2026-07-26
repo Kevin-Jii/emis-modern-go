@@ -578,6 +578,8 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 			deleteErr = s.store.DeleteRole(r.Context(), projectID, id)
 		} else if resource == "departments" {
 			deleteErr = s.store.DeleteDepartment(r.Context(), projectID, id)
+		} else if resource == "medications" {
+			deleteErr = s.store.DeleteMedication(r.Context(), projectID, id)
 		} else {
 			deleteErr = s.store.DeleteAdminResource(r.Context(), resource, id)
 		}
@@ -594,7 +596,7 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiAdminResources(w http.ResponseWriter, r *http.Request, user model.User) {
 	resources := make([]map[string]any, 0)
-	for _, key := range []string{"campuses", "users", "roles", "departments", "dictionaries", "dictionary-items", "files", "configs", "logs"} {
+	for _, key := range []string{"campuses", "users", "roles", "departments", "dictionaries", "dictionary-items", "medications", "files", "configs", "logs"} {
 		info, _ := store.AdminResource(key)
 		read, create, update, remove := false, false, false, false
 		if key == "campuses" {
@@ -997,14 +999,14 @@ func payloadValues(r *http.Request) (map[string]string, error) {
 func resourceTable(resource string) string {
 	return map[string]string{
 		"campuses": "campuses", "projects": "projects", "users": "users", "roles": "roles", "departments": "departments", "dictionaries": "dict_types",
-		"dictionary-items": "dict_data", "files": "files", "configs": "configs", "logs": "audit_logs",
+		"dictionary-items": "dict_data", "medications": "medications", "files": "files", "configs": "configs", "logs": "audit_logs",
 	}[resource]
 }
 
 func resourceIDField(resource string) string {
 	return map[string]string{
 		"campuses": "campus_id", "projects": "project_id", "users": "user_id", "roles": "role_id", "departments": "dept_id", "dictionaries": "dict_id",
-		"dictionary-items": "dict_code", "files": "file_id", "configs": "config_id", "logs": "log_id",
+		"dictionary-items": "dict_code", "medications": "medication_id", "files": "file_id", "configs": "config_id", "logs": "log_id",
 	}[resource]
 }
 

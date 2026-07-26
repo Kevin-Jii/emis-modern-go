@@ -78,6 +78,39 @@ func TestRenderJobQueryValidatesPagination(t *testing.T) {
 	}
 }
 
+func TestDocumentTemplateQueryKeepsLegacyListAndParsesMaintenanceFilters(t *testing.T) {
+	legacy, paginated, err := documentTemplateQuery(httptest.NewRequest(http.MethodGet, "/templates", nil))
+	if err != nil || paginated || legacy.PageNum != 1 || legacy.PageSize != 20 {
+		t.Fatalf("legacy template list must stay unpaged: query=%#v paginated=%t err=%v", legacy, paginated, err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/templates?keyword=%E7%97%85%E7%A8%8B&type=%E7%97%85%E7%A8%8B%E8%AE%B0%E5%BD%95&departmentId=3&status=PUBLISHED&enabled=true&pageNum=2&pageSize=10", nil)
+	query, paginated, err := documentTemplateQuery(request)
+	if err != nil || !paginated {
+		t.Fatalf("maintenance template query failed: %#v paginated=%t err=%v", query, paginated, err)
+	}
+	if query.Keyword != "病程" || query.TemplateType != "病程记录" || query.DepartmentID != 3 || query.Status != "PUBLISHED" || query.Enabled == nil || !*query.Enabled || query.PageNum != 2 || query.PageSize != 10 {
+		t.Fatalf("unexpected maintenance template query: %#v", query)
+	}
+}
+
+func TestDocumentTemplateQueryMapsDisplayStatusAndRejectsConflicts(t *testing.T) {
+	query, paginated, err := documentTemplateQuery(httptest.NewRequest(http.MethodGet, "/templates?status=disabled", nil))
+	if err != nil || !paginated || query.Enabled == nil || *query.Enabled || query.Status != "" {
+		t.Fatalf("disabled status should map to enabled=false: %#v paginated=%t err=%v", query, paginated, err)
+	}
+	for _, rawURL := range []string{
+		"/templates?status=unknown",
+		"/templates?departmentId=0",
+		"/templates?pageSize=101",
+		"/templates?status=enabled&enabled=false",
+	} {
+		if _, _, err := documentTemplateQuery(httptest.NewRequest(http.MethodGet, rawURL, nil)); err == nil {
+			t.Fatalf("invalid template query must fail: %s", rawURL)
+		}
+	}
+}
+
 func TestDocumentCenterRenderDependencyNeverReturnsSyntheticPDF(t *testing.T) {
 	_, err := integration.NewDisabledAdapters().Print.Render(nil, integration.PrintRequest{ProjectID: 12, TemplateCode: "T-1", DocumentID: "1"})
 	if err == nil || integration.PublicErrorCode(err) != string(integration.ErrorUnavailable) || integration.HTTPStatus(err) != http.StatusServiceUnavailable {

@@ -394,6 +394,8 @@ func (s *Server) pageResourceAction(w http.ResponseWriter, r *http.Request, reso
 			err = s.store.DeleteRole(r.Context(), projectID, id)
 		} else if resource == "departments" {
 			err = s.store.DeleteDepartment(r.Context(), projectID, id)
+		} else if resource == "medications" {
+			err = s.store.DeleteMedication(r.Context(), projectID, id)
 		} else {
 			err = s.store.DeleteAdminResource(r.Context(), resource, id)
 		}
@@ -838,7 +840,7 @@ func authorizationObject(resource string, projectID int64) string {
 }
 
 func resourceUsesCampusScope(resource string) bool {
-	return resource == "users" || resource == "roles" || resource == "departments"
+	return resource == "users" || resource == "roles" || resource == "departments" || resource == "medications"
 }
 
 func isSuperAdmin(user model.User) bool {
@@ -1122,6 +1124,7 @@ func mutationFailureReason(err error) string {
 		"resource is read-only or unsupported":                                          "该资源不支持当前操作",
 		"password is required":                                                          "密码不能为空",
 		"project is required":                                                           "必须选择所属项目",
+		"project, drug code and drug name are required":                                 "必须选择项目并填写药品编码和药品名称",
 	}
 	if translated, exists := translations[lower]; exists {
 		return translated
@@ -1282,7 +1285,7 @@ func userInitial(user model.User) string {
 func uiResourcePath(path string) string {
 	return map[string]string{
 		"/campuses": "campuses", "/projects": "projects", "/users": "users", "/roles": "roles", "/departments": "departments",
-		"/dictionaries": "dictionaries", "/dictionary-items": "dictionary-items", "/files": "files", "/configs": "configs", "/logs": "logs",
+		"/dictionaries": "dictionaries", "/dictionary-items": "dictionary-items", "/medications": "medications", "/files": "files", "/configs": "configs", "/logs": "logs",
 	}[path]
 }
 
@@ -1348,7 +1351,7 @@ func uiResourceGroupKey(resource string) string {
 		return "assets"
 	case "users", "roles", "departments":
 		return "governance"
-	case "dictionaries", "dictionary-items", "files", "configs", "logs":
+	case "dictionaries", "dictionary-items", "medications", "files", "configs", "logs":
 		return "settings"
 	default:
 		return ""
@@ -1439,6 +1442,24 @@ func uiResourceDefinition(resource string) uiResourceDefinitionData {
 			Title: "字典数据", Description: "维护字典类型下的具体选项和值。",
 			Columns: []views.ResourceColumn{{Key: "dict_code", Label: "编码"}, {Key: "dict_label", Label: "标签"}, {Key: "dict_value", Label: "值", Type: "code"}, {Key: "dict_type", Label: "字典类型", Type: "code"}, {Key: "status", Label: "状态", Type: "status"}},
 			Fields:  []views.ResourceField{{Key: "dictSort", RowKey: "dict_sort", Label: "排序", Type: "number"}, {Key: "dictLabel", RowKey: "dict_label", Label: "标签", Required: true}, {Key: "dictValue", RowKey: "dict_value", Label: "值", Required: true}, {Key: "dictType", RowKey: "dict_type", Label: "字典类型", Required: true}, {Key: "status", Label: "状态", Type: "select", Options: statusOptions}, {Key: "remark", Label: "说明", Type: "textarea"}},
+		},
+		"medications": {
+			Title: "药品管理", Description: "按项目维护药品编码、通用名、规格剂型和生产厂家等药品主数据。",
+			Columns: []views.ResourceColumn{{Key: "drug_code", Label: "药品编码", Type: "code"}, {Key: "drug_name", Label: "药品名称"}, {Key: "generic_name", Label: "通用名"}, {Key: "specification", Label: "规格"}, {Key: "dosage_form", Label: "剂型"}, {Key: "unit", Label: "单位"}, {Key: "manufacturer", Label: "生产厂家"}, {Key: "status", Label: "状态", Type: "status"}},
+			Fields: []views.ResourceField{
+				{Key: "drugCode", RowKey: "drug_code", Label: "药品编码", Required: true, Placeholder: "请输入院内药品编码"},
+				{Key: "drugName", RowKey: "drug_name", Label: "药品名称", Required: true},
+				{Key: "genericName", RowKey: "generic_name", Label: "通用名"},
+				{Key: "pinyinCode", RowKey: "pinyin_code", Label: "拼音码"},
+				{Key: "specification", Label: "规格"},
+				{Key: "dosageForm", RowKey: "dosage_form", Label: "剂型"},
+				{Key: "unit", Label: "单位"},
+				{Key: "manufacturer", Label: "生产厂家"},
+				{Key: "approvalNumber", RowKey: "approval_number", Label: "批准文号"},
+				{Key: "category", Label: "药品类别"},
+				{Key: "status", Label: "状态", Type: "select", Options: statusOptions},
+				{Key: "remark", Label: "备注", Type: "textarea", Rows: 3},
+			},
 		},
 		"files": {
 			Title: "文件管理", Description: "管理文件对象元数据和访问地址。",

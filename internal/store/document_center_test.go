@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"emis-unified-go/internal/model"
 )
 
 var documentTemplateListDriverSequence uint64
@@ -43,10 +45,10 @@ func (conn *documentTemplateListConn) QueryContext(_ context.Context, query stri
 	switch {
 	case strings.Contains(query, "FROM document_templates"):
 		return &documentTemplateListRows{
-			columns: []string{"template_id", "project_id", "code", "name", "description", "version", "status", "paper_size", "orientation", "margins_json", "header_html", "footer_html", "body_html", "print_css", "create_time", "update_time"},
+			columns: []string{"template_id", "project_id", "code", "name", "description", "template_type", "department_id", "department_name", "sort_order", "enabled", "protected_fields_json", "version", "status", "paper_size", "orientation", "margins_json", "header_html", "footer_html", "body_html", "print_css", "create_time", "update_time"},
 			values: [][]driver.Value{
-				{int64(41), int64(12), "ER-NOTE", "急诊病历", "desc", int64(3), "DRAFT", "A4", "PORTRAIT", `{}`, `<header>院区</header>`, `<footer>页码</footer>`, `<article>模板正文一</article>`, `body{font-size:14px}`, "2026-07-26T09:00:00", "2026-07-26T10:00:00"},
-				{int64(42), int64(12), "OP-NOTE", "手术记录", "desc", int64(2), "PUBLISHED", "A4", "PORTRAIT", `{}`, "", "", `<article>模板正文二</article>`, "", "2026-07-26T09:00:00", "2026-07-26T10:00:00"},
+				{int64(41), int64(12), "ER-NOTE", "急诊病历", "desc", "病程记录", int64(3), "急诊科", int64(1), true, `[{"id":"patient-name","locked":true}]`, int64(3), "DRAFT", "A4", "PORTRAIT", `{}`, `<header>院区</header>`, `<footer>页码</footer>`, `<article>模板正文一</article>`, `body{font-size:14px}`, "2026-07-26T09:00:00", "2026-07-26T10:00:00"},
+				{int64(42), int64(12), "OP-NOTE", "手术记录", "desc", "手术记录", int64(4), "手术科", int64(2), false, `[]`, int64(2), "PUBLISHED", "A4", "PORTRAIT", `{}`, "", "", `<article>模板正文二</article>`, "", "2026-07-26T09:00:00", "2026-07-26T10:00:00"},
 			},
 		}, nil
 	case strings.Contains(query, "FROM document_template_permissions"):
@@ -150,6 +152,12 @@ func TestListDocumentTemplatesBatchesPermissionsWithoutDroppingContent(t *testin
 	if len(items) != 2 || items[0].BodyHTML != `<article>模板正文一</article>` || items[0].HeaderHTML != `<header>院区</header>` {
 		t.Fatalf("legacy template list content must remain compatible: %#v", items)
 	}
+	if items[0].TemplateType != "病程记录" || items[0].DepartmentID != 3 || items[0].DepartmentName != "急诊科" || items[0].SortOrder != 1 || !items[0].Enabled {
+		t.Fatalf("template maintenance fields were not scanned: %#v", items[0])
+	}
+	if len(items[0].ProtectedFields) != 1 || items[0].ProtectedFields[0]["id"] != "patient-name" || items[0].ProtectedFields[0]["locked"] != true {
+		t.Fatalf("protected field metadata was not preserved: %#v", items[0].ProtectedFields)
+	}
 	if len(items[0].Permissions) != 2 || items[0].Permissions[1].RoleID != 8 || items[0].Permissions[1].PermissionMask != "000012" {
 		t.Fatalf("permissions were not grouped onto the first template: %#v", items[0].Permissions)
 	}
@@ -185,9 +193,46 @@ func TestDocumentTemplateHeaderFooterMigrationAddsIndependentFields(t *testing.T
 	}
 }
 
+func TestDocumentTemplateMaintenanceMigrationAddsFilteringAndProtectionFields(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "068_document_template_maintenance.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := string(content)
+	for _, required := range []string{
+		"ALTER TABLE document_templates",
+		"template_type VARCHAR(100) NOT NULL DEFAULT ''",
+		"department_id BIGINT NOT NULL DEFAULT 0",
+		"department_name VARCHAR(200) NOT NULL DEFAULT ''",
+		"sort_order INT NOT NULL DEFAULT 0",
+		"enabled TINYINT(1) NOT NULL DEFAULT 1",
+		"protected_fields_json JSON",
+		"idx_document_templates_project_maintenance",
+	} {
+		if !strings.Contains(sql, required) {
+			t.Fatalf("document template maintenance migration is missing %q", required)
+		}
+	}
+}
+
+func TestDocumentTemplateWhereSupportsMaintenanceFilters(t *testing.T) {
+	enabled := true
+	where, args := documentTemplateWhere(12, model.DocumentTemplateQuery{
+		Keyword: " 病程 ", TemplateType: "病程记录", DepartmentID: 3, Status: "PUBLISHED", Enabled: &enabled,
+	})
+	for _, clause := range []string{"project_id=?", "code LIKE ?", "template_type=?", "department_id=?", "status=?", "enabled=?"} {
+		if !strings.Contains(where, clause) {
+			t.Fatalf("template filter is missing %q: %s", clause, where)
+		}
+	}
+	if len(args) != 8 || args[0] != int64(12) || args[1] != "%病程%" || args[4] != "病程记录" || args[5] != int64(3) || args[6] != "PUBLISHED" || args[7] != true {
+		t.Fatalf("unexpected template filter args: %#v", args)
+	}
+}
+
 func TestScanDocumentTemplateIncludesHeaderAndFooter(t *testing.T) {
 	item, err := scanTemplate(documentTemplateScannerFunc(func(destinations ...any) error {
-		if len(destinations) != 16 {
+		if len(destinations) != 22 {
 			t.Fatalf("unexpected template column count: %d", len(destinations))
 		}
 		*destinations[0].(*int64) = 41
@@ -195,17 +240,23 @@ func TestScanDocumentTemplateIncludesHeaderAndFooter(t *testing.T) {
 		*destinations[2].(*string) = "ER-NOTE"
 		*destinations[3].(*string) = "急诊病历"
 		*destinations[4].(*string) = "desc"
-		*destinations[5].(*int64) = 3
-		*destinations[6].(*string) = "DRAFT"
-		*destinations[7].(*string) = "A4"
-		*destinations[8].(*string) = "PORTRAIT"
-		*destinations[9].(*string) = `{"top":10}`
-		*destinations[10].(*string) = `<strong>{{hospital.name}}</strong>`
-		*destinations[11].(*string) = `<span>第 1 页</span>`
-		*destinations[12].(*string) = `<main>{{document.content}}</main>`
-		*destinations[13].(*string) = `main{font-size:14px}`
-		*destinations[14].(*string) = "2026-07-26T09:00:00"
-		*destinations[15].(*string) = "2026-07-26T10:00:00"
+		*destinations[5].(*string) = "病程记录"
+		*destinations[6].(*int64) = 3
+		*destinations[7].(*string) = "急诊科"
+		*destinations[8].(*int) = 9
+		*destinations[9].(*bool) = true
+		*destinations[10].(*string) = `[{"id":"patient-name","allowRemarks":false}]`
+		*destinations[11].(*int64) = 3
+		*destinations[12].(*string) = "DRAFT"
+		*destinations[13].(*string) = "A4"
+		*destinations[14].(*string) = "PORTRAIT"
+		*destinations[15].(*string) = `{"top":10}`
+		*destinations[16].(*string) = `<strong>{{hospital.name}}</strong>`
+		*destinations[17].(*string) = `<span>第 1 页</span>`
+		*destinations[18].(*string) = `<main>{{document.content}}</main>`
+		*destinations[19].(*string) = `main{font-size:14px}`
+		*destinations[20].(*string) = "2026-07-26T09:00:00"
+		*destinations[21].(*string) = "2026-07-26T10:00:00"
 		return nil
 	}))
 	if err != nil {
@@ -216,5 +267,8 @@ func TestScanDocumentTemplateIncludesHeaderAndFooter(t *testing.T) {
 	}
 	if item.Margins["top"] != float64(10) {
 		t.Fatalf("margins were not decoded: %#v", item.Margins)
+	}
+	if item.TemplateType != "病程记录" || item.DepartmentID != 3 || item.SortOrder != 9 || len(item.ProtectedFields) != 1 {
+		t.Fatalf("maintenance fields were not decoded: %#v", item)
 	}
 }

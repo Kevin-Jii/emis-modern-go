@@ -16,7 +16,8 @@ import (
 var ErrInvalidDocumentCenter = errors.New("document center input is invalid")
 
 const documentTemplateSelect = `SELECT template_id, project_id, code, name,
- COALESCE(description, ''), version, status, paper_size, orientation,
+ COALESCE(description, ''), COALESCE(template_type, ''), department_id, COALESCE(department_name, ''),
+ sort_order, enabled, COALESCE(protected_fields_json, JSON_ARRAY()), version, status, paper_size, orientation,
  COALESCE(margins_json, '{}'), COALESCE(header_html, ''), COALESCE(footer_html, ''), body_html, print_css,
  DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
  FROM document_templates`
@@ -56,15 +57,36 @@ func decodeMargins(raw string) map[string]any {
 	return margins
 }
 
+func encodeProtectedFields(fields []model.DocumentTemplateProtectedField) (string, error) {
+	if fields == nil {
+		fields = make([]model.DocumentTemplateProtectedField, 0)
+	}
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return "", fmt.Errorf("encode protected fields: %w", err)
+	}
+	return string(data), nil
+}
+
+func decodeProtectedFields(raw string) []model.DocumentTemplateProtectedField {
+	fields := make([]model.DocumentTemplateProtectedField, 0)
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil || fields == nil {
+		return make([]model.DocumentTemplateProtectedField, 0)
+	}
+	return fields
+}
+
 func scanTemplate(scanner interface{ Scan(...any) error }) (model.DocumentTemplate, error) {
 	var item model.DocumentTemplate
-	var margins string
+	var margins, protectedFields string
 	if err := scanner.Scan(&item.ID, &item.ProjectID, &item.Code, &item.Name, &item.Description,
+		&item.TemplateType, &item.DepartmentID, &item.DepartmentName, &item.SortOrder, &item.Enabled, &protectedFields,
 		&item.Version, &item.Status, &item.PaperSize, &item.Orientation, &margins,
 		&item.HeaderHTML, &item.FooterHTML, &item.BodyHTML, &item.PrintCSS, &item.CreatedAt, &item.UpdatedAt); err != nil {
 		return model.DocumentTemplate{}, err
 	}
 	item.Margins = decodeMargins(margins)
+	item.ProtectedFields = decodeProtectedFields(protectedFields)
 	return item, nil
 }
 
@@ -95,29 +117,70 @@ func scanRenderJob(scanner interface{ Scan(...any) error }) (model.RenderJob, er
 }
 
 func (s *Store) ListDocumentTemplates(ctx context.Context, projectID int64) ([]model.DocumentTemplate, error) {
-	rows, err := s.db.QueryContext(ctx, documentTemplateSelect+` WHERE project_id=? ORDER BY code, template_id`, projectID)
+	items, _, err := s.listDocumentTemplates(ctx, projectID, model.DocumentTemplateQuery{}, false)
+	return items, err
+}
+
+func (s *Store) ListDocumentTemplatesPage(ctx context.Context, projectID int64, query model.DocumentTemplateQuery) (model.DocumentTemplatePage, error) {
+	if projectID <= 0 || query.DepartmentID < 0 || query.PageNum < 0 || query.PageSize < 0 || query.PageSize > 100 {
+		return model.DocumentTemplatePage{}, ErrInvalidDocumentCenter
+	}
+	if query.PageNum == 0 {
+		query.PageNum = 1
+	}
+	if query.PageSize == 0 {
+		query.PageSize = 20
+	}
+	items, total, err := s.listDocumentTemplates(ctx, projectID, query, true)
 	if err != nil {
-		return nil, fmt.Errorf("list document templates: %w", err)
+		return model.DocumentTemplatePage{}, err
+	}
+	return model.DocumentTemplatePage{Rows: items, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
+}
+
+func (s *Store) listDocumentTemplates(ctx context.Context, projectID int64, query model.DocumentTemplateQuery, paginated bool) ([]model.DocumentTemplate, int, error) {
+	where, args := documentTemplateWhere(projectID, query)
+	total := 0
+	if paginated {
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM document_templates WHERE `+where, args...).Scan(&total); err != nil {
+			return nil, 0, fmt.Errorf("count document templates: %w", err)
+		}
+		if total == 0 {
+			return make([]model.DocumentTemplate, 0), 0, nil
+		}
+	}
+	listArgs := append([]any{}, args...)
+	querySQL := documentTemplateSelect + ` WHERE ` + where + ` ORDER BY sort_order, template_id`
+	if paginated {
+		querySQL += ` LIMIT ? OFFSET ?`
+		listArgs = append(listArgs, query.PageSize, (query.PageNum-1)*query.PageSize)
+	}
+	rows, err := s.db.QueryContext(ctx, querySQL, listArgs...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list document templates: %w", err)
 	}
 	items := make([]model.DocumentTemplate, 0)
 	for rows.Next() {
 		item, scanErr := scanTemplate(rows)
 		if scanErr != nil {
 			_ = rows.Close()
-			return nil, fmt.Errorf("scan document template: %w", scanErr)
+			return nil, 0, fmt.Errorf("scan document template: %w", scanErr)
 		}
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
-		return nil, err
+		return nil, 0, err
 	}
 	if err := rows.Close(); err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	if !paginated {
+		total = len(items)
 	}
 	permissionsByTemplate, err := s.listDocumentTemplatePermissionsByProject(ctx, projectID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	for index := range items {
 		permissions, ok := permissionsByTemplate[items[index].ID]
@@ -126,7 +189,34 @@ func (s *Store) ListDocumentTemplates(ctx context.Context, projectID int64) ([]m
 		}
 		items[index].Permissions = permissions
 	}
-	return items, nil
+	return items, total, nil
+}
+
+func documentTemplateWhere(projectID int64, query model.DocumentTemplateQuery) (string, []any) {
+	where := []string{"project_id=?"}
+	args := []any{projectID}
+	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
+		like := "%" + keyword + "%"
+		where = append(where, "(code LIKE ? OR name LIKE ? OR description LIKE ?)")
+		args = append(args, like, like, like)
+	}
+	if templateType := strings.TrimSpace(query.TemplateType); templateType != "" {
+		where = append(where, "template_type=?")
+		args = append(args, templateType)
+	}
+	if query.DepartmentID > 0 {
+		where = append(where, "department_id=?")
+		args = append(args, query.DepartmentID)
+	}
+	if status := strings.TrimSpace(query.Status); status != "" {
+		where = append(where, "status=?")
+		args = append(args, status)
+	}
+	if query.Enabled != nil {
+		where = append(where, "enabled=?")
+		args = append(args, *query.Enabled)
+	}
+	return strings.Join(where, " AND "), args
 }
 
 func (s *Store) documentTemplate(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
@@ -146,16 +236,27 @@ func (s *Store) GetDocumentTemplateForRender(ctx context.Context, projectID, tem
 }
 
 func (s *Store) CreateDocumentTemplate(ctx context.Context, projectID int64, input model.DocumentTemplateInput) (model.DocumentTemplate, error) {
-	if projectID <= 0 || strings.TrimSpace(input.Code) == "" || strings.TrimSpace(input.Name) == "" || strings.TrimSpace(input.BodyHTML) == "" {
+	if !validDocumentTemplateInput(projectID, input, false) {
 		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
 	}
 	margins, err := encodeMargins(input.Margins)
 	if err != nil {
 		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
 	}
+	protectedFields := make([]model.DocumentTemplateProtectedField, 0)
+	if input.ProtectedFields != nil {
+		protectedFields = *input.ProtectedFields
+	}
+	protectedFieldsJSON, err := encodeProtectedFields(protectedFields)
+	if err != nil {
+		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
+	}
+	templateType, departmentID, departmentName, sortOrder, enabled := documentTemplateMaintenanceDefaults(input)
 	result, err := s.db.ExecContext(ctx, `INSERT INTO document_templates
- (project_id, code, name, description, version, status, paper_size, orientation, margins_json, header_html, footer_html, body_html, print_css, created_by, updated_by)
- VALUES (?, ?, ?, ?, 1, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, strings.TrimSpace(input.Code), strings.TrimSpace(input.Name), input.Description,
+	(project_id, code, name, description, template_type, department_id, department_name, sort_order, enabled, protected_fields_json,
+	 version, status, paper_size, orientation, margins_json, header_html, footer_html, body_html, print_css, created_by, updated_by)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, strings.TrimSpace(input.Code), strings.TrimSpace(input.Name), input.Description,
+		templateType, departmentID, departmentName, sortOrder, enabled, protectedFieldsJSON,
 		input.PaperSize, input.Orientation, margins, input.HeaderHTML, input.FooterHTML, input.BodyHTML, input.PrintCSS, 0, 0)
 	if err != nil {
 		return model.DocumentTemplate{}, fmt.Errorf("create document template: %w", err)
@@ -168,15 +269,27 @@ func (s *Store) CreateDocumentTemplate(ctx context.Context, projectID int64, inp
 }
 
 func (s *Store) UpdateDocumentTemplate(ctx context.Context, projectID int64, input model.DocumentTemplateInput) (model.DocumentTemplate, error) {
-	if projectID <= 0 || input.ID <= 0 || input.Version <= 0 || strings.TrimSpace(input.Code) == "" || strings.TrimSpace(input.Name) == "" || strings.TrimSpace(input.BodyHTML) == "" {
+	if !validDocumentTemplateInput(projectID, input, true) {
 		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
 	}
 	margins, err := encodeMargins(input.Margins)
 	if err != nil {
 		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE document_templates SET code=?, name=?, description=?, paper_size=?, orientation=?, margins_json=?, header_html=?, footer_html=?, body_html=?, print_css=?, version=version+1, updated_by=?
+	var protectedFieldsJSON any
+	if input.ProtectedFields != nil {
+		encoded, encodeErr := encodeProtectedFields(*input.ProtectedFields)
+		if encodeErr != nil {
+			return model.DocumentTemplate{}, ErrInvalidDocumentCenter
+		}
+		protectedFieldsJSON = encoded
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE document_templates SET code=?, name=?, description=?,
+	 template_type=COALESCE(?, template_type), department_id=COALESCE(?, department_id), department_name=COALESCE(?, department_name),
+	 sort_order=COALESCE(?, sort_order), enabled=COALESCE(?, enabled), protected_fields_json=COALESCE(?, protected_fields_json),
+	 paper_size=?, orientation=?, margins_json=?, header_html=?, footer_html=?, body_html=?, print_css=?, version=version+1, updated_by=?
  WHERE template_id=? AND project_id=? AND version=?`, strings.TrimSpace(input.Code), strings.TrimSpace(input.Name), input.Description,
+		trimmedOptionalString(input.TemplateType), optionalInt64(input.DepartmentID), trimmedOptionalString(input.DepartmentName), optionalInt(input.SortOrder), optionalBool(input.Enabled), protectedFieldsJSON,
 		input.PaperSize, input.Orientation, margins, input.HeaderHTML, input.FooterHTML, input.BodyHTML, input.PrintCSS, 0, input.ID, projectID, input.Version)
 	if err != nil {
 		return model.DocumentTemplate{}, fmt.Errorf("update document template: %w", err)
@@ -188,6 +301,71 @@ func (s *Store) UpdateDocumentTemplate(ctx context.Context, projectID int64, inp
 		return model.DocumentTemplate{}, ErrConflict
 	}
 	return s.documentTemplate(ctx, projectID, input.ID)
+}
+
+func validDocumentTemplateInput(projectID int64, input model.DocumentTemplateInput, update bool) bool {
+	if projectID <= 0 || strings.TrimSpace(input.Code) == "" || strings.TrimSpace(input.Name) == "" || strings.TrimSpace(input.BodyHTML) == "" {
+		return false
+	}
+	if update && (input.ID <= 0 || input.Version <= 0) {
+		return false
+	}
+	if input.DepartmentID != nil && *input.DepartmentID < 0 {
+		return false
+	}
+	return input.SortOrder == nil || *input.SortOrder >= 0
+}
+
+func documentTemplateMaintenanceDefaults(input model.DocumentTemplateInput) (string, int64, string, int, bool) {
+	templateType := ""
+	if input.TemplateType != nil {
+		templateType = strings.TrimSpace(*input.TemplateType)
+	}
+	departmentID := int64(0)
+	if input.DepartmentID != nil {
+		departmentID = *input.DepartmentID
+	}
+	departmentName := ""
+	if input.DepartmentName != nil {
+		departmentName = strings.TrimSpace(*input.DepartmentName)
+	}
+	sortOrder := 0
+	if input.SortOrder != nil {
+		sortOrder = *input.SortOrder
+	}
+	enabled := true
+	if input.Enabled != nil {
+		enabled = *input.Enabled
+	}
+	return templateType, departmentID, departmentName, sortOrder, enabled
+}
+
+func trimmedOptionalString(value *string) any {
+	if value == nil {
+		return nil
+	}
+	return strings.TrimSpace(*value)
+}
+
+func optionalInt64(value *int64) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
+func optionalInt(value *int) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
+func optionalBool(value *bool) any {
+	if value == nil {
+		return nil
+	}
+	return *value
 }
 
 func (s *Store) PublishDocumentTemplate(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {

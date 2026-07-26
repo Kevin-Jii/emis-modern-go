@@ -3,38 +3,71 @@ package model
 const DocumentCenterModuleCode = "DOCUMENT_CENTER"
 
 type DocumentTemplate struct {
-	ID          int64                        `json:"id"`
-	ProjectID   int64                        `json:"projectId"`
-	Code        string                       `json:"code"`
-	Name        string                       `json:"name"`
-	Description string                       `json:"description"`
-	Version     int64                        `json:"version"`
-	Status      string                       `json:"status"`
-	PaperSize   string                       `json:"paperSize"`
-	Orientation string                       `json:"orientation"`
-	Margins     map[string]any               `json:"margins"`
-	HeaderHTML  string                       `json:"headerHtml"`
-	FooterHTML  string                       `json:"footerHtml"`
-	BodyHTML    string                       `json:"bodyHtml"`
-	PrintCSS    string                       `json:"printCss"`
-	Permissions []DocumentTemplatePermission `json:"permissions,omitempty"`
-	CreatedAt   string                       `json:"createdAt"`
-	UpdatedAt   string                       `json:"updatedAt"`
+	ID              int64                            `json:"id"`
+	ProjectID       int64                            `json:"projectId"`
+	Code            string                           `json:"code"`
+	Name            string                           `json:"name"`
+	Description     string                           `json:"description"`
+	TemplateType    string                           `json:"templateType"`
+	DepartmentID    int64                            `json:"departmentId"`
+	DepartmentName  string                           `json:"departmentName"`
+	SortOrder       int                              `json:"sortOrder"`
+	Enabled         bool                             `json:"enabled"`
+	ProtectedFields []DocumentTemplateProtectedField `json:"protectedFields"`
+	Version         int64                            `json:"version"`
+	Status          string                           `json:"status"`
+	PaperSize       string                           `json:"paperSize"`
+	Orientation     string                           `json:"orientation"`
+	Margins         map[string]any                   `json:"margins"`
+	HeaderHTML      string                           `json:"headerHtml"`
+	FooterHTML      string                           `json:"footerHtml"`
+	BodyHTML        string                           `json:"bodyHtml"`
+	PrintCSS        string                           `json:"printCss"`
+	Permissions     []DocumentTemplatePermission     `json:"permissions,omitempty"`
+	CreatedAt       string                           `json:"createdAt"`
+	UpdatedAt       string                           `json:"updatedAt"`
 }
 
 type DocumentTemplateInput struct {
-	ID          int64          `json:"id"`
-	Code        string         `json:"code"`
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	PaperSize   string         `json:"paperSize"`
-	Orientation string         `json:"orientation"`
-	Margins     map[string]any `json:"margins"`
-	HeaderHTML  string         `json:"headerHtml"`
-	FooterHTML  string         `json:"footerHtml"`
-	BodyHTML    string         `json:"bodyHtml"`
-	PrintCSS    string         `json:"printCss"`
-	Version     int64          `json:"version"`
+	ID              int64                             `json:"id"`
+	Code            string                            `json:"code"`
+	Name            string                            `json:"name"`
+	Description     string                            `json:"description"`
+	TemplateType    *string                           `json:"templateType"`
+	DepartmentID    *int64                            `json:"departmentId"`
+	DepartmentName  *string                           `json:"departmentName"`
+	SortOrder       *int                              `json:"sortOrder"`
+	Enabled         *bool                             `json:"enabled"`
+	ProtectedFields *[]DocumentTemplateProtectedField `json:"protectedFields"`
+	PaperSize       string                            `json:"paperSize"`
+	Orientation     string                            `json:"orientation"`
+	Margins         map[string]any                    `json:"margins"`
+	HeaderHTML      string                            `json:"headerHtml"`
+	FooterHTML      string                            `json:"footerHtml"`
+	BodyHTML        string                            `json:"bodyHtml"`
+	PrintCSS        string                            `json:"printCss"`
+	Version         int64                             `json:"version"`
+}
+
+// DocumentTemplateProtectedField intentionally keeps extension metadata open.
+// The editor stores a stable field id plus lock/remark rules on each entry.
+type DocumentTemplateProtectedField map[string]any
+
+type DocumentTemplateQuery struct {
+	Keyword      string
+	TemplateType string
+	DepartmentID int64
+	Status       string
+	Enabled      *bool
+	PageNum      int
+	PageSize     int
+}
+
+type DocumentTemplatePage struct {
+	Rows     []DocumentTemplate `json:"rows"`
+	Total    int                `json:"total"`
+	PageNum  int                `json:"pageNum"`
+	PageSize int                `json:"pageSize"`
 }
 
 type DocumentTemplatePermission struct {

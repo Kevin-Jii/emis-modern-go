@@ -326,7 +326,7 @@ func resourceHasRowActions(data ResourcePageData) bool {
 }
 
 func resourceUsesProjectScope(resource string) bool {
-	return resource == "users" || resource == "roles" || resource == "departments"
+	return resource == "users" || resource == "roles" || resource == "departments" || resource == "medications"
 }
 
 func resourceRowManageable(resource string, row map[string]any) bool {
@@ -832,6 +832,9 @@ func resourceEntityLabel(data ResourcePageData) string {
 	}
 	if data.Resource == "users" {
 		return "用户"
+	}
+	if data.Resource == "medications" {
+		return "药品"
 	}
 	return data.Title
 }

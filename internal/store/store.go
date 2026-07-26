@@ -54,6 +54,7 @@ var adminResourceInfo = map[string]AdminResourceInfo{
 	"departments":      {Key: "departments", Label: "部门管理", Permission: "departments"},
 	"dictionaries":     {Key: "dictionaries", Label: "数据字典", Permission: "dictionaries"},
 	"dictionary-items": {Key: "dictionary-items", Label: "字典数据", Permission: "dictionary-items"},
+	"medications":      {Key: "medications", Label: "药品管理", Permission: "medications"},
 	"files":            {Key: "files", Label: "文件管理", Permission: "files"},
 	"configs":          {Key: "configs", Label: "配置管理", Permission: "configs"},
 	"logs":             {Key: "logs", Label: "系统日志", ReadOnly: true, Permission: "logs"},
@@ -73,6 +74,7 @@ var exposedTableQueries = map[string]string{
 	"project_menus": `SELECT menu_id, project_id, parent_id, menu_name, path, component, menu_type, module_code, custom_action, permission_code, icon, order_num, visible, status, create_time, update_time FROM project_menus ORDER BY project_id, order_num, menu_id`,
 	"dict_types":    `SELECT dict_id, dict_name, dict_type, status, remark FROM dict_types ORDER BY dict_id`,
 	"dict_data":     `SELECT dict_code, dict_sort, dict_label, dict_value, dict_type, status, remark FROM dict_data ORDER BY dict_type, dict_sort, dict_code`,
+	"medications":   `SELECT medication_id, project_id, drug_code, drug_name, COALESCE(generic_name, '') AS generic_name, COALESCE(pinyin_code, '') AS pinyin_code, COALESCE(specification, '') AS specification, COALESCE(dosage_form, '') AS dosage_form, COALESCE(unit, '') AS unit, COALESCE(manufacturer, '') AS manufacturer, COALESCE(approval_number, '') AS approval_number, COALESCE(category, '') AS category, status, COALESCE(remark, '') AS remark, create_time, update_time FROM medications ORDER BY project_id, drug_name, medication_id`,
 	"files":         `SELECT file_id, original_name, object_key, url, content_type, size_bytes, uploaded_by, create_time FROM files ORDER BY file_id DESC`,
 	"configs":       `SELECT config_id, config_name, config_key, config_value, config_type, remark FROM configs ORDER BY config_id`,
 	"audit_logs":    `SELECT log_id, user_id, username, module, action, method, path, ip, detail, create_time FROM audit_logs ORDER BY create_time DESC, log_id DESC`,
@@ -1005,7 +1007,7 @@ func (s *Store) ListTable(ctx context.Context, table string) ([]map[string]any, 
 
 func (s *Store) ListTableForProject(ctx context.Context, table string, projectID int64) ([]map[string]any, error) {
 	rows, err := s.ListTable(ctx, table)
-	if err != nil || (table != "roles" && table != "departments" && table != "users") {
+	if err != nil || (table != "roles" && table != "departments" && table != "users" && table != "medications") {
 		return rows, err
 	}
 	if table == "users" {
@@ -1230,6 +1232,25 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 			return 0, err
 		}
 		return id, tx.Commit()
+	case "medications":
+		projectID := intValue(values["projectId"])
+		drugCode := strings.TrimSpace(values["drugCode"])
+		drugName := strings.TrimSpace(values["drugName"])
+		if projectID <= 0 || drugCode == "" || drugName == "" {
+			return 0, errors.New("project, drug code and drug name are required")
+		}
+		result, err := s.db.ExecContext(ctx, `INSERT INTO medications(
+			project_id, drug_code, drug_name, generic_name, pinyin_code, specification, dosage_form,
+			unit, manufacturer, approval_number, category, status, remark
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, drugCode, drugName,
+			nullableString(values["genericName"]), nullableString(values["pinyinCode"]), nullableString(values["specification"]),
+			nullableString(values["dosageForm"]), nullableString(values["unit"]), nullableString(values["manufacturer"]),
+			nullableString(values["approvalNumber"]), nullableString(values["category"]), defaultValue(values["status"], "0"),
+			nullableString(values["remark"]))
+		if err != nil {
+			return 0, err
+		}
+		return result.LastInsertId()
 	case "files":
 		result, err := s.db.ExecContext(ctx, `INSERT INTO files(original_name, object_key, url, content_type, size_bytes, uploaded_by) VALUES (?, ?, ?, ?, ?, ?)`, values["originalName"], values["objectKey"], values["url"], values["contentType"], intValue(values["sizeBytes"]), intValue(values["uploadedBy"]))
 		if err != nil {
@@ -1413,6 +1434,29 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 			return err
 		}
 		return tx.Commit()
+	case "medications":
+		projectID := intValue(values["projectId"])
+		drugCode := strings.TrimSpace(values["drugCode"])
+		drugName := strings.TrimSpace(values["drugName"])
+		if projectID <= 0 || drugCode == "" || drugName == "" {
+			return errors.New("project, drug code and drug name are required")
+		}
+		result, err := s.db.ExecContext(ctx, `UPDATE medications SET drug_code=?, drug_name=?, generic_name=?,
+			pinyin_code=?, specification=?, dosage_form=?, unit=?, manufacturer=?, approval_number=?, category=?,
+			status=?, remark=? WHERE medication_id=? AND project_id=?`, drugCode, drugName,
+			nullableString(values["genericName"]), nullableString(values["pinyinCode"]), nullableString(values["specification"]),
+			nullableString(values["dosageForm"]), nullableString(values["unit"]), nullableString(values["manufacturer"]),
+			nullableString(values["approvalNumber"]), nullableString(values["category"]), defaultValue(values["status"], "0"),
+			nullableString(values["remark"]), id, projectID)
+		if err != nil {
+			return err
+		}
+		if affected, err := result.RowsAffected(); err != nil {
+			return err
+		} else if affected == 0 {
+			return ErrNotFound
+		}
+		return nil
 	case "files":
 		_, err := s.db.ExecContext(ctx, `UPDATE files SET original_name=?, object_key=?, url=?, content_type=?, size_bytes=? WHERE file_id=?`, values["originalName"], values["objectKey"], values["url"], values["contentType"], intValue(values["sizeBytes"]), id)
 		return err
@@ -1488,6 +1532,19 @@ func (s *Store) DeleteAdminResource(ctx context.Context, resource string, id int
 		}
 	}
 	return tx.Commit()
+}
+
+func (s *Store) DeleteMedication(ctx context.Context, projectID, medicationID int64) error {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM medications WHERE project_id=? AND medication_id=?`, projectID, medicationID)
+	if err != nil {
+		return err
+	}
+	if affected, err := result.RowsAffected(); err != nil {
+		return err
+	} else if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) DeleteRole(ctx context.Context, projectID, id int64) error {

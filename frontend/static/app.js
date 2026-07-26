@@ -13,7 +13,7 @@
   };
 
   const menuStoragePrefix = "emis:selected-menu:";
-  const projectScopedMenuPaths = new Set(["/project-menus", "/roles", "/departments", "/knowledge-base", "/surgery-dictionary", "/disease-dictionary"]);
+  const projectScopedMenuPaths = new Set(["/project-menus", "/roles", "/departments", "/knowledge-base", "/surgery-dictionary", "/disease-dictionary", "/medications"]);
 
   if (window.gsap?.matchMedia) {
     const media = window.gsap.matchMedia();

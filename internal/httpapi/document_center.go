@@ -83,12 +83,26 @@ func (s *Server) apiDocumentTemplates(w http.ResponseWriter, r *http.Request, pr
 	}
 	switch r.Method {
 	case http.MethodGet:
-		items, err := s.store.ListDocumentTemplates(r.Context(), projectID)
+		query, paginated, err := documentTemplateQuery(r)
 		if err != nil {
+			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+			return
+		}
+		if !paginated {
+			items, listErr := s.store.ListDocumentTemplates(r.Context(), projectID)
+			if listErr != nil {
+				s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询文书模板失败")
+				return
+			}
+			s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": items})
+			return
+		}
+		page, listErr := s.store.ListDocumentTemplatesPage(r.Context(), projectID, query)
+		if listErr != nil {
 			s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询文书模板失败")
 			return
 		}
-		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": items})
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": page})
 	case http.MethodPost:
 		var input model.DocumentTemplateInput
 		if !s.decodeDocumentCenterRequest(w, r, &input) {
@@ -454,6 +468,65 @@ func documentCenterCanAccessProject(user model.User, projectID int64) bool {
 		return true
 	}
 	return len(user.ProjectRoles[projectID]) > 0 || len(user.ProjectPermissions[projectID]) > 0 || len(user.ProjectMenuGrants[projectID]) > 0
+}
+
+func documentTemplateQuery(r *http.Request) (model.DocumentTemplateQuery, bool, error) {
+	values := r.URL.Query()
+	queryKeys := []string{"keyword", "templateType", "type", "departmentId", "status", "enabled", "pageNum", "pageSize"}
+	paginated := false
+	for _, key := range queryKeys {
+		if _, ok := values[key]; ok {
+			paginated = true
+			break
+		}
+	}
+	query := model.DocumentTemplateQuery{
+		Keyword:      strings.TrimSpace(values.Get("keyword")),
+		TemplateType: strings.TrimSpace(values.Get("templateType")),
+		PageNum:      1,
+		PageSize:     20,
+	}
+	if query.TemplateType == "" {
+		query.TemplateType = strings.TrimSpace(values.Get("type"))
+	}
+	if value := strings.TrimSpace(values.Get("departmentId")); value != "" {
+		departmentID, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || departmentID <= 0 {
+			return model.DocumentTemplateQuery{}, false, errors.New("departmentId 无效")
+		}
+		query.DepartmentID = departmentID
+	}
+	if value := strings.TrimSpace(values.Get("enabled")); value != "" {
+		enabled, err := strconv.ParseBool(value)
+		if err != nil {
+			return model.DocumentTemplateQuery{}, false, errors.New("enabled 无效")
+		}
+		query.Enabled = &enabled
+	}
+	if status := strings.ToUpper(strings.TrimSpace(values.Get("status"))); status != "" {
+		switch status {
+		case "DRAFT", "PUBLISHED", "ARCHIVED":
+			query.Status = status
+		case "ENABLED", "ACTIVE", "1", "DISABLED", "INACTIVE", "0":
+			enabled := status == "ENABLED" || status == "ACTIVE" || status == "1"
+			if query.Enabled != nil && *query.Enabled != enabled {
+				return model.DocumentTemplateQuery{}, false, errors.New("status 与 enabled 冲突")
+			}
+			query.Enabled = &enabled
+		default:
+			return model.DocumentTemplateQuery{}, false, errors.New("status 无效")
+		}
+	}
+	for key, target := range map[string]*int{"pageNum": &query.PageNum, "pageSize": &query.PageSize} {
+		if value := strings.TrimSpace(values.Get(key)); value != "" {
+			parsed, err := strconv.Atoi(value)
+			if err != nil || parsed <= 0 || (key == "pageSize" && parsed > 100) {
+				return model.DocumentTemplateQuery{}, false, fmt.Errorf("%s 无效", key)
+			}
+			*target = parsed
+		}
+	}
+	return query, paginated, nil
 }
 
 func documentQuery(r *http.Request) (model.DocumentQuery, error) {
