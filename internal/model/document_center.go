@@ -13,6 +13,8 @@ type DocumentTemplate struct {
 	PaperSize   string                       `json:"paperSize"`
 	Orientation string                       `json:"orientation"`
 	Margins     map[string]any               `json:"margins"`
+	HeaderHTML  string                       `json:"headerHtml"`
+	FooterHTML  string                       `json:"footerHtml"`
 	BodyHTML    string                       `json:"bodyHtml"`
 	PrintCSS    string                       `json:"printCss"`
 	Permissions []DocumentTemplatePermission `json:"permissions,omitempty"`
@@ -28,6 +30,8 @@ type DocumentTemplateInput struct {
 	PaperSize   string         `json:"paperSize"`
 	Orientation string         `json:"orientation"`
 	Margins     map[string]any `json:"margins"`
+	HeaderHTML  string         `json:"headerHtml"`
+	FooterHTML  string         `json:"footerHtml"`
 	BodyHTML    string         `json:"bodyHtml"`
 	PrintCSS    string         `json:"printCss"`
 	Version     int64          `json:"version"`

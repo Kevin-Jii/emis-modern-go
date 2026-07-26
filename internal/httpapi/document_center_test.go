@@ -88,3 +88,68 @@ func TestDocumentCenterRenderDependencyNeverReturnsSyntheticPDF(t *testing.T) {
 		t.Fatalf("unconfigured PDF adapter must map to 501 NOT_CONFIGURED: status=%d code=%s", status, code)
 	}
 }
+
+func TestDocumentPrintParametersIncludeTemplateRegionsAndHospital(t *testing.T) {
+	parameters := documentPrintParameters(
+		model.Document{
+			Title:       "急诊病历",
+			ContentHTML: `<p>患者文书</p>`,
+			PatientName: "张三",
+			VisitNo:     "V-100",
+			UpdatedAt:   "2026-07-26T10:00:00",
+		},
+		model.DocumentTemplate{
+			BodyHTML:    `<main>{{document.content}}</main>`,
+			HeaderHTML:  `<div>{{hospital.name}}</div>`,
+			FooterHTML:  `<div>医师：{{doctor.name}}</div>`,
+			PrintCSS:    `main{font-size:14px}`,
+			PaperSize:   "A4",
+			Orientation: "PORTRAIT",
+			Margins:     map[string]any{"top": 10},
+		},
+		model.User{RealName: "李医生", HospitalName: "惠亚医院"},
+	)
+	for key, expected := range map[string]string{
+		"headerHtml":   `<div>{{hospital.name}}</div>`,
+		"footerHtml":   `<div>医师：{{doctor.name}}</div>`,
+		"hospitalName": "惠亚医院",
+		"doctorName":   "李医生",
+	} {
+		if parameters[key] != expected {
+			t.Fatalf("unexpected %s render parameter: %q", key, parameters[key])
+		}
+	}
+	if !strings.Contains(parameters["margins"], `"top":10`) {
+		t.Fatalf("margins were not serialized: %s", parameters["margins"])
+	}
+}
+
+func TestDocumentCenterRequestAllowsEmbeddedImagePayloads(t *testing.T) {
+	server := &Server{}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"contentHtml":"`+strings.Repeat("A", 2<<20)+`"}`))
+	var input struct {
+		ContentHTML string `json:"contentHtml"`
+	}
+	if !server.decodeDocumentCenterRequest(recorder, request, &input) {
+		t.Fatalf("embedded image payload should be accepted: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if len(input.ContentHTML) != 2<<20 {
+		t.Fatalf("embedded image payload was truncated: %d", len(input.ContentHTML))
+	}
+}
+
+func TestDocumentCenterRequestRejectsOversizedPayloads(t *testing.T) {
+	server := &Server{}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"contentHtml":"`+strings.Repeat("A", int(documentCenterMaxRequestBytes))+`"}`))
+	var input struct {
+		ContentHTML string `json:"contentHtml"`
+	}
+	if server.decodeDocumentCenterRequest(recorder, request, &input) {
+		t.Fatal("payload above the document center limit must be rejected")
+	}
+	if recorder.Code != http.StatusRequestEntityTooLarge || !strings.Contains(recorder.Body.String(), "PAYLOAD_TOO_LARGE") {
+		t.Fatalf("unexpected oversized payload response: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}

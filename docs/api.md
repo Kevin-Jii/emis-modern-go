@@ -16,6 +16,7 @@
 | 管理资源 | `/api/v1/admin/{resource}` |
 | 患者列表 | `/api/v1/projects/{projectId}/patients` |
 | 项目业务字典 | `/api/v1/projects/{projectId}/dictionaries/items` |
+| 项目知识库 | `/api/v1/projects/{projectId}/knowledge-base/libraries`、`/libraries/{knowledgeBaseId}/nodes` |
 | 项目人员目录 | `/api/v1/projects/{projectId}/users`、`/users/roles` |
 | 挂号表单 | `/api/v1/projects/{projectId}/registrations/{resource}` |
 | 分诊超时规则 | `/api/v1/projects/{projectId}/triage/timeout-rules` |
@@ -72,6 +73,35 @@ Content-Type: application/json
 
 当前患者和挂号接口暂时保留顶层 `page`、`total` 供旧 Vue Adapter 使用，新模块不得继续依赖这些兼容字段。
 
+## 项目知识库
+
+认证平台管理端通过 `/knowledge-base` 维护项目知识库、树形节点、节点选项和部门使用范围。节点类型支持文本、日期、时间、数值、列表、单选框、复选框、系统字典和图片；节点可保存业务域、长度，选项可保存拼音码、五笔码和备注。
+
+管理页面提供 XLSX 导入和导出：
+
+```text
+POST /knowledge-base/import
+GET  /knowledge-base/libraries/{knowledgeBaseId}/export?project_id={projectId}
+GET  /knowledge-base/nodes/{nodeId}/options/export?project_id={projectId}&knowledge_base_id={knowledgeBaseId}
+```
+
+导入为 `multipart/form-data`，字段包括 `projectId`、可选的 `knowledgeBaseId`、可选的 `nodeId` 和一个或多个同名 `file`。单次最多 8 个 XLSX 文件，单文件不超过 32 MB，请求总大小不超过 64 MB。支持以下格式：
+
+- 系统导出的三工作表格式：`知识库`、`节点`、`选项`。重新导入到已选知识库时会替换该知识库的节点和选项。
+- 旧版配对格式：同时选择包含 `知识库数据` 的 `dict_*.xlsx` 和包含 `知识库选择项` 的 `dict_item_*.xlsx`。
+- 单工作表选项格式：至少包含“编码”和“名称”，可选“拼音码”“五笔码”“备注”“排序”“状态”；导入到已选节点时替换其选项，未选择节点时新建列表节点。
+
+知识库导出固定包含 `知识库`、`节点`、`选项` 三张工作表；节点选项导出只包含当前列表/单选/复选节点的选项。导入需要 `system:knowledge-base:update`，创建新知识库或新节点还需要 `system:knowledge-base:create`；导出需要 `system:knowledge-base:read`。
+
+业务前端读取当前部门可用知识库：
+
+```text
+GET /api/v1/projects/{projectId}/knowledge-base/libraries
+GET /api/v1/projects/{projectId}/knowledge-base/libraries/{knowledgeBaseId}/nodes
+```
+
+普通项目成员只能读取 `department_knowledge_bases` 中与本人 `dept_id` 精确绑定且处于启用状态的知识库；未配置授权时列表为空。平台管理员和项目管理员可读取当前项目全部启用知识库。节点接口返回知识库元数据、树节点的 `parentId` 关系、业务域、长度及列表/单选/复选节点的选项，选项包含拼音码、五笔码和备注；停用节点和停用选项不会下发。
+
 ## 动态应用中心
 
 急诊业务系统的应用中心是项目级动态目录，不属于认证平台菜单。认证平台只负责签发登录上下文并打开急诊项目；进入项目后，前端读取：
@@ -88,10 +118,11 @@ GET /api/v1/projects/{projectId}/application-center
 GET/POST    /api/v1/projects/{projectId}/application-center/applications
 PUT/DELETE  /api/v1/projects/{projectId}/application-center/applications/{applicationId}
 GET/POST    /api/v1/projects/{projectId}/application-center/applications/{applicationId}/menus
+PUT         /api/v1/projects/{projectId}/application-center/applications/{applicationId}/menus/reorder
 PUT/DELETE  /api/v1/projects/{projectId}/application-center/applications/{applicationId}/menus/{menuId}
 ```
 
-应用和菜单更新必须提交最近查询得到的 `version`，并发冲突返回 `409 CONCURRENT_MODIFICATION`。`applicationId`、`menuId`、`projectId`、版本和审计时间均由后端生成。菜单只保存符号 `componentKey`，Vue 前端通过本地白名单解析；未知键展示不可用状态，不能执行数据库中的动态 import 路径。
+应用和菜单更新必须提交最近查询得到的 `version`，并发冲突返回 `409 CONCURRENT_MODIFICATION`。菜单移动接口一次提交所有发生位置变化的菜单，事务内更新 `parentMenuId`、`orderNum` 和版本；菜单页面的 `parentMenuId` 可为空，表示位于应用根级，目录始终位于根级。`applicationId`、`menuId`、`projectId`、版本和审计时间均由后端生成。菜单只保存符号 `componentKey`，Vue 前端通过本地白名单解析；未知键展示不可用状态，不能执行数据库中的动态 import 路径。
 
 ## Document Center
 

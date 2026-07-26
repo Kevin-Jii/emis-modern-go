@@ -13,6 +13,8 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+var ErrPreTriageBedNotFound = errors.New("pre-triage bed not found")
+
 // CreatePreTriageRegistration 在一个事务中写入患者投影、完整旧登记字段和审计记录。
 func (s *Store) CreatePreTriageRegistration(
 	ctx context.Context,
@@ -32,10 +34,17 @@ func (s *Store) CreatePreTriageRegistration(
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// 床位下拉提交正式库存 ID。先锁定空床，后续患者写入和占床更新才能在同一事务中完成。
+	selectedBed, err := lockPreTriageRoomObservationBed(ctx, tx, projectID, input)
+	if err != nil {
+		return model.PreTriageRegistrationResult{}, err
+	}
+	// 与留观病区换床保持“先床位、后患者”的加锁顺序，降低并发操作产生死锁的概率。
 	emgSeq, err := nextPreTriageSequence(ctx, tx, projectID)
 	if err != nil {
 		return model.PreTriageRegistrationResult{}, err
 	}
+	bedLgs, emgBed, fssBed, frlgBed := preTriagePatientBedNames(selectedBed)
 	sexName := map[string]string{"0": "男", "1": "女"}[input.CstSexCod]
 	ageUnitName := map[string]string{"0": "岁", "1": "月", "2": "天"}[input.CstAgeCod]
 	triageLevelName := map[string]string{"0": "一级", "1": "二级", "2": "三级", "3": "四级a", "4": "四级b"}[input.ChkLvlCod]
@@ -73,14 +82,19 @@ func (s *Store) CreatePreTriageRegistration(
 		input.ChkLvlCod, triageLevelName, emergencyAreaName, input.EmgFkCod,
 		departmentName, input.PreDgnCod, input.CstDspCod, destinationName,
 		destinationName, input.ArvChlCod, arrivalName, greenCode,
-		greenName, user.RealName, input.Ysxm, input.BedLgs, input.FssBed,
-		input.FrlgBed, input.EmgBed, "1", "TRIAGED", user.DeptID, user.ID)
+		greenName, user.RealName, input.Ysxm, bedLgs, fssBed,
+		frlgBed, emgBed, "1", "TRIAGED", user.DeptID, user.ID)
 	if err != nil {
 		return model.PreTriageRegistrationResult{}, fmt.Errorf("insert pre-triage patient: %w", err)
 	}
 	patientID, err := result.LastInsertId()
 	if err != nil {
 		return model.PreTriageRegistrationResult{}, err
+	}
+	if selectedBed != nil {
+		if err := updateRoomObservationBedAssignment(ctx, tx, *selectedBed, emgSeq); err != nil {
+			return model.PreTriageRegistrationResult{}, err
+		}
 	}
 	if err := linkPreTriageMassCasualtyMember(ctx, tx, projectID, patientID, emgSeq, user, input,
 		triageLevelName, destinationName, departmentName); err != nil {
@@ -101,6 +115,126 @@ func (s *Store) CreatePreTriageRegistration(
 		PatientID: patientID, ProjectID: projectID, EmgSeq: emgSeq,
 		Version: 1, Fields: fields, CreatedAt: input.EmgDat,
 	}, nil
+}
+
+// ListPreTriageAvailableBeds 返回正式床位库存中的空床，并按旧页面需要的字典键分组。
+// 预检页只展示空床，真正保存时仍会再次加锁校验，防止并发登记占用同一床位。
+func (s *Store) ListPreTriageAvailableBeds(ctx context.Context, projectID int64) (map[string][]model.RegistrationEditBed, error) {
+	if projectID <= 0 {
+		return nil, errors.New("project is required")
+	}
+	result := map[string][]model.RegistrationEditBed{
+		"lgcw": {}, "lqcw": {}, "fscw": {}, "frlgcw": {},
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT bed_id, bed_num, bed_type
+		FROM room_observation_beds
+		WHERE project_id=? AND status='ACTIVE' AND emg_seq IS NULL
+		ORDER BY bed_type, order_num, bed_id`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var bedID int64
+		var bedNum, bedType string
+		if err := rows.Scan(&bedID, &bedNum, &bedType); err != nil {
+			return nil, err
+		}
+		key, ok := preTriageBedDictionaryKey(bedType)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], model.RegistrationEditBed{
+			BedID: strconv.FormatInt(bedID, 10), BedNum: bedNum, BedPlace: bedType,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// lockPreTriageRoomObservationBed 把去向对应的床位 ID 解析为正式床位，并锁定到事务结束。
+func lockPreTriageRoomObservationBed(
+	ctx context.Context,
+	tx *sql.Tx,
+	projectID int64,
+	input model.PreTriageRegistrationInput,
+) (*roomObservationBedRecord, error) {
+	bedType, rawBedID := preTriageSelectedBed(input)
+	if rawBedID == "" {
+		return nil, nil
+	}
+	bedID, err := strconv.ParseInt(rawBedID, 10, 64)
+	if err != nil || bedID <= 0 {
+		return nil, ErrPreTriageBedNotFound
+	}
+	var bed roomObservationBedRecord
+	err = tx.QueryRowContext(ctx, `SELECT bed_id, project_id, bed_num, bed_place, bed_type,
+		order_num, emg_seq, version
+		FROM room_observation_beds
+		WHERE bed_id=? AND project_id=? AND bed_type=? AND status='ACTIVE'
+		FOR UPDATE`, bedID, projectID, bedType).Scan(
+		&bed.BedID, &bed.ProjectID, &bed.BedNum, &bed.BedPlace, &bed.BedType,
+		&bed.OrderNum, &bed.EmgSeq, &bed.Version,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrPreTriageBedNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if bed.EmgSeq.Valid {
+		return nil, ErrRoomObservationBedOccupied
+	}
+	return &bed, nil
+}
+
+func preTriageSelectedBed(input model.PreTriageRegistrationInput) (string, string) {
+	switch input.CstDspCod {
+	case "11":
+		return model.RoomObservationBedTypeObservation, input.BedLgs
+	case "6":
+		return model.RoomObservationBedTypeRescue, input.EmgBed
+	case "1":
+		return model.RoomObservationBedTypeResuscitation, input.FssBed
+	case "19":
+		return model.RoomObservationBedTypeFever, input.FrlgBed
+	default:
+		return "", ""
+	}
+}
+
+func preTriagePatientBedNames(bed *roomObservationBedRecord) (bedLgs, emgBed, fssBed, frlgBed string) {
+	if bed == nil {
+		return "", "", "", ""
+	}
+	switch bed.BedType {
+	case model.RoomObservationBedTypeObservation:
+		bedLgs = bed.BedNum
+	case model.RoomObservationBedTypeRescue:
+		emgBed = bed.BedNum
+	case model.RoomObservationBedTypeResuscitation:
+		fssBed = bed.BedNum
+	case model.RoomObservationBedTypeFever:
+		frlgBed = bed.BedNum
+	}
+	return bedLgs, emgBed, fssBed, frlgBed
+}
+
+func preTriageBedDictionaryKey(bedType string) (string, bool) {
+	switch bedType {
+	case model.RoomObservationBedTypeObservation:
+		return "lgcw", true
+	case model.RoomObservationBedTypeRescue:
+		return "lqcw", true
+	case model.RoomObservationBedTypeResuscitation:
+		return "fscw", true
+	case model.RoomObservationBedTypeFever:
+		return "frlgcw", true
+	default:
+		return "", false
+	}
 }
 
 // linkPreTriageMassCasualtyMember 把已关联群伤事件的预检患者同步为群伤成员，并刷新事件人数。

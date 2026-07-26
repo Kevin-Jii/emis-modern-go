@@ -16,7 +16,10 @@ import (
 	"emis-unified-go/internal/store"
 )
 
-const documentCenterPermissionModule = model.DocumentCenterModuleCode
+const (
+	documentCenterPermissionModule = model.DocumentCenterModuleCode
+	documentCenterMaxRequestBytes  = int64(12 << 20)
+)
 
 func (s *Server) apiProjectDocumentCenter(w http.ResponseWriter, r *http.Request) {
 	projectID, ok := projectIDFromChi(w, r, s)
@@ -88,8 +91,7 @@ func (s *Server) apiDocumentTemplates(w http.ResponseWriter, r *http.Request, pr
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": items})
 	case http.MethodPost:
 		var input model.DocumentTemplateInput
-		if err := decodeStrictJSON(r, &input); err != nil {
-			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		if !s.decodeDocumentCenterRequest(w, r, &input) {
 			return
 		}
 		item, err := s.store.CreateDocumentTemplate(r.Context(), projectID, input)
@@ -104,8 +106,7 @@ func (s *Server) apiDocumentTemplates(w http.ResponseWriter, r *http.Request, pr
 		s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": item})
 	case http.MethodPut:
 		var input model.DocumentTemplateInput
-		if err := decodeStrictJSON(r, &input); err != nil {
-			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		if !s.decodeDocumentCenterRequest(w, r, &input) {
 			return
 		}
 		item, err := s.store.UpdateDocumentTemplate(r.Context(), projectID, input)
@@ -192,8 +193,7 @@ func (s *Server) apiDocuments(w http.ResponseWriter, r *http.Request, projectID 
 		return
 	}
 	var input model.DocumentInput
-	if err := decodeStrictJSON(r, &input); err != nil {
-		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+	if !s.decodeDocumentCenterRequest(w, r, &input) {
 		return
 	}
 	item, err := s.store.CreateDocument(r.Context(), projectID, input)
@@ -230,12 +230,25 @@ func (s *Server) apiDocument(w http.ResponseWriter, r *http.Request, projectID, 
 		return
 	}
 	var input model.DocumentInput
-	if err := decodeStrictJSON(r, &input); err != nil {
-		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+	if !s.decodeDocumentCenterRequest(w, r, &input) {
 		return
 	}
 	item, err := s.store.UpdateDocument(r.Context(), projectID, documentID, input)
 	s.writeDocumentCenterStoreError(w, err, "更新文书失败", item)
+}
+
+func (s *Server) decodeDocumentCenterRequest(w http.ResponseWriter, r *http.Request, target any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, documentCenterMaxRequestBytes)
+	if err := decodeStrictJSONReader(r.Body, target); err != nil {
+		var sizeError *http.MaxBytesError
+		if errors.As(err, &sizeError) {
+			s.writeAPIError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "文书或模板内容超过 12 MB，请压缩图片后重试")
+			return false
+		}
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return false
+	}
+	return true
 }
 
 func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, projectID, documentID int64, user model.User) {
@@ -279,15 +292,7 @@ func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, proje
 		err = nil
 	}
 	if err == nil {
-		margins, _ := json.Marshal(template.Margins)
-		params := map[string]string{
-			"bodyHtml": document.ContentHTML, "printCss": template.PrintCSS,
-			"templateBodyHtml": template.BodyHTML,
-			"paperSize":        template.PaperSize, "orientation": template.Orientation,
-			"margins": string(margins), "title": document.Title,
-			"patientName": document.PatientName, "visitNo": document.VisitNo,
-			"date": document.UpdatedAt, "doctorName": user.RealName,
-		}
+		params := documentPrintParameters(document, template, user)
 		rendered, renderErr := s.adapters.Print.Render(r.Context(), integration.PrintRequest{
 			ProjectID: projectID, TemplateCode: template.Code, DocumentID: strconv.FormatInt(documentID, 10), Parameters: params,
 		})
@@ -309,6 +314,26 @@ func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, proje
 	_ = s.store.FailRenderJob(r.Context(), projectID, job.ID, errorCode, message)
 	job, _ = s.store.GetRenderJob(r.Context(), projectID, job.ID)
 	s.writeJSON(w, status, map[string]any{"code": status, "message": message, "msg": message, "errorCode": errorCode, "data": job})
+}
+
+func documentPrintParameters(document model.Document, template model.DocumentTemplate, user model.User) map[string]string {
+	margins, _ := json.Marshal(template.Margins)
+	return map[string]string{
+		"bodyHtml":         document.ContentHTML,
+		"templateBodyHtml": template.BodyHTML,
+		"headerHtml":       template.HeaderHTML,
+		"footerHtml":       template.FooterHTML,
+		"printCss":         template.PrintCSS,
+		"paperSize":        template.PaperSize,
+		"orientation":      template.Orientation,
+		"margins":          string(margins),
+		"title":            document.Title,
+		"patientName":      document.PatientName,
+		"visitNo":          document.VisitNo,
+		"date":             document.UpdatedAt,
+		"doctorName":       user.RealName,
+		"hospitalName":     user.HospitalName,
+	}
 }
 
 func documentRenderFailure(err error) (int, string, string) {

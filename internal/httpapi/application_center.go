@@ -27,6 +27,7 @@ func (s *Server) registerApplicationCenterRoutes(project chi.Router) {
 	project.Delete("/application-center/applications/{applicationId}", s.apiProjectBusinessApplication)
 	project.Get("/application-center/applications/{applicationId}/menus", s.apiProjectBusinessApplicationMenus)
 	project.Post("/application-center/applications/{applicationId}/menus", s.apiProjectBusinessApplicationMenus)
+	project.Put("/application-center/applications/{applicationId}/menus/reorder", s.apiProjectBusinessApplicationMenuReorder)
 	project.Put("/application-center/applications/{applicationId}/menus/{menuId}", s.apiProjectBusinessApplicationMenu)
 	project.Delete("/application-center/applications/{applicationId}/menus/{menuId}", s.apiProjectBusinessApplicationMenu)
 }
@@ -169,6 +170,7 @@ func (s *Server) apiProjectBusinessApplicationMenus(w http.ResponseWriter, r *ht
 	menu.ProjectID = projectID
 	menu.ApplicationID = applicationID
 	menu.Version = 0
+	normalizeBusinessApplicationMenu(&menu)
 	if err := validateBusinessApplicationMenu(menu, true); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
@@ -216,6 +218,7 @@ func (s *Server) apiProjectBusinessApplicationMenu(w http.ResponseWriter, r *htt
 	menu.ID = menuID
 	menu.ProjectID = projectID
 	menu.ApplicationID = applicationID
+	normalizeBusinessApplicationMenu(&menu)
 	if err := validateBusinessApplicationMenu(menu, false); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
@@ -227,6 +230,32 @@ func (s *Server) apiProjectBusinessApplicationMenu(w http.ResponseWriter, r *htt
 	}
 	s.audit(r, user, "application-center", "update-menu", "修改应用菜单 "+updated.Title)
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "保存成功", "data": updated})
+}
+
+func (s *Server) apiProjectBusinessApplicationMenuReorder(w http.ResponseWriter, r *http.Request) {
+	projectID, user, ok := s.applicationCenterManager(w, r, authz.PermUpdate)
+	if !ok {
+		return
+	}
+	applicationID, ok := positiveApplicationCenterID(w, r, s, "applicationId", "应用 ID 无效")
+	if !ok {
+		return
+	}
+	var input model.BusinessApplicationMenuReorderInput
+	if err := decodeStrictJSON(r, &input); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	if err := validateBusinessApplicationMenuReorder(input); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	if err := s.store.ReorderBusinessApplicationMenus(r.Context(), projectID, applicationID, input.Menus); err != nil {
+		s.writeApplicationCenterError(w, err, "移动应用菜单失败")
+		return
+	}
+	s.audit(r, user, "application-center", "reorder-menu", "移动应用菜单")
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "移动成功"})
 }
 
 func (s *Server) applicationCenterProjectMember(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
@@ -272,26 +301,46 @@ func (s *Server) requireApplicationCenterPermission(w http.ResponseWriter, user 
 func authorizedBusinessApplications(user model.User, projectID int64, applications []model.BusinessApplication) []model.BusinessApplication {
 	result := make([]model.BusinessApplication, 0, len(applications))
 	for _, application := range applications {
-		menus := make([]model.BusinessApplicationMenu, 0, len(application.Menus))
+		pageMenus := make([]model.BusinessApplicationMenu, 0, len(application.Menus))
+		visibleDirectoryIDs := make(map[int64]bool)
 		for _, menu := range application.Menus {
+			if menu.NodeType == model.BusinessApplicationMenuNodeDirectory {
+				continue
+			}
+			module := authz.NormalizeBusinessCode(menu.PermissionModule)
+			if module == "" || authz.HasBusinessPermission(user, projectID, module, authz.PermQuery) {
+				pageMenus = append(pageMenus, menu)
+				if menu.ParentMenuID != nil {
+					visibleDirectoryIDs[*menu.ParentMenuID] = true
+				}
+			}
+		}
+		if len(pageMenus) == 0 {
+			continue
+		}
+		menus := make([]model.BusinessApplicationMenu, 0, len(pageMenus)+len(visibleDirectoryIDs))
+		for _, menu := range application.Menus {
+			if menu.NodeType == model.BusinessApplicationMenuNodeDirectory {
+				if visibleDirectoryIDs[menu.ID] {
+					menus = append(menus, menu)
+				}
+				continue
+			}
 			module := authz.NormalizeBusinessCode(menu.PermissionModule)
 			if module == "" || authz.HasBusinessPermission(user, projectID, module, authz.PermQuery) {
 				menus = append(menus, menu)
 			}
 		}
-		if len(menus) == 0 {
-			continue
-		}
 		application.Menus = menus
 		defaultAvailable := false
-		for _, menu := range menus {
+		for _, menu := range pageMenus {
 			if menu.Path == application.DefaultPath {
 				defaultAvailable = true
 				break
 			}
 		}
 		if !defaultAvailable {
-			application.DefaultPath = menus[0].Path
+			application.DefaultPath = pageMenus[0].Path
 		}
 		result = append(result, application)
 	}
@@ -330,6 +379,9 @@ func validateBusinessApplication(application model.BusinessApplication, creating
 }
 
 func validateBusinessApplicationMenu(menu model.BusinessApplicationMenu, creating bool) error {
+	if strings.TrimSpace(menu.NodeType) == "" {
+		menu.NodeType = model.BusinessApplicationMenuNodePage
+	}
 	if creating && !applicationCenterKeyPattern.MatchString(strings.TrimSpace(menu.Key)) {
 		return errors.New("menuKey 必须由小写字母、数字和连字符组成")
 	}
@@ -339,14 +391,29 @@ func validateBusinessApplicationMenu(menu model.BusinessApplicationMenu, creatin
 	if strings.TrimSpace(menu.Title) == "" || len([]rune(menu.Title)) > 80 {
 		return errors.New("title 为必填项且不能超过 80 个字符")
 	}
+	if menu.NodeType != model.BusinessApplicationMenuNodeDirectory && menu.NodeType != model.BusinessApplicationMenuNodePage {
+		return errors.New("nodeType 仅支持 DIRECTORY 或 PAGE")
+	}
+	if !applicationCenterKeyPattern.MatchString(strings.TrimSpace(menu.IconKey)) {
+		return errors.New("iconKey 无效")
+	}
+	if menu.OrderNum < 0 || menu.OrderNum > 9999 {
+		return errors.New("orderNum 必须在 0 至 9999 之间")
+	}
+	if menu.NodeType == model.BusinessApplicationMenuNodeDirectory {
+		if menu.ParentMenuID != nil || strings.TrimSpace(menu.Path) != "" || strings.TrimSpace(menu.ComponentKey) != "" {
+			return errors.New("目录不能配置父目录、菜单路径或页面组件")
+		}
+		if strings.TrimSpace(menu.PermissionModule) != "" || menu.PermissionMask != 0 || len(menu.ButtonPermissions) != 0 || menu.PatientContextRequired {
+			return errors.New("目录不能配置页面权限或患者上下文")
+		}
+		return nil
+	}
 	if err := validateApplicationCenterPath(menu.Path); err != nil {
 		return err
 	}
 	if !applicationCenterKeyPattern.MatchString(strings.TrimSpace(menu.ComponentKey)) {
 		return errors.New("componentKey 无效")
-	}
-	if !applicationCenterKeyPattern.MatchString(strings.TrimSpace(menu.IconKey)) {
-		return errors.New("iconKey 无效")
 	}
 	if len([]rune(menu.GroupName)) > 60 {
 		return errors.New("groupName 不能超过 60 个字符")
@@ -354,10 +421,72 @@ func validateBusinessApplicationMenu(menu model.BusinessApplicationMenu, creatin
 	if module := strings.TrimSpace(menu.PermissionModule); module != "" && !applicationCenterCodePattern.MatchString(authz.NormalizeBusinessCode(module)) {
 		return errors.New("permissionModule 无效")
 	}
-	if menu.OrderNum < 0 || menu.OrderNum > 9999 {
-		return errors.New("orderNum 必须在 0 至 9999 之间")
+	if menu.PermissionMask > 63 {
+		return errors.New("permissionMask 仅支持查询、新增、修改、删除、导出和导入权限位")
+	}
+	if len(menu.ButtonPermissions) > 50 {
+		return errors.New("buttonPermissions 不能超过 50 项")
+	}
+	buttonCodes := make(map[string]bool, len(menu.ButtonPermissions))
+	for _, button := range menu.ButtonPermissions {
+		code := strings.TrimSpace(button.Code)
+		name := strings.TrimSpace(button.Name)
+		if !applicationCenterCodePattern.MatchString(code) {
+			return errors.New("按钮权限编码必须由大写字母、数字和下划线组成")
+		}
+		if name == "" || len([]rune(name)) > 80 {
+			return errors.New("按钮权限名称为必填项且不能超过 80 个字符")
+		}
+		if buttonCodes[code] {
+			return errors.New("按钮权限编码不能重复")
+		}
+		buttonCodes[code] = true
 	}
 	return nil
+}
+
+func validateBusinessApplicationMenuReorder(input model.BusinessApplicationMenuReorderInput) error {
+	if len(input.Menus) == 0 || len(input.Menus) > 500 {
+		return errors.New("menus 必须包含 1 至 500 个菜单")
+	}
+	seen := make(map[int64]bool, len(input.Menus))
+	for _, item := range input.Menus {
+		if item.MenuID <= 0 {
+			return errors.New("menuId 必须大于 0")
+		}
+		if seen[item.MenuID] {
+			return errors.New("menuId 不能重复")
+		}
+		seen[item.MenuID] = true
+		if item.ParentMenuID != nil && *item.ParentMenuID <= 0 {
+			return errors.New("parentMenuId 必须大于 0")
+		}
+		if item.OrderNum < 0 || item.OrderNum > 9999 {
+			return errors.New("orderNum 必须在 0 至 9999 之间")
+		}
+		if item.Version <= 0 {
+			return errors.New("version 必须大于 0")
+		}
+	}
+	return nil
+}
+
+func normalizeBusinessApplicationMenu(menu *model.BusinessApplicationMenu) {
+	menu.NodeType = strings.ToUpper(strings.TrimSpace(menu.NodeType))
+	if menu.NodeType == "" {
+		menu.NodeType = model.BusinessApplicationMenuNodePage
+	}
+	menu.Key = strings.TrimSpace(menu.Key)
+	menu.Title = strings.TrimSpace(menu.Title)
+	menu.Path = strings.TrimSpace(menu.Path)
+	menu.ComponentKey = strings.TrimSpace(menu.ComponentKey)
+	menu.IconKey = strings.TrimSpace(menu.IconKey)
+	menu.GroupName = strings.TrimSpace(menu.GroupName)
+	menu.PermissionModule = strings.TrimSpace(menu.PermissionModule)
+	for index := range menu.ButtonPermissions {
+		menu.ButtonPermissions[index].Code = strings.ToUpper(strings.TrimSpace(menu.ButtonPermissions[index].Code))
+		menu.ButtonPermissions[index].Name = strings.TrimSpace(menu.ButtonPermissions[index].Name)
+	}
 }
 
 func validateApplicationCenterPath(path string) error {
@@ -383,6 +512,14 @@ func (s *Server) writeApplicationCenterError(w http.ResponseWriter, err error, f
 		s.writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "应用或菜单不存在")
 	case errors.Is(err, store.ErrConflict):
 		s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "配置已被其他用户修改，请刷新后重试")
+	case errors.Is(err, store.ErrApplicationMenuButtonImmutable):
+		s.writeAPIError(w, http.StatusConflict, "BUTTON_PERMISSION_IMMUTABLE", "已保存的按钮权限编码和名称不允许修改")
+	case errors.Is(err, store.ErrApplicationMenuDirectoryNotEmpty):
+		s.writeAPIError(w, http.StatusConflict, "DIRECTORY_NOT_EMPTY", "目录下仍有菜单页面，不能删除")
+	case errors.Is(err, store.ErrApplicationMenuNodeTypeImmutable):
+		s.writeAPIError(w, http.StatusConflict, "NODE_TYPE_IMMUTABLE", "已保存的目录或菜单页面类型不允许修改")
+	case strings.Contains(strings.ToLower(err.Error()), "menu_button"):
+		s.writeAPIError(w, http.StatusConflict, "DUPLICATE_BUTTON_PERMISSION", "按钮权限编码已存在")
 	case strings.Contains(strings.ToLower(err.Error()), "duplicate"):
 		s.writeAPIError(w, http.StatusConflict, "DUPLICATE_CONFIGURATION", "应用标识或菜单路径已存在")
 	default:

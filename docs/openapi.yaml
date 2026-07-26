@@ -22,6 +22,8 @@ tags:
   - name: Admin Resources
   - name: Dictionaries
     description: 项目级业务参考字典；与平台管理端系统字典隔离。
+  - name: Knowledge Base
+    description: 按项目和部门授权读取的知识库分类、树节点与节点选项。
   - name: Users
     description: 项目成员的非敏感目录与真实角色查询。
   - name: Patients
@@ -360,6 +362,26 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/application-center/applications/{applicationId}/menus/reorder:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/ApplicationId' }
+    put:
+      tags: [Application Center]
+      summary: 批量移动和排序应用菜单
+      description: 需要 APPLICATION_CENTER_CONFIG Update 位。目录只能在根级排序；菜单页面可移动到目录内、跨目录移动或移到根级。所有变化在同一事务内提交。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusinessApplicationMenuReorderInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /v1/projects/{projectId}/application-center/applications/{applicationId}/menus/{menuId}:
     parameters:
       - { $ref: '#/components/parameters/ProjectId' }
@@ -566,6 +588,105 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/AuthenticationRequired' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/knowledge-base/libraries:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Knowledge Base]
+      summary: 查询当前部门可用知识库
+      description: 普通项目成员只返回与本人部门显式绑定的启用知识库；平台管理员和项目管理员返回当前项目全部启用知识库。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 可用知识库列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data]
+                properties:
+                  code: { type: integer, example: 200 }
+                  message: { type: string, example: success }
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [knowledgeBaseId, projectId, code, name, orderNum, status, version]
+                      properties:
+                        knowledgeBaseId: { type: integer, format: int64 }
+                        projectId: { type: integer, format: int64 }
+                        code: { type: string }
+                        name: { type: string }
+                        description: { type: string }
+                        orderNum: { type: integer }
+                        status: { type: string, enum: ['0'] }
+                        version: { type: integer, format: int64 }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/knowledge-base/libraries/{knowledgeBaseId}/nodes:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - in: path
+        name: knowledgeBaseId
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Knowledge Base]
+      summary: 查询知识库树节点和选项
+      description: 要求当前部门已获该知识库授权；停用知识库、节点和选项不会返回。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 知识库元数据和扁平树节点列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data]
+                properties:
+                  code: { type: integer, example: 200 }
+                  message: { type: string, example: success }
+                  data:
+                    type: object
+                    required: [knowledgeBase, nodes]
+                    properties:
+                      knowledgeBase: { type: object }
+                      nodes:
+                        type: array
+                        items:
+                          type: object
+                          required: [nodeId, knowledgeBaseId, parentId, code, name, valueType, orderNum, status, version]
+                          properties:
+                            nodeId: { type: integer, format: int64 }
+                            knowledgeBaseId: { type: integer, format: int64 }
+                            parentId: { type: integer, format: int64 }
+                            identifier: { type: string }
+                            code: { type: string }
+                            name: { type: string }
+                            businessDomain: { type: string, description: 节点所属业务域。 }
+                            maxLength: { type: integer, minimum: 0, description: 节点值的最大长度；0 表示未限制。 }
+                            valueType: { type: string, enum: [text, date, time, number, list, single, multiple, system_dictionary, image] }
+                            dictionaryType: { type: string }
+                            orderNum: { type: integer }
+                            status: { type: string, enum: ['0'] }
+                            version: { type: integer, format: int64 }
+                            optionCount: { type: integer, minimum: 0 }
+                            options:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  optionId: { type: integer, format: int64 }
+                                  text: { type: string }
+                                  value: { type: string }
+                                  pinyinCode: { type: string }
+                                  wubiCode: { type: string }
+                                  comment: { type: string }
+                                  orderNum: { type: integer }
+                                  status: { type: string, enum: ['0'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /v1/projects/{projectId}/users:
     parameters: [{ $ref: '#/components/parameters/ProjectId' }]
     get:
@@ -2995,11 +3116,13 @@ components:
         permissions: { $ref: '#/components/schemas/GradeformPermissionSet' }
     BusinessApplicationMenu:
       type: object
-      required: [menuId, projectId, applicationId, menuKey, title, path, componentKey, iconKey, groupName, permissionModule, orderNum, enabled, version, createdAt, updatedAt]
+      required: [menuId, projectId, applicationId, parentMenuId, nodeType, menuKey, title, path, componentKey, iconKey, groupName, permissionModule, permissionMask, buttonPermissions, orderNum, enabled, navigationVisible, patientContextRequired, version, createdAt, updatedAt]
       properties:
         menuId: { type: integer, format: int64, readOnly: true }
         projectId: { type: integer, format: int64, readOnly: true }
         applicationId: { type: integer, format: int64, readOnly: true }
+        parentMenuId: { type: integer, format: int64, nullable: true, description: 菜单页面所属目录；为空时位于应用根级。 }
+        nodeType: { type: string, enum: [DIRECTORY, PAGE] }
         menuKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
         title: { type: string, minLength: 1, maxLength: 80 }
         path: { type: string, pattern: '^/', maxLength: 180 }
@@ -3007,8 +3130,14 @@ components:
         iconKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
         groupName: { type: string, maxLength: 60 }
         permissionModule: { type: string, maxLength: 64, description: 为空时项目成员均可见；非空时目录读取要求该模块 Query 位。 }
+        permissionMask: { type: integer, format: int64, minimum: 0, maximum: 63 }
+        buttonPermissions:
+          type: array
+          items: { $ref: '#/components/schemas/BusinessApplicationMenuButtonPermission' }
         orderNum: { type: integer, minimum: 0, maximum: 9999 }
         enabled: { type: boolean }
+        navigationVisible: { type: boolean }
+        patientContextRequired: { type: boolean }
         version: { type: integer, format: int64, minimum: 1 }
         createdAt: { type: string, readOnly: true }
         updatedAt: { type: string, readOnly: true }
@@ -3057,8 +3186,10 @@ components:
     BusinessApplicationMenuInput:
       type: object
       additionalProperties: false
-      required: [menuKey, title, path, componentKey, iconKey, orderNum, enabled]
+      required: [nodeType, menuKey, title, iconKey, permissionMask, buttonPermissions, orderNum, enabled, navigationVisible, patientContextRequired]
       properties:
+        parentMenuId: { type: integer, format: int64, nullable: true }
+        nodeType: { type: string, enum: [DIRECTORY, PAGE] }
         menuKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
         title: { type: string, minLength: 1, maxLength: 80 }
         path: { type: string, pattern: '^/', maxLength: 180 }
@@ -3066,8 +3197,15 @@ components:
         iconKey: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
         groupName: { type: string, maxLength: 60 }
         permissionModule: { type: string, maxLength: 64 }
+        permissionMask: { type: integer, format: int64, minimum: 0, maximum: 63 }
+        buttonPermissions:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/BusinessApplicationMenuButtonPermissionInput' }
         orderNum: { type: integer, minimum: 0, maximum: 9999 }
         enabled: { type: boolean }
+        navigationVisible: { type: boolean }
+        patientContextRequired: { type: boolean }
     BusinessApplicationMenuUpdate:
       allOf:
         - { $ref: '#/components/schemas/BusinessApplicationMenuInput' }
@@ -3075,6 +3213,41 @@ components:
           required: [version]
           properties:
             version: { type: integer, format: int64, minimum: 1 }
+    BusinessApplicationMenuButtonPermission:
+      type: object
+      required: [buttonId, code, name, createdAt]
+      properties:
+        buttonId: { type: integer, format: int64, minimum: 1, readOnly: true }
+        code: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,63}$' }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        createdAt: { type: string, readOnly: true }
+    BusinessApplicationMenuButtonPermissionInput:
+      type: object
+      additionalProperties: false
+      required: [buttonId, code, name]
+      properties:
+        buttonId: { type: integer, format: int64, minimum: 0, description: 新增时为 0；已保存编码必须原样提交。 }
+        code: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,63}$' }
+        name: { type: string, minLength: 1, maxLength: 80 }
+    BusinessApplicationMenuReorderInput:
+      type: object
+      additionalProperties: false
+      required: [menus]
+      properties:
+        menus:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: { $ref: '#/components/schemas/BusinessApplicationMenuReorderItem' }
+    BusinessApplicationMenuReorderItem:
+      type: object
+      additionalProperties: false
+      required: [menuId, parentMenuId, orderNum, version]
+      properties:
+        menuId: { type: integer, format: int64, minimum: 1 }
+        parentMenuId: { type: integer, format: int64, minimum: 1, nullable: true }
+        orderNum: { type: integer, minimum: 0, maximum: 9999 }
+        version: { type: integer, format: int64, minimum: 1 }
     ApplicationCatalogResponse:
       allOf:
         - { $ref: '#/components/schemas/SuccessResponse' }

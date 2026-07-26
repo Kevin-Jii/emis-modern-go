@@ -17,14 +17,19 @@ var ErrInvalidDocumentCenter = errors.New("document center input is invalid")
 
 const documentTemplateSelect = `SELECT template_id, project_id, code, name,
  COALESCE(description, ''), version, status, paper_size, orientation,
- COALESCE(margins_json, '{}'), body_html, print_css,
+ COALESCE(margins_json, '{}'), COALESCE(header_html, ''), COALESCE(footer_html, ''), body_html, print_css,
  DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
  FROM document_templates`
 
 const documentSelect = `SELECT document_id, project_id, template_id, template_version,
- title, patient_id, patient_name, visit_no, content_html, status, version,
- DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
- FROM documents`
+	 title, patient_id, patient_name, visit_no, content_html, status, version,
+	 DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
+	 FROM documents`
+
+const documentListSelect = `SELECT document_id, project_id, template_id, template_version,
+	 title, patient_id, patient_name, visit_no, '' AS content_html, status, version,
+	 DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
+	 FROM documents`
 
 const renderJobSelect = `SELECT job_id, project_id, document_id, status, error_code,
  error_message, content_type, file_name, COALESCE(OCTET_LENGTH(output_blob), 0),
@@ -56,7 +61,7 @@ func scanTemplate(scanner interface{ Scan(...any) error }) (model.DocumentTempla
 	var margins string
 	if err := scanner.Scan(&item.ID, &item.ProjectID, &item.Code, &item.Name, &item.Description,
 		&item.Version, &item.Status, &item.PaperSize, &item.Orientation, &margins,
-		&item.BodyHTML, &item.PrintCSS, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		&item.HeaderHTML, &item.FooterHTML, &item.BodyHTML, &item.PrintCSS, &item.CreatedAt, &item.UpdatedAt); err != nil {
 		return model.DocumentTemplate{}, err
 	}
 	item.Margins = decodeMargins(margins)
@@ -110,11 +115,16 @@ func (s *Store) ListDocumentTemplates(ctx context.Context, projectID int64) ([]m
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
+	permissionsByTemplate, err := s.listDocumentTemplatePermissionsByProject(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
 	for index := range items {
-		items[index].Permissions, err = s.ListDocumentTemplatePermissions(ctx, projectID, items[index].ID)
-		if err != nil {
-			return nil, err
+		permissions, ok := permissionsByTemplate[items[index].ID]
+		if !ok {
+			permissions = make([]model.DocumentTemplatePermission, 0)
 		}
+		items[index].Permissions = permissions
 	}
 	return items, nil
 }
@@ -144,9 +154,9 @@ func (s *Store) CreateDocumentTemplate(ctx context.Context, projectID int64, inp
 		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
 	}
 	result, err := s.db.ExecContext(ctx, `INSERT INTO document_templates
- (project_id, code, name, description, version, status, paper_size, orientation, margins_json, body_html, print_css, created_by, updated_by)
- VALUES (?, ?, ?, ?, 1, 'DRAFT', ?, ?, ?, ?, ?, ?, ?)`, projectID, strings.TrimSpace(input.Code), strings.TrimSpace(input.Name), input.Description,
-		input.PaperSize, input.Orientation, margins, input.BodyHTML, input.PrintCSS, 0, 0)
+ (project_id, code, name, description, version, status, paper_size, orientation, margins_json, header_html, footer_html, body_html, print_css, created_by, updated_by)
+ VALUES (?, ?, ?, ?, 1, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, strings.TrimSpace(input.Code), strings.TrimSpace(input.Name), input.Description,
+		input.PaperSize, input.Orientation, margins, input.HeaderHTML, input.FooterHTML, input.BodyHTML, input.PrintCSS, 0, 0)
 	if err != nil {
 		return model.DocumentTemplate{}, fmt.Errorf("create document template: %w", err)
 	}
@@ -165,9 +175,9 @@ func (s *Store) UpdateDocumentTemplate(ctx context.Context, projectID int64, inp
 	if err != nil {
 		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE document_templates SET code=?, name=?, description=?, paper_size=?, orientation=?, margins_json=?, body_html=?, print_css=?, version=version+1, updated_by=?
+	result, err := s.db.ExecContext(ctx, `UPDATE document_templates SET code=?, name=?, description=?, paper_size=?, orientation=?, margins_json=?, header_html=?, footer_html=?, body_html=?, print_css=?, version=version+1, updated_by=?
  WHERE template_id=? AND project_id=? AND version=?`, strings.TrimSpace(input.Code), strings.TrimSpace(input.Name), input.Description,
-		input.PaperSize, input.Orientation, margins, input.BodyHTML, input.PrintCSS, 0, input.ID, projectID, input.Version)
+		input.PaperSize, input.Orientation, margins, input.HeaderHTML, input.FooterHTML, input.BodyHTML, input.PrintCSS, 0, input.ID, projectID, input.Version)
 	if err != nil {
 		return model.DocumentTemplate{}, fmt.Errorf("update document template: %w", err)
 	}
@@ -204,6 +214,25 @@ func (s *Store) ListDocumentTemplatePermissions(ctx context.Context, projectID, 
 			return nil, err
 		}
 		permissions = append(permissions, permission)
+	}
+	return permissions, rows.Err()
+}
+
+func (s *Store) listDocumentTemplatePermissionsByProject(ctx context.Context, projectID int64) (map[int64][]model.DocumentTemplatePermission, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT template_id, role_id, permission_mask
+		FROM document_template_permissions WHERE project_id=? ORDER BY template_id, role_id`, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("list document template permissions: %w", err)
+	}
+	defer rows.Close()
+	permissions := make(map[int64][]model.DocumentTemplatePermission)
+	for rows.Next() {
+		var templateID int64
+		var permission model.DocumentTemplatePermission
+		if err := rows.Scan(&templateID, &permission.RoleID, &permission.PermissionMask); err != nil {
+			return nil, err
+		}
+		permissions[templateID] = append(permissions[templateID], permission)
 	}
 	return permissions, rows.Err()
 }
@@ -278,7 +307,7 @@ func (s *Store) ListDocuments(ctx context.Context, projectID int64, query model.
 		return model.DocumentPage{}, err
 	}
 	args = append(args, query.PageSize, (query.PageNum-1)*query.PageSize)
-	rows, err := s.db.QueryContext(ctx, documentSelect+` WHERE `+whereSQL+` ORDER BY update_time DESC, document_id DESC LIMIT ? OFFSET ?`, args...)
+	rows, err := s.db.QueryContext(ctx, documentListSelect+` WHERE `+whereSQL+` ORDER BY update_time DESC, document_id DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return model.DocumentPage{}, err
 	}

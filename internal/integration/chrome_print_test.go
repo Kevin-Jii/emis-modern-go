@@ -23,7 +23,7 @@ func TestDocumentPrintHTMLComposesTemplateAndEscapesFields(t *testing.T) {
 	}
 	for _, expected := range []string{
 		`<h1>&lt;unsafe&gt;</h1>`, `<main><p>Clinical <strong>content</strong></p></main>`,
-		`<p>A &amp; B</p>`, `@page{size:A3 landscape;margin:10mm 11mm 12mm 13mm;}`,
+		`<p>A &amp; B</p>`, `@page{size:A3 landscape !important;margin:10mm 11mm 12mm 13mm !important;}`,
 		`default-src 'none'`,
 	} {
 		if !strings.Contains(markup, expected) {
@@ -57,8 +57,11 @@ func TestDocumentPrintHTMLDoesNotPrependSlotlessTemplateToCompleteBody(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(markup, "data-repro") != 1 {
+	if strings.Count(markup, "data-repro") != 1 || strings.Contains(markup, `<div class="document-print-content">`) {
 		t.Fatalf("slotless complete document must render once: %s", markup)
+	}
+	if !strings.Contains(markup, `<body class="document-print-content"><article data-repro>`) {
+		t.Fatalf("slotless content must stay a direct body child while receiving print defaults: %s", markup)
 	}
 }
 
@@ -72,6 +75,112 @@ func TestDocumentPrintHTMLAcceptsWhitespaceInContentToken(t *testing.T) {
 	}
 	if strings.Count(markup, "病程记录") != 1 || strings.Contains(markup, "document.content") {
 		t.Fatalf("spaced document content token must be replaced once: %s", markup)
+	}
+}
+
+func TestDocumentPrintHTMLRendersFixedHeaderFooterAndHospitalName(t *testing.T) {
+	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
+		"bodyHtml":     `<p>患者文书</p>`,
+		"headerHtml":   `<div data-region="header">{{ hospital.name }}</div>`,
+		"footerHtml":   `<div data-region="footer">{{HOSPITAL.NAME}}</div>`,
+		"hospitalName": `<惠亚医院>`,
+		"paperSize":    "A4",
+		"orientation":  "PORTRAIT",
+		"margins":      `{"top":10,"right":11,"bottom":12,"left":13}`,
+		"printCss":     `@page{margin:24mm 11mm 22mm 13mm !important;}`,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		`@page{size:A4 portrait !important;margin:10mm 11mm 12mm 13mm !important;}`,
+		`.document-print-header{position:fixed;top:0;left:0;right:0;height:14mm;overflow:hidden;z-index:1000;}`,
+		`.document-print-footer{position:fixed;bottom:0;left:0;right:0;height:10mm;overflow:hidden;z-index:1000;}`,
+		`.document-print-content{padding-top:14mm;padding-bottom:10mm;box-decoration-break:clone;-webkit-box-decoration-break:clone;}`,
+		`<div class="document-print-header"><div data-region="header">&lt;惠亚医院&gt;</div></div>`,
+		`<div class="document-print-footer"><div data-region="footer">&lt;惠亚医院&gt;</div></div>`,
+	} {
+		if !strings.Contains(markup, expected) {
+			t.Fatalf("rendered HTML is missing %q: %s", expected, markup)
+		}
+	}
+	if strings.Count(markup, "&lt;惠亚医院&gt;") != 2 || hospitalNameTokenPattern.MatchString(markup) {
+		t.Fatalf("hospital token must be escaped and resolved in both fixed regions: %s", markup)
+	}
+	frontendPageRule := `@page{margin:24mm 11mm 22mm 13mm !important;}`
+	backendPageRule := `@page{size:A4 portrait !important;margin:10mm 11mm 12mm 13mm !important;}`
+	if strings.Index(markup, backendPageRule) < strings.Index(markup, frontendPageRule) {
+		t.Fatalf("backend page geometry must override persisted frontend print CSS: %s", markup)
+	}
+}
+
+func TestDocumentPrintHTMLPreservesHighlightAndChartBackgroundColors(t *testing.T) {
+	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
+		"bodyHtml": `<mark style="background-color:#fde047">重点文字</mark><figure style="background:#cffafe">牙周图</figure>`,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		`-webkit-print-color-adjust:exact;print-color-adjust:exact;`,
+		`background-color:#fde047`,
+		`background:#cffafe`,
+	} {
+		if !strings.Contains(markup, expected) {
+			t.Fatalf("print HTML is missing background color support %q: %s", expected, markup)
+		}
+	}
+}
+
+func TestDocumentPrintHTMLAddsScopedTableDefaults(t *testing.T) {
+	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
+		"bodyHtml": `<table><thead><tr><th>牙位</th></tr></thead><tbody><tr><td>18</td></tr></tbody></table>`,
+		"printCss": `.document-print-content td{border-color:#111;}`,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		`:where(.document-print-content table){width:100%;max-width:100%;border-collapse:collapse;border-spacing:0;table-layout:fixed;}`,
+		`:where(.document-print-content th,.document-print-content td){padding:1.5mm;border:1px solid #cfd8dc;vertical-align:top;overflow-wrap:anywhere;word-break:break-word;}`,
+		`:where(.document-print-content th){background:#f3f6f8;font-weight:650;}`,
+		`:where(.document-print-content thead){display:table-header-group;}`,
+		`:where(.document-print-content tfoot){display:table-footer-group;}`,
+		`:where(.document-print-content tr){break-inside:avoid;page-break-inside:avoid;}`,
+		`<body class="document-print-content"><table>`,
+	} {
+		if !strings.Contains(markup, expected) {
+			t.Fatalf("print HTML is missing scoped table default %q: %s", expected, markup)
+		}
+	}
+	defaults := strings.Index(markup, `:where(.document-print-content table)`)
+	override := strings.Index(markup, `.document-print-content td{border-color:#111;}`)
+	if defaults < 0 || override < defaults {
+		t.Fatalf("template print CSS must be able to override table defaults: %s", markup)
+	}
+}
+
+func TestDocumentPrintHTMLReplacesPageTokensAndStylesFillableUnderline(t *testing.T) {
+	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
+		"bodyHtml":   `<span class="document-fillable-underline">可填写文字</span>`,
+		"footerHtml": `第 {{ page.number }} / {{PAGE.COUNT}} 页`,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		`@page{@bottom-center{content:"第 " counter(page) " / " counter(pages) " 页";}}`,
+		`.document-fillable-underline{display:inline-block;min-width:4em;padding:0 .25em;border-bottom:1px solid currentColor;text-decoration:none;}`,
+	} {
+		if !strings.Contains(markup, expected) {
+			t.Fatalf("print HTML is missing page/fillable support %q: %s", expected, markup)
+		}
+	}
+	if pageNumberTokenPattern.MatchString(markup) || pageCountTokenPattern.MatchString(markup) {
+		t.Fatalf("page tokens must not remain unresolved: %s", markup)
+	}
+	if strings.Contains(markup, "第  /  页") {
+		t.Fatalf("page token labels must move with the generated page counter: %s", markup)
 	}
 }
 
@@ -134,6 +243,55 @@ func TestChromePrintServiceRendersSlotlessCompleteBodyAsOnePage(t *testing.T) {
 	pageObjects := regexp.MustCompile(`/Type\s*/Page\b`).FindAll(result.Content, -1)
 	if len(pageObjects) != 1 {
 		t.Fatalf("slotless complete document must render as one PDF page, got %d", len(pageObjects))
+	}
+}
+
+func TestChromePrintServiceRendersFixedRegionsWithoutAddingPages(t *testing.T) {
+	service, err := NewChromePrintService("", 30*time.Second)
+	if err != nil {
+		t.Skip("Chrome is not installed")
+	}
+	result, err := service.Render(context.Background(), PrintRequest{
+		DocumentID: "44",
+		Parameters: map[string]string{
+			"bodyHtml":     `<section style="height:210mm;overflow:hidden"><h1>第一页正文</h1></section><section style="height:210mm;overflow:hidden"><h1>第二页正文</h1></section>`,
+			"headerHtml":   `<div>{{hospital.name}} - 病例文书</div>`,
+			"footerHtml":   `<div>打印页脚</div>`,
+			"hospitalName": "惠亚医院",
+			"paperSize":    "A4",
+			"orientation":  "PORTRAIT",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageObjects := regexp.MustCompile(`/Type\s*/Page\b`).FindAll(result.Content, -1)
+	if len(pageObjects) != 2 {
+		t.Fatalf("fixed header/footer must not add blank PDF pages, got %d", len(pageObjects))
+	}
+}
+
+func TestChromePrintServiceKeepsOnePageWithFixedRegions(t *testing.T) {
+	service, err := NewChromePrintService("", 30*time.Second)
+	if err != nil {
+		t.Skip("Chrome is not installed")
+	}
+	result, err := service.Render(context.Background(), PrintRequest{
+		DocumentID: "45",
+		Parameters: map[string]string{
+			"bodyHtml":    `<article style="height:240mm;overflow:hidden"><h1>单页正文</h1></article>`,
+			"headerHtml":  `<div style="height:14mm">单页页眉</div>`,
+			"footerHtml":  `<div style="height:10mm">单页页脚</div>`,
+			"paperSize":   "A4",
+			"orientation": "PORTRAIT",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageObjects := regexp.MustCompile(`/Type\s*/Page\b`).FindAll(result.Content, -1)
+	if len(pageObjects) != 1 {
+		t.Fatalf("fixed header/footer must keep a fitting document on one PDF page, got %d", len(pageObjects))
 	}
 }
 

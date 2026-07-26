@@ -53,3 +53,46 @@ func TestNursingPatientContextNavigationMigrationKeepsRoutesButHidesMenus(t *tes
 		t.Fatal("patient nursing routes must remain enabled for context navigation")
 	}
 }
+
+func TestApplicationMenuDirectoryAndButtonMigration(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "063_application_menu_directories_and_buttons.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"parent_menu_id", "node_type", "permission_mask",
+		"project_business_application_menu_buttons",
+		"uk_project_business_menu_button_code",
+		"'DIRECTORY'", "'nurse-workstation'", "'nursing-management'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("application menu directory migration is missing %q", required)
+		}
+	}
+}
+
+func TestApplicationMenuReorderIsTransactionalAndUpdatesParentGroup(t *testing.T) {
+	content, err := os.ReadFile("application_center.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(content)
+	start := strings.Index(source, "func (s *Store) ReorderBusinessApplicationMenus")
+	if start < 0 {
+		t.Fatal("application menu reorder store method is missing")
+	}
+	end := strings.Index(source[start:], "func (s *Store) DeleteBusinessApplicationMenu")
+	if end < 0 {
+		t.Fatal("application menu reorder store method boundary is missing")
+	}
+	section := source[start : start+end]
+	for _, required := range []string{
+		"BeginTx", "FOR UPDATE", "parent_menu_id=?", "group_name=?",
+		"order_num=?", "version=version+1", "tx.Commit",
+	} {
+		if !strings.Contains(section, required) {
+			t.Fatalf("application menu reorder must include %q", required)
+		}
+	}
+}

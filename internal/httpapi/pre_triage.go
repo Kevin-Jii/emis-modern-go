@@ -71,7 +71,20 @@ func (s *Server) apiPreTriageDictionaries(w http.ResponseWriter, r *http.Request
 	}
 	dictionaries["fenke"] = departmentOptions
 	appendPreTriageReferenceDefaults(dictionaries)
-	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": dictionaries})
+	availableBeds, err := s.store.ListPreTriageAvailableBeds(r.Context(), projectID)
+	if err != nil {
+		s.writePreTriageError(w, err, "查询预检可用床位失败")
+		return
+	}
+	// 普通业务字典和床位库存结构不同，响应层合并后继续兼容旧页面的分组键。
+	response := make(map[string]any, len(dictionaries)+len(availableBeds))
+	for key, options := range dictionaries {
+		response[key] = options
+	}
+	for key, beds := range availableBeds {
+		response[key] = beds
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": response})
 }
 
 // appendPreTriageReferenceDefaults 仅在项目未配置时补齐固定临床枚举，绝不覆盖医院自定义字典。
@@ -286,6 +299,10 @@ func (s *Server) writePreTriageError(w http.ResponseWriter, err error, fallback 
 		s.writeAPIError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "患者记录不在当前数据权限范围内")
 	case errors.Is(err, store.ErrConflict):
 		s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "预检记录已被其他用户修改")
+	case errors.Is(err, store.ErrPreTriageBedNotFound):
+		s.writeAPIError(w, http.StatusConflict, "BED_NOT_AVAILABLE", "所选床位不存在或已停用，请刷新床位列表后重试")
+	case errors.Is(err, store.ErrRoomObservationBedOccupied):
+		s.writeAPIError(w, http.StatusConflict, "BED_OCCUPIED", "所选床位已被其他患者占用，请刷新床位列表后重试")
 	default:
 		log.Printf("pre-triage request failed: %v", err)
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", fallback)

@@ -63,6 +63,7 @@ func TestApplicationCenterRoutesRequireAuthentication(t *testing.T) {
 		{http.MethodGet, "/api/v1/projects/12/application-center/applications"},
 		{http.MethodPost, "/api/v1/projects/12/application-center/applications"},
 		{http.MethodPut, "/api/v1/projects/12/application-center/applications/1"},
+		{http.MethodPut, "/api/v1/projects/12/application-center/applications/1/menus/reorder"},
 		{http.MethodDelete, "/api/v1/projects/12/application-center/applications/1/menus/1"},
 	} {
 		response := httptest.NewRecorder()
@@ -82,7 +83,8 @@ func TestApplicationCenterPayloadValidationRejectsExecutablePaths(t *testing.T) 
 		t.Fatalf("valid application was rejected: %v", err)
 	}
 	menu := model.BusinessApplicationMenu{
-		Key: "orders", Title: "医嘱管理", Path: "/doctor/orders",
+		NodeType: model.BusinessApplicationMenuNodePage,
+		Key:      "orders", Title: "医嘱管理", Path: "/doctor/orders", GroupName: "诊疗工作台",
 		ComponentKey: "doctor-workstation", IconKey: "first-aid-kit", PermissionModule: "DOCTOR_ORDER",
 	}
 	if err := validateBusinessApplicationMenu(menu, true); err != nil {
@@ -96,5 +98,56 @@ func TestApplicationCenterPayloadValidationRejectsExecutablePaths(t *testing.T) 
 	menu.Path = "https://outside.example.test"
 	if err := validateBusinessApplicationMenu(menu, true); err == nil {
 		t.Fatal("external URL must not be accepted as an application menu path")
+	}
+}
+
+func TestApplicationCenterMenuValidationSupportsDirectoriesAndButtonPermissions(t *testing.T) {
+	directory := model.BusinessApplicationMenu{
+		NodeType: model.BusinessApplicationMenuNodeDirectory,
+		Key:      "directory-nursing", Title: "护理业务", IconKey: "collection",
+	}
+	if err := validateBusinessApplicationMenu(directory, true); err != nil {
+		t.Fatalf("valid directory was rejected: %v", err)
+	}
+	parentID := int64(9)
+	page := model.BusinessApplicationMenu{
+		ParentMenuID: &parentID,
+		NodeType:     model.BusinessApplicationMenuNodePage,
+		Key:          "nursing-records", Title: "护理记录", Path: "/nursing/records",
+		ComponentKey: "nursing-records", IconKey: "memo", GroupName: "护理业务",
+		PermissionModule: "NURSING_RECORDS", PermissionMask: 63,
+		ButtonPermissions: []model.BusinessApplicationMenuButtonPermission{{Code: "PRINT_LABEL", Name: "打印标签"}},
+	}
+	if err := validateBusinessApplicationMenu(page, true); err != nil {
+		t.Fatalf("valid page permissions were rejected: %v", err)
+	}
+	page.PermissionMask = 64
+	if err := validateBusinessApplicationMenu(page, true); err == nil {
+		t.Fatal("unsupported fixed permission bit must be rejected")
+	}
+	page.PermissionMask = 63
+	page.ButtonPermissions = append(page.ButtonPermissions, model.BusinessApplicationMenuButtonPermission{Code: "PRINT_LABEL", Name: "重复编码"})
+	if err := validateBusinessApplicationMenu(page, true); err == nil {
+		t.Fatal("duplicate custom button codes must be rejected")
+	}
+}
+
+func TestApplicationCenterMenuReorderValidation(t *testing.T) {
+	parentID := int64(9)
+	input := model.BusinessApplicationMenuReorderInput{Menus: []model.BusinessApplicationMenuReorderItem{
+		{MenuID: 11, ParentMenuID: &parentID, OrderNum: 10, Version: 3},
+		{MenuID: 12, OrderNum: 20, Version: 4},
+	}}
+	if err := validateBusinessApplicationMenuReorder(input); err != nil {
+		t.Fatalf("valid reorder payload was rejected: %v", err)
+	}
+	input.Menus[1].MenuID = 11
+	if err := validateBusinessApplicationMenuReorder(input); err == nil {
+		t.Fatal("duplicate menu IDs must be rejected")
+	}
+	input.Menus[1].MenuID = 12
+	input.Menus[1].Version = 0
+	if err := validateBusinessApplicationMenuReorder(input); err == nil {
+		t.Fatal("reorder payload must require optimistic-lock versions")
 	}
 }

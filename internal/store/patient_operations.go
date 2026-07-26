@@ -725,19 +725,8 @@ func applyPatientOutcomeBed(ctx context.Context, tx *sql.Tx, projectID, emgSeq i
 		return "", err
 	}
 	if input.BedID == 0 {
-		if requiresBed || !currentBedID.Valid {
-			return "", nil
-		}
-		beds, err := lockedRoomObservationBeds(ctx, tx, projectID, currentBedID.Int64)
-		if err != nil {
-			return "", err
-		}
-		if err := updateRoomObservationBedAssignment(ctx, tx, beds[currentBedID.Int64], 0); err != nil {
-			return "", err
-		}
-		if err := clearRoomObservationPatientBed(ctx, tx, projectID, emgSeq); err != nil {
-			return "", err
-		}
+		// Leaving a bed is an explicit bed-card operation. A later disposition
+		// without a bed selection must not silently remove the current assignment.
 		return "", nil
 	}
 	ids := []int64{input.BedID}
@@ -771,7 +760,38 @@ func applyPatientOutcomeBed(ctx context.Context, tx *sql.Tx, projectID, emgSeq i
 	if err := updateRoomObservationPatientBed(ctx, tx, projectID, emgSeq, target); err != nil {
 		return "", err
 	}
+	if err := verifyPatientOutcomeBedAssignment(ctx, tx, projectID, emgSeq, input.BedID, currentBedID); err != nil {
+		return "", err
+	}
 	return target.BedNum, nil
+}
+
+func verifyPatientOutcomeBedAssignment(
+	ctx context.Context,
+	tx *sql.Tx,
+	projectID, emgSeq, targetBedID int64,
+	previousBedID sql.NullInt64,
+) error {
+	var assignedPatient sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT emg_seq FROM room_observation_beds
+		WHERE project_id=? AND bed_id=? AND status='ACTIVE'`, projectID, targetBedID).Scan(&assignedPatient); err != nil {
+		return err
+	}
+	if !assignedPatient.Valid || assignedPatient.Int64 != emgSeq {
+		return ErrConflict
+	}
+	if !previousBedID.Valid || previousBedID.Int64 == targetBedID {
+		return nil
+	}
+	var previousPatient sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT emg_seq FROM room_observation_beds
+		WHERE project_id=? AND bed_id=? AND status='ACTIVE'`, projectID, previousBedID.Int64).Scan(&previousPatient); err != nil {
+		return err
+	}
+	if previousPatient.Valid {
+		return ErrConflict
+	}
+	return nil
 }
 
 func patientVitalSignFromFields(fields map[string]any, fallbackTime, source string) model.PatientVitalSign {

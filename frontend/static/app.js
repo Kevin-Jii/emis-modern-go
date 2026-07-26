@@ -13,7 +13,7 @@
   };
 
   const menuStoragePrefix = "emis:selected-menu:";
-  const projectScopedMenuPaths = new Set(["/project-menus", "/roles", "/departments"]);
+  const projectScopedMenuPaths = new Set(["/project-menus", "/roles", "/departments", "/knowledge-base", "/surgery-dictionary", "/disease-dictionary"]);
 
   if (window.gsap?.matchMedia) {
     const media = window.gsap.matchMedia();
@@ -681,6 +681,30 @@
     if (closeLink) {
       event.preventDefault();
       closeDrawer(closeLink.href || closeLink.dataset.closeUrl);
+      return;
+    }
+
+    const addKnowledgeOption = event.target.closest("[data-knowledge-option-add]");
+    if (addKnowledgeOption) {
+      event.preventDefault();
+      const form = addKnowledgeOption.closest("form");
+      const body = form?.querySelector("[data-knowledge-options-body]");
+      const template = form?.querySelector("[data-knowledge-option-template]");
+      const row = template?.content?.firstElementChild?.cloneNode(true);
+      if (body && row) {
+        const order = row.querySelector('input[name="optionOrder"]');
+        if (order) order.value = String(body.querySelectorAll("[data-knowledge-option-row]").length + 1);
+        body.append(row);
+        window.lucide?.createIcons();
+        row.querySelector('input[name="optionText"]')?.focus();
+      }
+      return;
+    }
+
+    const removeKnowledgeOption = event.target.closest("[data-knowledge-option-remove]");
+    if (removeKnowledgeOption) {
+      event.preventDefault();
+      removeKnowledgeOption.closest("[data-knowledge-option-row]")?.remove();
       return;
     }
 

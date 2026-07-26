@@ -54,6 +54,34 @@ func TestOutcomeHelpersKeepLegacyNursingAndDisposalSemantics(t *testing.T) {
 	}
 }
 
+func TestPatientOutcomeBedAssignmentKeepsCurrentBedUntilExplicitClear(t *testing.T) {
+	content, err := os.ReadFile("patient_operations.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(content)
+	start := strings.Index(source, "func applyPatientOutcomeBed")
+	end := strings.Index(source[start:], "\nfunc verifyPatientOutcomeBedAssignment")
+	if start < 0 || end < 0 {
+		t.Fatal("patient outcome bed assignment helpers are missing")
+	}
+	body := source[start : start+end]
+	noBedStart := strings.Index(body, "if input.BedID == 0 {")
+	assignmentStart := strings.Index(body, "ids := []int64{input.BedID}")
+	if noBedStart < 0 || assignmentStart < 0 || assignmentStart <= noBedStart {
+		t.Fatal("patient outcome bed branches are incomplete")
+	}
+	noBedBranch := body[noBedStart:assignmentStart]
+	for _, destructiveCall := range []string{"updateRoomObservationBedAssignment", "clearRoomObservationPatientBed"} {
+		if strings.Contains(noBedBranch, destructiveCall) {
+			t.Fatalf("outcome without a selected bed must not implicitly clear the current bed: %s", destructiveCall)
+		}
+	}
+	if !strings.Contains(body, "verifyPatientOutcomeBedAssignment(ctx, tx") {
+		t.Fatal("patient outcome must verify the target bed assignment before commit")
+	}
+}
+
 func TestWorkstationPatientOperationMigrationOwnsOnlyMissingResources(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "057_workstation_patient_operations.sql"))
 	if err != nil {

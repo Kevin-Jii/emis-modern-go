@@ -1,0 +1,380 @@
+package views
+
+import (
+	"fmt"
+	"strconv"
+
+	"emis-unified-go/internal/model"
+)
+
+templ KnowledgeBasePage(data KnowledgeBasePageData) {
+	@layout("知识库 · EMIS", knowledgeBaseContent(data))
+}
+
+templ knowledgeBaseContent(data KnowledgeBasePageData) {
+	<div class="resource-page knowledge-base-page" x-data="{ sidebarOpen: false }" data-menu-context data-menu-user-id={ fmt.Sprintf("%d", data.User.ID) } data-menu-project-id={ fmt.Sprintf("%d", data.ProjectID) }>
+		<div class="resource-mobile-backdrop" x-show="sidebarOpen" x-on:click="sidebarOpen = false" x-cloak></div>
+		<aside class="resource-sidebar" x-bind:class="{ 'is-open': sidebarOpen }">
+			<div class="resource-brand">
+				<a href="/dashboard" class="resource-brand-link">
+					<span class="portal-brand-mark" aria-hidden="true"><span>E</span></span>
+					<span><strong>EMIS</strong><small>主身份认证平台</small></span>
+				</a>
+				<button class="resource-close-button" type="button" title="关闭菜单" aria-label="关闭菜单" x-on:click="sidebarOpen = false"><i data-lucide="x" width="17" height="17"></i></button>
+			</div>
+			<nav class="resource-nav" aria-label="平台管理菜单">
+				<a href="/dashboard" class="resource-nav-link resource-nav-home" x-on:click="sidebarOpen = false"><span class="resource-nav-icon"><i data-lucide="layout-dashboard" width="16" height="16"></i></span><span>工作台</span></a>
+				for _, group := range data.MenuGroups {
+					<div class="resource-nav-group">
+						<p class="resource-nav-label">{ group.Name }</p>
+						for _, item := range group.Items {
+							<a href={ item.Path } class={ resourceNavClass(item.Path, "knowledge-base") } data-persistent-menu x-on:click="sidebarOpen = false">
+								<span class="resource-nav-icon"><i data-lucide={ item.Icon } width="16" height="16"></i></span>
+								<span>{ item.Name }</span>
+							</a>
+						}
+					</div>
+				}
+			</nav>
+			<div class="resource-sidebar-foot"><span class="status-dot success-dot"></span><span>认证服务在线</span></div>
+		</aside>
+
+		<section class="resource-shell">
+			<header class="resource-topbar">
+				<div class="resource-topbar-left">
+					<button class="resource-menu-button" type="button" title="打开菜单" aria-label="打开菜单" x-on:click="sidebarOpen = true"><i data-lucide="menu" width="18" height="18"></i></button>
+					<div class="resource-breadcrumb"><span>身份平台</span><i data-lucide="chevron-right" width="14" height="14"></i><strong>知识库</strong></div>
+				</div>
+				<div class="resource-topbar-meta">
+					<span class="resource-online"><i></i>认证服务在线</span>
+					<span class="resource-user"><span class="resource-avatar">{ data.UserInitial }</span>{ data.User.RealName }</span>
+					<a class="resource-icon-button" href="/logout" title="退出登录" aria-label="退出登录"><i data-lucide="log-out" width="17" height="17"></i></a>
+				</div>
+			</header>
+
+			<main class="resource-main knowledge-main">
+				<section class="knowledge-heading">
+					<div>
+						<p class="resource-eyebrow">SYSTEM KNOWLEDGE</p>
+						<h1>知识库</h1>
+					</div>
+					<form method="get" action="/knowledge-base" class="project-selector knowledge-project-selector">
+						<label for="knowledge-project">当前项目</label>
+						<select id="knowledge-project" name="project_id" onchange="this.form.submit()" aria-label="选择项目">
+							for _, project := range data.Projects {
+								<option value={ strconv.FormatInt(project.ID, 10) } selected?={ project.ID == data.ProjectID }>{ project.Name } · { project.Code }</option>
+							}
+						</select>
+					</form>
+				</section>
+
+					if data.Error != "" {
+						<p class="resource-alert error"><i data-lucide="circle-alert" width="16" height="16"></i>{ data.Error }</p>
+					}
+					if data.Notice != "" {
+						<p class="resource-alert success"><i data-lucide="circle-check" width="16" height="16"></i>{ data.Notice }</p>
+					}
+
+					<div class="knowledge-view-bar">
+						<nav class="knowledge-tabs" aria-label="知识库视图">
+							<a href={ knowledgeBasePath(data.ProjectID, data.SelectedLibrary.ID, data.SelectedNode.ID) } class={ knowledgeBaseTabClass(data.View != "permissions") }><i data-lucide="list-tree" width="15" height="15"></i><span>内容维护</span></a>
+							<a href={ knowledgeBasePermissionPath(data, data.SelectedDepartmentID) } class={ knowledgeBaseTabClass(data.View == "permissions") }><i data-lucide="building-2" width="15" height="15"></i><span>部门权限</span></a>
+						</nav>
+						if data.View != "permissions" {
+							@knowledgeBaseExcelActions(data)
+						}
+					</div>
+
+				if data.View == "permissions" {
+					@knowledgeBasePermissions(data)
+				} else {
+					@knowledgeBaseEditor(data)
+				}
+			</main>
+		</section>
+	</div>
+}
+
+templ knowledgeBaseExcelActions(data KnowledgeBasePageData) {
+	<div class="knowledge-excel-actions">
+		if data.Permissions.Update {
+			<form method="post" action="/knowledge-base/import" enctype="multipart/form-data" class="knowledge-import-form">
+				<input type="hidden" name="projectId" value={ strconv.FormatInt(data.ProjectID, 10) } />
+				<input type="hidden" name="knowledgeBaseId" value={ strconv.FormatInt(data.SelectedLibrary.ID, 10) } />
+				<input type="hidden" name="nodeId" value={ strconv.FormatInt(data.SelectedNode.ID, 10) } />
+				<label class="resource-secondary-button knowledge-excel-button" title="导入 Excel">
+					<input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple required onchange="if (this.files.length && confirm('导入会按文件内容创建或覆盖知识库数据，确定继续？')) this.form.requestSubmit(); else this.value = ''" />
+					<i data-lucide="upload" width="15" height="15"></i><span>导入 Excel</span>
+				</label>
+			</form>
+		}
+		if data.SelectedLibrary.ID > 0 {
+			<a class="resource-secondary-button knowledge-excel-button" href={ knowledgeBaseLibraryExportPath(data) }><i data-lucide="download" width="15" height="15"></i><span>导出知识库</span></a>
+		}
+		if data.HasSelectedNode && knowledgeBaseSupportsOptions(data.SelectedNode.ValueType) {
+			<a class="resource-secondary-button knowledge-excel-button" href={ knowledgeBaseNodeOptionsExportPath(data) }><i data-lucide="file-down" width="15" height="15"></i><span>导出选项</span></a>
+		}
+	</div>
+}
+
+templ knowledgeBaseEditor(data KnowledgeBasePageData) {
+	<section class="knowledge-workspace">
+		<aside class="knowledge-tree-panel">
+			<div class="knowledge-library-picker">
+				<label for="knowledge-library">知识库分类</label>
+				<div class="knowledge-library-control">
+					<select id="knowledge-library" onchange="if (this.value) window.location.href=this.value" disabled?={ len(data.Libraries) == 0 }>
+						if len(data.Libraries) == 0 {
+							<option>暂无知识库</option>
+						}
+						for _, library := range data.Libraries {
+							<option value={ knowledgeBasePath(data.ProjectID, library.ID, 0) } selected?={ library.ID == data.SelectedLibrary.ID }>{ library.Name }</option>
+						}
+					</select>
+					if data.Permissions.Create {
+						<a class="resource-icon-button" href={ knowledgeBaseFormPath(data, "library-create", 0) } title="新增知识库" aria-label="新增知识库"><i data-lucide="plus" width="16" height="16"></i></a>
+					}
+				</div>
+				if data.SelectedLibrary.ID > 0 {
+					<div class="knowledge-library-meta">
+						<code>{ data.SelectedLibrary.Code }</code>
+						<span class={ knowledgeBaseStatusClass(data.SelectedLibrary.Status) }><i></i>{ knowledgeBaseStatusLabel(data.SelectedLibrary.Status) }</span>
+						if data.Permissions.Update {
+							<a href={ knowledgeBaseFormPath(data, "library-edit", 0) } title="编辑知识库" aria-label="编辑知识库"><i data-lucide="settings-2" width="15" height="15"></i></a>
+						}
+						if data.Permissions.Delete {
+							<form method="post" action={ "/knowledge-base/libraries/" + strconv.FormatInt(data.SelectedLibrary.ID, 10) + "/delete" } onsubmit="return confirm('确定删除这个知识库及其全部节点吗？')">
+								<input type="hidden" name="projectId" value={ strconv.FormatInt(data.ProjectID, 10) } />
+								<button type="submit" title="删除知识库" aria-label="删除知识库"><i data-lucide="trash-2" width="15" height="15"></i></button>
+							</form>
+						}
+					</div>
+				}
+			</div>
+			<div class="knowledge-tree-toolbar">
+				<span>{ fmt.Sprintf("%d 个节点", len(data.Nodes)) }</span>
+				if data.SelectedLibrary.ID > 0 && data.Permissions.Create {
+					<a href={ knowledgeBaseFormPath(data, "node-create", 0) }><i data-lucide="file-plus-2" width="15" height="15"></i><span>新增根节点</span></a>
+				}
+			</div>
+			<div class="knowledge-tree-scroll">
+				if len(data.NodeTree) > 0 {
+					<ul class="knowledge-node-tree">
+						@knowledgeBaseNodeTree(data.NodeTree, data)
+					</ul>
+				} else {
+					<div class="knowledge-tree-empty"><i data-lucide="library-big" width="26" height="26"></i><span>暂无节点</span></div>
+				}
+			</div>
+		</aside>
+
+		<section class="knowledge-detail-panel">
+			if data.FormMode == "library-create" || data.FormMode == "library-edit" {
+				@knowledgeBaseLibraryForm(data)
+			} else if data.FormMode == "node-create" || data.HasSelectedNode {
+				@knowledgeBaseNodeForm(data)
+			} else {
+				<div class="knowledge-detail-empty">
+					<i data-lucide="book-open" width="34" height="34"></i>
+					<strong>选择知识库节点</strong>
+					if data.SelectedLibrary.ID > 0 && data.Permissions.Create {
+						<a class="resource-secondary-button" href={ knowledgeBaseFormPath(data, "node-create", 0) }><i data-lucide="plus" width="15" height="15"></i>新增节点</a>
+					}
+				</div>
+			}
+		</section>
+	</section>
+}
+
+templ knowledgeBaseNodeTree(nodes []KnowledgeBaseNodeTreeNode, data KnowledgeBasePageData) {
+	for _, treeNode := range nodes {
+		<li>
+			<div class={ knowledgeBaseSelectedClass("knowledge-node-row", treeNode.Node.ID == data.SelectedNode.ID) } style={ fmt.Sprintf("--knowledge-depth:%d", treeNode.Depth) }>
+				<a href={ knowledgeBasePath(data.ProjectID, data.SelectedLibrary.ID, treeNode.Node.ID) }>
+					<i data-lucide={ knowledgeBaseNodeTreeIcon(len(treeNode.Children) > 0) } width="15" height="15"></i>
+					<span><strong>{ treeNode.Node.Name }</strong><small>{ treeNode.Node.Code }</small></span>
+				</a>
+				<div class="knowledge-node-actions">
+					if data.Permissions.Create {
+						<a href={ knowledgeBaseFormPath(data, "node-create", treeNode.Node.ID) } title="新增下级节点" aria-label="新增下级节点"><i data-lucide="plus" width="14" height="14"></i></a>
+					}
+					if data.Permissions.Delete {
+						<form method="post" action={ "/knowledge-base/nodes/" + strconv.FormatInt(treeNode.Node.ID, 10) + "/delete" } onsubmit="return confirm('确定删除这个知识库节点吗？')">
+							<input type="hidden" name="projectId" value={ strconv.FormatInt(data.ProjectID, 10) } />
+							<input type="hidden" name="knowledgeBaseId" value={ strconv.FormatInt(data.SelectedLibrary.ID, 10) } />
+							<button type="submit" title="删除节点" aria-label="删除节点"><i data-lucide="trash-2" width="14" height="14"></i></button>
+						</form>
+					}
+				</div>
+			</div>
+			if len(treeNode.Children) > 0 {
+				<ul>@knowledgeBaseNodeTree(treeNode.Children, data)</ul>
+			}
+		</li>
+	}
+}
+
+templ knowledgeBaseLibraryForm(data KnowledgeBasePageData) {
+	<div class="knowledge-form-heading">
+		<div><span>知识库分类</span><h2>{ knowledgeBaseLibraryFormHeading(data) }</h2></div>
+		<a class="resource-icon-button" href={ knowledgeBasePath(data.ProjectID, data.SelectedLibrary.ID, data.SelectedNode.ID) } title="关闭" aria-label="关闭"><i data-lucide="x" width="17" height="17"></i></a>
+	</div>
+	<form method="post" action={ knowledgeBaseLibraryAction(data) } class="knowledge-form">
+		<input type="hidden" name="projectId" value={ strconv.FormatInt(data.ProjectID, 10) } />
+		<input type="hidden" name="version" value={ strconv.FormatInt(data.LibraryForm.Version, 10) } />
+		<div class="knowledge-form-grid">
+			<label><span><b>*</b>名称</span><input name="name" value={ data.LibraryForm.Name } maxlength="150" required /></label>
+			<label><span><b>*</b>编码</span><input name="code" value={ data.LibraryForm.Code } maxlength="100" required /></label>
+			<label><span>排序</span><input type="number" name="orderNum" value={ strconv.Itoa(data.LibraryForm.OrderNum) } min="0" /></label>
+			<label><span>状态</span><select name="status"><option value="0" selected?={ data.LibraryForm.Status != "1" }>启用</option><option value="1" selected?={ data.LibraryForm.Status == "1" }>停用</option></select></label>
+			<label class="knowledge-form-wide"><span>说明</span><textarea name="description" rows="4" maxlength="500">{ data.LibraryForm.Description }</textarea></label>
+		</div>
+		<div class="knowledge-form-actions"><a class="resource-secondary-button" href={ knowledgeBasePath(data.ProjectID, data.SelectedLibrary.ID, data.SelectedNode.ID) }>取消</a><button class="resource-primary-button" type="submit"><i data-lucide="save" width="16" height="16"></i>保存知识库</button></div>
+	</form>
+}
+
+templ knowledgeBaseNodeForm(data KnowledgeBasePageData) {
+	<div class="knowledge-form-heading">
+		<div><span>{ data.SelectedLibrary.Name }</span><h2>{ knowledgeBaseNodeFormHeading(data) }</h2></div>
+		if data.FormMode == "node-create" {
+			<a class="resource-icon-button" href={ knowledgeBasePath(data.ProjectID, data.SelectedLibrary.ID, data.SelectedNode.ID) } title="关闭" aria-label="关闭"><i data-lucide="x" width="17" height="17"></i></a>
+		}
+	</div>
+	<form method="post" action={ knowledgeBaseNodeAction(data) } class="knowledge-form knowledge-node-form" x-data={ fmt.Sprintf("{ valueType: '%s' }", data.NodeForm.ValueType) }>
+		<input type="hidden" name="projectId" value={ strconv.FormatInt(data.ProjectID, 10) } />
+		<input type="hidden" name="knowledgeBaseId" value={ strconv.FormatInt(data.SelectedLibrary.ID, 10) } />
+		<input type="hidden" name="version" value={ strconv.FormatInt(data.NodeForm.Version, 10) } />
+		<input type="hidden" name="optionsProvided" value={ knowledgeBaseOptionsProvided(data) } />
+		<div class="knowledge-form-grid">
+			<label><span>标识</span><input name="identifier" value={ data.NodeForm.Identifier } maxlength="100" placeholder="英文标识" /></label>
+			<label><span><b>*</b>名称</span><input name="name" value={ data.NodeForm.Name } maxlength="150" required /></label>
+			<label><span><b>*</b>编码</span><input name="code" value={ data.NodeForm.Code } maxlength="100" required /></label>
+			<label><span><b>*</b>类型</span><select name="valueType" x-model="valueType" required>
+				for _, option := range knowledgeBaseNodeTypeOptions() {
+					<option value={ option.Value } selected?={ option.Value == data.NodeForm.ValueType }>{ option.Label }</option>
+				}
+			</select></label>
+			<label><span>上级节点</span><select name="parentId"><option value="0" selected?={ data.NodeForm.ParentID == 0 }>无上级节点</option>
+				for _, node := range data.Nodes {
+					if !data.HasSelectedNode || node.ID != data.SelectedNode.ID {
+						<option value={ strconv.FormatInt(node.ID, 10) } selected?={ node.ID == data.NodeForm.ParentID }>{ node.Name } · { node.Code }</option>
+					}
+				}
+			</select></label>
+			<label><span>排序</span><input type="number" name="orderNum" value={ strconv.Itoa(data.NodeForm.OrderNum) } min="0" /></label>
+			<label><span>业务域</span><input name="businessDomain" value={ data.NodeForm.BusinessDomain } maxlength="100" /></label>
+			<label><span>长度</span><input type="number" name="maxLength" value={ strconv.Itoa(data.NodeForm.MaxLength) } min="0" /></label>
+			<label><span>状态</span><select name="status"><option value="0" selected?={ data.NodeForm.Status != "1" }>启用</option><option value="1" selected?={ data.NodeForm.Status == "1" }>停用</option></select></label>
+			<label class="knowledge-form-wide" x-show="valueType === 'system_dictionary'" x-cloak><span><b>*</b>系统字典</span><input name="dictionaryType" value={ data.NodeForm.DictionaryType } list="knowledge-dictionary-types" maxlength="100" /><datalist id="knowledge-dictionary-types">
+				for _, dictionaryType := range data.DictionaryTypes {
+					<option value={ dictionaryType }></option>
+				}
+			</datalist></label>
+		</div>
+
+		<section class="knowledge-options" x-show="['list', 'single', 'multiple'].includes(valueType)" x-cloak>
+			<div class="knowledge-options-heading"><div><h3>节点选项</h3><span>{ knowledgeBaseOptionCountLabel(data) }</span></div>
+				if !data.OptionsTruncated {
+					<button type="button" class="resource-secondary-button" data-knowledge-option-add><i data-lucide="plus" width="14" height="14"></i>新增选项</button>
+				}
+			</div>
+			if data.OptionsTruncated {
+				<div class="knowledge-options-limit"><i data-lucide="file-spreadsheet" width="20" height="20"></i><strong>{ fmt.Sprintf("%d 条选项", data.SelectedNode.OptionCount) }</strong><span>{ fmt.Sprintf("页面编辑上限 %d 条", data.OptionEditLimit) }</span></div>
+			} else {
+				<div class="knowledge-options-table-wrap">
+					<table class="knowledge-options-table">
+						<thead><tr><th>序号</th><th>选项文本</th><th>选项值</th><th>拼音码</th><th>五笔码</th><th>备注</th><th>状态</th><th></th></tr></thead>
+						<tbody data-knowledge-options-body>
+							for _, option := range knowledgeBaseOptionRows(data) {
+								@knowledgeBaseOptionRow(option)
+							}
+						</tbody>
+					</table>
+				</div>
+				<template data-knowledge-option-template>@knowledgeBaseOptionRow(model.KnowledgeBaseNodeOption{Status: "0"})</template>
+			}
+		</section>
+		<div class="knowledge-form-actions"><a class="resource-secondary-button" href={ knowledgeBasePath(data.ProjectID, data.SelectedLibrary.ID, data.SelectedNode.ID) }>取消</a><button class="resource-primary-button" type="submit"><i data-lucide="save" width="16" height="16"></i>保存节点</button></div>
+	</form>
+}
+
+templ knowledgeBaseOptionRow(option model.KnowledgeBaseNodeOption) {
+	<tr data-knowledge-option-row>
+		<td><input type="number" name="optionOrder" value={ strconv.Itoa(option.OrderNum) } min="0" aria-label="选项序号" /></td>
+		<td><input name="optionText" value={ option.Text } maxlength="255" placeholder="选项文本" aria-label="选项文本" /></td>
+		<td><input name="optionValue" value={ option.Value } maxlength="255" placeholder="选项值" aria-label="选项值" /></td>
+		<td><input name="optionPinyinCode" value={ option.PinyinCode } maxlength="100" placeholder="拼音码" aria-label="拼音码" /></td>
+		<td><input name="optionWubiCode" value={ option.WubiCode } maxlength="100" placeholder="五笔码" aria-label="五笔码" /></td>
+		<td><input name="optionComment" value={ option.Comment } maxlength="500" placeholder="备注" aria-label="备注" /></td>
+		<td><select name="optionStatus" aria-label="选项状态"><option value="0" selected?={ option.Status != "1" }>启用</option><option value="1" selected?={ option.Status == "1" }>停用</option></select></td>
+		<td><button type="button" class="resource-icon-button danger" data-knowledge-option-remove title="移除选项" aria-label="移除选项"><i data-lucide="trash-2" width="15" height="15"></i></button></td>
+	</tr>
+}
+
+templ knowledgeBasePermissions(data KnowledgeBasePageData) {
+	<section class="knowledge-permission-workspace">
+		<aside class="knowledge-department-panel">
+			<div class="knowledge-panel-heading"><div><span>组织范围</span><h2>部门</h2></div><span>{ fmt.Sprintf("%d 个", len(data.Departments)) }</span></div>
+			if len(data.DepartmentTree) > 0 {
+				<ul class="knowledge-department-tree">@knowledgeBaseDepartmentTree(data.DepartmentTree, data)</ul>
+			} else {
+				<div class="knowledge-tree-empty"><i data-lucide="network" width="26" height="26"></i><span>暂无部门</span></div>
+			}
+		</aside>
+		<section class="knowledge-permission-detail">
+			if data.SelectedDepartmentID > 0 {
+				<div class="knowledge-form-heading"><div><span>部门知识库范围</span><h2>{ data.SelectedDepartment }</h2></div><span class="knowledge-permission-count">{ fmt.Sprintf("已选 %d / %d", knowledgeBaseGrantCount(data.DepartmentGrants), len(data.Libraries)) }</span></div>
+				<form method="post" action={ "/knowledge-base/departments/" + strconv.FormatInt(data.SelectedDepartmentID, 10) + "/permissions" } class="knowledge-permission-form">
+					<input type="hidden" name="projectId" value={ strconv.FormatInt(data.ProjectID, 10) } />
+					<div class="knowledge-library-access-list">
+						for _, library := range data.Libraries {
+							<label class="knowledge-library-access-item">
+								<input type="checkbox" name="knowledgeBaseId" value={ strconv.FormatInt(library.ID, 10) } checked?={ data.DepartmentGrants[library.ID] } disabled?={ !data.Permissions.Update } />
+								<span class="knowledge-library-access-icon"><i data-lucide="library-big" width="18" height="18"></i></span>
+								<span><strong>{ library.Name }</strong><code>{ library.Code }</code></span>
+								<span class={ knowledgeBaseStatusClass(library.Status) }><i></i>{ knowledgeBaseStatusLabel(library.Status) }</span>
+							</label>
+						}
+						if len(data.Libraries) == 0 {
+							<div class="knowledge-detail-empty"><i data-lucide="library-big" width="30" height="30"></i><strong>暂无知识库</strong></div>
+						}
+					</div>
+					if data.Permissions.Update {
+						<div class="knowledge-form-actions"><button class="resource-primary-button" type="submit"><i data-lucide="save" width="16" height="16"></i>保存部门权限</button></div>
+					}
+				</form>
+			} else {
+				<div class="knowledge-detail-empty"><i data-lucide="building-2" width="34" height="34"></i><strong>选择部门</strong></div>
+			}
+		</section>
+	</section>
+}
+
+templ knowledgeBaseDepartmentTree(nodes []KnowledgeBaseDepartmentTreeNode, data KnowledgeBasePageData) {
+	for _, treeNode := range nodes {
+		<li>
+			<a href={ knowledgeBasePermissionPath(data, treeNode.Department.ID) } class={ knowledgeBaseSelectedClass("knowledge-department-row", treeNode.Department.ID == data.SelectedDepartmentID) } style={ fmt.Sprintf("--knowledge-depth:%d", treeNode.Depth) }>
+				<i data-lucide={ knowledgeBaseDepartmentIcon(treeNode.Depth) } width="15" height="15"></i>
+				<span><strong>{ treeNode.Department.Name }</strong><small>{ treeNode.Department.Code }</small></span>
+				if treeNode.Department.ID == data.SelectedDepartmentID {
+					<i data-lucide="check" width="15" height="15"></i>
+				}
+			</a>
+			if len(treeNode.Children) > 0 {
+				<ul>@knowledgeBaseDepartmentTree(treeNode.Children, data)</ul>
+			}
+		</li>
+	}
+}
+
+func knowledgeBaseNodeTreeIcon(hasChildren bool) string {
+	if hasChildren { return "folder-tree" }
+	return "file-text"
+}
+
+func knowledgeBaseDepartmentIcon(depth int) string {
+	if depth == 1 { return "building-2" }
+	return "corner-down-right"
+}
+
+func knowledgeBaseGrantCount(grants map[int64]bool) int { return len(grants) }

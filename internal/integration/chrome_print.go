@@ -18,9 +18,21 @@ import (
 	"time"
 )
 
-const defaultChromePrintTimeout = 30 * time.Second
+const (
+	defaultChromePrintTimeout = 30 * time.Second
+	documentHeaderHeightMM    = 14
+	documentFooterHeightMM    = 10
+)
 
-var documentContentTokenPattern = regexp.MustCompile(`(?i)\{\{\s*document\.content\s*\}\}`)
+var (
+	documentContentTokenPattern = regexp.MustCompile(`(?i)\{\{\s*document\.content\s*\}\}`)
+	hospitalNameTokenPattern    = regexp.MustCompile(`(?i)\{\{\s*hospital\.name\s*\}\}`)
+	pageNumberTokenPattern      = regexp.MustCompile(`(?i)\{\{\s*page\.number\s*\}\}`)
+	pageCountTokenPattern       = regexp.MustCompile(`(?i)\{\{\s*page\.count\s*\}\}`)
+	pageCounterPairPattern      = regexp.MustCompile(`(?i)(?:第\s*)?\{\{\s*page\.number\s*\}\}\s*(?:页\s*)?(?:[/／]|of)\s*(?:共\s*)?\{\{\s*page\.count\s*\}\}(?:\s*页)?`)
+	pageNumberLabelPattern      = regexp.MustCompile(`(?i)(?:第\s*)?\{\{\s*page\.number\s*\}\}(?:\s*页)?`)
+	pageCountLabelPattern       = regexp.MustCompile(`(?i)(?:共\s*)?\{\{\s*page\.count\s*\}\}(?:\s*页)?`)
+)
 
 // ChromePrintService renders Document Center HTML with a local Chrome or
 // Chromium executable. Printer queue submission remains an external concern.
@@ -223,27 +235,72 @@ func documentPrintHTML(request PrintRequest) (string, error) {
 			content = templateBody
 		}
 	}
+	content = replaceDocumentPrintTokens(content, parameters)
+	header := documentFixedRegion("header", parameters["headerHtml"], parameters)
+	footer := documentFixedRegion("footer", parameters["footerHtml"], parameters)
+	headerHeight, footerHeight := documentFixedRegionHeights(parameters)
+	printedContent := content
+	bodyAttributes := ` class="document-print-content"`
+	if headerHeight > 0 || footerHeight > 0 {
+		printedContent = `<div class="document-print-content">` + content + `</div>`
+		bodyAttributes = ""
+	}
+
+	title := html.EscapeString(strings.TrimSpace(parameters["title"]))
+	printCSS := neutralizeClosingStyle(parameters["printCss"])
+	pageCSS := documentPageCSS(parameters) + documentPageCounterCSS(parameters)
+	return "<!doctype html><html><head><meta charset=\"utf-8\">" +
+		"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:\">" +
+		"<title>" + title + "</title><style>" +
+		"html,body{margin:0;padding:0;color:#111;background:#fff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}" +
+		"*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}img{max-width:100%;}" +
+		":where(.document-print-content table){width:100%;max-width:100%;border-collapse:collapse;border-spacing:0;table-layout:fixed;}" +
+		":where(.document-print-content th,.document-print-content td){padding:1.5mm;border:1px solid #cfd8dc;vertical-align:top;overflow-wrap:anywhere;word-break:break-word;}" +
+		":where(.document-print-content th){background:#f3f6f8;font-weight:650;}" +
+		":where(.document-print-content thead){display:table-header-group;}:where(.document-print-content tfoot){display:table-footer-group;}" +
+		":where(.document-print-content tr){break-inside:avoid;page-break-inside:avoid;}" +
+		fmt.Sprintf(".document-print-header{position:fixed;top:0;left:0;right:0;height:%dmm;overflow:hidden;z-index:1000;}.document-print-footer{position:fixed;bottom:0;left:0;right:0;height:%dmm;overflow:hidden;z-index:1000;}.document-print-content{padding-top:%dmm;padding-bottom:%dmm;box-decoration-break:clone;-webkit-box-decoration-break:clone;}.document-fillable-underline{display:inline-block;min-width:4em;padding:0 .25em;border-bottom:1px solid currentColor;text-decoration:none;}",
+			documentHeaderHeightMM, documentFooterHeightMM, headerHeight, footerHeight) +
+		printCSS + pageCSS + "</style></head><body" + bodyAttributes + ">" + header + footer + printedContent + "</body></html>", nil
+}
+
+func replaceDocumentPrintTokens(content string, parameters map[string]string) string {
 	replacements := map[string]string{
-		"{{document.title}}":   parameters["title"],
-		"{{document.date}}":    parameters["date"],
-		"{{patient.name}}":     parameters["patientName"],
-		"{{patient.visitNo}}":  parameters["visitNo"],
-		"{{doctor.name}}":      parameters["doctorName"],
-		"{{document.content}}": "",
+		"{{document.title}}":  parameters["title"],
+		"{{document.date}}":   parameters["date"],
+		"{{patient.name}}":    parameters["patientName"],
+		"{{patient.visitNo}}": parameters["visitNo"],
+		"{{doctor.name}}":     parameters["doctorName"],
 	}
 	for token, value := range replacements {
 		content = strings.ReplaceAll(content, token, html.EscapeString(value))
 	}
+	hospitalName := html.EscapeString(parameters["hospitalName"])
+	content = hospitalNameTokenPattern.ReplaceAllStringFunc(content, func(string) string { return hospitalName })
+	content = pageCounterPairPattern.ReplaceAllString(content, "")
+	content = pageNumberLabelPattern.ReplaceAllString(content, "")
+	content = pageCountLabelPattern.ReplaceAllString(content, "")
 	content = documentContentTokenPattern.ReplaceAllString(content, "")
+	return content
+}
 
-	title := html.EscapeString(strings.TrimSpace(parameters["title"]))
-	printCSS := neutralizeClosingStyle(parameters["printCss"])
-	pageCSS := documentPageCSS(parameters)
-	return "<!doctype html><html><head><meta charset=\"utf-8\">" +
-		"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:\">" +
-		"<title>" + title + "</title><style>" + pageCSS +
-		"html,body{margin:0;padding:0;color:#111;background:#fff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}" +
-		"*{box-sizing:border-box;}img{max-width:100%;}" + printCSS + "</style></head><body>" + content + "</body></html>", nil
+func documentFixedRegion(region, content string, parameters map[string]string) string {
+	if strings.TrimSpace(content) == "" {
+		return ""
+	}
+	return `<div class="document-print-` + region + `">` + replaceDocumentPrintTokens(content, parameters) + `</div>`
+}
+
+func documentFixedRegionHeights(parameters map[string]string) (int, int) {
+	headerHeight := 0
+	footerHeight := 0
+	if strings.TrimSpace(parameters["headerHtml"]) != "" {
+		headerHeight = documentHeaderHeightMM
+	}
+	if strings.TrimSpace(parameters["footerHtml"]) != "" {
+		footerHeight = documentFooterHeightMM
+	}
+	return headerHeight, footerHeight
 }
 
 func documentPageCSS(parameters map[string]string) string {
@@ -272,9 +329,30 @@ func documentPageCSS(parameters map[string]string) string {
 			}
 		}
 	}
-	return fmt.Sprintf("@page{size:%s;margin:%smm %smm %smm %smm;}", size,
+	return fmt.Sprintf("@page{size:%s !important;margin:%smm %smm %smm %smm !important;}", size,
 		formatMargin(margins["top"]), formatMargin(margins["right"]),
 		formatMargin(margins["bottom"]), formatMargin(margins["left"]))
+}
+
+func documentPageCounterCSS(parameters map[string]string) string {
+	raw := strings.Join([]string{
+		parameters["bodyHtml"],
+		parameters["templateBodyHtml"],
+		parameters["headerHtml"],
+		parameters["footerHtml"],
+	}, "\n")
+	hasPageNumber := pageNumberTokenPattern.MatchString(raw)
+	hasPageCount := pageCountTokenPattern.MatchString(raw)
+	switch {
+	case hasPageNumber && hasPageCount:
+		return `@page{@bottom-center{content:"第 " counter(page) " / " counter(pages) " 页";}}`
+	case hasPageNumber:
+		return `@page{@bottom-center{content:"第 " counter(page) " 页";}}`
+	case hasPageCount:
+		return `@page{@bottom-center{content:"共 " counter(pages) " 页";}}`
+	default:
+		return ""
+	}
 }
 
 func formatMargin(value float64) string {

@@ -85,7 +85,7 @@ func TestRoomObservationWaitingWhereAppliesPatientScopeAndExcludesAssignments(t 
 	for _, required := range []string{
 		"project_id = ?", "owner_user_id = ?", "department_id IN (?)",
 		"cst_dsp_cod IN ('6','11')", "NOT EXISTS", "room_observation_beds",
-		"lq_bed_nam=''", "lg_bed_nam=''", "bed_num=''", "emg_bed=''",
+		"state='TRIAGED'", "lq_bed_nam=''", "lg_bed_nam=''", "bed_num=''", "emg_bed=''",
 	} {
 		if !strings.Contains(joined, required) {
 			t.Fatalf("waiting query lost %q: %s", required, joined)

@@ -424,7 +424,8 @@ func roomObservationWaitingWhere(user model.User, projectID int64, query model.P
 	where = append(where,
 		"cst_dsp_cod IN ('6','11')",
 		"NOT EXISTS (SELECT 1 FROM room_observation_beds b WHERE b.project_id=patients.project_id AND b.emg_seq=patients.emg_seq AND b.status='ACTIVE')",
-		"lq_bed_nam='' AND fss_bed_nam='' AND lg_bed_nam='' AND frlg_bed_nam='' AND cy_bed='' AND bed_num='' AND emg_bed=''",
+		// TRIAGED 是迁移后预检页创建的待入区状态。兼容仅写入旧床位字段、尚未建立正式占床关系的历史登记。
+		"(state='TRIAGED' OR (lq_bed_nam='' AND fss_bed_nam='' AND lg_bed_nam='' AND frlg_bed_nam='' AND cy_bed='' AND bed_num='' AND emg_bed=''))",
 	)
 	return where, args
 }

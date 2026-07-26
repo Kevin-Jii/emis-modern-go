@@ -1,0 +1,204 @@
+package views
+
+import (
+	"fmt"
+	"strconv"
+)
+
+templ KnowledgeDictionaryPage(data KnowledgeDictionaryPageData) {
+	@layout(data.Title + " · EMIS", knowledgeDictionaryContent(data))
+}
+
+templ knowledgeDictionaryContent(data KnowledgeDictionaryPageData) {
+	<div class="resource-page knowledge-dictionary-page" x-data="{ sidebarOpen: false }" data-menu-context data-menu-user-id={ fmt.Sprintf("%d", data.User.ID) } data-menu-project-id={ fmt.Sprintf("%d", data.ProjectID) }>
+		<div class="resource-mobile-backdrop" x-show="sidebarOpen" x-on:click="sidebarOpen = false" x-cloak></div>
+		<aside class="resource-sidebar" x-bind:class="{ 'is-open': sidebarOpen }">
+			<div class="resource-brand">
+				<a href="/dashboard" class="resource-brand-link">
+					<span class="portal-brand-mark" aria-hidden="true"><span>E</span></span>
+					<span><strong>EMIS</strong><small>主身份认证平台</small></span>
+				</a>
+				<button class="resource-close-button" type="button" title="关闭菜单" aria-label="关闭菜单" x-on:click="sidebarOpen = false"><i data-lucide="x" width="17" height="17"></i></button>
+			</div>
+			<nav class="resource-nav" aria-label="平台管理菜单">
+				<a href="/dashboard" class="resource-nav-link resource-nav-home" x-on:click="sidebarOpen = false"><span class="resource-nav-icon"><i data-lucide="layout-dashboard" width="16" height="16"></i></span><span>工作台</span></a>
+				for _, group := range data.MenuGroups {
+					<div class="resource-nav-group">
+						<p class="resource-nav-label">{ group.Name }</p>
+						for _, item := range group.Items {
+							<a href={ item.Path } class={ resourceNavClass(item.Path, data.Resource) } data-persistent-menu x-on:click="sidebarOpen = false">
+								<span class="resource-nav-icon"><i data-lucide={ item.Icon } width="16" height="16"></i></span>
+								<span>{ item.Name }</span>
+							</a>
+						}
+					</div>
+				}
+			</nav>
+			<div class="resource-sidebar-foot"><span class="status-dot success-dot"></span><span>认证服务在线</span></div>
+		</aside>
+
+		<section class="resource-shell">
+			<header class="resource-topbar">
+				<div class="resource-topbar-left">
+					<button class="resource-menu-button" type="button" title="打开菜单" aria-label="打开菜单" x-on:click="sidebarOpen = true"><i data-lucide="menu" width="18" height="18"></i></button>
+					<div class="resource-breadcrumb"><span>身份平台</span><i data-lucide="chevron-right" width="14" height="14"></i><strong>{ data.Title }</strong></div>
+				</div>
+				<div class="resource-topbar-meta">
+					<span class="resource-online"><i></i>认证服务在线</span>
+					<span class="resource-user"><span class="resource-avatar">{ data.UserInitial }</span>{ data.User.RealName }</span>
+					<a class="resource-icon-button" href="/logout" title="退出登录" aria-label="退出登录"><i data-lucide="log-out" width="17" height="17"></i></a>
+				</div>
+			</header>
+
+			<main class="resource-main knowledge-dictionary-main">
+				<section class="resource-heading knowledge-dictionary-heading">
+					<div>
+						<p class="resource-eyebrow">CLINICAL DICTIONARY</p>
+						<h1>{ data.Title }</h1>
+						<div class="knowledge-dictionary-counts">
+							<span><i data-lucide="database" width="13" height="13"></i>{ formatKnowledgeDictionaryCount(data.ActiveCount + data.InactiveCount) } 条</span>
+							<span class="is-active"><i></i>{ formatKnowledgeDictionaryCount(data.ActiveCount) } 启用</span>
+							<span><i></i>{ formatKnowledgeDictionaryCount(data.InactiveCount) } 停用</span>
+						</div>
+					</div>
+					<div class="resource-heading-actions knowledge-dictionary-actions">
+						<span class="resource-permission-note"><i data-lucide="shield-check" width="14" height="14"></i>{ resourcePermissionSummary(data.Permissions) }</span>
+						if data.Permissions.Update {
+							<form method="post" action={ data.Path + "/import" } enctype="multipart/form-data" class="knowledge-dictionary-import">
+								<input type="hidden" name="projectId" value={ strconv.FormatInt(data.ProjectID, 10) } />
+								<label class="resource-secondary-button" title={ "导入" + data.Title + " Excel" }>
+									<input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required onchange="if (this.files.length) this.form.requestSubmit()" />
+									<i data-lucide="upload" width="15" height="15"></i><span>导入 Excel</span>
+								</label>
+							</form>
+						}
+						<a class="resource-secondary-button" href={ knowledgeDictionaryExportURL(data) }><i data-lucide="download" width="15" height="15"></i><span>导出 Excel</span></a>
+						if data.Permissions.Create {
+							<a class="resource-primary-button" href={ knowledgeDictionaryFormURL(data, "create", 0) }><i data-lucide="plus" width="16" height="16"></i>新增条目</a>
+						}
+					</div>
+				</section>
+
+				if data.Error != "" {
+					<p class="resource-alert error"><i data-lucide="circle-alert" width="16" height="16"></i>{ data.Error }</p>
+				}
+				if data.Notice != "" {
+					<p class="resource-alert success"><i data-lucide="circle-check" width="16" height="16"></i>{ data.Notice }</p>
+				}
+
+				if data.Permissions.Read {
+					<section class="resource-toolbar knowledge-dictionary-toolbar">
+						<form method="get" action={ data.Path } class="project-selector knowledge-dictionary-project">
+							<label for="knowledge-dictionary-project">当前项目</label>
+							<select id="knowledge-dictionary-project" name="project_id" onchange="this.form.submit()" aria-label="选择项目">
+								for _, project := range data.Projects {
+									<option value={ strconv.FormatInt(project.ID, 10) } selected?={ project.ID == data.ProjectID }>{ project.Name } · { project.Code }</option>
+								}
+							</select>
+						</form>
+						<form method="get" action={ data.Path } class="knowledge-dictionary-filters">
+							<input type="hidden" name="project_id" value={ strconv.FormatInt(data.ProjectID, 10) } />
+							<div class="resource-search knowledge-dictionary-search">
+								<i data-lucide="search" width="16" height="16"></i>
+								<input type="search" name="q" value={ data.Query } placeholder="搜索编码、名称、拼音码、五笔码" aria-label="搜索字典" />
+								if data.Query != "" {
+									<a href={ knowledgeDictionaryClearURL(data) } class="resource-clear-search" title="清除搜索" aria-label="清除搜索"><i data-lucide="x" width="14" height="14"></i></a>
+								}
+							</div>
+							<label class="knowledge-dictionary-select"><span>状态</span><select name="status" onchange="this.form.submit()">
+								<option value="" selected?={ data.Status == "" }>全部</option>
+								<option value="0" selected?={ data.Status == "0" }>启用</option>
+								<option value="1" selected?={ data.Status == "1" }>停用</option>
+							</select></label>
+							<label class="knowledge-dictionary-select"><span>每页</span><select name="page_size" onchange="this.form.submit()">
+								<option value="20" selected?={ knowledgeDictionaryPageSizeSelected(data.PageSize, 20) }>20</option>
+								<option value="50" selected?={ knowledgeDictionaryPageSizeSelected(data.PageSize, 50) }>50</option>
+								<option value="100" selected?={ knowledgeDictionaryPageSizeSelected(data.PageSize, 100) }>100</option>
+							</select></label>
+						</form>
+						<div class="resource-toolbar-meta"><span>{ knowledgeDictionaryResultSummary(data) }</span><a href={ knowledgeDictionaryListURL(data) } class="resource-refresh-button" title="刷新数据" aria-label="刷新数据"><i data-lucide="refresh-cw" width="16" height="16"></i></a></div>
+					</section>
+
+					<section class="resource-table-panel knowledge-dictionary-table-panel">
+						if len(data.Entries) > 0 {
+							<div class="resource-table-wrap">
+								<table class="resource-table knowledge-dictionary-table">
+									<thead><tr><th>编码</th><th>名称</th><th>拼音码</th><th>五笔码</th><th>备注</th><th>排序</th><th>状态</th><th class="resource-actions-heading">操作</th></tr></thead>
+									<tbody>
+										for _, entry := range data.Entries {
+											<tr>
+												<td class="knowledge-dictionary-code"><code>{ entry.Code }</code></td>
+												<td class="knowledge-dictionary-name"><span>{ entry.Name }</span></td>
+												<td><span>{ knowledgeDictionaryDisplay(entry.PinyinCode) }</span></td>
+												<td><span>{ knowledgeDictionaryDisplay(entry.WubiCode) }</span></td>
+												<td class="knowledge-dictionary-comment"><span title={ entry.Comment }>{ knowledgeDictionaryDisplay(entry.Comment) }</span></td>
+												<td>{ strconv.Itoa(entry.OrderNum) }</td>
+												<td><span class={ "resource-status " + resourceStatusTone("status", entry.Status) }><i></i>{ resourceStatusText("status", entry.Status) }</span></td>
+												<td class="resource-actions-cell"><div class="resource-row-actions">
+													if data.Permissions.Update {
+														<a class="resource-icon-button" href={ knowledgeDictionaryFormURL(data, "edit", entry.ID) } title="编辑" aria-label="编辑"><i data-lucide="pencil" width="16" height="16"></i></a>
+													}
+													if data.Permissions.Delete {
+														<form method="post" action={ knowledgeDictionaryDeleteAction(data, entry.ID) } onsubmit="return confirm('确定删除这条字典记录吗？')">
+															<input type="hidden" name="projectId" value={ strconv.FormatInt(data.ProjectID, 10) } />
+															<button class="resource-icon-button danger" type="submit" title="删除" aria-label="删除"><i data-lucide="trash-2" width="16" height="16"></i></button>
+														</form>
+													}
+												</div></td>
+											</tr>
+										}
+									</tbody>
+								</table>
+							</div>
+						} else {
+							<div class="resource-empty"><i data-lucide="book-open" width="32" height="32"></i><strong>暂无字典条目</strong><span>当前筛选条件没有匹配记录。</span></div>
+						}
+						<div class="knowledge-dictionary-pagination">
+							if data.Page > 1 {
+								<a class="resource-page-button" href={ knowledgeDictionaryPageURL(data, data.Page-1) } title="上一页" aria-label="上一页"><i data-lucide="chevron-left" width="15" height="15"></i></a>
+							} else {
+								<span class="resource-page-button is-disabled" aria-hidden="true"><i data-lucide="chevron-left" width="15" height="15"></i></span>
+							}
+							<span>{ fmt.Sprintf("第 %d / %d 页", data.Page, data.TotalPages) }</span>
+							if data.Page < data.TotalPages {
+								<a class="resource-page-button" href={ knowledgeDictionaryPageURL(data, data.Page+1) } title="下一页" aria-label="下一页"><i data-lucide="chevron-right" width="15" height="15"></i></a>
+							} else {
+								<span class="resource-page-button is-disabled" aria-hidden="true"><i data-lucide="chevron-right" width="15" height="15"></i></span>
+							}
+						</div>
+					</section>
+				} else {
+					<section class="resource-empty permission"><i data-lucide="lock-keyhole" width="30" height="30"></i><strong>暂无访问权限</strong><span>请联系平台管理员授予知识库读取权限。</span></section>
+				}
+			</main>
+		</section>
+
+		if data.FormMode != "" {
+			<div class="resource-drawer-backdrop" data-drawer-backdrop data-close-url={ knowledgeDictionaryListURL(data) }>
+				<aside class="resource-drawer knowledge-dictionary-drawer" data-drawer role="dialog" aria-modal="true" aria-labelledby="knowledge-dictionary-form-title">
+					<div class="resource-drawer-header">
+						<div><p class="resource-eyebrow">DICTIONARY ENTRY</p><h2 id="knowledge-dictionary-form-title">{ knowledgeDictionaryFormHeading(data) }</h2></div>
+						<a class="resource-icon-button" href={ knowledgeDictionaryListURL(data) } data-drawer-close title="关闭" aria-label="关闭"><i data-lucide="x" width="18" height="18"></i></a>
+					</div>
+					<form method="post" action={ knowledgeDictionaryFormAction(data) } class="resource-form knowledge-dictionary-form" data-drawer-form data-close-url={ knowledgeDictionaryListURL(data) }>
+						<input type="hidden" name="projectId" value={ strconv.FormatInt(data.ProjectID, 10) } />
+						<input type="hidden" name="version" value={ strconv.FormatInt(data.FormEntry.Version, 10) } />
+						<label for="knowledge-dictionary-code">编码</label>
+						<input id="knowledge-dictionary-code" name="code" value={ data.FormEntry.Code } maxlength="255" required autofocus />
+						<label for="knowledge-dictionary-name">名称</label>
+						<input id="knowledge-dictionary-name" name="name" value={ data.FormEntry.Name } maxlength="255" required />
+						<div class="knowledge-dictionary-form-grid">
+							<div><label for="knowledge-dictionary-pinyin">拼音码</label><input id="knowledge-dictionary-pinyin" name="pinyinCode" value={ data.FormEntry.PinyinCode } maxlength="100" /></div>
+							<div><label for="knowledge-dictionary-wubi">五笔码</label><input id="knowledge-dictionary-wubi" name="wubiCode" value={ data.FormEntry.WubiCode } maxlength="100" /></div>
+							<div><label for="knowledge-dictionary-order">排序</label><input id="knowledge-dictionary-order" type="number" name="orderNum" value={ strconv.Itoa(data.FormEntry.OrderNum) } min="0" required /></div>
+							<div><label for="knowledge-dictionary-status">状态</label><select id="knowledge-dictionary-status" name="status"><option value="0" selected?={ data.FormEntry.Status != "1" }>启用</option><option value="1" selected?={ data.FormEntry.Status == "1" }>停用</option></select></div>
+						</div>
+						<label for="knowledge-dictionary-comment">备注</label>
+						<textarea id="knowledge-dictionary-comment" name="comment" rows="4" maxlength="500">{ data.FormEntry.Comment }</textarea>
+						<div class="resource-form-actions"><a class="resource-secondary-button" href={ knowledgeDictionaryListURL(data) } data-drawer-close>取消</a><button class="resource-primary-button" type="submit"><i data-lucide="save" width="16" height="16"></i>保存</button></div>
+					</form>
+				</aside>
+			</div>
+		}
+	</div>
+}
