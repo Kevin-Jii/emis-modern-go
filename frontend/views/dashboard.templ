@@ -16,10 +16,25 @@ templ dashboardContent(data PortalPageData) {
 			<div class="portal-header-meta">
 				<time class="portal-clock">{ data.CurrentTime }</time>
 				<span class="portal-status"><i></i>认证服务在线</span>
-				<span class="portal-user"><span class="portal-avatar">{ data.UserInitial }</span>{ data.User.RealName }</span>
+				<div class="portal-account">
+					<button class="portal-user portal-account-trigger" type="button" data-account-menu-trigger aria-haspopup="menu" aria-expanded="false" title="账户设置">
+						<span class="portal-avatar" data-account-user-initial>{ data.UserInitial }</span>
+						<span data-account-user-name>{ data.User.RealName }</span>
+						<i class="portal-account-chevron" data-lucide="chevron-down" width="14" height="14" aria-hidden="true"></i>
+					</button>
+					<div class="portal-account-menu" data-account-menu role="menu" hidden>
+						<div class="portal-account-menu-heading">
+							<strong data-account-menu-name>{ data.User.RealName }</strong>
+							<span>{ data.User.EmployeeNo }</span>
+						</div>
+						<button type="button" role="menuitem" data-account-dialog-open="profile"><i data-lucide="user-round-pen" width="16" height="16"></i><span>修改个人信息</span></button>
+						<button type="button" role="menuitem" data-account-dialog-open="password"><i data-lucide="key-round" width="16" height="16"></i><span>修改密码</span></button>
+					</div>
+				</div>
 				<a class="portal-icon-button" href="/logout" title="退出登录" aria-label="退出登录"><i data-lucide="log-out" width="17" height="17"></i></a>
 			</div>
 		</header>
+		@PortalAccountDialogs(data)
 
 		<main class="portal-main">
 			<section class="project-orbit" aria-label="已授权项目入口">
@@ -69,6 +84,47 @@ templ dashboardContent(data PortalPageData) {
 	</div>
 }
 
+templ PortalAccountDialogs(data PortalPageData) {
+	<sl-dialog class="project-menu-dialog portal-account-dialog sl-theme-dark" data-account-dialog="profile" label="修改个人信息">
+		<div class="portal-account-dialog-summary">
+			<span class="portal-account-dialog-avatar" data-account-dialog-initial>{ data.UserInitial }</span>
+			<div><strong data-account-dialog-name>{ data.User.RealName }</strong><span>维护当前账号的联系信息</span></div>
+		</div>
+		<dl class="portal-account-readonly">
+			<div><dt>登录工号</dt><dd>{ data.User.EmployeeNo }</dd></div>
+			<div><dt>所属部门</dt><dd>{ portalAccountDisplay(data.User.DeptName) }</dd></div>
+		</dl>
+		<form id="account-profile-form" method="post" action="/api/v1/auth/profile" class="portal-account-form" data-account-form="profile">
+			<div class="portal-account-form-grid">
+				<sl-input name="realName" label="姓名" value={ data.User.RealName } maxlength="100" autocomplete="name" required></sl-input>
+				<sl-input name="phonenumber" label="手机号" type="tel" value={ data.User.Phone } maxlength="32" autocomplete="tel" placeholder="请输入手机号"></sl-input>
+				<sl-input class="portal-account-form-wide" name="email" label="邮箱" type="email" value={ data.User.Email } maxlength="128" autocomplete="email" placeholder="name@example.com"></sl-input>
+			</div>
+			<p class="resource-form-error portal-account-form-error" data-account-form-error hidden><i data-lucide="circle-alert" width="15" height="15"></i><span data-account-form-error-message></span></p>
+		</form>
+		<div slot="footer" class="project-menu-dialog-actions">
+			<sl-button type="button" data-account-dialog-close>取消</sl-button>
+			<sl-button type="button" variant="primary" data-account-form-submit="profile">保存信息</sl-button>
+		</div>
+	</sl-dialog>
+
+	<sl-dialog class="project-menu-dialog portal-account-dialog portal-password-dialog sl-theme-dark" data-account-dialog="password" label="修改密码">
+		<div class="portal-password-notice"><i data-lucide="shield-check" width="17" height="17"></i><span>修改成功后，除当前设备外的其他登录会话将自动退出。</span></div>
+		<form id="account-password-form" method="post" action="/api/v1/auth/password" class="portal-account-form" data-account-form="password">
+			<div class="portal-account-password-fields">
+				<sl-input name="currentPassword" label="原密码" type="password" password-toggle maxlength="72" autocomplete="current-password" required></sl-input>
+				<sl-input name="newPassword" label="新密码" type="password" password-toggle minlength="8" maxlength="72" autocomplete="new-password" help-text="至少8个字符，最长72个字节" required></sl-input>
+				<sl-input name="confirmPassword" label="确认新密码" type="password" password-toggle minlength="8" maxlength="72" autocomplete="new-password" required></sl-input>
+			</div>
+			<p class="resource-form-error portal-account-form-error" data-account-form-error hidden><i data-lucide="circle-alert" width="15" height="15"></i><span data-account-form-error-message></span></p>
+		</form>
+		<div slot="footer" class="project-menu-dialog-actions">
+			<sl-button type="button" data-account-dialog-close>取消</sl-button>
+			<sl-button type="button" variant="primary" data-account-form-submit="password">确认修改</sl-button>
+		</div>
+	</sl-dialog>
+}
+
 templ PortalMenuGroups(groups []MenuGroup) {
 	for _, group := range groups {
 		<div class="portal-menu-group">
@@ -84,6 +140,13 @@ templ PortalMenuGroups(groups []MenuGroup) {
 
 func dashboardAlpineData(pageCount int) string {
 	return fmt.Sprintf("{ page: 0, pages: %d }", pageCount)
+}
+
+func portalAccountDisplay(value string) string {
+	if value == "" {
+		return "未设置"
+	}
+	return value
 }
 
 func projectPageExpression(index int) string {

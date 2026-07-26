@@ -3892,6 +3892,100 @@ emis-registration-page {
   color: var(--portal-ink);
   white-space: nowrap;
 }
+.portal-account {
+  position: relative;
+}
+.portal-account-trigger {
+  min-height: 36px;
+  padding: 4px 7px 4px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 12px;
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+.portal-account-trigger:hover,
+.portal-account-trigger:focus-visible,
+.portal-account-trigger[aria-expanded="true"] {
+  border-color: var(--portal-line);
+  color: #f2fbff;
+  background: var(--portal-surface);
+  outline: 0;
+}
+.portal-account-chevron {
+  color: var(--portal-faint);
+  transition: transform 160ms ease, color 160ms ease;
+}
+.portal-account-trigger[aria-expanded="true"] .portal-account-chevron {
+  color: var(--portal-cyan);
+  transform: rotate(180deg);
+}
+.portal-account-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 9px);
+  right: 0;
+  width: 210px;
+  padding: 7px;
+  border: 1px solid rgba(114, 158, 210, 0.34);
+  border-radius: 8px;
+  color: var(--portal-ink);
+  background: #111f35;
+  box-shadow: 0 8px 18px rgba(2, 8, 18, 0.38);
+}
+.portal-account-menu[hidden] {
+  display: none;
+}
+.portal-account-menu-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 4px 6px;
+  padding: 7px 7px 10px;
+  border-bottom: 1px solid rgba(114, 158, 210, 0.2);
+}
+.portal-account-menu-heading strong {
+  overflow: hidden;
+  color: #edf8ff;
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.portal-account-menu-heading span {
+  overflow: hidden;
+  color: var(--portal-faint);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.portal-account-menu > button {
+  width: 100%;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: #b8c9db;
+  background: transparent;
+  font-size: 11px;
+  text-align: left;
+  transition: color 140ms ease, background 140ms ease;
+}
+.portal-account-menu > button svg {
+  color: var(--portal-cyan);
+}
+.portal-account-menu > button + button svg {
+  color: var(--portal-violet);
+}
+.portal-account-menu > button:hover,
+.portal-account-menu > button:focus-visible {
+  color: #effaff;
+  background: rgba(72, 111, 158, 0.22);
+  outline: 0;
+}
 .portal-avatar {
   width: 28px;
   height: 28px;
@@ -3903,6 +3997,127 @@ emis-registration-page {
   font-size: 12px;
   font-weight: 750;
   filter: drop-shadow(0 0 10px rgba(167, 139, 250, 0.2));
+}
+.portal-account-dialog {
+  --width: min(560px, calc(100vw - 32px));
+}
+.portal-password-dialog {
+  --width: min(500px, calc(100vw - 32px));
+}
+.portal-account-dialog-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 17px;
+}
+.portal-account-dialog-avatar {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  display: grid;
+  place-items: center;
+  clip-path: polygon(25% 5%, 75% 5%, 100% 50%, 75% 95%, 25% 95%, 0 50%);
+  color: #101620;
+  background: var(--portal-violet);
+  font-size: 15px;
+  font-weight: 750;
+}
+.portal-account-dialog-summary div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.portal-account-dialog-summary strong {
+  overflow: hidden;
+  color: #edf8ff;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.portal-account-dialog-summary span:last-child {
+  color: #8295aa;
+  font-size: 10px;
+}
+.portal-account-readonly {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 0 19px;
+  padding: 1px;
+  border-radius: 7px;
+  background: rgba(119, 144, 180, 0.2);
+  overflow: hidden;
+}
+.portal-account-readonly div {
+  min-width: 0;
+  padding: 11px 12px;
+  background: #0c131e;
+}
+.portal-account-readonly dt {
+  margin-bottom: 5px;
+  color: #718198;
+  font-size: 9px;
+}
+.portal-account-readonly dd {
+  overflow: hidden;
+  margin: 0;
+  color: #d9e8f4;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.portal-account-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 17px 18px;
+}
+.portal-account-form-wide {
+  grid-column: 1 / -1;
+}
+.portal-account-form sl-input {
+  min-width: 0;
+}
+.portal-account-form sl-input::part(form-control-label) {
+  margin-bottom: 7px;
+  font-size: 11px;
+  font-weight: 650;
+}
+.portal-account-form sl-input::part(input) {
+  font-size: 12px;
+}
+.portal-account-form sl-input::part(form-control-help-text) {
+  margin-top: 6px;
+  color: #718198;
+  font-size: 10px;
+}
+.portal-account-password-fields {
+  display: grid;
+  gap: 16px;
+}
+.portal-password-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 18px;
+  padding: 10px 11px;
+  border: 1px solid rgba(56, 217, 232, 0.16);
+  border-radius: 6px;
+  color: #a9bbcd;
+  background: rgba(56, 217, 232, 0.055);
+  font-size: 10px;
+  line-height: 1.55;
+}
+.portal-password-notice svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--portal-cyan);
+}
+.portal-account-form-error {
+  margin-top: 15px !important;
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: rgba(255, 142, 142, 0.08);
 }
 .portal-icon-button,
 .portal-page-button {
@@ -4360,6 +4575,9 @@ emis-registration-page {
   .portal-footer {
     padding: 9px 18px;
   }
+  .portal-account-dialog {
+    --width: calc(100vw - 20px);
+  }
 }
 @media (max-width: 520px) {
   .portal-header {
@@ -4383,6 +4601,27 @@ emis-registration-page {
     overflow: hidden;
     font-size: 11px;
     text-overflow: ellipsis;
+  }
+  .portal-account-trigger {
+    max-width: 104px;
+  }
+  .portal-account-trigger [data-account-user-name] {
+    max-width: 48px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .portal-account-chevron {
+    display: none;
+  }
+  .portal-account-menu {
+    right: -38px;
+  }
+  .portal-account-form-grid,
+  .portal-account-readonly {
+    grid-template-columns: 1fr;
+  }
+  .portal-account-form-wide {
+    grid-column: auto;
   }
   .portal-main {
     padding-inline: 14px;
@@ -4440,6 +4679,9 @@ emis-registration-page {
   .portal-menu-button,
   .portal-icon-button,
   .portal-page-button,
+  .portal-account-trigger,
+  .portal-account-chevron,
+  .portal-account-menu > button,
   .skeleton-hex {
     transition: none;
     animation: none;

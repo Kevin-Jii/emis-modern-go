@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -18,6 +19,8 @@ import (
 )
 
 const defaultChromePrintTimeout = 30 * time.Second
+
+var documentContentTokenPattern = regexp.MustCompile(`(?i)\{\{\s*document\.content\s*\}\}`)
 
 // ChromePrintService renders Document Center HTML with a local Chrome or
 // Chromium executable. Printer queue submission remains an external concern.
@@ -210,15 +213,14 @@ func documentPrintHTML(request PrintRequest) (string, error) {
 		return "", errors.New("document HTML is empty")
 	}
 
+	// Slotless visual templates are stored as a complete document body by the editor.
 	content := body
 	if templateBody != "" {
 		switch {
-		case strings.Contains(templateBody, "{{document.content}}") && body != templateBody:
-			content = strings.ReplaceAll(templateBody, "{{document.content}}", body)
+		case documentContentTokenPattern.MatchString(templateBody) && body != templateBody:
+			content = documentContentTokenPattern.ReplaceAllStringFunc(templateBody, func(string) string { return body })
 		case body == "":
 			content = templateBody
-		case body != templateBody:
-			content = templateBody + body
 		}
 	}
 	replacements := map[string]string{
@@ -232,6 +234,7 @@ func documentPrintHTML(request PrintRequest) (string, error) {
 	for token, value := range replacements {
 		content = strings.ReplaceAll(content, token, html.EscapeString(value))
 	}
+	content = documentContentTokenPattern.ReplaceAllString(content, "")
 
 	title := html.EscapeString(strings.TrimSpace(parameters["title"]))
 	printCSS := neutralizeClosingStyle(parameters["printCss"])

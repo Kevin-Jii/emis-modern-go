@@ -3,6 +3,7 @@
 
   const state = {
     closingDrawer: false,
+    accountDialogInvoker: null,
     menuDialogDestination: "",
     finishedHtmxRequests: new WeakSet(),
     htmxLoadingTimer: null,
@@ -260,6 +261,149 @@
     }, delay);
   }
 
+  function accountMenuElements() {
+    return {
+      trigger: document.querySelector("[data-account-menu-trigger]"),
+      menu: document.querySelector("[data-account-menu]"),
+    };
+  }
+
+  function setAccountMenuOpen(open, restoreFocus = false) {
+    const { trigger, menu } = accountMenuElements();
+    if (!trigger || !menu) return;
+    menu.hidden = !open;
+    trigger.setAttribute("aria-expanded", String(open));
+    if (restoreFocus) trigger.focus();
+  }
+
+  function accountDialog(name) {
+    return document.querySelector(`[data-account-dialog="${name}"]`);
+  }
+
+  function setAccountFormError(form, message) {
+    const error = form?.querySelector("[data-account-form-error]");
+    const text = error?.querySelector("[data-account-form-error-message]");
+    if (!error || !text) return;
+    text.textContent = String(message || "").trim();
+    error.hidden = !text.textContent;
+  }
+
+  function setAccountFormPending(form, pending) {
+    form?.setAttribute("aria-busy", String(pending));
+    const name = form?.dataset.accountForm;
+    const submit = name ? document.querySelector(`[data-account-form-submit="${name}"]`) : null;
+    if (submit) {
+      submit.disabled = pending;
+      submit.loading = pending;
+    }
+  }
+
+  function openAccountDialog(name, invoker) {
+    const dialog = accountDialog(name);
+    if (!dialog) return;
+    state.accountDialogInvoker = invoker || document.activeElement;
+    setAccountMenuOpen(false);
+    setAccountFormError(dialog.querySelector("[data-account-form]"), "");
+    window.customElements.whenDefined("sl-dialog").then(() => dialog.show());
+  }
+
+  function closeAccountDialog(dialog) {
+    if (!dialog) return;
+    window.customElements.whenDefined("sl-dialog").then(() => dialog.hide());
+  }
+
+  function syncAccountProfile(data, form) {
+    const realName = String(data?.empName || "");
+    const initial = String(data?.initial || realName.slice(0, 1) || "管");
+    document.querySelectorAll("[data-account-user-name], [data-account-dialog-name], [data-account-menu-name]").forEach((element) => {
+      element.textContent = realName;
+    });
+    document.querySelectorAll("[data-account-user-initial], [data-account-dialog-initial]").forEach((element) => {
+      element.textContent = initial;
+    });
+
+    const values = {
+      realName,
+      phonenumber: String(data?.phonenumber || ""),
+      email: String(data?.email || ""),
+    };
+    Object.entries(values).forEach(([name, value]) => {
+      const input = form?.querySelector(`[name="${name}"]`);
+      if (!input) return;
+      input.value = value;
+      input.defaultValue = value;
+      input.setAttribute("value", value);
+    });
+  }
+
+  async function submitAccountForm(form) {
+    if (!form.reportValidity()) return;
+    const values = new FormData(form);
+    if (form.dataset.accountForm === "password") {
+      if (values.get("newPassword") !== values.get("confirmPassword")) {
+        setAccountFormError(form, "两次输入的新密码不一致");
+        return;
+      }
+      if (values.get("newPassword") === values.get("currentPassword")) {
+        setAccountFormError(form, "新密码不能与原密码相同");
+        return;
+      }
+    }
+
+    setAccountFormError(form, "");
+    setAccountFormPending(form, true);
+    try {
+      const response = await fetch(form.action, {
+        method: (form.method || "post").toUpperCase(),
+        body: new URLSearchParams(values),
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      });
+      const raw = await response.text();
+      let payload = {};
+      try {
+        payload = raw ? JSON.parse(raw) : {};
+      } catch (_error) {
+        payload = {};
+      }
+      if (!response.ok || Number(payload.code || response.status) >= 400) {
+        const reason = payload.message || payload.msg || extractResponseError(raw, response.status);
+        setAccountFormError(form, reason);
+        showToast(reason, "error");
+        return;
+      }
+
+      if (form.dataset.accountForm === "profile") syncAccountProfile(payload.data, form);
+      const dialog = form.closest("[data-account-dialog]");
+      closeAccountDialog(dialog);
+      showToast(payload.message || "保存成功", "success");
+    } catch (_error) {
+      const reason = "网络连接异常，请稍后重试";
+      setAccountFormError(form, reason);
+      showToast(reason, "error");
+    } finally {
+      setAccountFormPending(form, false);
+    }
+  }
+
+  function initializeAccountControls() {
+    document.querySelectorAll("[data-account-dialog]").forEach((dialog) => {
+      dialog.addEventListener("sl-initial-focus", (event) => {
+        const firstInput = dialog.querySelector("sl-input");
+        if (!firstInput) return;
+        event.preventDefault();
+        firstInput.focus();
+      });
+      dialog.addEventListener("sl-after-hide", () => {
+        const form = dialog.querySelector("[data-account-form]");
+        setAccountFormError(form, "");
+        form?.reset();
+        state.accountDialogInvoker?.focus?.();
+        state.accountDialogInvoker = null;
+      });
+    });
+  }
+
   function animateDrawerEntrance() {
     const backdrop = document.querySelector("[data-drawer-backdrop]");
     const drawer = backdrop?.querySelector("[data-drawer]");
@@ -465,6 +609,7 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     animateDrawerEntrance();
+    initializeAccountControls();
     initializeMenuDialog();
     initializeTreeSelects();
     initializeToastFromPage();
@@ -487,6 +632,37 @@
   });
 
   document.addEventListener("click", (event) => {
+    const accountMenuTrigger = event.target.closest("[data-account-menu-trigger]");
+    if (accountMenuTrigger) {
+      event.preventDefault();
+      const open = accountMenuTrigger.getAttribute("aria-expanded") !== "true";
+      setAccountMenuOpen(open);
+      return;
+    }
+
+    const accountDialogOpen = event.target.closest("[data-account-dialog-open]");
+    if (accountDialogOpen) {
+      event.preventDefault();
+      openAccountDialog(accountDialogOpen.dataset.accountDialogOpen, accountDialogOpen);
+      return;
+    }
+
+    const accountDialogClose = event.target.closest("[data-account-dialog-close]");
+    if (accountDialogClose) {
+      event.preventDefault();
+      closeAccountDialog(accountDialogClose.closest("[data-account-dialog]"));
+      return;
+    }
+
+    const accountFormSubmit = event.target.closest("[data-account-form-submit]");
+    if (accountFormSubmit) {
+      event.preventDefault();
+      accountDialog(accountFormSubmit.dataset.accountFormSubmit)?.querySelector("form")?.requestSubmit();
+      return;
+    }
+
+    if (!event.target.closest(".portal-account")) setAccountMenuOpen(false);
+
     const menuDialogSubmit = event.target.closest("[data-menu-dialog-submit]");
     if (menuDialogSubmit) {
       event.preventDefault();
@@ -535,7 +711,31 @@
   });
 
   document.addEventListener("keydown", (event) => {
+    const { trigger, menu } = accountMenuElements();
+    const menuItems = menu ? [...menu.querySelectorAll('[role="menuitem"]')] : [];
+    if (event.target === trigger && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
+      setAccountMenuOpen(true);
+      const target = event.key === "ArrowDown" ? menuItems[0] : menuItems[menuItems.length - 1];
+      target?.focus();
+      return;
+    }
+    if (menu?.contains(event.target) && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const current = menuItems.indexOf(event.target);
+      let next = current;
+      if (event.key === "ArrowDown") next = (current + 1) % menuItems.length;
+      if (event.key === "ArrowUp") next = (current - 1 + menuItems.length) % menuItems.length;
+      if (event.key === "Home") next = 0;
+      if (event.key === "End") next = menuItems.length - 1;
+      menuItems[next]?.focus();
+      return;
+    }
     if (event.key !== "Escape") return;
+    if (trigger && menu && !menu.hidden) {
+      setAccountMenuOpen(false, true);
+      return;
+    }
     const backdrop = document.querySelector("[data-drawer-backdrop]");
     if (backdrop) closeDrawer(backdrop.dataset.closeUrl);
   });
@@ -543,6 +743,11 @@
   document.addEventListener("submit", (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
+    if (form.matches("[data-account-form]")) {
+      event.preventDefault();
+      submitAccountForm(form);
+      return;
+    }
     if (form.matches("[data-drawer-form]")) {
       event.preventDefault();
       submitDrawerForm(form);

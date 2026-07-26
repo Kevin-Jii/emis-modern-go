@@ -7,7 +7,7 @@
 | 类别 | 路径 |
 | --- | --- |
 | 健康检查 | `GET /healthz` |
-| 认证 | `/api/v1/auth/login`、`/api/v1/auth/me`、`/api/v1/auth/logout` |
+| 认证 | `/api/v1/auth/login`、`/api/v1/auth/me`、`/api/v1/auth/profile`、`/api/v1/auth/password`、`/api/v1/auth/logout` |
 | 平台菜单 | `GET /api/v1/portal/menus` |
 | 项目 | `/api/v1/projects`、`/api/v1/projects/{projectId}` |
 | 项目会话 | `GET /api/v1/projects/{projectId}/session` |
@@ -55,6 +55,8 @@ Content-Type: application/json
 ```
 
 登录成功后返回 `accessToken`、`tokenType`、`expiresIn` 和当前用户；页面刷新使用 `/api/v1/auth/me` 恢复身份。
+
+当前用户可通过 `PUT /api/v1/auth/profile` 修改姓名、手机号和邮箱。工号、部门、账号状态、角色与权限不属于个人资料自助范围。通过 `PUT /api/v1/auth/password` 修改密码时必须提交原密码、新密码和确认密码；成功后保留当前 Token，并注销该用户的其他登录会话。
 
 通用响应成功时 `code=200`。前端必须同时判断 HTTP 状态和响应体 `code`：`401` 清理当前标签页 Token 并重新登录，`403` 显示无权限状态，不回退到静态菜单或 mock 数据。
 

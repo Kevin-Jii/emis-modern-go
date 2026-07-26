@@ -154,6 +154,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.apiLogin(w, r)
 	case r.URL.Path == "/api/v1/auth/me":
 		s.apiMe(w, r)
+	case r.URL.Path == "/api/v1/auth/profile":
+		s.apiAccountProfile(w, r)
+	case r.URL.Path == "/api/v1/auth/password":
+		s.apiAccountPassword(w, r)
 	case r.URL.Path == "/api/v1/auth/logout":
 		s.apiLogout(w, r)
 	case r.URL.Path == "/api/v1/projects":

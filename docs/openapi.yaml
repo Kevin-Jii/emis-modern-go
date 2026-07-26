@@ -72,6 +72,37 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         '200': { $ref: '#/components/responses/Success' }
+  /v1/auth/profile:
+    put:
+      tags: [Auth]
+      summary: 修改当前用户个人信息
+      description: 仅修改姓名、手机号和邮箱；工号、部门、状态、角色及权限仍由管理员维护。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountProfileInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+  /v1/auth/password:
+    put:
+      tags: [Auth]
+      summary: 修改当前用户登录密码
+      description: 校验原密码后更新密码，并注销除当前 Token 外的其他登录会话。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountPasswordInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /v1/auth/logout:
     post:
       tags: [Auth]
@@ -3427,6 +3458,22 @@ components:
       properties:
         username: { type: string, description: 登录账号或工号, example: admin }
         password: { type: string, format: password }
+    AccountProfileInput:
+      type: object
+      additionalProperties: false
+      required: [realName]
+      properties:
+        realName: { type: string, minLength: 1, maxLength: 100 }
+        phonenumber: { type: string, maxLength: 32 }
+        email: { type: string, format: email, maxLength: 128 }
+    AccountPasswordInput:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword, confirmPassword]
+      properties:
+        currentPassword: { type: string, format: password, maxLength: 72 }
+        newPassword: { type: string, format: password, minLength: 8, maxLength: 72 }
+        confirmPassword: { type: string, format: password, minLength: 8, maxLength: 72 }
     CampusInput:
       type: object
       description: 院区编码由后端随机生成，为唯一的 8 位纯数字；创建和更新请求均不能指定或覆盖。
