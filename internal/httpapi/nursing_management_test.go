@@ -49,6 +49,9 @@ func TestNursingManagementRoutesRequireAuthentication(t *testing.T) {
 	router.Route("/api/v1/projects/{projectId}", server.registerNursingManagementRoutes)
 	requests := []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/projects/12/nursing-management/admission-assessment?emgSeq=9"},
+		{http.MethodGet, "/api/v1/projects/12/nursing-management/admission-assessments?emgSeq=9"},
+		{http.MethodPost, "/api/v1/projects/12/nursing-management/admission-assessments"},
+		{http.MethodDelete, "/api/v1/projects/12/nursing-management/admission-assessments/1"},
 		{http.MethodGet, "/api/v1/projects/12/nursing-management/system-assessments?emgSeq=9"},
 		{http.MethodDelete, "/api/v1/projects/12/nursing-management/system-assessments/1"},
 		{http.MethodGet, "/api/v1/projects/12/nursing-management/condition-records?emgSeq=9"},

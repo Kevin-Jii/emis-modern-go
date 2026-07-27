@@ -195,16 +195,6 @@ type RegistrationPageData struct {
 	Error       string
 }
 
-type NurseSchedulePageData struct {
-	User        model.User
-	UserInitial string
-	MenuGroups  []MenuGroup
-	Projects    []model.Project
-	ProjectID   int64
-	CanUpdate   bool
-	Error       string
-}
-
 type ProjectMenusPageData struct {
 	User                model.User
 	UserInitial         string

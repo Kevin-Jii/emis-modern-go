@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -34,12 +35,22 @@ var (
 	nursingSystemAssessmentResource = nursingManagementResource{
 		Name: "system-assessments", Kind: model.NursingKindSystemAssessment, ModuleCode: model.NursingSystemAssessmentPermissionModule,
 	}
+	nursingAdmissionAssessmentResource = nursingManagementResource{
+		Name: "admission-assessments", Kind: model.NursingKindAdmissionAssessment, ModuleCode: model.NursingSheetAssessmentPermissionModule,
+	}
 )
 
 // registerNursingManagementRoutes is called by the shared project router in
 // the integration session. Keeping registration here preserves module ownership.
 func (s *Server) registerNursingManagementRoutes(project chi.Router) {
 	project.Get("/nursing-management/admission-assessment", s.apiProjectNursingAdmissionAssessment)
+	project.Get("/nursing-management/admission-assessments", func(w http.ResponseWriter, r *http.Request) {
+		s.apiProjectNursingManagementList(w, r, nursingAdmissionAssessmentResource)
+	})
+	project.Post("/nursing-management/admission-assessments", s.apiProjectNursingAdmissionAssessmentCreate)
+	project.Delete("/nursing-management/admission-assessments/{recordId}", func(w http.ResponseWriter, r *http.Request) {
+		s.apiProjectNursingManagementDelete(w, r, nursingAdmissionAssessmentResource)
+	})
 	project.Get("/nursing-management/system-assessments", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementList(w, r, nursingSystemAssessmentResource)
 	})
@@ -90,6 +101,40 @@ func (s *Server) apiProjectNursingAdmissionAssessment(w http.ResponseWriter, r *
 		return
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": record})
+}
+
+func (s *Server) apiProjectNursingAdmissionAssessmentCreate(w http.ResponseWriter, r *http.Request) {
+	projectID, user, ok := s.nursingManagementRequestContext(w, r)
+	if !ok {
+		return
+	}
+	if !s.requireNursingManagementPermission(w, user, projectID, model.NursingSheetAssessmentPermissionModule, authz.PermCreate) {
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "护理管理数据存储不可用")
+		return
+	}
+	var input model.NursingAdmissionAssessmentInput
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
+	if err := decoder.Decode(&input); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "请求数据格式无效")
+		return
+	}
+	if input.EmgSeq <= 0 || input.Fields == nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "emgSeq 和 fields 不能为空")
+		return
+	}
+	event := model.NursingManagementAuditEvent{
+		Module: model.NursingSheetAssessmentPermissionModule, Action: "create", Method: r.Method,
+		Path: r.URL.Path, IP: r.RemoteAddr, Detail: fmt.Sprintf("新增患者 %d 的入院护理评估", input.EmgSeq),
+	}
+	record, err := s.store.CreateNursingAdmissionAssessment(r.Context(), projectID, user, input, event)
+	if err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": record})
 }
 
 func (s *Server) apiProjectNursingManagementList(w http.ResponseWriter, r *http.Request, resource nursingManagementResource) {

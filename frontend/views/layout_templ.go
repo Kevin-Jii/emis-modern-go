@@ -36,13 +36,13 @@ func layout(title string, content templ.Component) templ.Component {
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/layout.templ`, Line: 10, Col: 17}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 10, Col: 17}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"/static/shoelace.css\"><link rel=\"stylesheet\" href=\"/static/app.css\"><script src=\"/static/htmx.min.js\"></script><script src=\"/static/gsap.min.js\"></script><script defer src=\"/static/alpine.min.js\"></script><script src=\"/static/lucide.min.js\"></script><script type=\"module\" src=\"/static/shoelace.js\"></script><script defer src=\"/static/app.js\"></script><script defer src=\"/static/notification-center.js\"></script><script defer src=\"/static/nurse-schedule.js\"></script><script defer src=\"/static/registration-page.js\"></script></head><body><div id=\"global-loading\" class=\"global-loading\" role=\"status\" aria-live=\"polite\" aria-label=\"页面加载中\" aria-hidden=\"false\"><div class=\"global-loading-indicator\" aria-hidden=\"true\"><span></span></div><span>正在加载</span></div><div id=\"global-toast-region\" class=\"global-toast-region\" aria-live=\"polite\" aria-atomic=\"true\"></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"/static/shoelace.css\"><link rel=\"stylesheet\" href=\"/static/app.css\"><script src=\"/static/htmx.min.js\"></script><script src=\"/static/gsap.min.js\"></script><script defer src=\"/static/alpine.min.js\"></script><script src=\"/static/lucide.min.js\"></script><script type=\"module\" src=\"/static/shoelace.js\"></script><script defer src=\"/static/app.js\"></script><script defer src=\"/static/notification-center.js\"></script><script defer src=\"/static/registration-page.js\"></script></head><body><div id=\"global-loading\" class=\"global-loading\" role=\"status\" aria-live=\"polite\" aria-label=\"页面加载中\" aria-hidden=\"false\"><div class=\"global-loading-indicator\" aria-hidden=\"true\"><span></span></div><span>正在加载</span></div><div id=\"global-toast-region\" class=\"global-toast-region\" aria-live=\"polite\" aria-atomic=\"true\"></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

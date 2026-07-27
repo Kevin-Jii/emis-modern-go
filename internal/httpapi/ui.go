@@ -95,43 +95,6 @@ func (s *Server) pageDashboard(w http.ResponseWriter, r *http.Request) {
 	writeComponent(w, http.StatusOK, views.DashboardPage(data), r)
 }
 
-func (s *Server) pageNurseSchedule(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.currentUser(r)
-	if !ok {
-		http.Redirect(w, r, "/login?redirect="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
-		return
-	}
-	selectedProjectID, _ := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("project_id")), 10, 64)
-	data := views.NurseSchedulePageData{User: user, UserInitial: userInitial(user)}
-	projects, err := s.store.ListProjects(r.Context())
-	if err != nil {
-		data.Error = "项目列表加载失败，请检查数据库连接"
-	} else {
-		for _, project := range accessibleProjects(user, projects) {
-			if !authz.HasBusinessPermission(user, project.ID, model.PersonnelScheduleModule, authz.PermQuery) ||
-				!authz.HasBusinessPermission(user, project.ID, model.PersonnelShiftMaintenanceModule, authz.PermQuery) {
-				continue
-			}
-			data.Projects = append(data.Projects, project)
-			if project.ID == selectedProjectID {
-				data.ProjectID = project.ID
-			}
-		}
-	}
-	if data.ProjectID == 0 && len(data.Projects) > 0 {
-		data.ProjectID = data.Projects[0].ID
-	}
-	if data.ProjectID == 0 {
-		http.Error(w, "没有护士排班查看权限", http.StatusForbidden)
-		return
-	}
-	data.CanUpdate = authz.HasBusinessPermission(user, data.ProjectID, model.PersonnelScheduleModule, authz.PermUpdate)
-	if groups, menuErr := s.portalMenuGroups(r.Context(), user); menuErr == nil {
-		data.MenuGroups = groups
-	}
-	writeComponent(w, http.StatusOK, views.NurseSchedulePage(data), r)
-}
-
 func (s *Server) pagePortalMenus(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {

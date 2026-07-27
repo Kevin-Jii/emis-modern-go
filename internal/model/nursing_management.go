@@ -47,6 +47,16 @@ type NursingManagementPage struct {
 	PageSize int              `json:"pageSize"`
 }
 
+type NursingAdmissionAssessmentInput struct {
+	EmgSeq      int64          `json:"emgSeq"`
+	PatientID   int64          `json:"patientId"`
+	VstCad      string         `json:"vstCad"`
+	PatientName string         `json:"patientName"`
+	BusinessNo  string         `json:"businessNo"`
+	OccurredAt  string         `json:"occurredAt"`
+	Fields      map[string]any `json:"fields"`
+}
+
 type NursingManagementAuditEvent struct {
 	Module string
 	Action string

@@ -13,9 +13,23 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/store"
 )
+
+type notificationMaintenanceRequest struct {
+	RecipientUserID int64  `json:"recipientUserId"`
+	Category        string `json:"category"`
+	Severity        string `json:"severity"`
+	Title           string `json:"title"`
+	Content         string `json:"content"`
+	TargetURL       string `json:"targetUrl"`
+	SourceType      string `json:"sourceType"`
+	SourceID        string `json:"sourceId"`
+	OccurredAt      string `json:"occurredAt"`
+	Version         int64  `json:"version,omitempty"`
+}
 
 type notificationBroker struct {
 	mu          sync.Mutex
@@ -24,6 +38,128 @@ type notificationBroker struct {
 
 func newNotificationBroker() *notificationBroker {
 	return &notificationBroker{subscribers: make(map[int64]map[chan struct{}]struct{})}
+}
+
+func (s *Server) registerNotificationMaintenanceRoutes(project chi.Router) {
+	project.Get("/notifications", s.apiProjectNotifications)
+	project.Post("/notifications", s.apiProjectNotifications)
+	project.Get("/notifications/{notificationId}", s.apiProjectNotification)
+	project.Put("/notifications/{notificationId}", s.apiProjectNotification)
+	project.Delete("/notifications/{notificationId}", s.apiProjectNotification)
+}
+
+func (s *Server) apiProjectNotifications(w http.ResponseWriter, r *http.Request) {
+	required := authz.PermQuery
+	if r.Method == http.MethodPost {
+		required = authz.PermCreate
+	}
+	projectID, user, ok := s.notificationMaintenanceContext(w, r, required)
+	if !ok {
+		return
+	}
+	if r.Method == http.MethodGet {
+		query, err := notificationMaintenanceQuery(r)
+		if err != nil {
+			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+			return
+		}
+		page, err := s.store.ListProjectNotifications(r.Context(), projectID, query)
+		if err != nil {
+			s.writeNotificationMaintenanceError(w, err, "查询消息通知失败")
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
+			"rows": page.Rows, "total": page.Total, "pageNum": page.PageNum, "pageSize": page.PageSize,
+			"permissions": notificationMaintenancePermissions(user, projectID),
+		}})
+		return
+	}
+	var request notificationMaintenanceRequest
+	if err := decodeStrictJSON(r, &request); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	input, err := request.notificationInput(projectID)
+	if err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	created, err := s.store.CreateNotificationAudited(r.Context(), projectID, user, input,
+		notificationMaintenanceAuditEvent(r, "create", "创建消息通知"))
+	if err != nil {
+		s.writeNotificationMaintenanceError(w, err, "创建消息通知失败")
+		return
+	}
+	s.notificationBroker.publish(created.RecipientUserID)
+	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "创建成功", "data": created})
+}
+
+func (s *Server) apiProjectNotification(w http.ResponseWriter, r *http.Request) {
+	required := notificationMaintenanceMethodPermission(r.Method)
+	if required == 0 {
+		w.Header().Set("Allow", "GET, PUT, DELETE")
+		s.writeAPIError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "请求方法不允许")
+		return
+	}
+	projectID, user, ok := s.notificationMaintenanceContext(w, r, required)
+	if !ok {
+		return
+	}
+	notificationID, err := strconv.ParseInt(chi.URLParam(r, "notificationId"), 10, 64)
+	if err != nil || notificationID <= 0 {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "通知 ID 无效")
+		return
+	}
+	if r.Method == http.MethodGet {
+		value, err := s.store.GetProjectNotification(r.Context(), projectID, notificationID)
+		if err != nil {
+			s.writeNotificationMaintenanceError(w, err, "查询消息通知失败")
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": value})
+		return
+	}
+	if r.Method == http.MethodDelete {
+		version, err := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("version")), 10, 64)
+		if err != nil || version <= 0 {
+			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除必须携带有效 version")
+			return
+		}
+		recipientUserID, err := s.store.DeleteNotificationAudited(r.Context(), projectID, notificationID, version, user,
+			notificationMaintenanceAuditEvent(r, "delete", "删除消息通知"))
+		if err != nil {
+			s.writeNotificationMaintenanceError(w, err, "删除消息通知失败")
+			return
+		}
+		s.notificationBroker.publish(recipientUserID)
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "删除成功", "data": map[string]any{"notificationId": notificationID}})
+		return
+	}
+	var request notificationMaintenanceRequest
+	if err := decodeStrictJSON(r, &request); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	if request.Version <= 0 {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "修改必须携带有效 version")
+		return
+	}
+	input, err := request.notificationInput(projectID)
+	if err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	updated, oldRecipientID, err := s.store.UpdateNotificationAudited(r.Context(), projectID, notificationID, request.Version, user, input,
+		notificationMaintenanceAuditEvent(r, "update", "修改消息通知"))
+	if err != nil {
+		s.writeNotificationMaintenanceError(w, err, "修改消息通知失败")
+		return
+	}
+	s.notificationBroker.publish(oldRecipientID)
+	if updated.RecipientUserID != oldRecipientID {
+		s.notificationBroker.publish(updated.RecipientUserID)
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "保存成功", "data": updated})
 }
 
 func (b *notificationBroker) subscribe(userID int64) (<-chan struct{}, func()) {
@@ -217,4 +353,145 @@ func notificationQuery(r *http.Request) (model.NotificationQuery, error) {
 		return model.NotificationQuery{}, errors.New("通知分类无效")
 	}
 	return model.NotificationQuery{UnreadOnly: status == "unread", Category: category, PageNum: pageNum, PageSize: pageSize}, nil
+}
+
+func notificationMaintenanceQuery(r *http.Request) (model.NotificationMaintenanceQuery, error) {
+	query := model.NotificationMaintenanceQuery{PageNum: 1, PageSize: 20, Status: model.NotificationStatusActive}
+	var err error
+	if raw := strings.TrimSpace(r.URL.Query().Get("pageNum")); raw != "" {
+		query.PageNum, err = strconv.Atoi(raw)
+		if err != nil || query.PageNum <= 0 {
+			return model.NotificationMaintenanceQuery{}, errors.New("pageNum 无效")
+		}
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("pageSize")); raw != "" {
+		query.PageSize, err = strconv.Atoi(raw)
+		if err != nil || query.PageSize <= 0 || query.PageSize > 100 {
+			return model.NotificationMaintenanceQuery{}, errors.New("pageSize 必须在 1 至 100 之间")
+		}
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("recipientUserId")); raw != "" {
+		query.RecipientUserID, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || query.RecipientUserID <= 0 {
+			return model.NotificationMaintenanceQuery{}, errors.New("recipientUserId 无效")
+		}
+	}
+	query.Category = strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("category")))
+	if query.Category != "" && !model.ValidNotificationCategory(query.Category) {
+		return model.NotificationMaintenanceQuery{}, errors.New("通知分类无效")
+	}
+	query.Severity = strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("severity")))
+	if query.Severity != "" && !model.ValidNotificationSeverity(query.Severity) {
+		return model.NotificationMaintenanceQuery{}, errors.New("通知级别无效")
+	}
+	query.Status = strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status")))
+	if query.Status == "" {
+		query.Status = model.NotificationStatusActive
+	}
+	if query.Status != "ALL" && !model.ValidNotificationStatus(query.Status) {
+		return model.NotificationMaintenanceQuery{}, errors.New("status 必须是 ACTIVE、DELETED 或 ALL")
+	}
+	query.Keyword = strings.TrimSpace(r.URL.Query().Get("keyword"))
+	if len(query.Keyword) > 100 {
+		return model.NotificationMaintenanceQuery{}, errors.New("keyword 长度不能超过 100")
+	}
+	return query, nil
+}
+
+func (request notificationMaintenanceRequest) notificationInput(projectID int64) (model.NotificationCreateInput, error) {
+	occurredAt, err := notificationOccurredAt(request.OccurredAt)
+	if err != nil {
+		return model.NotificationCreateInput{}, err
+	}
+	return model.NotificationCreateInput{
+		ProjectID: projectID, RecipientUserID: request.RecipientUserID,
+		Category: request.Category, Severity: request.Severity, Title: request.Title, Content: request.Content,
+		TargetURL: request.TargetURL, SourceType: request.SourceType, SourceID: request.SourceID, OccurredAt: occurredAt,
+	}, nil
+}
+
+func notificationOccurredAt(value string) (time.Time, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Time{}, nil
+	}
+	for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02 15:04", time.RFC3339} {
+		if parsed, err := time.ParseInLocation(layout, value, time.Local); err == nil {
+			return parsed, nil
+		}
+	}
+	return time.Time{}, errors.New("occurredAt 必须使用 YYYY-MM-DD HH:mm:ss 或 RFC3339")
+}
+
+func (s *Server) notificationMaintenanceContext(w http.ResponseWriter, r *http.Request, required uint64) (int64, model.User, bool) {
+	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
+	if err != nil || projectID <= 0 {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "项目 ID 无效")
+		return 0, model.User{}, false
+	}
+	user, ok := s.currentUser(r)
+	if !ok {
+		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
+		return 0, model.User{}, false
+	}
+	if !s.requireNotificationMaintenancePermission(w, user, projectID, required) {
+		return 0, model.User{}, false
+	}
+	return projectID, user, true
+}
+
+func (s *Server) requireNotificationMaintenancePermission(w http.ResponseWriter, user model.User, projectID int64, required uint64) bool {
+	if authz.HasBusinessPermission(user, projectID, model.NotificationManagementModule, required) {
+		return true
+	}
+	s.writeJSON(w, http.StatusForbidden, map[string]any{
+		"code": http.StatusForbidden, "message": "没有该项目的消息通知维护权限", "msg": "没有该项目的消息通知维护权限",
+		"errorCode": "PERMISSION_DENIED", "projectId": projectID,
+		"permission": authz.BusinessCode(projectID, model.NotificationManagementModule, authz.PermissionMaskCode(required)),
+	})
+	return false
+}
+
+func notificationMaintenanceMethodPermission(method string) uint64 {
+	switch method {
+	case http.MethodGet:
+		return authz.PermQuery
+	case http.MethodPut:
+		return authz.PermUpdate
+	case http.MethodDelete:
+		return authz.PermDelete
+	default:
+		return 0
+	}
+}
+
+func notificationMaintenancePermissions(user model.User, projectID int64) map[string]bool {
+	return map[string]bool{
+		"query":  authz.HasBusinessPermission(user, projectID, model.NotificationManagementModule, authz.PermQuery),
+		"create": authz.HasBusinessPermission(user, projectID, model.NotificationManagementModule, authz.PermCreate),
+		"update": authz.HasBusinessPermission(user, projectID, model.NotificationManagementModule, authz.PermUpdate),
+		"delete": authz.HasBusinessPermission(user, projectID, model.NotificationManagementModule, authz.PermDelete),
+	}
+}
+
+func notificationMaintenanceAuditEvent(r *http.Request, action, detail string) model.NotificationAuditEvent {
+	return model.NotificationAuditEvent{
+		Module: model.NotificationManagementModule, Action: action, Method: r.Method,
+		Path: r.URL.Path, IP: r.RemoteAddr, Detail: detail,
+	}
+}
+
+func (s *Server) writeNotificationMaintenanceError(w http.ResponseWriter, err error, fallback string) {
+	switch {
+	case errors.Is(err, store.ErrNotificationInvalidInput):
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "消息通知字段无效")
+	case errors.Is(err, store.ErrNotificationRecipientUnavailable):
+		s.writeAPIError(w, http.StatusBadRequest, "RECIPIENT_UNAVAILABLE", "接收人不是当前项目的有效用户")
+	case errors.Is(err, store.ErrConflict):
+		s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "消息已存在或已被其他用户修改，请刷新后重试")
+	case errors.Is(err, store.ErrNotFound):
+		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "消息通知不存在")
+	default:
+		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", fallback)
+	}
 }

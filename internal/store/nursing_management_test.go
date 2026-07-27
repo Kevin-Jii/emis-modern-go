@@ -89,12 +89,25 @@ func TestNursingManagementDeleteAcceptsLegacyContractKeys(t *testing.T) {
 	}
 }
 
-func TestAdmissionAssessmentReturnsOnlyPersistedFormFields(t *testing.T) {
+func TestAdmissionAssessmentReturnsPersistedFieldsAndRecordMetadata(t *testing.T) {
 	result := nursingManagementResponse(model.NursingKindAdmissionAssessment, nursingManagementRecord{
-		RecordID: 8, ProjectID: 12, EmgSeq: 99,
+		RecordID: 8, ProjectID: 12, EmgSeq: 99, OccurredAt: "2026-07-21 08:00:00", Version: 2,
 		Fields: map[string]any{"nursingManagementType": "admission-assessment", "allergy": "已核验"},
 	})
-	if len(result) != 1 || result["allergy"] != "已核验" {
-		t.Fatalf("admission assessment must expose only persisted form fields: %#v", result)
+	if result["allergy"] != "已核验" || result["recordId"] != int64(8) || result["assessmentTime"] != "2026-07-21 08:00:00" || result["version"] != int64(2) {
+		t.Fatalf("admission assessment fields or record metadata were lost: %#v", result)
+	}
+	if _, exists := result["nursingManagementType"]; exists {
+		t.Fatal("internal compatibility marker must not leak to the frontend")
+	}
+}
+
+func TestNormalizeNursingAssessmentTime(t *testing.T) {
+	value, err := normalizeNursingAssessmentTime("2026-07-21 08:30")
+	if err != nil || value != "2026-07-21 08:30:00" {
+		t.Fatalf("assessment time was not normalized: value=%q err=%v", value, err)
+	}
+	if _, err := normalizeNursingAssessmentTime("21/07/2026"); err == nil {
+		t.Fatal("invalid assessment time must be rejected")
 	}
 }

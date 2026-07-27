@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/nurseworkstation"
 )
 
 var ErrNursingManagementRecordNotFound = errors.New("nursing management record not found")
@@ -89,6 +91,59 @@ func (s *Store) GetNursingAdmissionAssessment(ctx context.Context, projectID int
 		return map[string]any{}, nil
 	}
 	return page.Rows[0], nil
+}
+
+func (s *Store) CreateNursingAdmissionAssessment(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	input model.NursingAdmissionAssessmentInput,
+	event model.NursingManagementAuditEvent,
+) (map[string]any, error) {
+	if projectID <= 0 || input.EmgSeq <= 0 || input.Fields == nil {
+		return nil, errors.New("project, emgSeq and fields are required")
+	}
+	fields := make(map[string]any, len(input.Fields)+1)
+	for key, value := range input.Fields {
+		fields[key] = value
+	}
+	fields["nursingManagementType"] = string(model.NursingKindAdmissionAssessment)
+	occurredAt, err := normalizeNursingAssessmentTime(input.OccurredAt)
+	if err != nil {
+		return nil, err
+	}
+	record, err := s.CreateNurseRecordAudited(ctx, projectID, model.NursingRecordAdmissionAssessment, user, model.NurseRecordInput{
+		EmgSeq: input.EmgSeq, PatientID: input.PatientID, VstCad: input.VstCad,
+		PatientName: input.PatientName, BusinessNo: input.BusinessNo,
+		OccurredAt: occurredAt, Fields: fields,
+	}, "COMPLETED", nurseworkstation.AuditEvent{
+		Module: event.Module, Action: event.Action, Method: event.Method,
+		Path: event.Path, IP: event.IP, Detail: event.Detail,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return nursingManagementResponse(model.NursingKindAdmissionAssessment, nursingManagementRecord{
+		RecordID: record.RecordID, ProjectID: record.ProjectID, RecordType: record.Resource,
+		EmgSeq: record.EmgSeq, PatientID: record.PatientID, VisitCard: record.VstCad,
+		PatientName: record.PatientName, BusinessNo: record.BusinessNo,
+		OccurredAt: record.OccurredAt, State: record.State, Fields: record.Fields,
+		DepartmentID: record.DepartmentID, OwnerUserID: record.OwnerUserID,
+		Version: record.Version, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
+	}), nil
+}
+
+func normalizeNursingAssessmentTime(value string) (string, error) {
+	text := strings.TrimSpace(value)
+	if text == "" {
+		return time.Now().Format("2006-01-02 15:04:05"), nil
+	}
+	for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02 15:04", time.RFC3339} {
+		if parsed, err := time.Parse(layout, text); err == nil {
+			return parsed.Format("2006-01-02 15:04:05"), nil
+		}
+	}
+	return "", errors.New("occurredAt must use YYYY-MM-DD HH:mm:ss")
 }
 
 func (s *Store) DeleteNursingManagementRecord(ctx context.Context, projectID int64, user model.User, kind model.NursingManagementRecordKind, recordID int64, event model.NursingManagementAuditEvent) error {
@@ -241,10 +296,6 @@ func nursingManagementResponse(kind model.NursingManagementRecordKind, source nu
 	}
 	delete(result, "nursingManagementType")
 	delete(result, "legacyContract")
-	if kind == model.NursingKindAdmissionAssessment {
-		return result
-	}
-
 	setNursingField(result, "recordId", source.RecordID)
 	setNursingField(result, "projectId", source.ProjectID)
 	setNursingField(result, "emgSeq", source.EmgSeq)
@@ -253,6 +304,9 @@ func nursingManagementResponse(kind model.NursingManagementRecordKind, source nu
 	setNursingField(result, "createTime", source.CreatedAt)
 	setNursingField(result, "updateTime", source.UpdatedAt)
 	switch kind {
+	case model.NursingKindAdmissionAssessment:
+		setNursingField(result, "assessmentId", source.RecordID)
+		setNursingField(result, "assessmentTime", source.OccurredAt)
 	case model.NursingKindCondition:
 		setNursingField(result, "bqhiSeq", source.RecordID)
 		setNursingField(result, "hljldSeq", source.RecordID)
