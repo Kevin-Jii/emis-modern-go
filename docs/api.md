@@ -25,6 +25,8 @@
 | 护士工作站 | `/api/v1/projects/{projectId}/nurse-workstation/*` |
 | 医生工作站 | `/api/v1/projects/{projectId}/doctor-workstation/*` |
 | 评分评估 | `/api/v1/projects/{projectId}/gradeforms/{formType}*` |
+| 急救中心管理系统 | `/api/v1/projects/{projectId}/first-aid/*` |
+| 时间轴维护 | `/api/v1/projects/{projectId}/timeline-maintenance/*` |
 | Document Center | `/api/v1/projects/{projectId}/document-center/*` |
 
 完整规范见 [openapi.yaml](openapi.yaml)，服务运行后可访问 `/swagger/` 和 `/docs/openapi.yaml`。
@@ -362,6 +364,38 @@ GET         /api/v1/projects/{projectId}/equipment/repairs
 
 MPI 租借人查询为 `GET /equipment/borrower-lookup?visitCard=...`，未配置时返回真实 503。完整权限、字段、状态机、
 事务和 Vue Adapter 约束见 [equipment-management.md](equipment-management.md)。
+
+## 急救中心与动态表单平台
+
+`first-aid-web` 使用 `FIRST_AID_APP` 获取急救启动信息。动态表单是急诊、急救和 `dynamic-form-web` 共同使用的项目级能力，权限模块为 `DYNAMIC_FORM_DESIGNER` 和 `DYNAMIC_FORM_RECORD`。
+
+```text
+GET         /api/v1/projects/{projectId}/first-aid/bootstrap
+GET         /api/v1/projects/{projectId}/dynamic-forms
+PUT/DELETE  /api/v1/projects/{projectId}/dynamic-forms/{formId}
+GET/POST    /api/v1/projects/{projectId}/dynamic-form-records
+GET/PUT/DELETE /api/v1/projects/{projectId}/dynamic-form-records/{recordId}
+```
+
+表单定义在项目内按 `formId` 和 `code` 唯一，最大 2 MiB，状态为 `draft/published/archived`。服务端返回 `storageVersion`，更新和删除必须使用最近版本；冲突返回 `409 VERSION_CONFLICT`。业务记录只能关联已发布表单，状态为 `DRAFT/FINAL/VOID`，按 `subjectType + subjectId` 绑定患者、就诊或其他业务对象。
+
+旧 `/first-aid/dynamic-forms*` 与 `/first-aid/dynamic-form-records*` 暂时保留为兼容别名。共享的是组件和服务契约，数据仍按调用方 `projectId` 隔离。
+
+旧 `emergency-vue` 的患者、专病中心、质控和基础配置接口尚未因此自动迁移。未注册的新路径必须保持 404，不能通过 legacy fallback 或 mock 返回成功。详细迁移边界见前端仓库 `docs/first-aid/`。
+
+## 时间轴维护
+
+时间轴定义是项目级版本化配置，权限模块为 `TIMELINE_MAINTENANCE`。维护接口返回阶段和节点的完整文档；阶段顺序、节点顺序、颜色、建议时限和发布状态在一次写入中提交，避免展示端读取到半成品配置。
+
+```text
+GET/POST       /api/v1/projects/{projectId}/timeline-maintenance/definitions
+GET/PUT/DELETE /api/v1/projects/{projectId}/timeline-maintenance/definitions/{timelineId}
+GET            /api/v1/projects/{projectId}/timeline-maintenance/components/{timelineCode}
+```
+
+维护列表和详情需要 `TIMELINE_MAINTENANCE` Query 位，新建、更新和删除分别需要 Create、Update、Delete 位。更新请求与删除查询参数必须携带最近读取的 `version`；并发冲突返回 `409 CONCURRENT_MODIFICATION`，编码重复返回 `409 TIMELINE_CODE_EXISTS`。
+
+展示组件接口只返回 `PUBLISHED` 状态的定义。当前项目内具备任一业务 Query 权限的登录用户可以读取，响应包含 `ETag` 和私有短缓存，适合患者工作区和急救流程页面复用。迁移不会自动发布示例临床流程，管理员需在维护页审核 ATLS 模板后保存并发布。
 
 ## 外部系统契约
 

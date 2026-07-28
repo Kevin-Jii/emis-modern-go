@@ -259,6 +259,10 @@ func documentPrintHTML(request PrintRequest) (string, error) {
 		":where(.document-print-content th){background:#f3f6f8;font-weight:650;}" +
 		":where(.document-print-content thead){display:table-header-group;}:where(.document-print-content tfoot){display:table-footer-group;}" +
 		":where(.document-print-content tr){break-inside:avoid;page-break-inside:avoid;}" +
+		"figure[data-periodontal-chart]{break-inside:auto!important;page-break-inside:auto!important;}" +
+		"figure[data-periodontal-chart]>figcaption{break-after:avoid;page-break-after:avoid;}" +
+		"figure[data-periodontal-chart]>section{break-inside:avoid;page-break-inside:avoid;}" +
+		"figure[data-periodontal-chart]>div:last-child{break-before:avoid;page-break-before:avoid;}" +
 		fmt.Sprintf(".document-print-header{position:fixed;top:0;left:0;right:0;height:%dmm;overflow:hidden;z-index:1000;}.document-print-footer{position:fixed;bottom:0;left:0;right:0;height:%dmm;overflow:hidden;z-index:1000;}.document-print-content{padding-top:%dmm;padding-bottom:%dmm;box-decoration-break:clone;-webkit-box-decoration-break:clone;}.document-fillable-underline{display:inline-block;min-width:4em;padding:0 .25em;border-bottom:1px solid currentColor;text-decoration:none;}",
 			documentHeaderHeightMM, documentFooterHeightMM, headerHeight, footerHeight) +
 		printCSS + pageCSS + "</style></head><body" + bodyAttributes + ">" + header + footer + printedContent + "</body></html>", nil

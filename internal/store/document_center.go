@@ -231,8 +231,12 @@ func (s *Store) documentTemplate(ctx context.Context, projectID, templateID int6
 	return item, err
 }
 
-func (s *Store) GetDocumentTemplateForRender(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
+func (s *Store) GetDocumentTemplate(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
 	return s.documentTemplate(ctx, projectID, templateID)
+}
+
+func (s *Store) GetDocumentTemplateForRender(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
+	return s.GetDocumentTemplate(ctx, projectID, templateID)
 }
 
 func (s *Store) CreateDocumentTemplate(ctx context.Context, projectID int64, input model.DocumentTemplateInput) (model.DocumentTemplate, error) {

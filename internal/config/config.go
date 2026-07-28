@@ -22,7 +22,9 @@ type ServerConfig struct {
 }
 
 type MySQLConfig struct {
-	DSN             string `yaml:"dsn"`
+	DSN          string `yaml:"dsn"`
+	MigrationDir string `yaml:"migration_dir"`
+	// SchemaFile is retained as a compatibility alias for existing deployments.
 	SchemaFile      string `yaml:"schema_file"`
 	AutoMigrate     bool   `yaml:"auto_migrate"`
 	MaxOpenConns    int    `yaml:"max_open_conns"`
@@ -96,10 +98,17 @@ func Load() (Config, error) {
 		cfg.MySQL.MaxIdleConns = 5
 	}
 	applyIntegrationDefaults(&cfg.Integrations)
-	if !filepath.IsAbs(cfg.MySQL.SchemaFile) {
-		projectRoot := filepath.Dir(filepath.Dir(path))
-		cfg.MySQL.SchemaFile = filepath.Join(projectRoot, cfg.MySQL.SchemaFile)
+	if cfg.MySQL.MigrationDir == "" {
+		cfg.MySQL.MigrationDir = cfg.MySQL.SchemaFile
 	}
+	if cfg.MySQL.MigrationDir == "" {
+		cfg.MySQL.MigrationDir = "migrations"
+	}
+	if !filepath.IsAbs(cfg.MySQL.MigrationDir) {
+		projectRoot := filepath.Dir(filepath.Dir(path))
+		cfg.MySQL.MigrationDir = filepath.Join(projectRoot, cfg.MySQL.MigrationDir)
+	}
+	cfg.MySQL.SchemaFile = cfg.MySQL.MigrationDir
 	return cfg, nil
 }
 

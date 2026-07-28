@@ -3,17 +3,13 @@ package store
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
-	"os"
-	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +19,7 @@ import (
 
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/config"
+	"emis-unified-go/internal/migration"
 	"emis-unified-go/internal/model"
 )
 
@@ -105,7 +102,7 @@ func Open(cfg config.Config) (*Store, error) {
 			_ = db.Close()
 			return nil, err
 		}
-		if err := s.Migrate(ctx, cfg.MySQL.SchemaFile); err != nil {
+		if err := s.Migrate(ctx, cfg.MySQL.MigrationDir); err != nil {
 			_ = db.Close()
 			return nil, err
 		}
@@ -226,75 +223,12 @@ func ensureDictionaryType(ctx context.Context, executor sqlExecutor, dictType st
 }
 
 func (s *Store) Migrate(ctx context.Context, path string) error {
-	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
-		migration_name VARCHAR(255) PRIMARY KEY,
-		checksum CHAR(64) NOT NULL,
-		applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`); err != nil {
-		return fmt.Errorf("create schema migration ledger: %w", err)
-	}
-	paths, err := migrationPaths(path)
+	manager, err := migration.New(s.db, path)
 	if err != nil {
 		return err
 	}
-	for _, migrationPath := range paths {
-		content, err := os.ReadFile(migrationPath)
-		if err != nil {
-			return err
-		}
-		migrationName := filepath.Base(migrationPath)
-		checksum := fmt.Sprintf("%x", sha256.Sum256(content))
-		var appliedChecksum string
-		err = s.db.QueryRowContext(ctx, `SELECT checksum FROM schema_migrations WHERE migration_name=?`, migrationName).Scan(&appliedChecksum)
-		if err == nil {
-			if appliedChecksum != checksum {
-				return fmt.Errorf("migration %s checksum changed after it was applied", migrationName)
-			}
-			continue
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("read schema migration %s: %w", migrationName, err)
-		}
-		statementNumber := 0
-		for statement := range strings.SplitSeq(string(content), ";") {
-			statement = strings.TrimSpace(statement)
-			if statement == "" {
-				continue
-			}
-			statementNumber++
-			if _, err := s.db.ExecContext(ctx, statement); err != nil {
-				return fmt.Errorf("migration %s statement %d failed: %w", migrationPath, statementNumber, err)
-			}
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations(migration_name, checksum) VALUES(?, ?)`, migrationName, checksum); err != nil {
-			return fmt.Errorf("record schema migration %s: %w", migrationName, err)
-		}
-	}
-	return nil
-}
-
-func migrationPaths(path string) ([]string, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return []string{path}, nil
-	}
-
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return nil, err
-	}
-	paths := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".sql" {
-			continue
-		}
-		paths = append(paths, filepath.Join(path, entry.Name()))
-	}
-	sort.Strings(paths)
-	return paths, nil
+	_, err = manager.Up(ctx)
+	return err
 }
 
 func (s *Store) ensureRoleScopeColumn(ctx context.Context) error {
@@ -531,10 +465,10 @@ func (s *Store) Seed(ctx context.Context, defaultPassword string) error {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO user_roles(user_id, role_id) VALUES (?, ?)`, userID, roleID); err != nil {
 			return err
 		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO projects(code, name, description, base_url, system_id, enabled) VALUES ('emis-unified', '急诊综合系统', '急诊业务平台', 'http://127.0.0.1:9522', '2001705', 1), ('manager', '项目管理平台', '项目管理与配置平台', 'http://127.0.0.1:9527', 'manager', 1)`); err != nil {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO projects(code, name, description, base_url, system_id, enabled) VALUES ('emis-unified', '急诊综合系统', '急诊业务平台', 'http://127.0.0.1:9522', '2001705', 1), ('manager', '项目管理平台', '项目管理与配置平台', 'http://127.0.0.1:9527', 'manager', 1), ('first-aid', '急救中心', '急救专病与患者协同管理平台', 'http://127.0.0.1:8711', 'first-aid-web', 1), ('dynamic-form', '动态表单平台', '跨业务项目复用的动态表单设计与运行平台', 'http://127.0.0.1:8712', 'dynamic-form-web', 1)`); err != nil {
 			return err
 		}
-		if _, err := s.db.ExecContext(ctx, `INSERT IGNORE INTO campus_projects(campus_id, project_id) SELECT c.campus_id, p.project_id FROM campuses c JOIN projects p ON p.system_id IN ('2001705', 'manager') WHERE c.code='00000001'`); err != nil {
+		if _, err := s.db.ExecContext(ctx, `INSERT IGNORE INTO campus_projects(campus_id, project_id) SELECT c.campus_id, p.project_id FROM campuses c JOIN projects p ON p.system_id IN ('2001705', 'manager', 'first-aid-web', 'dynamic-form-web') WHERE c.code='00000001'`); err != nil {
 			return err
 		}
 	}

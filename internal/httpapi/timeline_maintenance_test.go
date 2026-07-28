@@ -1,0 +1,110 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/store"
+)
+
+func TestTimelineMaintenanceRoutesRequireAuthentication(t *testing.T) {
+	server := &Server{}
+	router := chi.NewRouter()
+	router.Route("/api/v1/projects/{projectId}", server.registerTimelineMaintenanceRoutes)
+	for _, request := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/projects/12/timeline-maintenance/definitions"},
+		{http.MethodPost, "/api/v1/projects/12/timeline-maintenance/definitions"},
+		{http.MethodGet, "/api/v1/projects/12/timeline-maintenance/definitions/3"},
+		{http.MethodPut, "/api/v1/projects/12/timeline-maintenance/definitions/3"},
+		{http.MethodDelete, "/api/v1/projects/12/timeline-maintenance/definitions/3?version=1"},
+		{http.MethodGet, "/api/v1/projects/12/timeline-maintenance/components/ATLS_TRAUMA"},
+	} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(request.method, request.path, nil))
+		if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), "AUTHENTICATION_REQUIRED") {
+			t.Fatalf("%s %s: status=%d body=%s", request.method, request.path, response.Code, response.Body.String())
+		}
+	}
+}
+
+func TestTimelineMaintenancePermissionIsProjectScoped(t *testing.T) {
+	server := &Server{}
+	user := model.User{ProjectPermissions: map[int64][]string{
+		12: {authz.BusinessCode(12, model.TimelineMaintenanceModule,
+			authz.PermissionMaskCode(authz.PermQuery|authz.PermUpdate))},
+	}}
+	if !server.requireTimelineMaintenancePermission(httptest.NewRecorder(), user, 12, authz.PermQuery) {
+		t.Fatal("query permission should be accepted")
+	}
+	if server.requireTimelineMaintenancePermission(httptest.NewRecorder(), user, 12, authz.PermCreate) {
+		t.Fatal("query/update mask must not authorize create")
+	}
+	if server.requireTimelineMaintenancePermission(httptest.NewRecorder(), user, 13, authz.PermQuery) {
+		t.Fatal("timeline permission must not cross projects")
+	}
+}
+
+func TestNormalizeTimelineDefinitionInputOrdersAndNormalizesDocument(t *testing.T) {
+	minMinutes, maxMinutes := 5, 10
+	input := model.TimelineDefinitionInput{
+		Code: " atls_trauma ", Name: " 创伤急救流程 ", Status: "published", Version: 4,
+		Stages: []model.TimelineStage{{
+			ID: "stage_pre", Name: "院前与交接", Color: "#0b5ba8", DurationLabel: "5-10 min",
+			MinMinutes: &minMinutes, MaxMinutes: &maxMinutes, SortOrder: 91,
+			Nodes: []model.TimelineNode{{ID: "node_atmist", Code: " atmist ", Name: "创伤预警 ATMIST", SortOrder: 77}},
+		}},
+	}
+	if err := normalizeTimelineDefinitionInput(&input, true, 9); err != nil {
+		t.Fatal(err)
+	}
+	if input.ID != 9 || input.Code != "ATLS_TRAUMA" || input.Status != model.TimelineStatusPublished {
+		t.Fatalf("identity was not normalized: %+v", input)
+	}
+	if input.Stages[0].SortOrder != 1 || input.Stages[0].Nodes[0].SortOrder != 1 || input.Stages[0].Nodes[0].Code != "ATMIST" {
+		t.Fatalf("document ordering was not normalized: %+v", input.Stages[0])
+	}
+}
+
+func TestNormalizeTimelineDefinitionInputRejectsInvalidClinicalTimeline(t *testing.T) {
+	validStage := model.TimelineStage{
+		ID: "stage_one", Name: "初次评估", Color: "#B42318",
+		Nodes: []model.TimelineNode{{ID: "node_one", Name: "快速评估"}},
+	}
+	requests := []model.TimelineDefinitionInput{
+		{Code: "bad code", Name: "创伤流程", Status: "DRAFT", Stages: []model.TimelineStage{validStage}},
+		{Code: "ATLS", Name: "创伤流程", Status: "ACTIVE", Stages: []model.TimelineStage{validStage}},
+		{Code: "ATLS", Name: "创伤流程", Status: "DRAFT", Stages: nil},
+		{Code: "ATLS", Name: "创伤流程", Status: "DRAFT", Stages: []model.TimelineStage{
+			validStage,
+			{ID: "stage_two", Name: "复苏", Color: "red", Nodes: []model.TimelineNode{{ID: "node_one", Name: "重复节点"}}},
+		}},
+	}
+	for index := range requests {
+		if err := normalizeTimelineDefinitionInput(&requests[index], false, 0); err == nil {
+			t.Fatalf("invalid timeline %d was accepted: %+v", index, requests[index])
+		}
+	}
+}
+
+func TestTimelineMaintenanceErrorsExposeConflictAndDuplicateCode(t *testing.T) {
+	server := &Server{}
+	for err, expected := range map[error]string{
+		store.ErrConflict:              "CONCURRENT_MODIFICATION",
+		store.ErrNotFound:              "TIMELINE_NOT_FOUND",
+		store.ErrTimelineCodeExists:    "TIMELINE_CODE_EXISTS",
+		errors.New("database offline"): "TIMELINE_DATA_SOURCE_ERROR",
+	} {
+		response := httptest.NewRecorder()
+		server.writeTimelineMaintenanceError(response, err, "fallback")
+		if !strings.Contains(response.Body.String(), expected) {
+			t.Fatalf("error %v did not map to %s: %s", err, expected, response.Body.String())
+		}
+	}
+}

@@ -46,10 +46,11 @@
 | 7 | 护理文书与评分 | `IMPLEMENTING` | `gradeform_records`、项目/患者/行级隔离、`GRADEFORMS` CRUD、version、事务审计和 OpenAPI 已实现 | 评分首页、Braden 列表、每日综合评估 188 字段及 20 个独立量表已接入 REST；NRS 分项模式读取项目真实 `TTPF_*` 字典 | CA、医院打印/PDF | 配置缺失 NRS 临床字典，接入 CA 与正式打印模板，完成真实院区临床验收后再升级状态 |
 | 8 | 基础管理 | `IMPLEMENTING` | 平台管理资源已存在；`BASIC_DEVICE` 设备台账 CRUD 已完成项目/行级隔离、version 和事务审计 | 设备管理页面已切换 REST；其余基础配置未迁移 | HIS、LIS、PACS、打印 | 迁移其余业务基础资源并补隔离 MySQL 行为测试 |
 | 9 | 人员维护 | `ANALYZED` | 平台用户/角色/部门已存在，排班业务未迁移 | 未迁移 | HIS | 排班和交接资源、Vue 迁移 |
-| 10 | 报表与急救中心 | `ANALYZED` | 未实现 | 未迁移 | HIS | 统计口径、查询接口和 Vue 迁移 |
+| 10 | 报表与急救中心 | `IMPLEMENTING` | 急救启动能力、通用动态表单定义/记录 REST、项目隔离、权限和乐观锁已实现；患者与报表资源待迁移 | `first-aid-web`、`dynamic-form-web` 和急诊动态表单入口已接入共享 Vue 包与通用 REST | HIS | 迁移患者主线、质控统计和外部系统 Adapter，完成真实院区验收 |
 | 11 | 会诊登记（not_menu_consultation_reg） | `WAITING_EXTERNAL` | 项目 REST 已注册，认证/权限后明确返回 `501 NOT_IMPLEMENTED` | Vue 页面和真实 API 适配已完成 | 旧 EMIS/HIS 会诊队列与审签事务 | 提供 `emis_not_menu_consultation_reg` 的字段、项目隔离、队列来源、幂等与回滚契约后实现 store、迁移表和金云详情 |
 | 12 | 护士执行与交接（menu_workstation_nurse） | `WAITING_EXTERNAL` | `status` 返回 READY；patients、department statistics、10 类 records 及 3 个输液贴专用接口已注册 | 输液贴已迁移患者筛选、状态/日期查询、选择、二维码、拖拽排序、预览和打印；其余菜单保持通用工作台 | HIS/LIS 历史与实时同步；输液贴 HIS/打印 Adapter 未配置 | 完成真实院区输液贴字段、排序与打印机联调；本地 RBAC、行级范围、审计、错误契约和 OpenAPI 已完成 |
 | 13 | 医生工作站（menu_workstation_doctor） | `FRONTEND_MIGRATED` | `status` 返回 READY；patients、orders、charges 及 stop/revoke/cancel 已注册，三组权限互相隔离 | 三个正式路由、旧组件路径和 `/doctorAdviceTab` 已映射到真实工作区 | HIS/LIS/PACS 同步与打印 | 真实院区业务数据联调；本地共享记录、状态机、RBAC、version、审计和 OpenAPI 已完成 |
+| 14 | 急诊协同 P0 | `API_READY` | 患者流转、候诊复评、绿色通道、危急值、抢救时间轴和转归协同共用版本化记录/事件 REST；六组权限、患者范围、事务审计和危急值通知已完成 | 应用中心和项目菜单元数据已注册，独立业务 Vue 组件待接入 | LIS/PACS 危急值来源、HIS 床位/转归同步、叫号屏和实时消息 | 完成外部事件接入和六个 Vue 工作区后升级状态 |
 
 ## 已完成产物
 
@@ -58,7 +59,7 @@
 - 导航组件改为显式注册，未登记组件进入明确的缺少路由状态页。
 - AST 契约生成器已覆盖请求、调用位置、表单字段、响应字段、院区条件线索和人工确认项。
 - 新业务路由由 Chi 注册，原认证、Templ 管理端和兼容接口继续通过 monolith fallback 提供。
-- `schema_migrations` 已按文件名和 SHA-256 校验和登记迁移，已执行文件不会在启动时重复执行。
+- Goose 已统一维护 `goose_db_version`；旧 `schema_migrations` 仍用于历史文件 SHA-256 校验，并会在首次运行时安全导入已执行版本，避免重复执行。
 - MPI、HIS、LIS、PACS、CA 和打印已建立类型安全接口；未配置时返回 `503 EXTERNAL_SYSTEM_UNAVAILABLE`，生产代码不再返回 CA/MPI 假数据。
 - 挂号表单列表统一使用 `data.rows/total/pageNum/pageSize`，更新使用 `version` 乐观锁并在冲突时返回 `409 CONCURRENT_MODIFICATION`。
 - 犬伤注射支持 1 至 3 条记录的事务批量提交；义乌、象山传染病字段通过 Adapter 映射到统一 DTO。

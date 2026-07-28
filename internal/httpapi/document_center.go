@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +44,8 @@ func (s *Server) apiProjectDocumentCenter(w http.ResponseWriter, r *http.Request
 	switch {
 	case path == "/templates" && templateID == 0:
 		s.apiDocumentTemplates(w, r, projectID, user)
+	case path == "/templates/"+strconv.FormatInt(templateID, 10) && templateID > 0:
+		s.apiDocumentTemplate(w, r, projectID, templateID, user)
 	case path == "/templates/"+strconv.FormatInt(templateID, 10)+"/publish" && templateID > 0:
 		s.apiPublishDocumentTemplate(w, r, projectID, templateID, user)
 	case path == "/templates/"+strconv.FormatInt(templateID, 10)+"/permissions" && templateID > 0:
@@ -62,6 +65,42 @@ func (s *Server) apiProjectDocumentCenter(w http.ResponseWriter, r *http.Request
 	default:
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Document Center 接口不存在")
 	}
+}
+
+type documentTemplateReader interface {
+	GetDocumentTemplate(context.Context, int64, int64) (model.DocumentTemplate, error)
+}
+
+func (s *Server) apiDocumentTemplate(w http.ResponseWriter, r *http.Request, projectID, templateID int64, user model.User) {
+	var reader documentTemplateReader
+	if s.store != nil {
+		reader = s.store
+	}
+	s.apiDocumentTemplateWithReader(w, r, projectID, templateID, user, reader)
+}
+
+func (s *Server) apiDocumentTemplateWithReader(w http.ResponseWriter, r *http.Request, projectID, templateID int64, user model.User, reader documentTemplateReader) {
+	if r.Method != http.MethodGet {
+		documentCenterMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	if !s.requireDocumentCenterPermission(w, user, projectID, authz.PermQuery, "") {
+		return
+	}
+	if reader == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
+		return
+	}
+	item, err := reader.GetDocumentTemplate(r.Context(), projectID, templateID)
+	if errors.Is(err, store.ErrNotFound) {
+		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "文书模板不存在")
+		return
+	}
+	if err != nil {
+		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询文书模板失败")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": item})
 }
 
 func (s *Server) apiDocumentTemplates(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {

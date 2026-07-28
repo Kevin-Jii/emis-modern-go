@@ -38,7 +38,7 @@
 - `project_id` 是项目菜单、项目角色、部门、按钮权限和患者行级范围的隔离边界。
 - `platform_menus`、`permissions`、`role_permissions` 属于认证平台；`project_menus`、`role_menu_permissions` 属于业务项目，两套菜单和授权不能混用。
 - `patients` 的 `department_id` 和 `owner_user_id` 只用于后端行级授权，不直接返回给前端。
-- `migrations/001_init.sql` 是新库结构基线；`auto_migrate` 用于兼容已有数据库的增量字段和索引。
+- `migrations/001_init.sql` 是新库结构基线；Goose 统一维护 `goose_db_version`，并兼容接管旧 `schema_migrations` 台账。`auto_migrate` 与独立迁移命令复用同一执行器。
 
 ## 扩展原则
 

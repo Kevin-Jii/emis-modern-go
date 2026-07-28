@@ -203,6 +203,26 @@ func TestDocumentPrintHTMLAddsScopedTableDefaults(t *testing.T) {
 	}
 }
 
+func TestDocumentPrintHTMLKeepsHistoricalPeriodontalChartRegionsTogether(t *testing.T) {
+	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
+		"bodyHtml": `<figure data-periodontal-chart="legacy-payload"><figcaption>牙周图</figcaption><section>牙位图</section><div>牙面图例</div></figure>`,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		`figure[data-periodontal-chart]{break-inside:auto!important;page-break-inside:auto!important;}`,
+		`figure[data-periodontal-chart]>figcaption{break-after:avoid;page-break-after:avoid;}`,
+		`figure[data-periodontal-chart]>section{break-inside:avoid;page-break-inside:avoid;}`,
+		`figure[data-periodontal-chart]>div:last-child{break-before:avoid;page-break-before:avoid;}`,
+		`<figure data-periodontal-chart="legacy-payload"><figcaption>牙周图</figcaption><section>牙位图</section><div>牙面图例</div></figure>`,
+	} {
+		if !strings.Contains(markup, expected) {
+			t.Fatalf("print HTML is missing periodontal pagination support %q: %s", expected, markup)
+		}
+	}
+}
+
 func TestDocumentPrintHTMLReplacesPageTokensAndStylesFillableUnderline(t *testing.T) {
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
 		"bodyHtml":   `<span class="document-fillable-underline">可填写文字</span>`,

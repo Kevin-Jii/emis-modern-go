@@ -21,6 +21,7 @@ EMIS 统一身份认证、项目接入和权限治理单体服务。项目使用
 ~~~bash
 docker compose up -d mysql
 go mod download
+make migrate-up
 go run ./cmd/server
 ~~~
 
@@ -38,6 +39,17 @@ curl http://127.0.0.1:8921/healthz
 ./scripts/dev.sh
 ~~~
 
+数据库迁移由 Goose `v3.27.3` 集中管理。常用命令：
+
+~~~bash
+make migrate-status
+make migrate-validate
+make migrate-up
+make migrate-create name=add_example
+~~~
+
+`auto_migrate: true` 时服务启动也会调用同一套 Goose 管理器；部署环境建议先独立执行 `make migrate-up`。旧库会自动校验并接管原 `schema_migrations` 台账，历史 SQL 文件不需要修改。
+
 端口被旧进程占用时先停止旧进程；运维明确需要时再使用 EMIS_AUTH_PORT 覆盖端口。
 
 ## 常用地址
@@ -46,6 +58,8 @@ curl http://127.0.0.1:8921/healthz
 - Swagger UI：http://127.0.0.1:8921/swagger/
 - OpenAPI：http://127.0.0.1:8921/docs/openapi.yaml
 - 健康检查：GET /healthz
+
+身份门户中的业务项目包含急诊综合系统、急救中心和动态表单平台。急诊与急救通过项目级 `/dynamic-forms` 和 `/dynamic-form-records` 接口复用动态表单能力。
 
 初始化开发账号为 admin，密码读取本地配置的 auth.dev_password。生产环境不得继续使用开发密码。
 
@@ -61,6 +75,8 @@ curl http://127.0.0.1:8921/healthz
 - [项目人员目录契约](docs/project-users.md)：项目成员检索、真实角色、时间策略和免密登录边界。
 - [分诊超时规则契约](docs/triage-timeout-rules.md)：共享规则、权限位、版本冲突、事务审计和 Vue Adapter。
 - [群伤事件契约](docs/mass-casualty-events.md)：事件、协调和人员资源，行级范围、乐观锁、统计及 MPI/HIS 急诊建档边界。
+- [急诊协同模块](docs/emergency-coordination.md)：患者流转、候诊分诊、绿色通道、危急值、抢救和转归六类优先模块。
+- [急救中心前端接口](docs/api.md#急救中心管理系统)：first-aid-web 启动、动态表单定义与记录 REST。
 - [设备台账与租借维修契约](docs/equipment-management.md)：权限隔离、双 version 状态变更、事务审计和 MPI 查询边界。
 - [医生工作站契约](docs/doctor-workstation.md)：共享医嘱/费用、三组权限、状态机、乐观锁和事务审计。
 - [会诊登记契约边界](docs/consultation-registration.md)：旧版会诊审签接口、项目 REST 边界和当前 `501 NOT_IMPLEMENTED` 阻塞。
@@ -83,11 +99,13 @@ internal/triage/ 预检分诊规则、群伤事件/协调/人员及外部建档 
 internal/userdirectory/ 项目人员目录 service 与 repository 契约
 internal/httpapi/ HTTP、页面和兼容接口
 internal/integration/ MPI、HIS、LIS、PACS、CA 和打印类型契约
-internal/store/   MySQL 存储、迁移和审计
+internal/store/   MySQL 存储和审计
+internal/migration/ Goose 迁移、旧台账接管和并发锁
 frontend/views/   Templ 页面
 frontend/static/  Go embed 静态资源
 docs/             架构、权限、API 和开发文档
 migrations/       数据库初始化与兼容迁移
+cmd/migrate/      集中迁移命令入口
 ~~~
 
 ## 提交前验证

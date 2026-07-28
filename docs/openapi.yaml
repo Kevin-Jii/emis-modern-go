@@ -32,6 +32,10 @@ tags:
     description: 按院区隔离的犬伤、普通患者、发热和传染病登记 REST 资源。
   - name: Triage
     description: 项目级预检分诊配置与后续分诊业务资源。
+  - name: Emergency Coordination
+    description: 患者流转、候诊分诊、绿色通道、危急值、抢救时间轴和转归协同资源。
+  - name: Timeline Maintenance
+    description: 项目级临床流程时间轴定义、发布和复用组件数据。
   - name: Equipment
     description: 项目设备台账、租借和维修生命周期资源。
   - name: Nurse Workstation
@@ -2362,6 +2366,22 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/document-center/templates/{templateId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - name: templateId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Document Center]
+      summary: 查询单个文书模板完整设计内容
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/DocumentTemplateResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /v1/projects/{projectId}/document-center/templates/{templateId}/publish:
     parameters:
       - { $ref: '#/components/parameters/ProjectId' }
@@ -2638,6 +2658,361 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/emergency-coordination/summary:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Emergency Coordination]
+      summary: 查询当前用户可见的急诊协同工作量汇总
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/emergency-coordination/{resource}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/EmergencyCoordinationResource'
+    get:
+      tags: [Emergency Coordination]
+      summary: 分页查询一种急诊协同记录
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: emgSeq, schema: { type: integer, format: int64, minimum: 1 } }
+        - { in: query, name: status, schema: { type: string } }
+        - { in: query, name: priority, schema: { type: integer, minimum: 1, maximum: 5 } }
+        - { in: query, name: keyword, schema: { type: string, maxLength: 200 } }
+        - { in: query, name: pageNum, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Emergency Coordination]
+      summary: 创建一种急诊协同记录
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmergencyCoordinationRecordInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/emergency-coordination/{resource}/{recordId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/EmergencyCoordinationResource'
+      - $ref: '#/components/parameters/EmergencyCoordinationRecordId'
+    get:
+      tags: [Emergency Coordination]
+      summary: 查询急诊协同记录详情
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Emergency Coordination]
+      summary: 更新急诊协同记录
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmergencyCoordinationUpdateInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/emergency-coordination/{resource}/{recordId}/events:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/EmergencyCoordinationResource'
+      - $ref: '#/components/parameters/EmergencyCoordinationRecordId'
+    get:
+      tags: [Emergency Coordination]
+      summary: 查询急诊协同事件时间轴
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    post:
+      tags: [Emergency Coordination]
+      summary: 追加叫号、复评、路径节点、抢救操作或协同说明事件
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmergencyCoordinationEventInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/emergency-coordination/{resource}/{recordId}/transition:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/EmergencyCoordinationResource'
+      - $ref: '#/components/parameters/EmergencyCoordinationRecordId'
+    post:
+      tags: [Emergency Coordination]
+      summary: 按模块状态机流转急诊协同记录
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmergencyCoordinationTransitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/first-aid/bootstrap:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [First Aid]
+      summary: 获取 first-aid-web 启动、迁移和权限能力
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/dynamic-forms:
+    $ref: '#/paths/~1v1~1projects~1{projectId}~1first-aid~1dynamic-forms'
+  /v1/projects/{projectId}/dynamic-forms/{formId}:
+    $ref: '#/paths/~1v1~1projects~1{projectId}~1first-aid~1dynamic-forms~1{formId}'
+  /v1/projects/{projectId}/dynamic-form-records:
+    $ref: '#/paths/~1v1~1projects~1{projectId}~1first-aid~1dynamic-form-records'
+  /v1/projects/{projectId}/dynamic-form-records/{recordId}:
+    $ref: '#/paths/~1v1~1projects~1{projectId}~1first-aid~1dynamic-form-records~1{recordId}'
+  /v1/projects/{projectId}/first-aid/dynamic-forms:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [First Aid]
+      summary: 查询当前项目的动态表单定义
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/first-aid/dynamic-forms/{formId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: formId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+    put:
+      tags: [First Aid]
+      summary: 创建或使用 storageVersion 更新动态表单定义
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FirstAidDynamicForm' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [First Aid]
+      summary: 使用乐观锁删除动态表单定义
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: version
+          in: query
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/first-aid/dynamic-form-records:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [First Aid]
+      summary: 分页查询动态表单业务记录
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: formCode, schema: { type: string, maxLength: 64 } }
+        - { in: query, name: subjectType, schema: { type: string, maxLength: 32 } }
+        - { in: query, name: subjectId, schema: { type: string, maxLength: 128 } }
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [First Aid]
+      summary: 基于已发布表单创建业务记录
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FirstAidDynamicFormRecordInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/first-aid/dynamic-form-records/{recordId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: recordId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [First Aid]
+      summary: 查询动态表单业务记录详情
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [First Aid]
+      summary: 使用 version 更新业务记录内容或状态
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FirstAidDynamicFormRecordUpdate' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [First Aid]
+      summary: 使用 version 删除业务记录
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: version
+          in: query
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/timeline-maintenance/definitions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Timeline Maintenance]
+      summary: 查询当前项目的时间轴定义
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: keyword, schema: { type: string, maxLength: 100 } }
+        - { in: query, name: status, schema: { $ref: '#/components/schemas/TimelineStatus' } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Timeline Maintenance]
+      summary: 新增时间轴定义
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TimelineDefinitionInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/timeline-maintenance/definitions/{timelineId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: timelineId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Timeline Maintenance]
+      summary: 查询时间轴定义详情
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Timeline Maintenance]
+      summary: 使用 version 更新时间轴定义
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TimelineDefinitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Timeline Maintenance]
+      summary: 使用 version 删除时间轴定义
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: version
+          in: query
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '204': { description: 删除成功 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/timeline-maintenance/components/{timelineCode}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: timelineCode
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,63}$' }
+    get:
+      tags: [Timeline Maintenance]
+      summary: 按编码读取已发布时间轴组件数据
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 components:
   securitySchemes:
     bearerAuth:
@@ -2645,6 +3020,18 @@ components:
       scheme: bearer
       bearerFormat: Token
   parameters:
+    EmergencyCoordinationResource:
+      in: path
+      name: resource
+      required: true
+      schema:
+        type: string
+        enum: [patient-flows, triage-queue, green-pathways, critical-values, resuscitations, dispositions]
+    EmergencyCoordinationRecordId:
+      in: path
+      name: recordId
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
     ProjectId:
       in: path
       name: projectId
@@ -3151,6 +3538,87 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
   schemas:
+    TimelineStatus:
+      type: string
+      enum: [DRAFT, PUBLISHED, DISABLED]
+    TimelineNode:
+      type: object
+      additionalProperties: false
+      required: [nodeId, nodeCode, nodeName, description, sortOrder]
+      properties:
+        nodeId: { type: string, pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$' }
+        nodeCode: { type: string, maxLength: 32 }
+        nodeName: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 300 }
+        sortOrder: { type: integer, minimum: 1 }
+    TimelineStage:
+      type: object
+      additionalProperties: false
+      required: [stageId, stageName, color, durationLabel, sortOrder, nodes]
+      properties:
+        stageId: { type: string, pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$' }
+        stageName: { type: string, minLength: 1, maxLength: 80 }
+        color: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+        durationLabel: { type: string, maxLength: 40 }
+        minMinutes: { type: integer, minimum: 0, maximum: 1440, nullable: true }
+        maxMinutes: { type: integer, minimum: 0, maximum: 1440, nullable: true }
+        sortOrder: { type: integer, minimum: 1 }
+        nodes:
+          type: array
+          minItems: 1
+          maxItems: 40
+          items: { $ref: '#/components/schemas/TimelineNode' }
+    TimelineDefinitionInput:
+      type: object
+      additionalProperties: false
+      required: [timelineCode, timelineName, description, status, stages]
+      properties:
+        timelineId: { type: integer, format: int64, minimum: 1 }
+        timelineCode: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,63}$' }
+        timelineName: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 500 }
+        status: { $ref: '#/components/schemas/TimelineStatus' }
+        stages:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items: { $ref: '#/components/schemas/TimelineStage' }
+        version: { type: integer, format: int64, minimum: 1 }
+    FirstAidDynamicForm:
+      type: object
+      additionalProperties: true
+      required: [id, code, name, status, fields, settings]
+      properties:
+        id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        projectId: { type: string, readOnly: true }
+        code: { type: string, pattern: '^[A-Za-z][A-Za-z0-9_]{0,63}$' }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string }
+        status: { type: string, enum: [draft, published, archived] }
+        draftVersion: { type: integer, minimum: 1 }
+        publishedVersion: { type: integer, minimum: 1, nullable: true }
+        fields: { type: array, items: { type: object, additionalProperties: true } }
+        settings: { type: object, additionalProperties: true }
+        versions: { type: array, items: { type: object, additionalProperties: true } }
+        storageVersion: { type: integer, format: int64, minimum: 1, description: 更新时必填，新增时省略。 }
+    FirstAidDynamicFormRecordInput:
+      type: object
+      additionalProperties: false
+      required: [formId, subjectType, subjectId, values]
+      properties:
+        formId: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        subjectType: { type: string, minLength: 1, maxLength: 32, example: ENCOUNTER }
+        subjectId: { type: string, minLength: 1, maxLength: 128 }
+        values: { type: object, additionalProperties: true }
+        status: { type: string, enum: [DRAFT, FINAL, VOID], default: DRAFT }
+    FirstAidDynamicFormRecordUpdate:
+      type: object
+      additionalProperties: false
+      required: [values, status, version]
+      properties:
+        values: { type: object, additionalProperties: true }
+        status: { type: string, enum: [DRAFT, FINAL, VOID] }
+        version: { type: integer, format: int64, minimum: 1 }
     GradeformInput:
       type: object
       additionalProperties: true
@@ -3377,18 +3845,28 @@ components:
                 canManage: { type: boolean }
     DocumentTemplate:
       type: object
-      required: [id, projectId, code, name, description, version, status, paperSize, orientation, margins, bodyHtml, printCss, createdAt, updatedAt]
+      required: [id, projectId, code, name, description, templateType, departmentId, departmentName, sortOrder, enabled, protectedFields, version, status, paperSize, orientation, margins, headerHtml, footerHtml, bodyHtml, printCss, createdAt, updatedAt]
       properties:
         id: { type: integer, format: int64, readOnly: true }
         projectId: { type: integer, format: int64, readOnly: true }
         code: { type: string, maxLength: 100 }
         name: { type: string, maxLength: 200 }
         description: { type: string, maxLength: 1000 }
+        templateType: { type: string, maxLength: 100 }
+        departmentId: { type: integer, format: int64, minimum: 0 }
+        departmentName: { type: string, maxLength: 200 }
+        sortOrder: { type: integer, minimum: 0 }
+        enabled: { type: boolean }
+        protectedFields:
+          type: array
+          items: { type: object, additionalProperties: true }
         version: { type: integer, format: int64, minimum: 1, readOnly: true }
         status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED], readOnly: true }
-        paperSize: { type: string, example: A4 }
+        paperSize: { type: string, enum: [A3, A4, LABEL] }
         orientation: { type: string, enum: [PORTRAIT, LANDSCAPE] }
         margins: { type: object, additionalProperties: true }
+        headerHtml: { type: string }
+        footerHtml: { type: string }
         bodyHtml: { type: string }
         printCss: { type: string }
         permissions: { type: array, items: { $ref: '#/components/schemas/DocumentTemplatePermission' } }
@@ -3403,9 +3881,19 @@ components:
         code: { type: string, minLength: 1, maxLength: 100 }
         name: { type: string, minLength: 1, maxLength: 200 }
         description: { type: string, maxLength: 1000 }
-        paperSize: { type: string, maxLength: 20 }
+        templateType: { type: string, maxLength: 100 }
+        departmentId: { type: integer, format: int64, minimum: 0 }
+        departmentName: { type: string, maxLength: 200 }
+        sortOrder: { type: integer, minimum: 0 }
+        enabled: { type: boolean }
+        protectedFields:
+          type: array
+          items: { type: object, additionalProperties: true }
+        paperSize: { type: string, enum: [A3, A4, LABEL] }
         orientation: { type: string, enum: [PORTRAIT, LANDSCAPE] }
         margins: { type: object, additionalProperties: true }
+        headerHtml: { type: string }
+        footerHtml: { type: string }
         bodyHtml: { type: string, minLength: 1 }
         printCss: { type: string }
         version: { type: integer, format: int64, minimum: 1, description: PUT 当前版本。 }
@@ -3501,7 +3989,7 @@ components:
         errorCode:
           type: string
           example: CONCURRENT_MODIFICATION
-          enum: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, PERMISSION_DENIED, PROJECT_ACCESS_DENIED, DATA_SCOPE_DENIED, RESOURCE_NOT_FOUND, TEMPLATE_NOT_FOUND, OUTPUT_NOT_READY, METHOD_NOT_ALLOWED, CONCURRENT_MODIFICATION, EQUIPMENT_STATE_CONFLICT, EXTERNAL_SYSTEM_UNAVAILABLE, EXTERNAL_SYSTEM_TIMEOUT, EXTERNAL_SYSTEM_ERROR, INTERNAL_ERROR, MODULE_UNAVAILABLE, NOT_IMPLEMENTED, NOT_CONFIGURED, RENDER_FAILED]
+          enum: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, PERMISSION_DENIED, PROJECT_ACCESS_DENIED, DATA_SCOPE_DENIED, RESOURCE_NOT_FOUND, TEMPLATE_NOT_FOUND, OUTPUT_NOT_READY, METHOD_NOT_ALLOWED, CONCURRENT_MODIFICATION, VERSION_CONFLICT, FORM_CODE_CONFLICT, EQUIPMENT_STATE_CONFLICT, EXTERNAL_SYSTEM_UNAVAILABLE, EXTERNAL_SYSTEM_TIMEOUT, EXTERNAL_SYSTEM_ERROR, INTERNAL_ERROR, MODULE_UNAVAILABLE, NOT_IMPLEMENTED, NOT_CONFIGURED, RENDER_FAILED]
     ConsultationRegistrationSignInput:
       type: object
       additionalProperties: false
@@ -4783,3 +5271,82 @@ components:
                 pageNum: { type: integer, minimum: 1 }
                 pageSize: { type: integer, minimum: 1, maximum: 100 }
                 permissions: { $ref: '#/components/schemas/DoctorPermissionSet' }
+    EmergencyCoordinationKind:
+      type: string
+      enum: [PATIENT_FLOW, TRIAGE_QUEUE, GREEN_PATHWAY, CRITICAL_VALUE, RESUSCITATION, DISPOSITION]
+    EmergencyCoordinationRecord:
+      type: object
+      required: [recordId, projectId, kind, recordCode, emgSeq, title, status, priority, occurredAt, details, version]
+      properties:
+        recordId: { type: integer, format: int64, minimum: 1 }
+        projectId: { type: integer, format: int64, minimum: 1 }
+        kind: { $ref: '#/components/schemas/EmergencyCoordinationKind' }
+        recordCode: { type: string, maxLength: 80 }
+        emgSeq: { type: integer, format: int64, minimum: 1 }
+        patientName: { type: string }
+        visitCard: { type: string, format: sensitive }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        status: { type: string, maxLength: 32 }
+        priority: { type: integer, minimum: 1, maximum: 5 }
+        currentNode: { type: string, maxLength: 100 }
+        location: { type: string, maxLength: 150 }
+        assignedUserId: { type: integer, format: int64, minimum: 1 }
+        assignedName: { type: string }
+        departmentId: { type: integer, format: int64 }
+        ownerUserId: { type: integer, format: int64 }
+        dueAt: { type: string, example: '2026-07-28 10:30:00' }
+        occurredAt: { type: string, example: '2026-07-28 09:30:00' }
+        closedAt: { type: string }
+        details: { type: object, additionalProperties: true }
+        version: { type: integer, format: int64, minimum: 1 }
+    EmergencyCoordinationRecordInput:
+      type: object
+      additionalProperties: false
+      required: [emgSeq, title, priority]
+      properties:
+        emgSeq: { type: integer, format: int64, minimum: 1 }
+        recordCode: { type: string, maxLength: 80 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        priority: { type: integer, minimum: 1, maximum: 5 }
+        currentNode: { type: string, maxLength: 100 }
+        location: { type: string, maxLength: 150 }
+        assignedUserId: { type: integer, format: int64, minimum: 1 }
+        dueAt: { type: string }
+        occurredAt: { type: string }
+        details: { type: object, additionalProperties: true }
+    EmergencyCoordinationUpdateInput:
+      type: object
+      additionalProperties: false
+      required: [title, priority, version]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        priority: { type: integer, minimum: 1, maximum: 5 }
+        currentNode: { type: string, maxLength: 100 }
+        location: { type: string, maxLength: 150 }
+        assignedUserId: { type: integer, format: int64, minimum: 1 }
+        dueAt: { type: string }
+        details: { type: object, additionalProperties: true }
+        version: { type: integer, format: int64, minimum: 1 }
+    EmergencyCoordinationEventInput:
+      type: object
+      additionalProperties: false
+      required: [eventType, version]
+      properties:
+        eventType: { type: string, minLength: 1, maxLength: 64 }
+        node: { type: string, maxLength: 100 }
+        note: { type: string, maxLength: 2000 }
+        eventAt: { type: string }
+        details: { type: object, additionalProperties: true }
+        version: { type: integer, format: int64, minimum: 1 }
+    EmergencyCoordinationTransitionInput:
+      type: object
+      additionalProperties: false
+      required: [targetStatus, version]
+      properties:
+        targetStatus: { type: string, minLength: 1, maxLength: 32 }
+        currentNode: { type: string, maxLength: 100 }
+        eventType: { type: string, maxLength: 64 }
+        note: { type: string, maxLength: 2000 }
+        eventAt: { type: string }
+        details: { type: object, additionalProperties: true }
+        version: { type: integer, format: int64, minimum: 1 }

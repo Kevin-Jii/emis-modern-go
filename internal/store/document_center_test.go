@@ -40,18 +40,45 @@ func (conn *documentTemplateListConn) Begin() (driver.Tx, error) {
 	return nil, errors.New("transactions are not supported")
 }
 
-func (conn *documentTemplateListConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+func (conn *documentTemplateListConn) QueryContext(_ context.Context, query string, arguments []driver.NamedValue) (driver.Rows, error) {
 	*conn.testDriver.queries = append(*conn.testDriver.queries, query)
 	switch {
 	case strings.Contains(query, "FROM document_templates"):
+		values := [][]driver.Value{
+			{int64(41), int64(12), "ER-NOTE", "急诊病历", "desc", "病程记录", int64(3), "急诊科", int64(1), true, `[{"id":"patient-name","locked":true}]`, int64(3), "DRAFT", "A4", "PORTRAIT", `{}`, `<header>院区</header>`, `<footer>页码</footer>`, `<article>模板正文一</article>`, `body{font-size:14px}`, "2026-07-26T09:00:00", "2026-07-26T10:00:00"},
+			{int64(42), int64(12), "OP-NOTE", "手术记录", "desc", "手术记录", int64(4), "手术科", int64(2), false, `[]`, int64(2), "PUBLISHED", "A4", "PORTRAIT", `{}`, "", "", `<article>模板正文二</article>`, "", "2026-07-26T09:00:00", "2026-07-26T10:00:00"},
+		}
+		if strings.Contains(query, "template_id=?") {
+			if len(arguments) < 2 {
+				return nil, errors.New("template detail query is missing template id")
+			}
+			switch arguments[1].Value {
+			case int64(41):
+				values = values[:1]
+			case int64(42):
+				values = values[1:]
+			default:
+				values = make([][]driver.Value, 0)
+			}
+		}
 		return &documentTemplateListRows{
 			columns: []string{"template_id", "project_id", "code", "name", "description", "template_type", "department_id", "department_name", "sort_order", "enabled", "protected_fields_json", "version", "status", "paper_size", "orientation", "margins_json", "header_html", "footer_html", "body_html", "print_css", "create_time", "update_time"},
-			values: [][]driver.Value{
-				{int64(41), int64(12), "ER-NOTE", "急诊病历", "desc", "病程记录", int64(3), "急诊科", int64(1), true, `[{"id":"patient-name","locked":true}]`, int64(3), "DRAFT", "A4", "PORTRAIT", `{}`, `<header>院区</header>`, `<footer>页码</footer>`, `<article>模板正文一</article>`, `body{font-size:14px}`, "2026-07-26T09:00:00", "2026-07-26T10:00:00"},
-				{int64(42), int64(12), "OP-NOTE", "手术记录", "desc", "手术记录", int64(4), "手术科", int64(2), false, `[]`, int64(2), "PUBLISHED", "A4", "PORTRAIT", `{}`, "", "", `<article>模板正文二</article>`, "", "2026-07-26T09:00:00", "2026-07-26T10:00:00"},
-			},
+			values:  values,
 		}, nil
 	case strings.Contains(query, "FROM document_template_permissions"):
+		if strings.Contains(query, "template_id=?") {
+			if len(arguments) < 2 {
+				return nil, errors.New("template permission query is missing template id")
+			}
+			values := make([][]driver.Value, 0)
+			if arguments[1].Value == int64(41) {
+				values = [][]driver.Value{{int64(7), "000100"}, {int64(8), "001100"}}
+			}
+			return &documentTemplateListRows{
+				columns: []string{"role_id", "permission_mask"},
+				values:  values,
+			}, nil
+		}
 		return &documentTemplateListRows{
 			columns: []string{"template_id", "role_id", "permission_mask"},
 			values: [][]driver.Value{
@@ -166,6 +193,52 @@ func TestListDocumentTemplatesBatchesPermissionsWithoutDroppingContent(t *testin
 	}
 }
 
+func TestGetDocumentTemplateReturnsFullContentAndPermissions(t *testing.T) {
+	queries := make([]string, 0)
+	driverName := fmt.Sprintf("document-template-detail-%d", atomic.AddUint64(&documentTemplateListDriverSequence, 1))
+	sql.Register(driverName, &documentTemplateListDriver{queries: &queries})
+	database, err := sql.Open(driverName, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	database.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = database.Close() })
+
+	item, err := (&Store{db: database}).GetDocumentTemplate(context.Background(), 12, 41)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queries) != 2 || !strings.Contains(queries[0], "project_id=? AND template_id=?") || !strings.Contains(queries[1], "template_id=?") {
+		t.Fatalf("template detail must use project-scoped template and permission queries: %#v", queries)
+	}
+	if item.ID != 41 || item.Code != "ER-NOTE" || item.BodyHTML != `<article>模板正文一</article>` || item.HeaderHTML != `<header>院区</header>` || item.FooterHTML != `<footer>页码</footer>` {
+		t.Fatalf("template detail content was not returned: %#v", item)
+	}
+	if len(item.Permissions) != 2 || item.Permissions[1].RoleID != 8 || item.Permissions[1].PermissionMask != "001100" {
+		t.Fatalf("template detail permissions were not returned: %#v", item.Permissions)
+	}
+}
+
+func TestGetDocumentTemplateReturnsNotFound(t *testing.T) {
+	queries := make([]string, 0)
+	driverName := fmt.Sprintf("document-template-missing-%d", atomic.AddUint64(&documentTemplateListDriverSequence, 1))
+	sql.Register(driverName, &documentTemplateListDriver{queries: &queries})
+	database, err := sql.Open(driverName, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	database.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = database.Close() })
+
+	_, err = (&Store{db: database}).GetDocumentTemplate(context.Background(), 12, 999)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing template must return ErrNotFound, got %v", err)
+	}
+	if len(queries) != 1 {
+		t.Fatalf("missing template must not query permissions: %#v", queries)
+	}
+}
+
 func TestDocumentCenterMigrationHasNoFakeRenderPayload(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "029_document_center.sql"))
 	if err != nil {
@@ -212,6 +285,33 @@ func TestDocumentTemplateMaintenanceMigrationAddsFilteringAndProtectionFields(t 
 		if !strings.Contains(sql, required) {
 			t.Fatalf("document template maintenance migration is missing %q", required)
 		}
+	}
+}
+
+func TestDocumentTemplateDesignerMigrationRegistersHiddenAllowlistedPage(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "076_document_template_designer.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := string(content)
+	for _, required := range []string{
+		"'document-template-designer'",
+		"'/documents/templates/designer'",
+		"'模板设计器'",
+		"'DOCUMENT_CENTER'",
+		"template_page.node_type='PAGE'",
+		"template_page.menu_key='document-templates'",
+		"template_page.parent_menu_id",
+		"application.application_key='document-center'",
+		"navigation_visible",
+		"patient_context_required",
+	} {
+		if !strings.Contains(sql, required) {
+			t.Fatalf("document template designer migration is missing %q", required)
+		}
+	}
+	if !strings.Contains(sql, "  1,\n  0,\n  0") {
+		t.Fatal("template designer route must be enabled, hidden from navigation, and independent of patient context")
 	}
 }
 

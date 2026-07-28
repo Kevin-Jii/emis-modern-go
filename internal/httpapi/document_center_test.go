@@ -1,16 +1,33 @@
 package httpapi
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"emis-unified-go/docs"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/config"
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/store"
 )
+
+type documentTemplateReaderStub struct {
+	item       model.DocumentTemplate
+	err        error
+	projectID  int64
+	templateID int64
+}
+
+func (stub *documentTemplateReaderStub) GetDocumentTemplate(_ context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
+	stub.projectID = projectID
+	stub.templateID = templateID
+	return stub.item, stub.err
+}
 
 func TestDocumentCenterPermissionStaysInsideProject(t *testing.T) {
 	server := &Server{}
@@ -48,6 +65,7 @@ func TestDocumentCenterRoutesRequireAuthentication(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	paths := []string{
 		"/api/v1/projects/12/document-center/templates",
+		"/api/v1/projects/12/document-center/templates/1",
 		"/api/v1/projects/12/document-center/templates/1/publish",
 		"/api/v1/projects/12/document-center/templates/1/permissions",
 		"/api/v1/projects/12/document-center/documents",
@@ -63,6 +81,76 @@ func TestDocumentCenterRoutesRequireAuthentication(t *testing.T) {
 		if recorder.Code != http.StatusUnauthorized || !strings.Contains(recorder.Body.String(), "AUTHENTICATION_REQUIRED") {
 			t.Fatalf("unexpected unauthenticated response for %s: status=%d body=%s", path, recorder.Code, recorder.Body.String())
 		}
+	}
+}
+
+func TestDocumentTemplateDetailOpenAPIContract(t *testing.T) {
+	contract := string(docs.OpenAPI)
+	path := "  /v1/projects/{projectId}/document-center/templates/{templateId}:"
+	start := strings.Index(contract, path)
+	if start < 0 {
+		t.Fatalf("OpenAPI is missing %s", strings.TrimSpace(path))
+	}
+	end := strings.Index(contract[start+len(path):], "\n  /v1/projects/")
+	if end < 0 {
+		t.Fatal("OpenAPI template detail operation boundary is missing")
+	}
+	operation := contract[start : start+len(path)+end]
+	for _, required := range []string{"\n    get:", "DocumentTemplateResponse", "AuthenticationRequired", "Forbidden", "NotFound"} {
+		if !strings.Contains(operation, required) {
+			t.Fatalf("OpenAPI template detail operation is missing %q", required)
+		}
+	}
+	for _, required := range []string{
+		"templateType:", "departmentId:", "departmentName:", "sortOrder:", "enabled:",
+		"protectedFields:", "headerHtml:", "footerHtml:",
+	} {
+		if !strings.Contains(contract, required) {
+			t.Fatalf("OpenAPI document template schema is missing %q", required)
+		}
+	}
+}
+
+func TestAPIDocumentTemplateReturnsFullTemplate(t *testing.T) {
+	reader := &documentTemplateReaderStub{item: model.DocumentTemplate{
+		ID: 41, ProjectID: 12, Code: "ER-NOTE", Name: "急诊病历",
+		HeaderHTML: `<header>院区</header>`, FooterHTML: `<footer>页码</footer>`,
+		BodyHTML: `<article>模板正文</article>`, PrintCSS: `body{font-size:14px}`,
+		ProtectedFields: []model.DocumentTemplateProtectedField{{"id": "patient-name", "locked": true}},
+		Permissions:     []model.DocumentTemplatePermission{{RoleID: 7, PermissionMask: "001100"}},
+	}}
+	user := model.User{ProjectPermissions: map[int64][]string{
+		12: {authz.BusinessCode(12, model.DocumentCenterModuleCode, authz.PermissionMaskCode(authz.PermQuery))},
+	}}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/templates/41", nil)
+	(&Server{}).apiDocumentTemplateWithReader(recorder, request, 12, 41, user, reader)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("unexpected template detail status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var response struct {
+		Data model.DocumentTemplate `json:"data"`
+	}
+	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+		t.Fatal(err)
+	}
+	if reader.projectID != 12 || reader.templateID != 41 || response.Data.Code != "ER-NOTE" || response.Data.BodyHTML != `<article>模板正文</article>` || len(response.Data.Permissions) != 1 {
+		t.Fatalf("unexpected template detail response: reader=%#v data=%#v", reader, response.Data)
+	}
+}
+
+func TestAPIDocumentTemplateReturnsNotFound(t *testing.T) {
+	reader := &documentTemplateReaderStub{err: store.ErrNotFound}
+	user := model.User{ProjectPermissions: map[int64][]string{
+		12: {authz.BusinessCode(12, model.DocumentCenterModuleCode, authz.PermissionMaskCode(authz.PermQuery))},
+	}}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/templates/999", nil)
+	(&Server{}).apiDocumentTemplateWithReader(recorder, request, 12, 999, user, reader)
+
+	if recorder.Code != http.StatusNotFound || !strings.Contains(recorder.Body.String(), "RESOURCE_NOT_FOUND") {
+		t.Fatalf("unexpected missing template response: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
 

@@ -4,7 +4,7 @@ server:
 
 mysql:
   dsn: "wang:wangxuetao1314.!AAbcd@tcp(47.120.27.64:3306)/emis_auth?charset=utf8mb4&parseTime=true&loc=Local"
-  schema_file: migrations
+  migration_dir: migrations
   auto_migrate: true
   max_open_conns: 10
   max_idle_conns: 5
