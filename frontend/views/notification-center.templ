@@ -1,5 +1,11 @@
+// 文件名称：notification-center.templ
+// 功能说明：定义通知中心相关的服务端页面组件与交互结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
+// NotificationCenter 渲染通知中心组件，并根据输入数据输出对应的服务端页面结构。
 templ NotificationCenter(theme string) {
 	<div class={ "notification-center is-" + theme } data-notification-center>
 		<button class="notification-trigger" type="button" data-notification-trigger aria-label="消息中心" aria-haspopup="dialog" aria-expanded="false" aria-controls="global-notification-panel" title="消息中心">

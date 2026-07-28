@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：document_center_test.go
+// 功能说明：验证文档中心的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -22,6 +28,7 @@ type documentTemplateListDriver struct {
 	queries *[]string
 }
 
+// Open 创建文档模板列表测试连接，满足 database/sql 驱动接口。
 func (testDriver *documentTemplateListDriver) Open(string) (driver.Conn, error) {
 	return &documentTemplateListConn{testDriver: testDriver}, nil
 }
@@ -30,16 +37,20 @@ type documentTemplateListConn struct {
 	testDriver *documentTemplateListDriver
 }
 
+// Prepare 明确返回不支持预编译语句，确保测试只走 QueryContext 路径。
 func (conn *documentTemplateListConn) Prepare(string) (driver.Stmt, error) {
 	return nil, errors.New("prepare is not supported")
 }
 
+// Close 关闭无资源的测试连接并返回成功。
 func (conn *documentTemplateListConn) Close() error { return nil }
 
+// Begin 明确返回不支持事务，避免测试误走未实现路径。
 func (conn *documentTemplateListConn) Begin() (driver.Tx, error) {
 	return nil, errors.New("transactions are not supported")
 }
 
+// QueryContext 执行查询上下文，并保持调用方约定的输入、输出和错误边界。
 func (conn *documentTemplateListConn) QueryContext(_ context.Context, query string, arguments []driver.NamedValue) (driver.Rows, error) {
 	*conn.testDriver.queries = append(*conn.testDriver.queries, query)
 	switch {
@@ -98,10 +109,13 @@ type documentTemplateListRows struct {
 	index   int
 }
 
+// Columns 返回测试结果集预设的列名，满足数据库驱动 Rows 接口。
 func (rows *documentTemplateListRows) Columns() []string { return rows.columns }
 
+// Close 关闭内存测试结果集，无需释放额外资源。
 func (rows *documentTemplateListRows) Close() error { return nil }
 
+// Next 逐行复制测试数据到驱动目标切片，耗尽后返回 EOF。
 func (rows *documentTemplateListRows) Next(destination []driver.Value) error {
 	if rows.index >= len(rows.values) {
 		return io.EOF
@@ -113,10 +127,12 @@ func (rows *documentTemplateListRows) Next(destination []driver.Value) error {
 
 type documentTemplateScannerFunc func(...any) error
 
+// Scan 调用测试提供的扫描函数，把目标参数交给具体用例填充。
 func (f documentTemplateScannerFunc) Scan(destinations ...any) error {
 	return f(destinations...)
 }
 
+// TestDocumentCenterMigrationDefinesProjectScopedResources 验证文档中心数据库迁移资源的预期行为、异常边界和回归约束。
 func TestDocumentCenterMigrationDefinesProjectScopedResources(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "029_document_center.sql"))
 	if err != nil {
@@ -146,6 +162,7 @@ func TestDocumentCenterMigrationDefinesProjectScopedResources(t *testing.T) {
 	}
 }
 
+// TestDocumentListQueryDoesNotReturnEmbeddedHTML 验证文档列表查询页面内容的预期行为、异常边界和回归约束。
 func TestDocumentListQueryDoesNotReturnEmbeddedHTML(t *testing.T) {
 	if !strings.Contains(documentListSelect, "'' AS content_html") {
 		t.Fatal("document list query must omit large document HTML payloads")
@@ -155,6 +172,7 @@ func TestDocumentListQueryDoesNotReturnEmbeddedHTML(t *testing.T) {
 	}
 }
 
+// TestListDocumentTemplatesBatchesPermissionsWithoutDroppingContent 验证列表文档模板批量权限的预期行为、异常边界和回归约束。
 func TestListDocumentTemplatesBatchesPermissionsWithoutDroppingContent(t *testing.T) {
 	queries := make([]string, 0)
 	driverName := fmt.Sprintf("document-template-list-%d", atomic.AddUint64(&documentTemplateListDriverSequence, 1))
@@ -193,6 +211,7 @@ func TestListDocumentTemplatesBatchesPermissionsWithoutDroppingContent(t *testin
 	}
 }
 
+// TestGetDocumentTemplateReturnsFullContentAndPermissions 验证文档模板权限的预期行为、异常边界和回归约束。
 func TestGetDocumentTemplateReturnsFullContentAndPermissions(t *testing.T) {
 	queries := make([]string, 0)
 	driverName := fmt.Sprintf("document-template-detail-%d", atomic.AddUint64(&documentTemplateListDriverSequence, 1))
@@ -219,6 +238,7 @@ func TestGetDocumentTemplateReturnsFullContentAndPermissions(t *testing.T) {
 	}
 }
 
+// TestGetDocumentTemplateReturnsNotFound 验证文档模板的预期行为、异常边界和回归约束。
 func TestGetDocumentTemplateReturnsNotFound(t *testing.T) {
 	queries := make([]string, 0)
 	driverName := fmt.Sprintf("document-template-missing-%d", atomic.AddUint64(&documentTemplateListDriverSequence, 1))
@@ -239,6 +259,7 @@ func TestGetDocumentTemplateReturnsNotFound(t *testing.T) {
 	}
 }
 
+// TestDocumentCenterMigrationHasNoFakeRenderPayload 验证文档中心数据库迁移渲染的预期行为、异常边界和回归约束。
 func TestDocumentCenterMigrationHasNoFakeRenderPayload(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "029_document_center.sql"))
 	if err != nil {
@@ -249,6 +270,7 @@ func TestDocumentCenterMigrationHasNoFakeRenderPayload(t *testing.T) {
 	}
 }
 
+// TestDocumentTemplateHeaderFooterMigrationAddsIndependentFields 验证文档模板数据库迁移字段的预期行为、异常边界和回归约束。
 func TestDocumentTemplateHeaderFooterMigrationAddsIndependentFields(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "062_document_template_header_footer.sql"))
 	if err != nil {
@@ -266,6 +288,7 @@ func TestDocumentTemplateHeaderFooterMigrationAddsIndependentFields(t *testing.T
 	}
 }
 
+// TestDocumentTemplateMaintenanceMigrationAddsFilteringAndProtectionFields 验证文档模板维护数据库迁移字段的预期行为、异常边界和回归约束。
 func TestDocumentTemplateMaintenanceMigrationAddsFilteringAndProtectionFields(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "068_document_template_maintenance.sql"))
 	if err != nil {
@@ -288,6 +311,7 @@ func TestDocumentTemplateMaintenanceMigrationAddsFilteringAndProtectionFields(t 
 	}
 }
 
+// TestDocumentTemplateDesignerMigrationRegistersHiddenAllowlistedPage 验证文档模板数据库迁移页面的预期行为、异常边界和回归约束。
 func TestDocumentTemplateDesignerMigrationRegistersHiddenAllowlistedPage(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "076_document_template_designer.sql"))
 	if err != nil {
@@ -315,6 +339,7 @@ func TestDocumentTemplateDesignerMigrationRegistersHiddenAllowlistedPage(t *test
 	}
 }
 
+// TestDocumentTemplateWhereSupportsMaintenanceFilters 验证文档模板筛选条件维护筛选的预期行为、异常边界和回归约束。
 func TestDocumentTemplateWhereSupportsMaintenanceFilters(t *testing.T) {
 	enabled := true
 	where, args := documentTemplateWhere(12, model.DocumentTemplateQuery{
@@ -330,6 +355,7 @@ func TestDocumentTemplateWhereSupportsMaintenanceFilters(t *testing.T) {
 	}
 }
 
+// TestScanDocumentTemplateIncludesHeaderAndFooter 验证文档模板的预期行为、异常边界和回归约束。
 func TestScanDocumentTemplateIncludesHeaderAndFooter(t *testing.T) {
 	item, err := scanTemplate(documentTemplateScannerFunc(func(destinations ...any) error {
 		if len(destinations) != 22 {

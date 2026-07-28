@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：registrations_test.go
+// 功能说明：验证登记的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -12,6 +18,7 @@ import (
 	"emis-unified-go/internal/store"
 )
 
+// TestRegistrationConflictUsesStableHTTPContract 验证登记HTTP契约的预期行为、异常边界和回归约束。
 func TestRegistrationConflictUsesStableHTTPContract(t *testing.T) {
 	server := &Server{}
 	recorder := httptest.NewRecorder()
@@ -24,6 +31,7 @@ func TestRegistrationConflictUsesStableHTTPContract(t *testing.T) {
 	}
 }
 
+// TestRegistrationAuditEventCapturesHTTPContext 验证登记审计事件HTTP上下文的预期行为、异常边界和回归约束。
 func TestRegistrationAuditEventCapturesHTTPContext(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPut, "/api/v1/projects/12/registrations/general-patients/7", nil)
 	request.RemoteAddr = "127.0.0.1:4567"
@@ -33,6 +41,7 @@ func TestRegistrationAuditEventCapturesHTTPContext(t *testing.T) {
 	}
 }
 
+// TestProjectRegistrationPath 验证登记的预期行为、异常边界和回归约束。
 func TestProjectRegistrationPath(t *testing.T) {
 	tests := []struct {
 		path        string
@@ -62,6 +71,7 @@ func TestProjectRegistrationPath(t *testing.T) {
 	}
 }
 
+// TestRegistrationPagePathsMapLegacyMenus 验证登记页面旧版兼容菜单的预期行为、异常边界和回归约束。
 func TestRegistrationPagePathsMapLegacyMenus(t *testing.T) {
 	tests := map[string]string{
 		"/registration/dog-injection":     model.RegistrationVaccination,
@@ -87,6 +97,7 @@ func TestRegistrationPagePathsMapLegacyMenus(t *testing.T) {
 	}
 }
 
+// TestRegistrationMethodsMapToPermissionBits 验证登记权限的预期行为、异常边界和回归约束。
 func TestRegistrationMethodsMapToPermissionBits(t *testing.T) {
 	tests := map[string]uint64{
 		http.MethodGet:    authz.PermQuery,
@@ -102,6 +113,7 @@ func TestRegistrationMethodsMapToPermissionBits(t *testing.T) {
 	}
 }
 
+// TestRegistrationPathMethodRules 验证登记规则的预期行为、异常边界和回归约束。
 func TestRegistrationPathMethodRules(t *testing.T) {
 	collection := registrationAPIPath{Resource: model.RegistrationGeneral}
 	detail := registrationAPIPath{Resource: model.RegistrationGeneral, ID: 1}
@@ -122,6 +134,7 @@ func TestRegistrationPathMethodRules(t *testing.T) {
 	}
 }
 
+// TestPrepareRegistrationUsesPathProjectAndRejectsImmutableOwnership 验证登记的预期行为、异常边界和回归约束。
 func TestPrepareRegistrationUsesPathProjectAndRejectsImmutableOwnership(t *testing.T) {
 	value := &model.GeneralRegistration{RegistrationRecord: model.RegistrationRecord{
 		ProjectID: 999, PatientName: " 张三 ", RegisteredAt: "2026-07-14T09:30:00",
@@ -139,6 +152,7 @@ func TestPrepareRegistrationUsesPathProjectAndRejectsImmutableOwnership(t *testi
 	}
 }
 
+// TestPrepareFeverRegistrationValidatesFormFields 验证登记校验表单字段的预期行为、异常边界和回归约束。
 func TestPrepareFeverRegistrationValidatesFormFields(t *testing.T) {
 	value := &model.FeverRegistration{RegistrationRecord: model.RegistrationRecord{
 		PatientName: "李四", RegisteredAt: "2026-07-14 09:30:00", Age: "31",
@@ -156,6 +170,7 @@ func TestPrepareFeverRegistrationValidatesFormFields(t *testing.T) {
 	}
 }
 
+// TestPrepareDogInjuryRequiresIdentityAndSex 验证犬伤登记必须提供患者身份信息和性别。
 func TestPrepareDogInjuryRequiresIdentityAndSex(t *testing.T) {
 	value := &model.DogInjuryRegistration{RegistrationRecord: model.RegistrationRecord{
 		PatientName: "王五", IdentityNumber: "110105199001011234", SexCode: "0",
@@ -170,6 +185,7 @@ func TestPrepareDogInjuryRequiresIdentityAndSex(t *testing.T) {
 	}
 }
 
+// TestDecodeDogVaccinationReturnsDecodedValue 验证犬伤注射的预期行为、异常边界和回归约束。
 func TestDecodeDogVaccinationReturnsDecodedValue(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"dogInjuryId":8,"vaccinationDate":"2026-07-14","vaccineType":"1","vaccineBatchNumber":"B-20","nurseName":"王护士"}`))
 	value, err := decodeDogVaccination(request)
@@ -181,6 +197,7 @@ func TestDecodeDogVaccinationReturnsDecodedValue(t *testing.T) {
 	}
 }
 
+// TestDecodeDogVaccinationBatchAcceptsTypedArray 验证犬伤注射批量的预期行为、异常边界和回归约束。
 func TestDecodeDogVaccinationBatchAcceptsTypedArray(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`[
 		{"vaccinationDate":"2026-07-14","vaccineType":"1","vaccineBatchNumber":"B-20","nurseName":"王护士"},
@@ -195,6 +212,7 @@ func TestDecodeDogVaccinationBatchAcceptsTypedArray(t *testing.T) {
 	}
 }
 
+// TestDecodeDogVaccinationBatchRejectsDuplicateTypes 验证犬伤注射批量的预期行为、异常边界和回归约束。
 func TestDecodeDogVaccinationBatchRejectsDuplicateTypes(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`[
 		{"vaccinationDate":"2026-07-14","vaccineType":"1","vaccineBatchNumber":"B-20","nurseName":"王护士"},
@@ -206,6 +224,7 @@ func TestDecodeDogVaccinationBatchRejectsDuplicateTypes(t *testing.T) {
 	}
 }
 
+// TestDecodeRegistrationRejectsUnknownFields 验证登记字段的预期行为、异常边界和回归约束。
 func TestDecodeRegistrationRejectsUnknownFields(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"patientName":"张三","unknownLegacyField":true}`))
 	_, err := decodeRegistrationBody(request, model.RegistrationGeneral)
@@ -214,6 +233,7 @@ func TestDecodeRegistrationRejectsUnknownFields(t *testing.T) {
 	}
 }
 
+// TestValidatedRegistrationQueryRejectsInvalidDateRange 验证登记查询日期的预期行为、异常边界和回归约束。
 func TestValidatedRegistrationQueryRejectsInvalidDateRange(t *testing.T) {
 	_, err := validatedRegistrationQuery(url.Values{"startDate": {"2026-07-15"}, "endDate": {"2026-07-14"}})
 	if err == nil || !strings.Contains(err.Error(), "startDate") {

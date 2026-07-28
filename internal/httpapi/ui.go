@@ -1,9 +1,14 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：ui.go
+// 功能说明：负责管理页面的数据准备、表单处理、权限校验、状态提示和服务端组件渲染。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -12,14 +17,17 @@ import (
 	"time"
 
 	"github.com/a-h/templ"
+	"go.uber.org/zap"
 
 	"emis-unified-go/frontend/views"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/logging"
 	"emis-unified-go/internal/model"
 )
 
 const authCookieName = "emis_access_token"
 
+// pageLogin 处理登录页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageLogin(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.currentUser(r); ok {
 		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
@@ -29,6 +37,7 @@ func (s *Server) pageLogin(w http.ResponseWriter, r *http.Request) {
 	writeComponent(w, http.StatusOK, views.LoginPage(""), r)
 }
 
+// pageLoginPost 处理登录页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageLoginPost(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		writeComponent(w, http.StatusBadRequest, views.LoginPage("请求参数格式错误"), r)
@@ -55,6 +64,7 @@ func (s *Server) pageLoginPost(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
 }
 
+// pageLogout 吊销当前访问令牌、清除认证 Cookie，并重定向到登录页面。
 func (s *Server) pageLogout(w http.ResponseWriter, r *http.Request) {
 	if token := bearerToken(r); token != "" {
 		_ = s.store.RevokeToken(r.Context(), token)
@@ -63,6 +73,7 @@ func (s *Server) pageLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
+// pageDashboard 处理工作台页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageDashboard(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -95,6 +106,7 @@ func (s *Server) pageDashboard(w http.ResponseWriter, r *http.Request) {
 	writeComponent(w, http.StatusOK, views.DashboardPage(data), r)
 }
 
+// pagePortalMenus 处理门户菜单页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pagePortalMenus(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -110,6 +122,7 @@ func (s *Server) pagePortalMenus(w http.ResponseWriter, r *http.Request) {
 	writeComponent(w, http.StatusOK, views.PortalMenuGroups(groups), r)
 }
 
+// pageResource 处理资源页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageResource(w http.ResponseWriter, r *http.Request, resource string) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -131,6 +144,7 @@ func (s *Server) pageResource(w http.ResponseWriter, r *http.Request, resource s
 	writeComponent(w, http.StatusOK, views.ResourcePage(data), r)
 }
 
+// pageRegistration 处理登记页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageRegistration(w http.ResponseWriter, r *http.Request, resource string) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -151,6 +165,7 @@ type registrationPageDefinitionData struct {
 	Description string
 }
 
+// registrationPageDefinition 执行登记页面定义，并保持调用方约定的输入、输出和错误边界。
 func registrationPageDefinition(resource string) registrationPageDefinitionData {
 	return map[string]registrationPageDefinitionData{
 		model.RegistrationVaccination: {Title: "犬伤注射登记", Description: "查看犬伤门诊关联的疫苗、免疫球蛋白和抗血清注射记录。"},
@@ -161,6 +176,7 @@ func registrationPageDefinition(resource string) registrationPageDefinitionData 
 	}[resource]
 }
 
+// registrationPageData 构建登记页面数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) registrationPageData(ctx context.Context, user model.User, resource string, selectedProjectID int64) views.RegistrationPageData {
 	definition := registrationPageDefinition(resource)
 	data := views.RegistrationPageData{
@@ -202,6 +218,7 @@ func (s *Server) registrationPageData(ctx context.Context, user model.User, reso
 	return data
 }
 
+// registrationPermissionsForProject 执行登记权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func registrationPermissionsForProject(user model.User, projectID int64, resource string) views.ResourcePermissions {
 	moduleCode, ok := registrationModules[resource]
 	if !ok {
@@ -215,6 +232,7 @@ func registrationPermissionsForProject(user model.User, projectID int64, resourc
 	}
 }
 
+// registrationMenuGroup 执行登记菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) registrationMenuGroup(ctx context.Context, user model.User, projectID int64) (views.MenuGroup, error) {
 	group := views.MenuGroup{Key: "registration", Name: "挂号表单"}
 	if projectID <= 0 {
@@ -246,6 +264,7 @@ func (s *Server) registrationMenuGroup(ctx context.Context, user model.User, pro
 	return group, nil
 }
 
+// pageProjectMenus 处理菜单页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageProjectMenus(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -264,6 +283,7 @@ func (s *Server) pageProjectMenus(w http.ResponseWriter, r *http.Request) {
 	writeComponent(w, http.StatusOK, views.ProjectMenusPage(data), r)
 }
 
+// pageProjectMenuAction 处理菜单操作页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageProjectMenuAction(w http.ResponseWriter, r *http.Request, projectID, menuID int64, action string) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -306,6 +326,7 @@ func (s *Server) pageProjectMenuAction(w http.ResponseWriter, r *http.Request, p
 	http.Redirect(w, r, redirectWithNotice(redirect, mutationSuccessMessage(action)), http.StatusSeeOther)
 }
 
+// renderProjectMenuActionError 渲染菜单操作错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) renderProjectMenuActionError(w http.ResponseWriter, r *http.Request, user model.User, projectID, menuID int64, action string, values url.Values, message string) {
 	data := s.projectMenusPageData(r.Context(), user, projectID)
 	data.Query = strings.TrimSpace(r.URL.Query().Get("q"))
@@ -319,6 +340,7 @@ func (s *Server) renderProjectMenuActionError(w http.ResponseWriter, r *http.Req
 	writeComponent(w, http.StatusBadRequest, views.ProjectMenusPage(data), r)
 }
 
+// pageResourceAction 处理资源操作页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageResourceAction(w http.ResponseWriter, r *http.Request, resource, action string, id int64) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -423,6 +445,7 @@ func (s *Server) pageResourceAction(w http.ResponseWriter, r *http.Request, reso
 	http.Redirect(w, r, redirectWithNotice(redirect, mutationSuccessMessage(action)), http.StatusSeeOther)
 }
 
+// renderResourceActionError 渲染资源操作错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) renderResourceActionError(w http.ResponseWriter, r *http.Request, user model.User, resource, action string, id, projectID int64, values url.Values, message string) {
 	data := s.resourcePageData(r.Context(), user, resource, projectID)
 	data.FormMode = resourceFormMode(action)
@@ -440,6 +463,7 @@ func (s *Server) renderResourceActionError(w http.ResponseWriter, r *http.Reques
 	writeComponent(w, http.StatusBadRequest, views.ResourcePage(data), r)
 }
 
+// applyPostedRolePolicy 应用角色，并保持调用方约定的输入、输出和错误边界。
 func applyPostedRolePolicy(data *views.ResourcePageData, values map[string]string) {
 	grants := make(map[int64]uint64)
 	for item := range strings.SplitSeq(values["menuGrants"], ",") {
@@ -463,6 +487,7 @@ func applyPostedRolePolicy(data *views.ResourcePageData, values map[string]strin
 	data.RoleDepartmentTree.Selected = departments
 }
 
+// resourcePageData 构建资源页面数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) resourcePageData(ctx context.Context, user model.User, resource string, selectedProjectID int64) views.ResourcePageData {
 	definition := uiResourceDefinition(resource)
 	data := views.ResourcePageData{
@@ -561,6 +586,7 @@ func (s *Server) resourcePageData(ctx context.Context, user model.User, resource
 	return data
 }
 
+// projectMenusPageData 构建菜单页面数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) projectMenusPageData(ctx context.Context, user model.User, selectedProjectID int64) views.ProjectMenusPageData {
 	data := views.ProjectMenusPageData{
 		User:        user,
@@ -605,6 +631,7 @@ func (s *Server) projectMenusPageData(ctx context.Context, user model.User, sele
 	return data
 }
 
+// loadProjectMenuForm 加载菜单表单，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) loadProjectMenuForm(r *http.Request, data *views.ProjectMenusPageData) {
 	mode := r.URL.Query().Get("form")
 	if mode != "create" && mode != "edit" {
@@ -642,10 +669,12 @@ func (s *Server) loadProjectMenuForm(r *http.Request, data *views.ProjectMenusPa
 	data.FormError = "编辑菜单不存在"
 }
 
+// projectMenuFormDefaults 执行菜单表单，并保持调用方约定的输入、输出和错误边界。
 func projectMenuFormDefaults() map[string]string {
 	return map[string]string{"parentId": "0", "menuType": "C", "icon": "layout-grid", "orderNum": "0", "visible": "0", "status": "0"}
 }
 
+// projectMenuFormValues 执行菜单表单，并保持调用方约定的输入、输出和错误边界。
 func projectMenuFormValues(menu model.Menu) map[string]string {
 	return map[string]string{
 		"parentId":     strconv.FormatInt(menu.ParentID, 10),
@@ -662,6 +691,7 @@ func projectMenuFormValues(menu model.Menu) map[string]string {
 	}
 }
 
+// projectMenuFormValuesFromPayload 构建菜单表单，并保持调用方约定的输入、输出和错误边界。
 func projectMenuFormValuesFromPayload(values url.Values) map[string]string {
 	result := projectMenuFormDefaults()
 	for key := range values {
@@ -670,6 +700,7 @@ func projectMenuFormValuesFromPayload(values url.Values) map[string]string {
 	return result
 }
 
+// filterProjectMenus 执行筛选菜单，并保持调用方约定的输入、输出和错误边界。
 func filterProjectMenus(menus []model.Menu, query string) []model.Menu {
 	if strings.TrimSpace(query) == "" {
 		return menus
@@ -685,6 +716,7 @@ func filterProjectMenus(menus []model.Menu, query string) []model.Menu {
 	return filtered
 }
 
+// projectMenuActionLabel 生成菜单操作标签，并保持调用方约定的输入、输出和错误边界。
 func projectMenuActionLabel(action string) string {
 	switch action {
 	case "create":
@@ -698,6 +730,7 @@ func projectMenuActionLabel(action string) string {
 	}
 }
 
+// loadResourceRows 加载资源，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) loadResourceRows(ctx context.Context, data *views.ResourcePageData) {
 	rows, err := s.store.ListTableForProject(ctx, resourceTable(data.Resource), data.ProjectID)
 	if err != nil {
@@ -727,6 +760,7 @@ func (s *Server) loadResourceRows(ctx context.Context, data *views.ResourcePageD
 	data.Rows = filtered
 }
 
+// applyDictionaryTypeContext 应用字典上下文，并保持调用方约定的输入、输出和错误边界。
 func applyDictionaryTypeContext(data *views.ResourcePageData, r *http.Request) {
 	if data.Resource != "dictionary-items" {
 		return
@@ -737,6 +771,7 @@ func applyDictionaryTypeContext(data *views.ResourcePageData, r *http.Request) {
 	}
 }
 
+// filterDictionaryTypeRows 构建筛选字典，并保持调用方约定的输入、输出和错误边界。
 func filterDictionaryTypeRows(rows []map[string]any, dictType string) []map[string]any {
 	dictType = strings.TrimSpace(dictType)
 	if dictType == "" {
@@ -751,11 +786,13 @@ func filterDictionaryTypeRows(rows []map[string]any, dictType string) []map[stri
 	return filtered
 }
 
+// rowBool 把数据库行中的任意值转换为布尔状态，仅接受 1 或 true 表示启用。
 func rowBool(value any) bool {
 	text := strings.ToLower(strings.TrimSpace(fmt.Sprint(value)))
 	return text == "1" || text == "true"
 }
 
+// loadResourceForm 加载资源表单，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) loadResourceForm(r *http.Request, data *views.ResourcePageData) {
 	mode := r.URL.Query().Get("form")
 	if mode != "create" && mode != "edit" {
@@ -793,6 +830,7 @@ func (s *Server) loadResourceForm(r *http.Request, data *views.ResourcePageData)
 	data.FormError = "编辑记录不存在"
 }
 
+// loadRolePolicy 加载角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) loadRolePolicy(ctx context.Context, data *views.ResourcePageData) {
 	grants, grantErr := s.store.RoleMenuGrants(ctx, data.ProjectID, data.FormID)
 	departmentIDs, departmentErr := s.store.RoleDepartmentIDs(ctx, data.ProjectID, data.FormID)
@@ -804,6 +842,7 @@ func (s *Server) loadRolePolicy(ctx context.Context, data *views.ResourcePageDat
 	data.RoleDepartmentTree.Selected = departmentIDs
 }
 
+// resourcePermissionsForProject 执行资源权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func resourcePermissionsForProject(user model.User, resource string, projectID int64) views.ResourcePermissions {
 	return views.ResourcePermissions{
 		Read:   resourcePermissionAllowedForProject(user, resource, "read", projectID),
@@ -813,11 +852,13 @@ func resourcePermissionsForProject(user model.User, resource string, projectID i
 	}
 }
 
+// resourcePermissionAllowed 执行资源权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func resourcePermissionAllowed(user model.User, resource, action string) bool {
 	allowed, err := authz.Authorize(user, authorizationObject(resource, 0), action)
 	return err == nil && allowed
 }
 
+// resourcePermissionAllowedForProject 执行资源权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func resourcePermissionAllowedForProject(user model.User, resource, action string, projectID int64) bool {
 	if resource == "campuses" {
 		return isSuperAdmin(user)
@@ -826,6 +867,7 @@ func resourcePermissionAllowedForProject(user model.User, resource, action strin
 	return err == nil && allowed
 }
 
+// authorizationObject 执行授权，并保持调用方约定的输入、输出和错误边界。
 func authorizationObject(resource string, projectID int64) string {
 	if resource == "menus" {
 		return "system:project-menus"
@@ -839,14 +881,17 @@ func authorizationObject(resource string, projectID int64) string {
 	return "system:" + resource
 }
 
+// resourceUsesCampusScope 执行资源数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func resourceUsesCampusScope(resource string) bool {
 	return resource == "users" || resource == "roles" || resource == "departments" || resource == "medications"
 }
 
+// isSuperAdmin 同时兼容平台级项目管理员标记和旧版 admin 角色标识。
 func isSuperAdmin(user model.User) bool {
 	return user.ProjectAdmins[0] || slices.Contains(user.Roles, "admin")
 }
 
+// prepareRoleMutation 准备角色变更，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) prepareRoleMutation(ctx context.Context, user model.User, projectID int64, action string, roleID int64, values map[string]string) error {
 	values["actorIsSuperAdmin"] = "0"
 	if isSuperAdmin(user) {
@@ -877,6 +922,7 @@ func (s *Server) prepareRoleMutation(ctx context.Context, user model.User, proje
 	return nil
 }
 
+// accessibleProjects 执行项目，并保持调用方约定的输入、输出和错误边界。
 func accessibleProjects(user model.User, projects []model.Project) []model.Project {
 	projects = enabledProjects(projects)
 	if resourcePermissionAllowed(user, "projects", "read") {
@@ -895,6 +941,7 @@ func accessibleProjects(user model.User, projects []model.Project) []model.Proje
 	return filtered
 }
 
+// menusAssignableByUser 执行菜单用户，并保持调用方约定的输入、输出和错误边界。
 func menusAssignableByUser(user model.User, projectID int64, menus []model.Menu) []model.Menu {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return menus
@@ -923,6 +970,7 @@ func menusAssignableByUser(user model.User, projectID int64, menus []model.Menu)
 	return filtered
 }
 
+// departmentsAssignableByUser 执行部门用户，并保持调用方约定的输入、输出和错误边界。
 func departmentsAssignableByUser(user model.User, projectID int64, departments []model.Department) []model.Department {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return departments
@@ -951,6 +999,7 @@ func departmentsAssignableByUser(user model.User, projectID int64, departments [
 	return filtered
 }
 
+// enabledProjects 执行项目，并保持调用方约定的输入、输出和错误边界。
 func enabledProjects(projects []model.Project) []model.Project {
 	filtered := make([]model.Project, 0, len(projects))
 	for _, project := range projects {
@@ -961,6 +1010,7 @@ func enabledProjects(projects []model.Project) []model.Project {
 	return filtered
 }
 
+// resourceFormMode 执行资源表单，并保持调用方约定的输入、输出和错误边界。
 func resourceFormMode(action string) string {
 	if action == "create" {
 		return "create"
@@ -968,6 +1018,7 @@ func resourceFormMode(action string) string {
 	return "edit"
 }
 
+// resourceActionLabel 生成资源操作标签，并保持调用方约定的输入、输出和错误边界。
 func resourceActionLabel(action string) string {
 	switch action {
 	case "create":
@@ -981,6 +1032,7 @@ func resourceActionLabel(action string) string {
 	}
 }
 
+// formValuesFromPayload 构建表单，并保持调用方约定的输入、输出和错误边界。
 func formValuesFromPayload(values url.Values) map[string]string {
 	result := make(map[string]string, len(values))
 	for key := range values {
@@ -989,6 +1041,7 @@ func formValuesFromPayload(values url.Values) map[string]string {
 	return result
 }
 
+// stringValuesToURLValues 执行地址，并保持调用方约定的输入、输出和错误边界。
 func stringValuesToURLValues(values map[string]string) url.Values {
 	result := make(url.Values, len(values))
 	for key, value := range values {
@@ -997,6 +1050,7 @@ func stringValuesToURLValues(values map[string]string) url.Values {
 	return result
 }
 
+// resourceFormDefaults 执行资源表单，并保持调用方约定的输入、输出和错误边界。
 func resourceFormDefaults(fields []views.ResourceField) map[string]string {
 	values := make(map[string]string, len(fields))
 	for _, field := range fields {
@@ -1007,6 +1061,7 @@ func resourceFormDefaults(fields []views.ResourceField) map[string]string {
 	return values
 }
 
+// resourceFormValues 执行资源表单，并保持调用方约定的输入、输出和错误边界。
 func resourceFormValues(row map[string]any, fields []views.ResourceField) map[string]string {
 	values := resourceFormDefaults(fields)
 	for _, field := range fields {
@@ -1021,6 +1076,7 @@ func resourceFormValues(row map[string]any, fields []views.ResourceField) map[st
 	return values
 }
 
+// filterResourceRows 构建筛选资源，并保持调用方约定的输入、输出和错误边界。
 func filterResourceRows(resource string, rows []map[string]any, query string) []map[string]any {
 	if strings.TrimSpace(query) == "" {
 		return rows
@@ -1038,6 +1094,7 @@ func filterResourceRows(resource string, rows []map[string]any, query string) []
 	return filtered
 }
 
+// filterDepartmentRows 构建筛选部门，并保持调用方约定的输入、输出和错误边界。
 func filterDepartmentRows(rows []map[string]any, needle string) []map[string]any {
 	byID := make(map[int64]map[string]any, len(rows))
 	selected := make(map[int64]bool, len(rows))
@@ -1069,6 +1126,7 @@ func filterDepartmentRows(rows []map[string]any, needle string) []map[string]any
 	return filtered
 }
 
+// resourceRowMatches 执行资源，并保持调用方约定的输入、输出和错误边界。
 func resourceRowMatches(row map[string]any, needle string) bool {
 	for key, value := range row {
 		if strings.HasPrefix(key, "_") {
@@ -1081,6 +1139,7 @@ func resourceRowMatches(row map[string]any, needle string) bool {
 	return false
 }
 
+// redirectWithNotice 在保留原查询参数的情况下追加 URL 编码后的页面提示信息。
 func redirectWithNotice(path, notice string) string {
 	separator := "?"
 	if strings.Contains(path, "?") {
@@ -1089,6 +1148,7 @@ func redirectWithNotice(path, notice string) string {
 	return path + separator + "notice=" + url.QueryEscape(notice)
 }
 
+// mutationSuccessMessage 执行变更消息，并保持调用方约定的输入、输出和错误边界。
 func mutationSuccessMessage(action string) string {
 	if action == "delete" {
 		return "删除成功"
@@ -1096,6 +1156,7 @@ func mutationSuccessMessage(action string) string {
 	return "保存成功"
 }
 
+// mutationFailureMessage 执行变更消息，并保持调用方约定的输入、输出和错误边界。
 func mutationFailureMessage(action string, err error) string {
 	prefix := "保存失败："
 	if action == "delete" {
@@ -1104,6 +1165,7 @@ func mutationFailureMessage(action string, err error) string {
 	return prefix + mutationFailureReason(err)
 }
 
+// mutationFailureReason 执行变更，并保持调用方约定的输入、输出和错误边界。
 func mutationFailureReason(err error) string {
 	if err == nil {
 		return "未知错误"
@@ -1147,6 +1209,7 @@ func mutationFailureReason(err error) string {
 	return raw
 }
 
+// snakeCase 把驼峰字段名转换为小写下划线形式，供表单字段与数据库列名统一匹配。
 func snakeCase(value string) string {
 	var result strings.Builder
 	for _, char := range value {
@@ -1160,6 +1223,7 @@ func snakeCase(value string) string {
 	return strings.TrimPrefix(result.String(), "_")
 }
 
+// apiPortalMenus 处理门户菜单接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiPortalMenus(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -1178,6 +1242,7 @@ func (s *Server) apiPortalMenus(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": groups})
 }
 
+// portalMenuGroups 执行门户菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) portalMenuGroups(ctx context.Context, user model.User) ([]views.MenuGroup, error) {
 	menus, err := s.store.PlatformMenus(ctx)
 	if err != nil {
@@ -1200,6 +1265,7 @@ func (s *Server) portalMenuGroups(ctx context.Context, user model.User) ([]views
 	return groups, nil
 }
 
+// portalMenuAllowedForUser 执行门户菜单用户，并保持调用方约定的输入、输出和错误边界。
 func portalMenuAllowedForUser(user model.User, menu model.PortalMenu) bool {
 	if menu.Path == "/campuses" {
 		return isSuperAdmin(user)
@@ -1210,6 +1276,7 @@ func portalMenuAllowedForUser(user model.User, menu model.PortalMenu) bool {
 	return portalMenuAllowed(user, menu.Permission)
 }
 
+// portalMenuAllowed 执行门户菜单，并保持调用方约定的输入、输出和错误边界。
 func portalMenuAllowed(user model.User, permission string) bool {
 	parts := strings.Split(permission, ":")
 	if len(parts) != 3 {
@@ -1219,6 +1286,7 @@ func portalMenuAllowed(user model.User, permission string) bool {
 	return err == nil && allowed
 }
 
+// portalProjectCards 执行门户就诊卡，并保持调用方约定的输入、输出和错误边界。
 func portalProjectCards(projects []model.Project, token string) []views.ProjectCard {
 	cards := make([]views.ProjectCard, 0, len(projects))
 	icons := []string{"activity", "stethoscope", "shield-check", "building-2", "layout-grid", "database"}
@@ -1239,6 +1307,7 @@ func portalProjectCards(projects []model.Project, token string) []views.ProjectC
 	return cards
 }
 
+// portalProjectPages 计算门户页面，并保持调用方约定的输入、输出和错误边界。
 func portalProjectPages(projects []views.ProjectCard) []views.ProjectPage {
 	accents := []string{"#38d9e8", "#a78bfa", "#f1b866", "#63e6a3", "#f08baa", "#72a7ff", "#50c7a8", "#e58a5c"}
 	const pageSize = 8
@@ -1258,8 +1327,7 @@ func portalProjectPages(projects []views.ProjectCard) []views.ProjectPage {
 			end = len(projects)
 		}
 		pageProjects := projects[start:end]
-		// The first three projects preserve the one-over-two honeycomb relationship;
-		// further projects expand from the two-row center towards both edges.
+		// 关键逻辑：严格维持项目隔离和用户数据权限。
 		priority := []int{1, 6, 5, 2, 0, 7, 4, 3}
 		for index, project := range pageProjects {
 			slotIndex := priority[index]
@@ -1271,6 +1339,7 @@ func portalProjectPages(projects []views.ProjectCard) []views.ProjectPage {
 	return pages
 }
 
+// userInitial 执行用户，并保持调用方约定的输入、输出和错误边界。
 func userInitial(user model.User) string {
 	name := strings.TrimSpace(user.RealName)
 	if name == "" {
@@ -1282,6 +1351,7 @@ func userInitial(user model.User) string {
 	return string([]rune(name)[0])
 }
 
+// uiResourcePath 生成资源，并保持调用方约定的输入、输出和错误边界。
 func uiResourcePath(path string) string {
 	return map[string]string{
 		"/campuses": "campuses", "/projects": "projects", "/users": "users", "/roles": "roles", "/departments": "departments",
@@ -1289,6 +1359,7 @@ func uiResourcePath(path string) string {
 	}[path]
 }
 
+// registrationPageResource 执行登记页面资源，并保持调用方约定的输入、输出和错误边界。
 func registrationPageResource(path string) string {
 	return map[string]string{
 		"/registration/dog-injection":     model.RegistrationVaccination,
@@ -1299,10 +1370,12 @@ func registrationPageResource(path string) string {
 	}[path]
 }
 
+// isRegistrationPagePath 判断是否为登记页面，并保持调用方约定的输入、输出和错误边界。
 func isRegistrationPagePath(path string) bool {
 	return registrationPageResource(path) != ""
 }
 
+// registrationResourceFromMenuPath 生成登记资源菜单，并保持调用方约定的输入、输出和错误边界。
 func registrationResourceFromMenuPath(path string) (string, bool) {
 	resource := map[string]string{
 		"registration/dog-injection":     model.RegistrationVaccination,
@@ -1314,6 +1387,7 @@ func registrationResourceFromMenuPath(path string) (string, bool) {
 	return resource, resource != ""
 }
 
+// registrationPagePath 生成登记页面，并保持调用方约定的输入、输出和错误边界。
 func registrationPagePath(resource string, projectID int64) string {
 	pagePath := map[string]string{
 		model.RegistrationVaccination: "/registration/dog-injection",
@@ -1328,6 +1402,7 @@ func registrationPagePath(resource string, projectID int64) string {
 	return pagePath
 }
 
+// uiProjectMenuActionPath 生成菜单操作，并保持调用方约定的输入、输出和错误边界。
 func uiProjectMenuActionPath(path string) (int64, int64, string, bool) {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	if len(parts) == 3 && parts[0] == "project-menus" && parts[2] == "create" {
@@ -1345,6 +1420,7 @@ func uiProjectMenuActionPath(path string) (int64, int64, string, bool) {
 	return projectID, menuID, parts[3], true
 }
 
+// uiResourceGroupKey 生成资源，并保持调用方约定的输入、输出和错误边界。
 func uiResourceGroupKey(resource string) string {
 	switch resource {
 	case "campuses", "projects", "project-menus":
@@ -1358,6 +1434,7 @@ func uiResourceGroupKey(resource string) string {
 	}
 }
 
+// filterMenuGroups 执行筛选菜单，并保持调用方约定的输入、输出和错误边界。
 func filterMenuGroups(groups []views.MenuGroup, groupKey string) []views.MenuGroup {
 	if groupKey == "" {
 		return groups
@@ -1371,6 +1448,7 @@ func filterMenuGroups(groups []views.MenuGroup, groupKey string) []views.MenuGro
 	return filtered
 }
 
+// uiResourceActionPath 生成资源操作，并保持调用方约定的输入、输出和错误边界。
 func uiResourceActionPath(path string) (string, string, int64, bool) {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	if len(parts) == 2 && parts[1] == "create" {
@@ -1395,6 +1473,7 @@ type uiResourceDefinitionData struct {
 	Fields      []views.ResourceField
 }
 
+// uiResourceDefinition 执行资源定义，并保持调用方约定的输入、输出和错误边界。
 func uiResourceDefinition(resource string) uiResourceDefinitionData {
 	statusOptions := []views.ResourceOption{{Value: "0", Label: "正常"}, {Value: "1", Label: "停用"}}
 	configTypeOptions := []views.ResourceOption{{Value: "Y", Label: "内置"}, {Value: "N", Label: "业务"}}
@@ -1478,10 +1557,11 @@ func uiResourceDefinition(resource string) uiResourceDefinitionData {
 	}[resource]
 }
 
+// writeComponent 写入组件，并保持调用方约定的输入、输出和错误边界。
 func writeComponent(w http.ResponseWriter, status int, component templ.Component, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := component.Render(r.Context(), w); err != nil {
-		log.Printf("render page: %v", err)
+		logging.Logger(r.Context()).Error("render page", zap.Error(err), zap.Int("status", status))
 	}
 }

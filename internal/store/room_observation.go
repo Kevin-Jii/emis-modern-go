@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：room_observation.go
+// 功能说明：负责抢救留观相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -30,6 +36,7 @@ type roomObservationBedRecord struct {
 	Version    int64
 }
 
+// CreateRoomObservationBedAudited 创建抢救留观床位；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateRoomObservationBedAudited(ctx context.Context, projectID int64, user model.User, input model.RoomObservationBedInput, event model.RoomObservationAuditEvent) (model.RoomObservationBed, error) {
 	if projectID <= 0 {
 		return model.RoomObservationBed{}, errors.New("project is required")
@@ -94,6 +101,7 @@ func (s *Store) CreateRoomObservationBedAudited(ctx context.Context, projectID i
 	return roomObservationBedFromInput(projectID, bedID, version, input), nil
 }
 
+// UpdateRoomObservationBedAudited 更新抢救留观床位；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateRoomObservationBedAudited(ctx context.Context, projectID, bedID int64, user model.User, input model.RoomObservationBedInput, event model.RoomObservationAuditEvent) (model.RoomObservationBed, error) {
 	if projectID <= 0 || bedID <= 0 {
 		return model.RoomObservationBed{}, errors.New("project and bed are required")
@@ -156,6 +164,7 @@ func (s *Store) UpdateRoomObservationBedAudited(ctx context.Context, projectID, 
 	return bed, nil
 }
 
+// DeleteRoomObservationBedAudited 删除抢救留观床位；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteRoomObservationBedAudited(ctx context.Context, projectID, bedID, version int64, user model.User, event model.RoomObservationAuditEvent) error {
 	if projectID <= 0 || bedID <= 0 || version <= 0 {
 		return errors.New("project, bed and version are required")
@@ -193,6 +202,7 @@ func (s *Store) DeleteRoomObservationBedAudited(ctx context.Context, projectID, 
 	return tx.Commit()
 }
 
+// roomObservationBedFromInput 执行抢救留观床位输入，并保持调用方约定的输入、输出和错误边界。
 func roomObservationBedFromInput(projectID, bedID, version int64, input model.RoomObservationBedInput) model.RoomObservationBed {
 	return model.RoomObservationBed{
 		BedID: bedID, ProjectID: projectID, BedNum: input.BedNum, BedPlace: input.BedPlace,
@@ -200,6 +210,7 @@ func roomObservationBedFromInput(projectID, bedID, version int64, input model.Ro
 	}
 }
 
+// ListRoomObservationBeds 查询抢救留观床位，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListRoomObservationBeds(ctx context.Context, projectID int64, user model.User, query model.RoomObservationBedListQuery) ([]model.RoomObservationBed, error) {
 	if projectID <= 0 {
 		return nil, errors.New("project is required")
@@ -259,6 +270,7 @@ func (s *Store) ListRoomObservationBeds(ctx context.Context, projectID int64, us
 	return beds, nil
 }
 
+// ListRoomObservationWaitingPatients 查询抢救留观患者，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListRoomObservationWaitingPatients(ctx context.Context, projectID int64, user model.User, query model.PatientListQuery) (model.PatientPage, error) {
 	if projectID <= 0 {
 		return model.PatientPage{}, errors.New("project is required")
@@ -299,6 +311,7 @@ func (s *Store) ListRoomObservationWaitingPatients(ctx context.Context, projectI
 	return model.PatientPage{Rows: patients, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// MoveRoomObservationPatient 执行抢救留观患者，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) MoveRoomObservationPatient(ctx context.Context, projectID int64, user model.User, input model.RoomObservationMoveInput, event model.RoomObservationAuditEvent) (model.RoomObservationMoveResult, error) {
 	if projectID <= 0 {
 		return model.RoomObservationMoveResult{}, errors.New("project is required")
@@ -375,6 +388,7 @@ func (s *Store) MoveRoomObservationPatient(ctx context.Context, projectID int64,
 	return result, nil
 }
 
+// ClearRoomObservationBed 执行抢救留观床位，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ClearRoomObservationBed(ctx context.Context, projectID int64, user model.User, input model.RoomObservationClearInput, event model.RoomObservationAuditEvent) (model.RoomObservationClearResult, error) {
 	if projectID <= 0 {
 		return model.RoomObservationClearResult{}, errors.New("project is required")
@@ -419,6 +433,7 @@ func (s *Store) ClearRoomObservationBed(ctx context.Context, projectID int64, us
 	return result, nil
 }
 
+// roomObservationWaitingWhere 执行抢救留观筛选条件，并保持调用方约定的输入、输出和错误边界。
 func roomObservationWaitingWhere(user model.User, projectID int64, query model.PatientListQuery) ([]string, []any) {
 	where, args := patientWhere(user, projectID, query)
 	where = append(where,
@@ -430,6 +445,7 @@ func roomObservationWaitingWhere(user model.User, projectID int64, query model.P
 	return where, args
 }
 
+// roomObservationPatientsBySequence 执行抢救留观患者，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) roomObservationPatientsBySequence(ctx context.Context, projectID int64, user model.User, sequences []int64) (map[int64]model.Patient, error) {
 	result := make(map[int64]model.Patient)
 	sequences = uniquePositiveRoomObservationSequences(sequences)
@@ -452,6 +468,7 @@ func (s *Store) roomObservationPatientsBySequence(ctx context.Context, projectID
 	return result, rows.Err()
 }
 
+// roomObservationPatientSequenceWhere 执行抢救留观患者筛选条件，并保持调用方约定的输入、输出和错误边界。
 func roomObservationPatientSequenceWhere(user model.User, projectID int64, sequences []int64) ([]string, []any) {
 	placeholders := make([]string, len(sequences))
 	args := make([]any, 0, len(sequences)+1)
@@ -468,6 +485,7 @@ func roomObservationPatientSequenceWhere(user model.User, projectID int64, seque
 	return where, args
 }
 
+// lockedRoomObservationBeds 执行抢救留观床位，并保持调用方约定的输入、输出和错误边界。
 func lockedRoomObservationBeds(ctx context.Context, tx *sql.Tx, projectID int64, bedIDs ...int64) (map[int64]roomObservationBedRecord, error) {
 	bedIDs = uniquePositiveRoomObservationSequences(bedIDs)
 	if len(bedIDs) == 0 {
@@ -511,6 +529,7 @@ func lockedRoomObservationBeds(ctx context.Context, tx *sql.Tx, projectID int64,
 	return result, nil
 }
 
+// lockVisibleRoomObservationPatients 锁定可见抢救留观患者，并保持调用方约定的输入、输出和错误边界。
 func lockVisibleRoomObservationPatients(ctx context.Context, tx *sql.Tx, projectID int64, user model.User, sequences []int64) error {
 	sequences = uniquePositiveRoomObservationSequences(sequences)
 	where, args := roomObservationPatientSequenceWhere(user, projectID, sequences)
@@ -540,6 +559,7 @@ func lockVisibleRoomObservationPatients(ctx context.Context, tx *sql.Tx, project
 	return nil
 }
 
+// temporarilyClearRoomObservationBed 执行抢救留观床位，并保持调用方约定的输入、输出和错误边界。
 func temporarilyClearRoomObservationBed(ctx context.Context, tx *sql.Tx, bed roomObservationBedRecord, emgSeq int64) error {
 	result, err := tx.ExecContext(ctx, `UPDATE room_observation_beds SET emg_seq=NULL, assigned_at=NULL
 		WHERE bed_id=? AND project_id=? AND status='ACTIVE' AND version=? AND emg_seq=?`,
@@ -550,6 +570,7 @@ func temporarilyClearRoomObservationBed(ctx context.Context, tx *sql.Tx, bed roo
 	return requireRoomObservationRow(result)
 }
 
+// updateRoomObservationBedAssignment 更新抢救留观床位，并保持调用方约定的输入、输出和错误边界。
 func updateRoomObservationBedAssignment(ctx context.Context, tx *sql.Tx, bed roomObservationBedRecord, emgSeq int64) error {
 	var result sql.Result
 	var err error
@@ -570,6 +591,7 @@ func updateRoomObservationBedAssignment(ctx context.Context, tx *sql.Tx, bed roo
 	return requireRoomObservationRow(result)
 }
 
+// updateRoomObservationPatientBed 更新抢救留观患者床位，并保持调用方约定的输入、输出和错误边界。
 func updateRoomObservationPatientBed(ctx context.Context, tx *sql.Tx, projectID, emgSeq int64, bed roomObservationBedRecord) error {
 	column, ok := model.RoomObservationPatientBedColumn(bed.BedType)
 	if !ok {
@@ -596,6 +618,7 @@ func updateRoomObservationPatientBed(ctx context.Context, tx *sql.Tx, projectID,
 	return requireRoomObservationRow(result)
 }
 
+// clearRoomObservationPatientBed 执行抢救留观患者床位，并保持调用方约定的输入、输出和错误边界。
 func clearRoomObservationPatientBed(ctx context.Context, tx *sql.Tx, projectID, emgSeq int64) error {
 	result, err := tx.ExecContext(ctx, `UPDATE patients
 		SET lq_bed_nam='', fss_bed_nam='', lg_bed_nam='', frlg_bed_nam='', cy_bed='', bed_num='', emg_bed=''
@@ -606,6 +629,7 @@ func clearRoomObservationPatientBed(ctx context.Context, tx *sql.Tx, projectID, 
 	return requireRoomObservationRow(result)
 }
 
+// requireRoomObservationRow 校验并取得抢救留观，并保持调用方约定的输入、输出和错误边界。
 func requireRoomObservationRow(result sql.Result) error {
 	affected, err := result.RowsAffected()
 	if err != nil {
@@ -617,6 +641,7 @@ func requireRoomObservationRow(result sql.Result) error {
 	return nil
 }
 
+// writeRoomObservationAudit 写入抢救留观审计，并保持调用方约定的输入、输出和错误边界。
 func writeRoomObservationAudit(ctx context.Context, executor sqlExecutor, user model.User, event model.RoomObservationAuditEvent, metadata map[string]any) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" || strings.TrimSpace(event.Method) == "" || strings.TrimSpace(event.Path) == "" {
 		return errors.New("room observation audit metadata is required")
@@ -631,6 +656,7 @@ func writeRoomObservationAudit(ctx context.Context, executor sqlExecutor, user m
 	return err
 }
 
+// uniquePositiveRoomObservationSequences 执行抢救留观，并保持调用方约定的输入、输出和错误边界。
 func uniquePositiveRoomObservationSequences(values []int64) []int64 {
 	seen := make(map[int64]bool, len(values))
 	result := make([]int64, 0, len(values))

@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：infusion_label.go
+// 功能说明：负责输液标签相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -14,8 +20,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
-// apiProjectInfusionLabels lists row-scoped labels from HIS. Inputs are query
-// filters only; project, user, department scope, and permissions come from the server session.
+// apiProjectInfusionLabels 处理输液标签接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectInfusionLabels(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.infusionLabelContext(w, r, authz.PermQuery)
 	if !ok {
@@ -39,8 +44,7 @@ func (s *Server) apiProjectInfusionLabels(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// apiProjectInfusionLabelSort updates one HIS sort position after checking the
-// target prescription against the current user's row scope. The mutation is not retried.
+// apiProjectInfusionLabelSort 处理输液标签接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectInfusionLabelSort(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.infusionLabelContext(w, r, authz.PermUpdate)
 	if !ok {
@@ -59,8 +63,7 @@ func (s *Server) apiProjectInfusionLabelSort(w http.ResponseWriter, r *http.Requ
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "保存成功", "data": map[string]any{"sortOrder": input.SortOrder}})
 }
 
-// apiProjectInfusionLabelPrintJobs renders a preview or submits one printer job.
-// The browser sends prescription numbers only and cannot override the server template.
+// apiProjectInfusionLabelPrintJobs 处理输液标签打印任务接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectInfusionLabelPrintJobs(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.infusionLabelContext(w, r, authz.PermExport)
 	if !ok {
@@ -79,6 +82,7 @@ func (s *Server) apiProjectInfusionLabelPrintJobs(w http.ResponseWriter, r *http
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": result})
 }
 
+// infusionLabelContext 执行输液标签上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) infusionLabelContext(w http.ResponseWriter, r *http.Request, permission uint64) (int64, model.User, bool) {
 	projectID, user, ok := s.nurseRequestContext(w, r)
 	if !ok {
@@ -95,6 +99,7 @@ func (s *Server) infusionLabelContext(w http.ResponseWriter, r *http.Request, pe
 	return projectID, user, true
 }
 
+// infusionLabelQuery 执行输液标签查询，并保持调用方约定的输入、输出和错误边界。
 func infusionLabelQuery(r *http.Request) (infusionlabel.Query, error) {
 	values := r.URL.Query()
 	pageNumber, err := optionalPositiveQuery(values.Get("pageNum"), 1)
@@ -122,6 +127,7 @@ func infusionLabelQuery(r *http.Request) (infusionlabel.Query, error) {
 	}, nil
 }
 
+// infusionLabelAuditEvent 执行输液标签审计事件，并保持调用方约定的输入、输出和错误边界。
 func infusionLabelAuditEvent(r *http.Request, action, detail string) infusionlabel.AuditEvent {
 	return infusionlabel.AuditEvent{
 		Module: infusionlabel.ModuleCode, Action: action, Method: r.Method,
@@ -129,6 +135,7 @@ func infusionLabelAuditEvent(r *http.Request, action, detail string) infusionlab
 	}
 }
 
+// writeInfusionLabelError 写入输液标签错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeInfusionLabelError(w http.ResponseWriter, err error, fallback string) {
 	var externalErr *integration.Error
 	switch {

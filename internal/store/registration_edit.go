@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：registration_edit.go
+// 功能说明：负责登记编辑相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -75,6 +81,7 @@ type registrationEditPatient struct {
 
 type registrationEditScanner interface{ Scan(...any) error }
 
+// GetRegistrationEditDetail 读取登记编辑详情，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetRegistrationEditDetail(ctx context.Context, projectID, emgSeq int64, user model.User) (model.RegistrationEditDetail, error) {
 	patient, err := scanRegistrationEditPatient(s.db.QueryRowContext(ctx,
 		"SELECT "+registrationEditPatientSelect+" FROM patients p WHERE p.project_id=? AND p.emg_seq=? AND p.deleted_at IS NULL",
@@ -115,6 +122,7 @@ func (s *Store) GetRegistrationEditDetail(ctx context.Context, projectID, emgSeq
 	return detail, nil
 }
 
+// UpdateRegistrationEditAudited 更新登记编辑；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateRegistrationEditAudited(ctx context.Context, projectID int64, user model.User, input model.RegistrationEditInput, event model.RegistrationEditAuditEvent) (model.RegistrationEditDetail, error) {
 	if err := model.ValidateRegistrationEditInput(input); err != nil {
 		return model.RegistrationEditDetail{}, err
@@ -198,6 +206,7 @@ func (s *Store) UpdateRegistrationEditAudited(ctx context.Context, projectID int
 	return s.GetRegistrationEditDetail(ctx, projectID, input.EmgSeq, user)
 }
 
+// ListRegistrationEditDepartments 查询登记编辑部门，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListRegistrationEditDepartments(ctx context.Context, projectID int64, condition string, pageNum, pageSize int) (model.RegistrationEditDepartmentPage, error) {
 	condition = strings.TrimSpace(condition)
 	where := []string{"project_id=?", "status='0'"}
@@ -234,6 +243,7 @@ func (s *Store) ListRegistrationEditDepartments(ctx context.Context, projectID i
 	return model.RegistrationEditDepartmentPage{Rows: result, Total: total, PageNum: pageNum, PageSize: pageSize}, nil
 }
 
+// ListRegistrationEditDictionaries 查询登记编辑字典，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListRegistrationEditDictionaries(ctx context.Context, projectID int64, typeCode string) (map[string][]model.RegistrationEditDictionaryItem, error) {
 	typeCode = strings.TrimSpace(typeCode)
 	if len(typeCode) > 100 || !validRegistrationEditTypeCode(typeCode) {
@@ -272,6 +282,7 @@ func (s *Store) ListRegistrationEditDictionaries(ctx context.Context, projectID 
 	return result, nil
 }
 
+// ListRegistrationEditBeds 查询登记编辑床位，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListRegistrationEditBeds(ctx context.Context, projectID, emgSeq int64, typeCode string, user model.User) ([]model.RegistrationEditBed, error) {
 	if typeCode != "" && typeCode != "290" && typeCode != "291" && typeCode != "292" {
 		return nil, ErrRegistrationEditBedType
@@ -331,6 +342,7 @@ func (s *Store) ListRegistrationEditBeds(ctx context.Context, projectID, emgSeq 
 	return result, nil
 }
 
+// ListRegistrationEditOutcomes 查询登记编辑去向，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListRegistrationEditOutcomes(ctx context.Context, projectID, emgSeq int64, user model.User) ([]model.RegistrationEditOutcome, error) {
 	if _, err := s.visibleRegistrationEditPatient(ctx, projectID, emgSeq, user); err != nil {
 		return nil, err
@@ -362,6 +374,7 @@ func (s *Store) ListRegistrationEditOutcomes(ctx context.Context, projectID, emg
 	return result, nil
 }
 
+// UpdateRegistrationEditOutcomeTimeAudited 更新登记编辑去向；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateRegistrationEditOutcomeTimeAudited(ctx context.Context, projectID int64, user model.User, input model.RegistrationEditOutcomeInput, event model.RegistrationEditAuditEvent) (model.RegistrationEditOutcome, error) {
 	if err := model.ValidateRegistrationEditOutcomeInput(input); err != nil {
 		return model.RegistrationEditOutcome{}, err
@@ -411,6 +424,7 @@ func (s *Store) UpdateRegistrationEditOutcomeTimeAudited(ctx context.Context, pr
 	return s.getRegistrationEditOutcome(ctx, projectID, input.SQLSeq, user)
 }
 
+// DeleteRegistrationEditOutcomeAudited 删除登记编辑去向；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteRegistrationEditOutcomeAudited(ctx context.Context, projectID, sqlSeq, version int64, user model.User, event model.RegistrationEditAuditEvent) error {
 	if projectID <= 0 || sqlSeq <= 0 || version <= 0 {
 		return errors.New("project, sqlSeq and version must be positive")
@@ -456,6 +470,7 @@ func (s *Store) DeleteRegistrationEditOutcomeAudited(ctx context.Context, projec
 	return tx.Commit()
 }
 
+// visibleRegistrationEditPatient 执行可见登记编辑患者，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) visibleRegistrationEditPatient(ctx context.Context, projectID, emgSeq int64, user model.User) (registrationEditPatient, error) {
 	patient, err := scanRegistrationEditPatient(s.db.QueryRowContext(ctx,
 		"SELECT "+registrationEditPatientSelect+" FROM patients p WHERE p.project_id=? AND p.emg_seq=?",
@@ -472,6 +487,7 @@ func (s *Store) visibleRegistrationEditPatient(ctx context.Context, projectID, e
 	return patient, nil
 }
 
+// lockedRegistrationEditPatient 执行登记编辑患者，并保持调用方约定的输入、输出和错误边界。
 func lockedRegistrationEditPatient(ctx context.Context, tx *sql.Tx, projectID, emgSeq int64, user model.User) (registrationEditPatient, error) {
 	patient, err := scanRegistrationEditPatient(tx.QueryRowContext(ctx,
 		"SELECT "+registrationEditPatientSelect+" FROM patients p WHERE p.project_id=? AND p.emg_seq=? AND p.deleted_at IS NULL FOR UPDATE",
@@ -488,6 +504,7 @@ func lockedRegistrationEditPatient(ctx context.Context, tx *sql.Tx, projectID, e
 	return patient, nil
 }
 
+// scanRegistrationEditPatient 扫描并转换登记编辑患者，并保持调用方约定的输入、输出和错误边界。
 func scanRegistrationEditPatient(scanner registrationEditScanner) (registrationEditPatient, error) {
 	var patient registrationEditPatient
 	err := scanner.Scan(
@@ -504,6 +521,7 @@ func scanRegistrationEditPatient(scanner registrationEditScanner) (registrationE
 	return patient, err
 }
 
+// ensureLockedRegistrationEditDetail 确保登记编辑详情，并保持调用方约定的输入、输出和错误边界。
 func ensureLockedRegistrationEditDetail(ctx context.Context, tx *sql.Tx, patient registrationEditPatient) (int64, error) {
 	var version int64
 	err := tx.QueryRowContext(ctx, `SELECT version FROM registration_edit_details
@@ -523,6 +541,7 @@ func ensureLockedRegistrationEditDetail(ctx context.Context, tx *sql.Tx, patient
 	return 1, nil
 }
 
+// mergeRegistrationEditPatientFields 合并登记编辑患者字段，并保持调用方约定的输入、输出和错误边界。
 func mergeRegistrationEditPatientFields(fields map[string]any, patient registrationEditPatient) {
 	values := map[string]string{
 		"vstCad": patient.VisitCard, "binganhao": patient.MedicalRecordNumber,
@@ -544,6 +563,7 @@ func mergeRegistrationEditPatientFields(fields map[string]any, patient registrat
 	}
 }
 
+// registrationEditString 执行登记编辑，并保持调用方约定的输入、输出和错误边界。
 func registrationEditString(fields map[string]any, key, fallback string) string {
 	value, ok := fields[key]
 	if !ok {
@@ -565,8 +585,7 @@ func registrationEditString(fields map[string]any, key, fallback string) string 
 	}
 }
 
-// registrationEditDictionaryKey normalizes historical upper-case, snake-case,
-// and camelCase dictionary type codes to the field names consumed by Vue pages.
+// registrationEditDictionaryKey 生成登记编辑字典，并保持调用方约定的输入、输出和错误边界。
 func registrationEditDictionaryKey(typeCode string) string {
 	upper := strings.ToUpper(strings.TrimSpace(typeCode))
 	aliases := map[string]string{
@@ -601,6 +620,7 @@ func registrationEditDictionaryKey(typeCode string) string {
 	return strings.Trim(builder.String(), "_")
 }
 
+// validRegistrationEditTypeCode 生成登记编辑编码，并保持调用方约定的输入、输出和错误边界。
 func validRegistrationEditTypeCode(value string) bool {
 	for _, character := range value {
 		if character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' ||
@@ -612,6 +632,7 @@ func validRegistrationEditTypeCode(value string) bool {
 	return true
 }
 
+// scanRegistrationEditOutcome 扫描并转换登记编辑去向，并保持调用方约定的输入、输出和错误边界。
 func scanRegistrationEditOutcome(scanner registrationEditScanner) (model.RegistrationEditOutcome, error) {
 	var outcome model.RegistrationEditOutcome
 	var fields []byte
@@ -633,6 +654,7 @@ func scanRegistrationEditOutcome(scanner registrationEditScanner) (model.Registr
 	return outcome, nil
 }
 
+// lockedRegistrationEditOutcome 执行登记编辑去向，并保持调用方约定的输入、输出和错误边界。
 func lockedRegistrationEditOutcome(ctx context.Context, tx *sql.Tx, projectID, sqlSeq int64, user model.User) (model.RegistrationEditOutcome, error) {
 	outcome, err := scanRegistrationEditOutcome(tx.QueryRowContext(ctx,
 		"SELECT "+registrationEditOutcomeSelect+" FROM registration_outcomes o WHERE o.project_id=? AND o.sql_seq=? AND o.status='ACTIVE' FOR UPDATE",
@@ -649,6 +671,7 @@ func lockedRegistrationEditOutcome(ctx context.Context, tx *sql.Tx, projectID, s
 	return outcome, nil
 }
 
+// getRegistrationEditOutcome 读取登记编辑去向，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getRegistrationEditOutcome(ctx context.Context, projectID, sqlSeq int64, user model.User) (model.RegistrationEditOutcome, error) {
 	outcome, err := scanRegistrationEditOutcome(s.db.QueryRowContext(ctx,
 		"SELECT "+registrationEditOutcomeSelect+" FROM registration_outcomes o WHERE o.project_id=? AND o.sql_seq=? AND o.status='ACTIVE'",
@@ -665,6 +688,7 @@ func (s *Store) getRegistrationEditOutcome(ctx context.Context, projectID, sqlSe
 	return outcome, nil
 }
 
+// requireRegistrationEditRowsAffected 校验并取得登记编辑，并保持调用方约定的输入、输出和错误边界。
 func requireRegistrationEditRowsAffected(result sql.Result) error {
 	rows, err := result.RowsAffected()
 	if err != nil {
@@ -676,6 +700,7 @@ func requireRegistrationEditRowsAffected(result sql.Result) error {
 	return nil
 }
 
+// writeRegistrationEditAudit 写入登记编辑审计，并保持调用方约定的输入、输出和错误边界。
 func writeRegistrationEditAudit(ctx context.Context, executor sqlExecutor, user model.User, event model.RegistrationEditAuditEvent, resource string, resourceID, version int64) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
 		return errors.New("registration edit audit metadata is required")

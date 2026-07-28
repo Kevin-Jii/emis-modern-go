@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：nurse_workstation_test.go
+// 功能说明：验证护士工作站的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -8,6 +14,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestNurseExecutionFieldsPreserveVerifiedOrderContract 验证护士字段医嘱契约的预期行为、异常边界和回归约束。
 func TestNurseExecutionFieldsPreserveVerifiedOrderContract(t *testing.T) {
 	executedAt := time.Date(2026, 7, 17, 8, 30, 0, 0, time.Local)
 	fields := nurseExecutionFields(map[string]any{
@@ -25,6 +32,7 @@ func TestNurseExecutionFieldsPreserveVerifiedOrderContract(t *testing.T) {
 	}
 }
 
+// TestNurseRecordWhereCombinesProjectResourceAndDataScope 验证护士记录筛选条件资源数据范围的预期行为、异常边界和回归约束。
 func TestNurseRecordWhereCombinesProjectResourceAndDataScope(t *testing.T) {
 	user := model.User{ID: 7, ProjectDataScopes: map[int64][]model.DataScopeGrant{
 		12: {{Scope: "SELF"}, {Scope: "CUSTOM", DepartmentIDs: []int64{20, 21}}},

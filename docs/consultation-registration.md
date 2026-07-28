@@ -1,3 +1,10 @@
+<!--
+文件名称：consultation-registration.md
+功能说明：记录会诊登记相关的设计说明、使用约束与维护信息。
+Git 用户：Sigma <jeckwell@126.com>
+记录时间：2026-07-29 03:22:48 +0800
+-->
+
 # 会诊登记契约边界
 
 旧版入口为 `/consultationReg`，模块码为 `not_menu_consultation_reg`，表名元数据为 `emis_not_menu_consultation_reg`。旧页面实际调用：

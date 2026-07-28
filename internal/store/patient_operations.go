@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：patient_operations.go
+// 功能说明：负责患者操作相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -29,6 +35,7 @@ type patientOperationRecord struct {
 	SexCode        string
 }
 
+// GetPatientByEmgSeq 读取患者，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetPatientByEmgSeq(ctx context.Context, projectID, emgSeq int64, user model.User) (model.Patient, error) {
 	where := []string{"project_id=?", "emg_seq=?", "deleted_at IS NULL"}
 	args := []any{projectID, emgSeq}
@@ -43,6 +50,7 @@ func (s *Store) GetPatientByEmgSeq(ctx context.Context, projectID, emgSeq int64,
 	return patient, err
 }
 
+// ListPatientStatistics 查询患者统计，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPatientStatistics(ctx context.Context, projectID int64, user model.User, query model.PatientListQuery) (model.PatientStatistics, error) {
 	where, args := patientWhere(user, projectID, query)
 	rows, err := s.db.QueryContext(ctx, `SELECT cst_dsp_cod,
@@ -81,6 +89,7 @@ func (s *Store) ListPatientStatistics(ctx context.Context, projectID int64, user
 	return result, nil
 }
 
+// SignPatientAudited 签署患者；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) SignPatientAudited(ctx context.Context, projectID, emgSeq int64, input model.PatientSignatureInput, user model.User, event model.PatientOperationAuditEvent) (model.Patient, error) {
 	if err := model.ValidatePatientSignatureInput(input); err != nil {
 		return model.Patient{}, err
@@ -138,6 +147,7 @@ func (s *Store) SignPatientAudited(ctx context.Context, projectID, emgSeq int64,
 	return s.GetPatientByEmgSeq(ctx, projectID, emgSeq, user)
 }
 
+// UpdatePatientGreenChannelAudited 更新患者绿色通道；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdatePatientGreenChannelAudited(ctx context.Context, projectID, emgSeq int64, input model.PatientGreenChannelInput, user model.User, event model.PatientOperationAuditEvent) (model.Patient, error) {
 	if err := model.ValidatePatientGreenChannelInput(input); err != nil {
 		return model.Patient{}, err
@@ -181,6 +191,7 @@ func (s *Store) UpdatePatientGreenChannelAudited(ctx context.Context, projectID,
 	return s.GetPatientByEmgSeq(ctx, projectID, emgSeq, user)
 }
 
+// DeletePatientAudited 删除患者；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeletePatientAudited(ctx context.Context, projectID, emgSeq, version int64, user model.User, event model.PatientOperationAuditEvent) error {
 	if err := model.ValidatePatientVersion(version); err != nil {
 		return err
@@ -221,6 +232,7 @@ func (s *Store) DeletePatientAudited(ctx context.Context, projectID, emgSeq, ver
 	return tx.Commit()
 }
 
+// CreatePatientOutcomeAudited 创建患者去向；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreatePatientOutcomeAudited(ctx context.Context, projectID, emgSeq int64, user model.User, input model.PatientOutcomeCreateInput, event model.PatientOperationAuditEvent) (model.RegistrationEditOutcome, error) {
 	if err := model.ValidatePatientOutcomeCreateInput(input); err != nil {
 		return model.RegistrationEditOutcome{}, err
@@ -314,6 +326,7 @@ func (s *Store) CreatePatientOutcomeAudited(ctx context.Context, projectID, emgS
 	}, nil
 }
 
+// patientOutcomeNurseName 生成患者去向护士，并保持调用方约定的输入、输出和错误边界。
 func patientOutcomeNurseName(input model.PatientOutcomeCreateInput, user model.User) string {
 	if value := strings.TrimSpace(input.EscortNurse); value != "" {
 		return value
@@ -321,6 +334,7 @@ func patientOutcomeNurseName(input model.PatientOutcomeCreateInput, user model.U
 	return displayUserName(user)
 }
 
+// normalizedDisposalDetails 执行详情，并保持调用方约定的输入、输出和错误边界。
 func normalizedDisposalDetails(input model.PatientOutcomeCreateInput) string {
 	if input.DisposalFlag != 1 {
 		return ""
@@ -328,6 +342,7 @@ func normalizedDisposalDetails(input model.PatientOutcomeCreateInput) string {
 	return strings.TrimSpace(input.DisposalDetails)
 }
 
+// ListPatientHealthEducation 查询患者健康宣教，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPatientHealthEducation(ctx context.Context, projectID, emgSeq int64, user model.User) ([]model.PatientHealthEducation, error) {
 	if _, err := s.GetPatientByEmgSeq(ctx, projectID, emgSeq, user); err != nil {
 		return nil, err
@@ -364,6 +379,7 @@ func (s *Store) ListPatientHealthEducation(ctx context.Context, projectID, emgSe
 	return result, rows.Err()
 }
 
+// ListPatientHealthEducationCatalog 查询患者健康宣教，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPatientHealthEducationCatalog(ctx context.Context, projectID int64) (model.PatientHealthEducationCatalog, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT item_no, parent_no, item_name, content
 		FROM patient_health_education_items
@@ -428,6 +444,7 @@ func (s *Store) ListPatientHealthEducationCatalog(ctx context.Context, projectID
 	return model.PatientHealthEducationCatalog{Tree: tree, Options: options}, nil
 }
 
+// CreatePatientHealthEducationAudited 创建患者健康宣教；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreatePatientHealthEducationAudited(ctx context.Context, projectID, emgSeq int64, user model.User, input model.PatientHealthEducationInput, event model.PatientOperationAuditEvent) (model.PatientHealthEducation, error) {
 	if err := model.ValidatePatientHealthEducationInput(input); err != nil {
 		return model.PatientHealthEducation{}, err
@@ -474,6 +491,7 @@ func (s *Store) CreatePatientHealthEducationAudited(ctx context.Context, project
 	}, nil
 }
 
+// DeletePatientHealthEducationAudited 删除患者健康宣教；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeletePatientHealthEducationAudited(ctx context.Context, projectID, emgSeq, educationID, version int64, user model.User, event model.PatientOperationAuditEvent) error {
 	if err := model.ValidatePatientVersion(version); err != nil {
 		return err
@@ -521,6 +539,7 @@ func (s *Store) DeletePatientHealthEducationAudited(ctx context.Context, project
 	return tx.Commit()
 }
 
+// ListPatientVitalSigns 查询患者，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPatientVitalSigns(ctx context.Context, projectID, emgSeq int64, user model.User, startDate, endDate string) ([]model.PatientVitalSign, error) {
 	patient, err := s.GetPatientByEmgSeq(ctx, projectID, emgSeq, user)
 	if err != nil {
@@ -574,6 +593,7 @@ func (s *Store) ListPatientVitalSigns(ctx context.Context, projectID, emgSeq int
 	return result, nil
 }
 
+// ListPatientVisitHistory 查询患者就诊，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPatientVisitHistory(ctx context.Context, projectID, emgSeq int64, user model.User) ([]model.Patient, error) {
 	current, err := s.GetPatientByEmgSeq(ctx, projectID, emgSeq, user)
 	if err != nil {
@@ -613,6 +633,7 @@ func (s *Store) ListPatientVisitHistory(ctx context.Context, projectID, emgSeq i
 	return result, rows.Err()
 }
 
+// CreatePatientPrintJobAudited 创建患者打印任务；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreatePatientPrintJobAudited(ctx context.Context, projectID, emgSeq int64, user model.User, printType string, event model.PatientOperationAuditEvent) (model.PatientPrintJob, error) {
 	printType, err := model.NormalizePatientPrintType(printType)
 	if err != nil {
@@ -666,6 +687,7 @@ func (s *Store) CreatePatientPrintJobAudited(ctx context.Context, projectID, emg
 	}, nil
 }
 
+// lockedPatientOperation 执行患者操作，并保持调用方约定的输入、输出和错误边界。
 func lockedPatientOperation(ctx context.Context, tx *sql.Tx, projectID, emgSeq int64, user model.User) (patientOperationRecord, error) {
 	var record patientOperationRecord
 	err := tx.QueryRowContext(ctx, `SELECT patient_id, emg_seq, version, department_id,
@@ -688,6 +710,7 @@ func lockedPatientOperation(ctx context.Context, tx *sql.Tx, projectID, emgSeq i
 	return record, nil
 }
 
+// validatePatientGreenChannelProfile 校验患者绿色通道个人资料，并保持调用方约定的输入、输出和错误边界。
 func validatePatientGreenChannelProfile(record patientOperationRecord, enabled bool) error {
 	missing := make([]string, 0, 7)
 	if strings.TrimSpace(record.BingrenID) == "" {
@@ -716,6 +739,7 @@ func validatePatientGreenChannelProfile(record patientOperationRecord, enabled b
 	return nil
 }
 
+// applyPatientOutcomeBed 应用患者去向床位，并保持调用方约定的输入、输出和错误边界。
 func applyPatientOutcomeBed(ctx context.Context, tx *sql.Tx, projectID, emgSeq int64, input model.PatientOutcomeCreateInput) (string, error) {
 	expectedType, requiresBed := model.PatientOutcomeBedType(input.StatusCode)
 	var currentBedID sql.NullInt64
@@ -725,8 +749,7 @@ func applyPatientOutcomeBed(ctx context.Context, tx *sql.Tx, projectID, emgSeq i
 		return "", err
 	}
 	if input.BedID == 0 {
-		// Leaving a bed is an explicit bed-card operation. A later disposition
-		// without a bed selection must not silently remove the current assignment.
+		// 实现说明：此处保留该处理步骤，用于维持当前业务结果和边界条件。
 		return "", nil
 	}
 	ids := []int64{input.BedID}
@@ -766,6 +789,7 @@ func applyPatientOutcomeBed(ctx context.Context, tx *sql.Tx, projectID, emgSeq i
 	return target.BedNum, nil
 }
 
+// verifyPatientOutcomeBedAssignment 验证患者去向床位，并保持调用方约定的输入、输出和错误边界。
 func verifyPatientOutcomeBedAssignment(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -794,6 +818,7 @@ func verifyPatientOutcomeBedAssignment(
 	return nil
 }
 
+// patientVitalSignFromFields 构建患者字段，并保持调用方约定的输入、输出和错误边界。
 func patientVitalSignFromFields(fields map[string]any, fallbackTime, source string) model.PatientVitalSign {
 	recordedAt := firstPatientOperationField(fields, "hlDate", "recordedAt", "emgDat", "createTime")
 	if recordedAt == "" {
@@ -816,12 +841,14 @@ func patientVitalSignFromFields(fields map[string]any, fallbackTime, source stri
 	}
 }
 
+// patientVitalSignHasValue 执行患者，并保持调用方约定的输入、输出和错误边界。
 func patientVitalSignHasValue(item model.PatientVitalSign) bool {
 	return item.Temperature != "" || item.Pulse != "" || item.HeartRate != "" ||
 		item.RespiratoryRate != "" || item.SystolicPressure != "" || item.DiastolicPressure != "" ||
 		item.OxygenSaturation != "" || item.PainScore != "" || item.Intake != "" || item.Output != "" || item.Weight != ""
 }
 
+// patientVitalSignInRange 执行患者，并保持调用方约定的输入、输出和错误边界。
 func patientVitalSignInRange(recordedAt, startDate, endDate string) bool {
 	date := recordedAt
 	if len(date) > 10 {
@@ -830,6 +857,7 @@ func patientVitalSignInRange(recordedAt, startDate, endDate string) bool {
 	return (startDate == "" || date >= startDate) && (endDate == "" || date <= endDate)
 }
 
+// firstPatientOperationField 按兼容键名顺序读取患者操作字段，忽略 nil、空白和字符串形式的空值。
 func firstPatientOperationField(fields map[string]any, keys ...string) string {
 	for _, key := range keys {
 		if value, ok := fields[key]; ok && value != nil {
@@ -842,6 +870,7 @@ func firstPatientOperationField(fields map[string]any, keys ...string) string {
 	return ""
 }
 
+// requirePatientOperationRow 校验并取得患者操作，并保持调用方约定的输入、输出和错误边界。
 func requirePatientOperationRow(result sql.Result) error {
 	affected, err := result.RowsAffected()
 	if err != nil {
@@ -853,6 +882,7 @@ func requirePatientOperationRow(result sql.Result) error {
 	return nil
 }
 
+// writePatientOperationAudit 写入患者操作审计，并保持调用方约定的输入、输出和错误边界。
 func writePatientOperationAudit(ctx context.Context, executor sqlExecutor, user model.User, event model.PatientOperationAuditEvent, metadata map[string]any) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" || strings.TrimSpace(event.Method) == "" || strings.TrimSpace(event.Path) == "" {
 		return errors.New("patient operation audit metadata is required")

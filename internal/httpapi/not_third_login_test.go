@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：not_third_login_test.go
+// 功能说明：验证第三方登录的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -23,15 +29,18 @@ type fakeNotThirdLoginBackend struct {
 	events          []model.NotThirdLoginAuditEvent
 }
 
+// NotThirdLoginAvailability 执行第三方登录，并保持调用方约定的输入、输出和错误边界。
 func (backend *fakeNotThirdLoginBackend) NotThirdLoginAvailability(context.Context, int64) (model.NotThirdLoginContractStatus, error) {
 	return backend.availability, backend.availabilityErr
 }
 
+// WriteNotThirdLoginAudit 写入第三方登录审计，并保持调用方约定的输入、输出和错误边界。
 func (backend *fakeNotThirdLoginBackend) WriteNotThirdLoginAudit(_ context.Context, _ model.User, event model.NotThirdLoginAuditEvent, _, _, _ string) error {
 	backend.events = append(backend.events, event)
 	return backend.auditErr
 }
 
+// TestNotThirdLoginRouteRequiresAuthentication 验证第三方登录路由认证的预期行为、异常边界和回归约束。
 func TestNotThirdLoginRouteRequiresAuthentication(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	response := httptest.NewRecorder()
@@ -43,6 +52,7 @@ func TestNotThirdLoginRouteRequiresAuthentication(t *testing.T) {
 	}
 }
 
+// TestNotThirdLoginAuthenticationAcceptsOnlyBearerHeaderOrCookie 验证第三方登录认证的预期行为、异常边界和回归约束。
 func TestNotThirdLoginAuthenticationAcceptsOnlyBearerHeaderOrCookie(t *testing.T) {
 	for name, request := range map[string]*http.Request{
 		"bearer": httptest.NewRequest(http.MethodPost, "/entry", nil),
@@ -78,9 +88,11 @@ func TestNotThirdLoginAuthenticationAcceptsOnlyBearerHeaderOrCookie(t *testing.T
 	}
 }
 
+// TestRegisterNotThirdLoginRoutesAndMethods 验证第三方登录路由的预期行为、异常边界和回归约束。
 func TestRegisterNotThirdLoginRoutesAndMethods(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerNotThirdLoginRoutes)
 
 	post := httptest.NewRecorder()
@@ -100,6 +112,7 @@ func TestRegisterNotThirdLoginRoutesAndMethods(t *testing.T) {
 	}
 }
 
+// TestNotThirdLoginPermissionRequiresMembershipAndSameProjectCustomAction 验证第三方登录权限操作的预期行为、异常边界和回归约束。
 func TestNotThirdLoginPermissionRequiresMembershipAndSameProjectCustomAction(t *testing.T) {
 	permission := authz.BusinessCode(101, notThirdLoginModule, notThirdLoginAction)
 	user := model.User{
@@ -125,6 +138,7 @@ func TestNotThirdLoginPermissionRequiresMembershipAndSameProjectCustomAction(t *
 	}
 }
 
+// TestNotThirdLoginRejectsClientReportedIdentityCredentialPatientAndTarget 验证第三方登录凭据患者的预期行为、异常边界和回归约束。
 func TestNotThirdLoginRejectsClientReportedIdentityCredentialPatientAndTarget(t *testing.T) {
 	server := &Server{}
 	backend := newFakeNotThirdLoginBackend(101)
@@ -150,6 +164,7 @@ func TestNotThirdLoginRejectsClientReportedIdentityCredentialPatientAndTarget(t 
 	}
 }
 
+// TestNotThirdLoginRejectsQueryTargetAndNonJSONBody 验证第三方登录查询JSON的预期行为、异常边界和回归约束。
 func TestNotThirdLoginRejectsQueryTargetAndNonJSONBody(t *testing.T) {
 	server := &Server{}
 	backend := newFakeNotThirdLoginBackend(101)
@@ -171,6 +186,7 @@ func TestNotThirdLoginRejectsQueryTargetAndNonJSONBody(t *testing.T) {
 	}
 }
 
+// TestValidateNotThirdLoginRequestEnforcesEmptyObjectAndSizeLimit 验证校验第三方登录请求的预期行为、异常边界和回归约束。
 func TestValidateNotThirdLoginRequestEnforcesEmptyObjectAndSizeLimit(t *testing.T) {
 	for name, request := range map[string]*http.Request{
 		"null":      httptest.NewRequest(http.MethodPost, "/entry", strings.NewReader("null")),
@@ -200,6 +216,7 @@ func TestValidateNotThirdLoginRequestEnforcesEmptyObjectAndSizeLimit(t *testing.
 	}
 }
 
+// TestNotThirdLoginReturns501WithoutVerifiedAdapterAndAllowlist 验证第三方登录适配器的预期行为、异常边界和回归约束。
 func TestNotThirdLoginReturns501WithoutVerifiedAdapterAndAllowlist(t *testing.T) {
 	server := &Server{}
 	backend := newFakeNotThirdLoginBackend(101)
@@ -227,6 +244,7 @@ func TestNotThirdLoginReturns501WithoutVerifiedAdapterAndAllowlist(t *testing.T)
 	}
 }
 
+// TestNotThirdLoginReturns503WhenRuntimeStoreIsUnavailable 验证第三方登录存储不可用状态的预期行为、异常边界和回归约束。
 func TestNotThirdLoginReturns503WhenRuntimeStoreIsUnavailable(t *testing.T) {
 	server := &Server{}
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/101/not-third-login/entry", nil)
@@ -237,6 +255,7 @@ func TestNotThirdLoginReturns503WhenRuntimeStoreIsUnavailable(t *testing.T) {
 	}
 }
 
+// TestNotThirdLoginFailsClosedWhenAuditIsUnavailable 验证第三方登录审计不可用状态的预期行为、异常边界和回归约束。
 func TestNotThirdLoginFailsClosedWhenAuditIsUnavailable(t *testing.T) {
 	server := &Server{}
 	backend := newFakeNotThirdLoginBackend(101)
@@ -253,6 +272,7 @@ func TestNotThirdLoginFailsClosedWhenAuditIsUnavailable(t *testing.T) {
 	}
 }
 
+// TestNotThirdLoginRejectsInvalidProjectBeforeAuthentication 验证第三方登录认证的预期行为、异常边界和回归约束。
 func TestNotThirdLoginRejectsInvalidProjectBeforeAuthentication(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	response := httptest.NewRecorder()
@@ -262,6 +282,7 @@ func TestNotThirdLoginRejectsInvalidProjectBeforeAuthentication(t *testing.T) {
 	}
 }
 
+// authorizedNotThirdLoginUser 执行第三方登录用户，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func authorizedNotThirdLoginUser(projectID int64) model.User {
 	return model.User{
 		ID:                 7,
@@ -272,6 +293,7 @@ func authorizedNotThirdLoginUser(projectID int64) model.User {
 	}
 }
 
+// newFakeNotThirdLoginBackend 创建第三方登录，并保持调用方约定的输入、输出和错误边界。
 func newFakeNotThirdLoginBackend(projectID int64) *fakeNotThirdLoginBackend {
 	return &fakeNotThirdLoginBackend{availability: store.UnavailableNotThirdLoginContract(projectID)}
 }

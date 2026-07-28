@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：registrations.go
+// 功能说明：负责登记相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -40,6 +46,7 @@ type registrationAPIPath struct {
 	Subresource string
 }
 
+// apiProjectRegistrations 处理登记接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectRegistrations(w http.ResponseWriter, r *http.Request) {
 	path, ok := projectRegistrationPath(r.URL.Path)
 	if !ok {
@@ -78,6 +85,7 @@ func (s *Server) apiProjectRegistrations(w http.ResponseWriter, r *http.Request)
 	s.apiRegistrationRecords(w, r, user, path)
 }
 
+// apiRegistrationRecords 处理登记记录接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRegistrationRecords(w http.ResponseWriter, r *http.Request, user model.User, path registrationAPIPath) {
 	switch {
 	case path.ID == 0 && r.Method == http.MethodGet:
@@ -145,6 +153,7 @@ func (s *Server) apiRegistrationRecords(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// apiDogVaccinations 处理犬伤注射接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiDogVaccinations(w http.ResponseWriter, r *http.Request, user model.User, path registrationAPIPath) {
 	switch {
 	case path.ID == 0 && r.Method == http.MethodGet:
@@ -212,6 +221,7 @@ func (s *Server) apiDogVaccinations(w http.ResponseWriter, r *http.Request, user
 	}
 }
 
+// apiRegistrationSubresource 处理登记接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRegistrationSubresource(w http.ResponseWriter, r *http.Request, user model.User, path registrationAPIPath) {
 	switch path.Subresource {
 	case "vaccinations":
@@ -297,6 +307,7 @@ func (s *Server) apiRegistrationSubresource(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// requireRegistrationPermission 校验并取得登记权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireRegistrationPermission(w http.ResponseWriter, user model.User, projectID int64, resource, method string) bool {
 	moduleCode, ok := registrationModules[resource]
 	if !ok || projectID <= 0 {
@@ -320,6 +331,7 @@ func (s *Server) requireRegistrationPermission(w http.ResponseWriter, user model
 	return true
 }
 
+// registrationPermissionBit 执行登记权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func registrationPermissionBit(method string) uint64 {
 	switch method {
 	case http.MethodGet:
@@ -335,6 +347,7 @@ func registrationPermissionBit(method string) uint64 {
 	}
 }
 
+// projectRegistrationPath 生成登记，并保持调用方约定的输入、输出和错误边界。
 func projectRegistrationPath(path string) (registrationAPIPath, bool) {
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(path, "/api/v1/projects/"), "/"), "/")
 	if len(parts) < 3 || len(parts) > 5 || parts[1] != "registrations" {
@@ -366,11 +379,13 @@ func projectRegistrationPath(path string) (registrationAPIPath, bool) {
 	return result, true
 }
 
+// isProjectRegistrationPath 判断是否为登记，并保持调用方约定的输入、输出和错误边界。
 func isProjectRegistrationPath(path string) bool {
 	_, ok := projectRegistrationPath(path)
 	return ok
 }
 
+// registrationQueryFromValues 执行登记查询，并保持调用方约定的输入、输出和错误边界。
 func registrationQueryFromValues(values url.Values) model.RegistrationListQuery {
 	return model.RegistrationListQuery{
 		PageNum:            int(int64Value(firstValue(values, "pageNum", "page"))),
@@ -387,6 +402,7 @@ func registrationQueryFromValues(values url.Values) model.RegistrationListQuery 
 	}
 }
 
+// validatedRegistrationQuery 执行登记查询，并保持调用方约定的输入、输出和错误边界。
 func validatedRegistrationQuery(values url.Values) (model.RegistrationListQuery, error) {
 	query := registrationQueryFromValues(values)
 	var err error
@@ -402,6 +418,7 @@ func validatedRegistrationQuery(values url.Values) (model.RegistrationListQuery,
 	return query, nil
 }
 
+// decodeRegistrationBody 解码登记，并保持调用方约定的输入、输出和错误边界。
 func decodeRegistrationBody(r *http.Request, resource string) (any, error) {
 	var value any
 	switch resource {
@@ -422,12 +439,14 @@ func decodeRegistrationBody(r *http.Request, resource string) (any, error) {
 	return value, nil
 }
 
+// decodeDogVaccination 解码犬伤注射，并保持调用方约定的输入、输出和错误边界。
 func decodeDogVaccination(r *http.Request) (model.DogVaccination, error) {
 	var value model.DogVaccination
 	err := decodeStrictJSON(r, &value)
 	return value, err
 }
 
+// decodeDogVaccinationBatch 解码犬伤注射批量，并保持调用方约定的输入、输出和错误边界。
 func decodeDogVaccinationBatch(r *http.Request) ([]model.DogVaccination, bool, error) {
 	var raw json.RawMessage
 	if err := decodeStrictJSON(r, &raw); err != nil {
@@ -461,10 +480,12 @@ func decodeDogVaccinationBatch(r *http.Request) ([]model.DogVaccination, bool, e
 	return values, true, nil
 }
 
+// decodeStrictJSON 解码JSON，并保持调用方约定的输入、输出和错误边界。
 func decodeStrictJSON(r *http.Request, target any) error {
 	return decodeStrictJSONReader(io.LimitReader(r.Body, 1<<20), target)
 }
 
+// decodeStrictJSONReader 解码JSON，并保持调用方约定的输入、输出和错误边界。
 func decodeStrictJSONReader(reader io.Reader, target any) error {
 	decoder := json.NewDecoder(reader)
 	decoder.DisallowUnknownFields()
@@ -477,6 +498,7 @@ func decodeStrictJSONReader(reader io.Reader, target any) error {
 	return nil
 }
 
+// prepareRegistration 准备登记，并保持调用方约定的输入、输出和错误边界。
 func prepareRegistration(value any, projectID int64, user model.User, creating bool) error {
 	base := registrationBaseFromPayload(value)
 	if base == nil {
@@ -547,6 +569,7 @@ func prepareRegistration(value any, projectID int64, user model.User, creating b
 	return nil
 }
 
+// registrationBaseFromPayload 构建登记基础，并保持调用方约定的输入、输出和错误边界。
 func registrationBaseFromPayload(value any) *model.RegistrationRecord {
 	switch item := value.(type) {
 	case *model.GeneralRegistration:
@@ -562,6 +585,7 @@ func registrationBaseFromPayload(value any) *model.RegistrationRecord {
 	}
 }
 
+// validateSymptomRegistration 校验登记，并保持调用方约定的输入、输出和错误边界。
 func validateSymptomRegistration(value model.SymptomRegistration, visitType string, fever bool) error {
 	if err := validateOptionalTemperature(value.Temperature); err != nil {
 		return err
@@ -581,6 +605,7 @@ func validateSymptomRegistration(value model.SymptomRegistration, visitType stri
 	return nil
 }
 
+// validateDogVaccination 校验犬伤注射，并保持调用方约定的输入、输出和错误边界。
 func validateDogVaccination(value model.DogVaccination) error {
 	if value.DogInjuryID <= 0 {
 		return fmt.Errorf("dogInjuryId 犬伤门诊登记 ID 不能为空")
@@ -598,6 +623,7 @@ func validateDogVaccination(value model.DogVaccination) error {
 	return nil
 }
 
+// prepareEpidemiologySurvey 规范化流行病学调查输入，补齐关联发热登记标识并校验签名和症状字段。
 func prepareEpidemiologySurvey(value *model.EpidemiologySurvey) error {
 	if err := validateOptionalTemperature(value.Temperature); err != nil {
 		return err
@@ -612,6 +638,7 @@ func prepareEpidemiologySurvey(value *model.EpidemiologySurvey) error {
 	return nil
 }
 
+// validateOptionalTemperature 校验体温，并保持调用方约定的输入、输出和错误边界。
 func validateOptionalTemperature(value string) error {
 	if value != "" && !temperaturePattern.MatchString(value) {
 		return fmt.Errorf("temperature 必须是最多保留 1 位小数的数值")
@@ -619,6 +646,7 @@ func validateOptionalTemperature(value string) error {
 	return nil
 }
 
+// normalizeOptionalDate 归一化日期，并保持调用方约定的输入、输出和错误边界。
 func normalizeOptionalDate(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -631,6 +659,7 @@ func normalizeOptionalDate(value string) (string, error) {
 	return parsed.Format("2006-01-02"), nil
 }
 
+// normalizeDateTime 归一化日期，并保持调用方约定的输入、输出和错误边界。
 func normalizeDateTime(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -644,6 +673,7 @@ func normalizeDateTime(value string) (string, error) {
 	return "", fmt.Errorf("invalid datetime")
 }
 
+// normalizeOptionalDateTime 归一化日期，并保持调用方约定的输入、输出和错误边界。
 func normalizeOptionalDateTime(value string) (string, error) {
 	if strings.TrimSpace(value) == "" {
 		return "", nil
@@ -651,6 +681,7 @@ func normalizeOptionalDateTime(value string) (string, error) {
 	return normalizeDateTime(value)
 }
 
+// registrationPageResponse 构建登记页面响应，并保持调用方约定的输入、输出和错误边界。
 func registrationPageResponse(page model.RegistrationPage) map[string]any {
 	return map[string]any{
 		"code": 200, "message": "success",
@@ -660,8 +691,7 @@ func registrationPageResponse(page model.RegistrationPage) map[string]any {
 	}
 }
 
-// registrationAuditEvent captures immutable HTTP context passed to the
-// registration repository, which commits it with the business mutation.
+// registrationAuditEvent 执行登记审计事件，并保持调用方约定的输入、输出和错误边界。
 func registrationAuditEvent(r *http.Request, module, action, detail string) registration.AuditEvent {
 	return registration.AuditEvent{
 		Module: module,
@@ -673,6 +703,7 @@ func registrationAuditEvent(r *http.Request, module, action, detail string) regi
 	}
 }
 
+// registrationMethodNotAllowed 执行登记，并保持调用方约定的输入、输出和错误边界。
 func registrationMethodNotAllowed(w http.ResponseWriter, detail bool) {
 	if detail {
 		w.Header().Set("Allow", "GET, PUT, DELETE")
@@ -684,6 +715,7 @@ func registrationMethodNotAllowed(w http.ResponseWriter, detail bool) {
 	_, _ = w.Write([]byte(`{"code":405,"message":"请求方法不允许","msg":"请求方法不允许"}`))
 }
 
+// registrationPathAllowsMethod 执行登记，并保持调用方约定的输入、输出和错误边界。
 func registrationPathAllowsMethod(path registrationAPIPath, method string) bool {
 	if path.Subresource == "vaccinations" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -697,6 +729,7 @@ func registrationPathAllowsMethod(path registrationAPIPath, method string) bool 
 	return method == http.MethodGet || method == http.MethodPost
 }
 
+// registrationPathMethodNotAllowed 执行登记，并保持调用方约定的输入、输出和错误边界。
 func registrationPathMethodNotAllowed(w http.ResponseWriter, path registrationAPIPath) {
 	switch path.Subresource {
 	case "vaccinations":
@@ -712,6 +745,7 @@ func registrationPathMethodNotAllowed(w http.ResponseWriter, path registrationAP
 	_, _ = w.Write([]byte(`{"code":405,"message":"请求方法不允许","msg":"请求方法不允许"}`))
 }
 
+// writeRegistrationStoreError 写入登记存储错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeRegistrationStoreError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrConflict):

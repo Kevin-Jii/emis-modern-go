@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：base_data_test.go
+// 功能说明：验证基础数据的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -13,6 +19,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestRegisterBaseDataRoutesDeclaresFrontendContract 验证基础数据路由契约的预期行为、异常边界和回归约束。
 func TestRegisterBaseDataRoutesDeclaresFrontendContract(t *testing.T) {
 	router := chi.NewRouter()
 	server := &Server{}
@@ -40,6 +47,7 @@ func TestRegisterBaseDataRoutesDeclaresFrontendContract(t *testing.T) {
 	}
 }
 
+// TestBaseDataPermissionsStayInsideProjectAndMapLegacyAuthors 验证基础数据权限旧版兼容的预期行为、异常边界和回归约束。
 func TestBaseDataPermissionsStayInsideProjectAndMapLegacyAuthors(t *testing.T) {
 	mask := authz.StandardPermissionMask
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -56,6 +64,7 @@ func TestBaseDataPermissionsStayInsideProjectAndMapLegacyAuthors(t *testing.T) {
 	}
 }
 
+// TestBaseDataMutationRequiresVersionAndStripsServerFields 验证基础数据变更版本服务字段的预期行为、异常边界和回归约束。
 func TestBaseDataMutationRequiresVersionAndStripsServerFields(t *testing.T) {
 	payload := map[string]any{
 		"ID": json.Number("19"), "version": json.Number("4"), "modelCode": "VALID_MODEL",
@@ -77,6 +86,7 @@ func TestBaseDataMutationRequiresVersionAndStripsServerFields(t *testing.T) {
 	}
 }
 
+// TestParseBaseDataListQueryRejectsNonStringAndOversizedPaging 验证基础数据列表查询的预期行为、异常边界和回归约束。
 func TestParseBaseDataListQueryRejectsNonStringAndOversizedPaging(t *testing.T) {
 	request, err := http.NewRequest(http.MethodGet, "/?conditions=%7B%22name%22%3A12%7D", nil)
 	if err != nil {

@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：iframe_print.go
+// 功能说明：负责内嵌页面打印相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -9,9 +15,7 @@ import (
 
 const iframePrintPermissionModule = "NOT_MENU_IFRAME_PRINT"
 
-// apiProjectIframePrintCapability exposes the only verified server boundary
-// for the legacy hidden iframe route. It intentionally returns 501 after
-// authorization because the old page never defined a server print payload.
+// apiProjectIframePrintCapability 处理内嵌页面打印能力状态接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectIframePrintCapability(w http.ResponseWriter, r *http.Request) {
 	projectID, ok := projectIDFromChi(w, r, s)
 	if !ok {
@@ -49,6 +53,7 @@ func (s *Server) apiProjectIframePrintCapability(w http.ResponseWriter, r *http.
 	})
 }
 
+// requireIframePrintPermission 校验并取得内嵌页面打印权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireIframePrintPermission(w http.ResponseWriter, user model.User, projectID int64) bool {
 	if authz.HasBusinessPermission(user, projectID, iframePrintPermissionModule, authz.PermQuery) {
 		return true

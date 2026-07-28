@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：emergency_homepage.go
+// 功能说明：负责急诊首页相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -18,19 +24,25 @@ import (
 
 const emergencyHomepagePermissionModule = model.EmergencyHomepageModule
 
-// registerEmergencyHomepageRoutes is intentionally called by the shared
-// router owner. Keeping registration here lets parallel module migrations
-// compile without editing router.go.
+// registerEmergencyHomepageRoutes 注册急诊首页相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerEmergencyHomepageRoutes(project chi.Router) {
+	// GET /frist/hui-zong-data：查询急诊汇总。
 	project.Get("/frist/hui-zong-data", s.apiProjectEmergencySummary)
+	// GET /frist/current-day-jzk-hz-jz-tj：查询急诊就诊。
 	project.Get("/frist/current-day-jzk-hz-jz-tj", s.apiProjectEmergencyFourHourVisits)
+	// GET /frist/zjyyfzfjtj：查询急诊分诊。
 	project.Get("/frist/zjyyfzfjtj", s.apiProjectEmergencyMonthlyTriageLevels)
+	// GET /frist/jrfzfjtj：查询急诊分诊。
 	project.Get("/frist/jrfzfjtj", s.apiProjectEmergencyTodayTriageLevels)
+	// GET /frist/current-month-jz-qs-tj：查询急诊就诊。
 	project.Get("/frist/current-month-jz-qs-tj", s.apiProjectEmergencyMonthlyVisits)
+	// GET /frist/current-day24-hours-jz-qs-tj：查询急诊每小时就诊。
 	project.Get("/frist/current-day24-hours-jz-qs-tj", s.apiProjectEmergencyHourlyVisits)
+	// GET /frist/today-gh-and-liu-guan：查询急诊操作。
 	project.Get("/frist/today-gh-and-liu-guan", s.apiProjectEmergencyTodayOperations)
 }
 
+// apiProjectEmergencySummary 处理急诊汇总接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencySummary(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := s.emergencyHomepageRequestContext(w, r); !ok {
 		return
@@ -44,26 +56,32 @@ func (s *Server) apiProjectEmergencySummary(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+// apiProjectEmergencyFourHourVisits 处理急诊就诊接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyFourHourVisits(w http.ResponseWriter, r *http.Request) {
 	s.handleEmergencyRangedStatistic(w, r, 1, s.store.EmergencyFourHourVisits)
 }
 
+// apiProjectEmergencyMonthlyTriageLevels 处理急诊分诊接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyMonthlyTriageLevels(w http.ResponseWriter, r *http.Request) {
 	s.handleEmergencyRangedStatistic(w, r, 31, s.store.EmergencyTriageLevels)
 }
 
+// apiProjectEmergencyTodayTriageLevels 处理急诊分诊接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyTodayTriageLevels(w http.ResponseWriter, r *http.Request) {
 	s.handleEmergencyRangedStatistic(w, r, 1, s.store.EmergencyTriageLevels)
 }
 
+// apiProjectEmergencyMonthlyVisits 处理急诊就诊接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyMonthlyVisits(w http.ResponseWriter, r *http.Request) {
 	s.handleEmergencyRangedStatistic(w, r, 31, s.store.EmergencyDailyVisits)
 }
 
+// apiProjectEmergencyHourlyVisits 处理急诊每小时就诊接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyHourlyVisits(w http.ResponseWriter, r *http.Request) {
 	s.handleEmergencyRangedStatistic(w, r, 1, s.store.EmergencyHourlyVisits)
 }
 
+// apiProjectEmergencyTodayOperations 处理急诊操作接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyTodayOperations(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := s.emergencyHomepageRequestContext(w, r); !ok {
 		return
@@ -81,6 +99,7 @@ func (s *Server) apiProjectEmergencyTodayOperations(w http.ResponseWriter, r *ht
 
 type emergencyRangedStatistic func(context.Context, int64, model.User, time.Time, time.Time) ([]model.EmergencyChartRow, error)
 
+// handleEmergencyRangedStatistic 处理急诊，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) handleEmergencyRangedStatistic(w http.ResponseWriter, r *http.Request, maxDays int, statistic emergencyRangedStatistic) {
 	projectID, user, ok := s.emergencyHomepageRequestContext(w, r)
 	if !ok {
@@ -103,6 +122,7 @@ func (s *Server) handleEmergencyRangedStatistic(w http.ResponseWriter, r *http.R
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": rows})
 }
 
+// emergencyHomepageRequestContext 执行急诊首页请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) emergencyHomepageRequestContext(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -125,6 +145,7 @@ func (s *Server) emergencyHomepageRequestContext(w http.ResponseWriter, r *http.
 	return projectID, user, true
 }
 
+// emergencyDateRange 执行急诊日期，并保持调用方约定的输入、输出和错误边界。
 func emergencyDateRange(r *http.Request, maxDays int) (time.Time, time.Time, error) {
 	startRaw := strings.TrimSpace(r.URL.Query().Get("starttime"))
 	endRaw := strings.TrimSpace(r.URL.Query().Get("endtime"))
@@ -148,6 +169,7 @@ func emergencyDateRange(r *http.Request, maxDays int) (time.Time, time.Time, err
 	return start, end, nil
 }
 
+// writeEmergencyStatisticUnavailable 写入急诊不可用状态，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeEmergencyStatisticUnavailable(w http.ResponseWriter, dependency model.EmergencyStatisticUnavailable) {
 	s.writeJSON(w, http.StatusNotImplemented, map[string]any{
 		"code":      http.StatusNotImplemented,

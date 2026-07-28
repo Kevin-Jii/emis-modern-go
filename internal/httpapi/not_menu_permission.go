@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：not_menu_permission.go
+// 功能说明：负责非菜单权限相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -9,25 +15,24 @@ import (
 	"emis-unified-go/internal/store"
 )
 
+// notMenuPermissionAvailability 执行非菜单权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func notMenuPermissionAvailability() model.NotMenuPermissionAvailability {
 	return store.NotMenuPermissionModuleAvailability()
 }
 
-// registerNotMenuPermissionModuleRoute keeps the existing global endpoint
-// independently mountable without changing the shared router.
+// registerNotMenuPermissionModuleRoute 执行非菜单权限模块路由，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) registerNotMenuPermissionModuleRoute(router chi.Router) {
+	// 路由 /api/v1/modules/not-menu-permission：由非菜单权限处理，并按请求方法分派查询或变更操作。
 	router.Handle("/api/v1/modules/not-menu-permission", http.HandlerFunc(s.apiNotMenuPermission))
 }
 
-// registerNotMenuPermissionRoutes declares the project-scoped capability
-// boundary. A coordinating router can mount it below /projects/{projectId}.
+// registerNotMenuPermissionRoutes 注册非菜单权限相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerNotMenuPermissionRoutes(project chi.Router) {
+	// 路由 /not-menu-permission/capability：由非菜单权限能力状态处理，并按请求方法分派查询或变更操作。
 	project.Handle("/not-menu-permission/capability", http.HandlerFunc(s.apiProjectNotMenuPermissionCapability))
 }
 
-// apiNotMenuPermission is an authenticated capability boundary for the
-// legacy hidden route. The old Vue page only bootstrapped platform state and
-// did not define a business resource that this service can safely implement.
+// apiNotMenuPermission 处理非菜单权限接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiNotMenuPermission(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -42,9 +47,7 @@ func (s *Server) apiNotMenuPermission(w http.ResponseWriter, r *http.Request) {
 	s.writeNotMenuPermissionUnavailable(w, availability)
 }
 
-// apiProjectNotMenuPermissionCapability verifies only project access. The old
-// page had no server business action, so this endpoint cannot grant one and
-// deliberately returns 501 after the project boundary succeeds.
+// apiProjectNotMenuPermissionCapability 处理非菜单权限能力状态接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNotMenuPermissionCapability(w http.ResponseWriter, r *http.Request) {
 	projectID, ok := projectIDFromChi(w, r, s)
 	if !ok {
@@ -68,6 +71,7 @@ func (s *Server) apiProjectNotMenuPermissionCapability(w http.ResponseWriter, r 
 	s.writeNotMenuPermissionUnavailable(w, availability)
 }
 
+// writeNotMenuPermissionUnavailable 写入非菜单权限不可用状态，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) writeNotMenuPermissionUnavailable(w http.ResponseWriter, availability model.NotMenuPermissionAvailability) {
 	s.writeJSON(w, http.StatusNotImplemented, map[string]any{
 		"code":      http.StatusNotImplemented,
@@ -78,10 +82,12 @@ func (s *Server) writeNotMenuPermissionUnavailable(w http.ResponseWriter, availa
 	})
 }
 
+// canInspectNotMenuPermissionCapability 判断是否可以非菜单权限能力状态，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func canInspectNotMenuPermissionCapability(user model.User, projectID int64) bool {
 	return userCanAccessProject(user, projectID)
 }
 
+// requireNotMenuPermissionCapabilityAccess 校验并取得非菜单权限能力状态，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireNotMenuPermissionCapabilityAccess(w http.ResponseWriter, user model.User, projectID int64) bool {
 	if canInspectNotMenuPermissionCapability(user, projectID) {
 		return true

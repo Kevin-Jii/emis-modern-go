@@ -1,11 +1,18 @@
+// 文件名称：project-menus.templ
+// 功能说明：定义项目菜单列表、筛选工具栏、编辑弹窗和空状态组件。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
 import "fmt"
 
+// ProjectMenusPage 渲染相关页面组件，并根据输入数据输出对应的服务端页面结构。
 templ ProjectMenusPage(data ProjectMenusPageData) {
 	@layout("菜单管理 · EMIS", projectMenusContent(data))
 }
 
+// projectMenusContent 渲染相关组件，并根据输入数据输出对应的服务端页面结构。
 templ projectMenusContent(data ProjectMenusPageData) {
 	<div class="resource-page project-menu-page" x-data="{ sidebarOpen: false }" data-menu-context data-menu-user-id={ fmt.Sprintf("%d", data.User.ID) } data-menu-project-id={ fmt.Sprintf("%d", data.ProjectID) }>
 		<div class="resource-mobile-backdrop" x-show="sidebarOpen" x-on:click="sidebarOpen = false" x-cloak></div>
@@ -174,6 +181,7 @@ templ projectMenusContent(data ProjectMenusPageData) {
 	</div>
 }
 
+// projectMenuFormEyebrow 执行菜单表单，并保持调用方约定的输入、输出和错误边界。
 func projectMenuFormEyebrow(data ProjectMenusPageData) string {
 	if data.FormMode == "create" {
 		return "NEW PROJECT MENU"
@@ -181,6 +189,7 @@ func projectMenuFormEyebrow(data ProjectMenusPageData) string {
 	return "EDIT PROJECT MENU"
 }
 
+// projectMenuFormHeading 执行菜单表单，并保持调用方约定的输入、输出和错误边界。
 func projectMenuFormHeading(data ProjectMenusPageData) string {
 	if data.FormMode == "create" {
 		return "新增菜单"
@@ -188,6 +197,7 @@ func projectMenuFormHeading(data ProjectMenusPageData) string {
 	return "编辑菜单"
 }
 
+// projectMenuEmptyTitle 执行菜单，并保持调用方约定的输入、输出和错误边界。
 func projectMenuEmptyTitle(data ProjectMenusPageData) string {
 	if data.Query != "" {
 		return "没有匹配菜单"
@@ -198,6 +208,7 @@ func projectMenuEmptyTitle(data ProjectMenusPageData) string {
 	return "暂无项目菜单"
 }
 
+// projectMenuEmptyDescription 执行菜单，并保持调用方约定的输入、输出和错误边界。
 func projectMenuEmptyDescription(data ProjectMenusPageData) string {
 	if data.Query != "" {
 		return "换一个菜单名称、路径或权限标识试试。"

@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：infusion_label_test.go
+// 功能说明：验证输液标签的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -10,6 +16,7 @@ import (
 	"emis-unified-go/internal/infusionlabel"
 )
 
+// TestInfusionLabelRouteRequiresAuthentication 验证输液标签路由认证的预期行为、异常边界和回归约束。
 func TestInfusionLabelRouteRequiresAuthentication(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	recorder := httptest.NewRecorder()
@@ -19,6 +26,7 @@ func TestInfusionLabelRouteRequiresAuthentication(t *testing.T) {
 	}
 }
 
+// TestInfusionLabelQueryUsesSafeDefaults 验证输液标签查询的预期行为、异常边界和回归约束。
 func TestInfusionLabelQueryUsesSafeDefaults(t *testing.T) {
 	query, err := infusionLabelQuery(httptest.NewRequest(http.MethodGet, "/?executionDate=2026-07-21", nil))
 	if err != nil {
@@ -29,6 +37,7 @@ func TestInfusionLabelQueryUsesSafeDefaults(t *testing.T) {
 	}
 }
 
+// TestInfusionLabelQueryRejectsInvalidPageAndEncounter 验证输液标签查询页面的预期行为、异常边界和回归约束。
 func TestInfusionLabelQueryRejectsInvalidPageAndEncounter(t *testing.T) {
 	for _, target := range []string{"/?pageSize=101", "/?emgSeq=not-a-number", "/?pageNum=0"} {
 		if _, err := infusionLabelQuery(httptest.NewRequest(http.MethodGet, target, nil)); err == nil {

@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：consultation_registration.go
+// 功能说明：负责会诊登记相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -11,9 +17,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
-// ErrConsultationRegistrationExternalContractUnavailable protects the
-// Jinyun path: the legacy flow loads a second HIS payload before signing, but
-// that payload is absent from the migrated Vue contract.
+// ErrConsultationRegistrationExternalContractUnavailable 定义相关会诊登记外部系统不可用状态使用的固定值或共享状态。
 var ErrConsultationRegistrationExternalContractUnavailable = errors.New("consultation registration external contract is unavailable")
 
 const consultationRegistrationSelect = `SELECT
@@ -28,8 +32,7 @@ const consultationRegistrationSelect = `SELECT
 	FROM consultation_registrations cr
 	JOIN patients p ON p.project_id=cr.project_id AND p.emg_seq=cr.emg_seq`
 
-// ListConsultationRegistrations returns only pending records for the current
-// employee and applies the same patient row scope as the patient APIs.
+// ListConsultationRegistrations 查询会诊登记，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListConsultationRegistrations(ctx context.Context, projectID int64, user model.User, query model.ConsultationRegistrationListQuery) ([]model.ConsultationRegistrationRow, error) {
 	if projectID <= 0 {
 		return nil, fmt.Errorf("%w: 项目 ID 无效", model.ErrConsultationRegistrationValidation)
@@ -68,9 +71,7 @@ func (s *Store) ListConsultationRegistrations(ctx context.Context, projectID int
 	return result, nil
 }
 
-// SignConsultationRegistrations atomically locks, validates, signs, versions,
-// and audits the complete requested batch. Any missing, out-of-scope, or stale
-// row causes the transaction to roll back.
+// SignConsultationRegistrations 签署会诊登记，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) SignConsultationRegistrations(ctx context.Context, projectID int64, user model.User, input model.ConsultationRegistrationSignInput, event model.ConsultationRegistrationAuditEvent) error {
 	if projectID <= 0 {
 		return fmt.Errorf("%w: 项目 ID 无效", model.ErrConsultationRegistrationValidation)
@@ -142,6 +143,7 @@ type consultationRegistrationCandidate struct {
 	Version      int64
 }
 
+// lockConsultationRegistrationCandidates 锁定会诊登记候选人员，并保持调用方约定的输入、输出和错误边界。
 func lockConsultationRegistrationCandidates(ctx context.Context, tx *sql.Tx, projectID int64, user model.User, command model.ConsultationRegistrationSignCommand) ([]consultationRegistrationCandidate, error) {
 	where, args := consultationRegistrationWhere(projectID, user, command.EmployeeNo)
 	placeholders := make([]string, len(command.ConsultationSequences))
@@ -173,6 +175,7 @@ func lockConsultationRegistrationCandidates(ctx context.Context, tx *sql.Tx, pro
 	return candidates, nil
 }
 
+// consultationRegistrationWhere 执行会诊登记筛选条件，并保持调用方约定的输入、输出和错误边界。
 func consultationRegistrationWhere(projectID int64, user model.User, employeeNo string) ([]string, []any) {
 	where := []string{"cr.project_id=?", "cr.status='ACTIVE'", "cr.consultant_employee_no=?"}
 	args := []any{projectID, employeeNo}
@@ -183,6 +186,7 @@ func consultationRegistrationWhere(projectID int64, user model.User, employeeNo 
 	return where, args
 }
 
+// writeConsultationRegistrationAudit 写入会诊登记审计，并保持调用方约定的输入、输出和错误边界。
 func writeConsultationRegistrationAudit(ctx context.Context, executor sqlExecutor, user model.User, event model.ConsultationRegistrationAuditEvent, projectID int64, command model.ConsultationRegistrationSignCommand) error {
 	if strings.TrimSpace(event.Module) == "" {
 		event.Module = model.ConsultationRegistrationModule

@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：nursing_management.go
+// 功能说明：定义护理管理相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 const (
@@ -75,6 +81,7 @@ type NursingExternalDependency struct {
 	Message    string `json:"message"`
 }
 
+// NursingExternalUnavailable 执行护理外部系统不可用状态，并保持调用方约定的输入、输出和错误边界。
 func NursingExternalUnavailable(projectID int64) NursingExternalDependency {
 	return NursingExternalDependency{
 		ProjectID:  projectID,

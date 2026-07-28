@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：application_center_test.go
+// 功能说明：验证应用中心的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -12,6 +18,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestApplicationCenterCatalogFiltersMenusByProjectPermission 验证应用中心筛选菜单权限的预期行为、异常边界和回归约束。
 func TestApplicationCenterCatalogFiltersMenusByProjectPermission(t *testing.T) {
 	applications := []model.BusinessApplication{{
 		ID: 1, ProjectID: 12, Key: "clinical", Name: "临床应用", DefaultPath: "/orders",
@@ -40,6 +47,7 @@ func TestApplicationCenterCatalogFiltersMenusByProjectPermission(t *testing.T) {
 	}
 }
 
+// TestApplicationCenterConfigurationPermissionUsesCRUDMask 验证应用中心配置权限增删改查的预期行为、异常边界和回归约束。
 func TestApplicationCenterConfigurationPermissionUsesCRUDMask(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -54,9 +62,11 @@ func TestApplicationCenterConfigurationPermissionUsesCRUDMask(t *testing.T) {
 	}
 }
 
+// TestApplicationCenterRoutesRequireAuthentication 验证应用中心路由认证的预期行为、异常边界和回归约束。
 func TestApplicationCenterRoutesRequireAuthentication(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerApplicationCenterRoutes)
 	for _, request := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/projects/12/application-center"},
@@ -74,6 +84,7 @@ func TestApplicationCenterRoutesRequireAuthentication(t *testing.T) {
 	}
 }
 
+// TestApplicationCenterPayloadValidationRejectsExecutablePaths 验证应用中心的预期行为、异常边界和回归约束。
 func TestApplicationCenterPayloadValidationRejectsExecutablePaths(t *testing.T) {
 	application := model.BusinessApplication{
 		Key: "doctor-workstation", Name: "医生工作站", IconKey: "first-aid-kit",
@@ -101,6 +112,7 @@ func TestApplicationCenterPayloadValidationRejectsExecutablePaths(t *testing.T) 
 	}
 }
 
+// TestApplicationCenterMenuValidationSupportsDirectoriesAndButtonPermissions 验证应用中心菜单权限的预期行为、异常边界和回归约束。
 func TestApplicationCenterMenuValidationSupportsDirectoriesAndButtonPermissions(t *testing.T) {
 	directory := model.BusinessApplicationMenu{
 		NodeType: model.BusinessApplicationMenuNodeDirectory,
@@ -132,6 +144,7 @@ func TestApplicationCenterMenuValidationSupportsDirectoriesAndButtonPermissions(
 	}
 }
 
+// TestApplicationCenterMenuReorderValidation 验证应用中心菜单的预期行为、异常边界和回归约束。
 func TestApplicationCenterMenuReorderValidation(t *testing.T) {
 	parentID := int64(9)
 	input := model.BusinessApplicationMenuReorderInput{Menus: []model.BusinessApplicationMenuReorderItem{

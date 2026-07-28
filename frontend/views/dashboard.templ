@@ -1,11 +1,18 @@
+// 文件名称：dashboard.templ
+// 功能说明：定义工作台相关的服务端页面组件与交互结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
 import "fmt"
 
+// DashboardPage 渲染工作台页面组件，并根据输入数据输出对应的服务端页面结构。
 templ DashboardPage(data PortalPageData) {
 	@layout("EMIS 主身份认证平台", dashboardContent(data))
 }
 
+// dashboardContent 渲染工作台组件，并根据输入数据输出对应的服务端页面结构。
 templ dashboardContent(data PortalPageData) {
 	<div class="portal-page" x-data={ dashboardAlpineData(len(data.ProjectPages)) } data-menu-context data-menu-user-id={ fmt.Sprintf("%d", data.User.ID) }>
 		<header class="portal-header">
@@ -85,6 +92,7 @@ templ dashboardContent(data PortalPageData) {
 	</div>
 }
 
+// PortalAccountDialogs 渲染门户账户组件，并根据输入数据输出对应的服务端页面结构。
 templ PortalAccountDialogs(data PortalPageData) {
 	<sl-dialog class="project-menu-dialog portal-account-dialog sl-theme-dark" data-account-dialog="profile" label="修改个人信息">
 		<div class="portal-account-dialog-summary">
@@ -126,6 +134,7 @@ templ PortalAccountDialogs(data PortalPageData) {
 	</sl-dialog>
 }
 
+// PortalMenuGroups 渲染门户菜单组件，并根据输入数据输出对应的服务端页面结构。
 templ PortalMenuGroups(groups []MenuGroup) {
 	for _, group := range groups {
 		<div class="portal-menu-group">
@@ -139,10 +148,12 @@ templ PortalMenuGroups(groups []MenuGroup) {
 	}
 }
 
+// dashboardAlpineData 执行工作台数据，并保持调用方约定的输入、输出和错误边界。
 func dashboardAlpineData(pageCount int) string {
 	return fmt.Sprintf("{ page: 0, pages: %d }", pageCount)
 }
 
+// portalAccountDisplay 执行门户账户，并保持调用方约定的输入、输出和错误边界。
 func portalAccountDisplay(value string) string {
 	if value == "" {
 		return "未设置"
@@ -150,10 +161,12 @@ func portalAccountDisplay(value string) string {
 	return value
 }
 
+// projectPageExpression 执行页面，并保持调用方约定的输入、输出和错误边界。
 func projectPageExpression(index int) string {
 	return fmt.Sprintf("page === %d", index)
 }
 
+// portalProjectRowClass 执行门户，并保持调用方约定的输入、输出和错误边界。
 func portalProjectRowClass(index int) string {
 	if index == 0 {
 		return "project-row project-row-offset"

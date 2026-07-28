@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# 文件名称：dev.sh
+# 功能说明：并行启动 Tailwind、Templ 监听器和 Go 热更新服务，并在退出时清理子进程。
+# Git 用户：Sigma <jeckwell@126.com>
+# 记录时间：2026-07-29 03:22:48 +0800
+
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -6,6 +11,7 @@ AIR_VERSION="${AIR_VERSION:-v1.65.3}"
 TAILWIND_PID=""
 TEMPL_PID=""
 
+# cleanup 捕获脚本退出状态，停止 Tailwind 和 Templ 子进程，等待资源回收后使用原状态码退出。
 cleanup() {
 	local status=$?
 	trap - EXIT INT TERM

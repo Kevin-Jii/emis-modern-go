@@ -1,3 +1,9 @@
+// Package integration（集成）提供的能力包括：外部临床系统契约、容错边界与适配能力。
+//
+// 文件名称：chrome_print.go
+// 功能说明：实现浏览器打印相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package integration
 
 import (
@@ -34,14 +40,13 @@ var (
 	pageCountLabelPattern       = regexp.MustCompile(`(?i)(?:共\s*)?\{\{\s*page\.count\s*\}\}(?:\s*页)?`)
 )
 
-// ChromePrintService renders Document Center HTML with a local Chrome or
-// Chromium executable. Printer queue submission remains an external concern.
+// ChromePrintService 保存可执行浏览器路径和单次 PDF 渲染超时，物理打印机提交不属于该服务职责。
 type ChromePrintService struct {
 	executable string
 	timeout    time.Duration
 }
 
-// NewChromePrintService resolves a configured or standard Chrome executable.
+// NewChromePrintService 按显式配置、环境变量、系统命令和常见安装路径解析浏览器，并规范化渲染超时。
 func NewChromePrintService(configuredPath string, timeout time.Duration) (*ChromePrintService, error) {
 	executable, err := findChromeExecutable(configuredPath)
 	if err != nil {
@@ -53,8 +58,7 @@ func NewChromePrintService(configuredPath string, timeout time.Duration) (*Chrom
 	return &ChromePrintService{executable: executable, timeout: timeout}, nil
 }
 
-// Render creates an actual PDF and returns its bytes to the project-scoped
-// render-job store.
+// Render 在独立临时目录中生成 HTML 并启动无头浏览器；持续校验 PDF 头尾完整性，成功、失败或超时后都清理进程和文件。
 func (s *ChromePrintService) Render(ctx context.Context, request PrintRequest) (RenderedDocument, error) {
 	if strings.TrimSpace(request.Parameters["bodyHtml"]) == "" && strings.TrimSpace(request.Parameters["templateBodyHtml"]) == "" {
 		return RenderedDocument{}, &Error{Kind: ErrorUnavailable, System: "PRINT", Operation: "Render"}
@@ -132,6 +136,7 @@ func (s *ChromePrintService) Render(ctx context.Context, request PrintRequest) (
 	}, nil
 }
 
+// validPDFFile 同时校验 PDF 文件头和末尾结束标记，避免读取浏览器尚未写完的中间文件。
 func validPDFFile(path string) ([]byte, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -150,6 +155,7 @@ func validPDFFile(path string) ([]byte, error) {
 	return content, nil
 }
 
+// chromeRenderError 截断浏览器日志后包装为统一上游错误，避免过大的诊断输出污染接口响应和日志。
 func chromeRenderError(logPath string, err error) error {
 	output, _ := os.ReadFile(logPath)
 	detail := strings.TrimSpace(string(output))
@@ -159,12 +165,12 @@ func chromeRenderError(logPath string, err error) error {
 	return &Error{Kind: ErrorUpstream, System: "PRINT", Operation: "Render", Err: fmt.Errorf("chrome: %w: %s", err, detail)}
 }
 
-// Submit deliberately does not pretend that a local PDF render was sent to a
-// physical printer.
+// Submit 明确返回不可用，因为本地 PDF 渲染成功不能被视为已经发送到物理打印机。
 func (s *ChromePrintService) Submit(context.Context, PrintRequest) (PrintJob, error) {
 	return PrintJob{}, &Error{Kind: ErrorUnavailable, System: "PRINT", Operation: "Submit"}
 }
 
+// findChromeExecutable 按配置优先级查找可执行浏览器，只接受存在、非目录且具有执行权限的文件。
 func findChromeExecutable(configuredPath string) (string, error) {
 	candidates := make([]string, 0, 8)
 	if path := strings.TrimSpace(configuredPath); path != "" {
@@ -194,6 +200,7 @@ func findChromeExecutable(configuredPath string) (string, error) {
 	return "", errors.New("chrome executable not found")
 }
 
+// chromePrintArguments 构建无头打印参数，关闭后台联网和非必要组件，并把缓存及用户数据限制在临时目录。
 func chromePrintArguments(tempDir, inputPath, outputPath string) []string {
 	return []string{
 		"--headless=new",
@@ -213,10 +220,12 @@ func chromePrintArguments(tempDir, inputPath, outputPath string) []string {
 	}
 }
 
+// fileURL 生成文件地址，并保持调用方约定的输入、输出和错误边界。
 func fileURL(path string) string {
 	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
 }
 
+// documentPrintHTML 执行文档打印页面内容，并保持调用方约定的输入、输出和错误边界。
 func documentPrintHTML(request PrintRequest) (string, error) {
 	parameters := request.Parameters
 	body := strings.TrimSpace(parameters["bodyHtml"])
@@ -225,7 +234,7 @@ func documentPrintHTML(request PrintRequest) (string, error) {
 		return "", errors.New("document HTML is empty")
 	}
 
-	// Slotless visual templates are stored as a complete document body by the editor.
+	// 实现说明：此处保留该处理步骤，用于维持当前业务结果和边界条件。
 	content := body
 	if templateBody != "" && !documentHasComposedTemplateRoot(body) {
 		switch {
@@ -268,6 +277,7 @@ func documentPrintHTML(request PrintRequest) (string, error) {
 		printCSS + pageCSS + "</style></head><body" + bodyAttributes + ">" + header + footer + printedContent + "</body></html>", nil
 }
 
+// documentHasComposedTemplateRoot 执行文档模板，并保持调用方约定的输入、输出和错误边界。
 func documentHasComposedTemplateRoot(content string) bool {
 	content = strings.TrimSpace(content)
 	for strings.HasPrefix(content, "<!--") {
@@ -334,10 +344,12 @@ func documentHasComposedTemplateRoot(content string) bool {
 	return false
 }
 
+// documentHTMLSpace 执行文档页面内容，并保持调用方约定的输入、输出和错误边界。
 func documentHTMLSpace(value byte) bool {
 	return value == ' ' || value == '\t' || value == '\n' || value == '\r' || value == '\f'
 }
 
+// replaceDocumentPrintTokens 执行文档打印令牌，并保持调用方约定的输入、输出和错误边界。
 func replaceDocumentPrintTokens(content string, parameters map[string]string) string {
 	replacements := map[string]string{
 		"{{document.title}}":  parameters["title"],
@@ -358,6 +370,7 @@ func replaceDocumentPrintTokens(content string, parameters map[string]string) st
 	return content
 }
 
+// documentFixedRegion 执行文档，并保持调用方约定的输入、输出和错误边界。
 func documentFixedRegion(region, content string, parameters map[string]string) string {
 	if strings.TrimSpace(content) == "" {
 		return ""
@@ -365,6 +378,7 @@ func documentFixedRegion(region, content string, parameters map[string]string) s
 	return `<div class="document-print-` + region + `">` + replaceDocumentPrintTokens(content, parameters) + `</div>`
 }
 
+// documentFixedRegionHeights 执行文档，并保持调用方约定的输入、输出和错误边界。
 func documentFixedRegionHeights(parameters map[string]string) (int, int) {
 	headerHeight := 0
 	footerHeight := 0
@@ -377,6 +391,7 @@ func documentFixedRegionHeights(parameters map[string]string) (int, int) {
 	return headerHeight, footerHeight
 }
 
+// documentPageCSS 执行文档页面，并保持调用方约定的输入、输出和错误边界。
 func documentPageCSS(parameters map[string]string) string {
 	paperSize := strings.ToUpper(strings.TrimSpace(parameters["paperSize"]))
 	if paperSize != "A3" && paperSize != "LABEL" {
@@ -408,6 +423,7 @@ func documentPageCSS(parameters map[string]string) string {
 		formatMargin(margins["bottom"]), formatMargin(margins["left"]))
 }
 
+// documentPageCounterCSS 执行文档页面，并保持调用方约定的输入、输出和错误边界。
 func documentPageCounterCSS(parameters map[string]string) string {
 	raw := strings.Join([]string{
 		parameters["bodyHtml"],
@@ -429,15 +445,18 @@ func documentPageCounterCSS(parameters map[string]string) string {
 	}
 }
 
+// formatMargin 以不补无意义尾零的十进制格式输出页面边距数值。
 func formatMargin(value float64) string {
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
+// neutralizeClosingStyle 移除用户 CSS 中不同大小写的 style 结束标签，避免提前闭合模板样式块并注入后续 HTML。
 func neutralizeClosingStyle(css string) string {
 	replacer := strings.NewReplacer("</style", "", "</STYLE", "", "</Style", "")
 	return replacer.Replace(css)
 }
 
+// safeFileSegment 执行文件，并保持调用方约定的输入、输出和错误边界。
 func safeFileSegment(value string) string {
 	var result strings.Builder
 	for _, character := range value {

@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：third_login_for_szyyy.go
+// 功能说明：负责第三方登录相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -52,9 +58,7 @@ type ThirdLoginForSzyyyAuditEvent struct {
 	IP        string
 }
 
-// ThirdLoginForSzyyyAvailability returns only capability metadata. The old
-// source proves a password login for Shangyu Traditional Chinese Medicine
-// Hospital, not a verifiable Suzhou Municipal Hospital identity assertion.
+// ThirdLoginForSzyyyAvailability 执行第三方登录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ThirdLoginForSzyyyAvailability(_ context.Context, projectID int64) (model.ThirdLoginForSzyyyAvailability, error) {
 	if projectID <= 0 {
 		return model.ThirdLoginForSzyyyAvailability{}, fmt.Errorf("invalid project id")
@@ -78,9 +82,7 @@ func (s *Store) ThirdLoginForSzyyyAvailability(_ context.Context, projectID int6
 	}, nil
 }
 
-// WriteThirdLoginForSzyyyAudit records no request values. Identity remains in
-// the standard audit columns and no credential, patient, hospital, or target
-// claim can leak from the rejected request body into persistent storage.
+// WriteThirdLoginForSzyyyAudit 写入第三方登录审计，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) WriteThirdLoginForSzyyyAudit(ctx context.Context, user model.User, event ThirdLoginForSzyyyAuditEvent) error {
 	if s == nil || s.db == nil {
 		return errThirdLoginForSzyyyAuditStoreUnavailable
@@ -88,6 +90,7 @@ func (s *Store) WriteThirdLoginForSzyyyAudit(ctx context.Context, user model.Use
 	return writeThirdLoginForSzyyyAudit(ctx, s.db, user, event)
 }
 
+// writeThirdLoginForSzyyyAudit 写入第三方登录审计，并保持调用方约定的输入、输出和错误边界。
 func writeThirdLoginForSzyyyAudit(ctx context.Context, executor sqlExecutor, user model.User, event ThirdLoginForSzyyyAuditEvent) error {
 	if event.ProjectID <= 0 {
 		return fmt.Errorf("invalid third login for szyyy audit project id")

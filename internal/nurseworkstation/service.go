@@ -1,3 +1,9 @@
+// Package nurseworkstation（护士工作站）提供护理记录查询、校验、变更和状态流转编排能力。
+//
+// 文件名称：service.go
+// 功能说明：实现服务相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package nurseworkstation
 
 import (
@@ -40,8 +46,10 @@ type Repository interface {
 
 type Service struct{ repository Repository }
 
+// NewService 创建服务，并保持调用方约定的输入、输出和错误边界。
 func NewService(repository Repository) *Service { return &Service{repository: repository} }
 
+// List 校验护理资源和查询条件，限制分页范围并规范日期区间后查询记录。
 func (s *Service) List(ctx context.Context, projectID int64, user model.User, query model.NurseRecordQuery) (model.NurseRecordPage, error) {
 	if s == nil || s.repository == nil || projectID <= 0 || !ValidResource(query.Resource) {
 		return model.NurseRecordPage{}, ErrInvalid
@@ -70,6 +78,7 @@ func (s *Service) List(ctx context.Context, projectID int64, user model.User, qu
 	return s.repository.ListNurseRecords(ctx, projectID, user, query)
 }
 
+// Get 校验项目、资源和记录标识后读取用户可访问的护理记录。
 func (s *Service) Get(ctx context.Context, projectID int64, resource string, recordID int64, user model.User) (model.NurseRecord, error) {
 	if s == nil || s.repository == nil || projectID <= 0 || recordID <= 0 || !ValidResource(resource) {
 		return model.NurseRecord{}, ErrInvalid
@@ -77,6 +86,7 @@ func (s *Service) Get(ctx context.Context, projectID int64, resource string, rec
 	return s.repository.GetNurseRecord(ctx, projectID, resource, recordID, user)
 }
 
+// Create 按护理资源校验并整理输入，以该资源的初始状态创建记录和审计日志。
 func (s *Service) Create(ctx context.Context, projectID int64, resource string, user model.User, input model.NurseRecordInput, event AuditEvent) (model.NurseRecord, error) {
 	if s == nil || s.repository == nil || projectID <= 0 || !ValidResource(resource) {
 		return model.NurseRecord{}, ErrInvalid
@@ -87,6 +97,7 @@ func (s *Service) Create(ctx context.Context, projectID int64, resource string, 
 	return s.repository.CreateNurseRecordAudited(ctx, projectID, resource, user, input, initialState(resource), event)
 }
 
+// Update 校验记录版本和资源字段后更新护理记录，使用乐观锁防止覆盖并发修改。
 func (s *Service) Update(ctx context.Context, projectID int64, resource string, recordID int64, user model.User, input model.NurseRecordInput, event AuditEvent) (model.NurseRecord, error) {
 	if s == nil || s.repository == nil || projectID <= 0 || recordID <= 0 || input.Version <= 0 || !ValidResource(resource) {
 		return model.NurseRecord{}, ErrInvalid
@@ -97,6 +108,7 @@ func (s *Service) Update(ctx context.Context, projectID int64, resource string, 
 	return s.repository.UpdateNurseRecordAudited(ctx, projectID, resource, recordID, user, input, event)
 }
 
+// Delete 按项目、资源、记录和版本删除护理记录，并同步写入审计日志。
 func (s *Service) Delete(ctx context.Context, projectID int64, resource string, recordID, version int64, user model.User, event AuditEvent) error {
 	if s == nil || s.repository == nil || projectID <= 0 || recordID <= 0 || version <= 0 || !ValidResource(resource) {
 		return ErrInvalid
@@ -104,6 +116,7 @@ func (s *Service) Delete(ctx context.Context, projectID int64, resource string, 
 	return s.repository.DeleteNurseRecordAudited(ctx, projectID, resource, recordID, version, user, event)
 }
 
+// Transition 根据资源和动作查找允许的状态迁移，校验附加字段后以乐观锁完成流转。
 func (s *Service) Transition(ctx context.Context, projectID int64, resource string, recordID int64, action string, user model.User, input model.NurseTransitionInput, event AuditEvent) (model.NurseRecord, error) {
 	if s == nil || s.repository == nil || projectID <= 0 || recordID <= 0 || input.Version <= 0 || !ValidResource(resource) {
 		return model.NurseRecord{}, ErrInvalid
@@ -119,6 +132,7 @@ func (s *Service) Transition(ctx context.Context, projectID int64, resource stri
 	return s.repository.TransitionNurseRecordAudited(ctx, projectID, resource, recordID, input.Version, user, transition.state, transition.from, input.Fields, event)
 }
 
+// DepartmentStatistics 执行部门统计，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) DepartmentStatistics(ctx context.Context, projectID int64, user model.User, startDate, endDate string) ([]model.NurseDepartmentStatistic, error) {
 	if s == nil || s.repository == nil || projectID <= 0 {
 		return nil, ErrInvalid
@@ -189,6 +203,7 @@ var allowedFields = map[string]map[string]bool{
 	model.NurseResourceAdviceGroups:   fieldSet("groupName", "orderName", "supplyName", "frequName", "drugQuan", "zxdw", "sl"),
 }
 
+// fieldSet 执行字段，并保持调用方约定的输入、输出和错误边界。
 func fieldSet(fields ...string) map[string]bool {
 	result := make(map[string]bool, len(fields))
 	for _, field := range fields {
@@ -197,11 +212,13 @@ func fieldSet(fields ...string) map[string]bool {
 	return result
 }
 
+// ValidResource 执行资源，并保持调用方约定的输入、输出和错误边界。
 func ValidResource(resource string) bool {
 	_, ok := allowedFields[strings.TrimSpace(resource)]
 	return ok
 }
 
+// prepareInput 准备输入，并保持调用方约定的输入、输出和错误边界。
 func prepareInput(resource string, input *model.NurseRecordInput, create bool) error {
 	input.VstCad = limited(input.VstCad, 100)
 	input.PatientName = limited(input.PatientName, 150)
@@ -255,6 +272,7 @@ func prepareInput(resource string, input *model.NurseRecordInput, create bool) e
 	return nil
 }
 
+// validateFields 校验字段，并保持调用方约定的输入、输出和错误边界。
 func validateFields(resource string, fields map[string]any) error {
 	if fields == nil {
 		return fmt.Errorf("%w: fields 不能为空", ErrInvalid)
@@ -279,6 +297,7 @@ func validateFields(resource string, fields map[string]any) error {
 	return nil
 }
 
+// initialState 执行状态，并保持调用方约定的输入、输出和错误边界。
 func initialState(resource string) string {
 	switch resource {
 	case model.NurseResourceOrders, model.NurseResourceExecutions, model.NurseResourceCharges:
@@ -288,6 +307,7 @@ func initialState(resource string) string {
 	}
 }
 
+// validateDateRange 校验日期，并保持调用方约定的输入、输出和错误边界。
 func validateDateRange(startDate, endDate string) error {
 	var start, end time.Time
 	var err error
@@ -309,6 +329,7 @@ func validateDateRange(startDate, endDate string) error {
 	return nil
 }
 
+// parseDateTime 解析日期，并保持调用方约定的输入、输出和错误边界。
 func parseDateTime(value string) (time.Time, error) {
 	for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02T15:04:05", "2006-01-02"} {
 		if parsed, err := time.ParseInLocation(layout, strings.TrimSpace(value), time.Local); err == nil {
@@ -318,6 +339,7 @@ func parseDateTime(value string) (time.Time, error) {
 	return time.Time{}, ErrInvalid
 }
 
+// limited 去除文本首尾空白，并按 Unicode 字符数截断到业务字段允许的最大长度。
 func limited(value string, max int) string {
 	value = strings.TrimSpace(value)
 	runes := []rune(value)
@@ -327,6 +349,7 @@ func limited(value string, max int) string {
 	return value
 }
 
+// fieldString 执行字段，并保持调用方约定的输入、输出和错误边界。
 func fieldString(fields map[string]any, key string) string {
 	value, exists := fields[key]
 	if !exists || value == nil {
@@ -335,6 +358,7 @@ func fieldString(fields map[string]any, key string) string {
 	return strings.TrimSpace(fmt.Sprint(value))
 }
 
+// number 把浮点数或数字文本转换为有限 float64，非数字、NaN 和无穷值统一按零处理。
 func number(value any) float64 {
 	switch typed := value.(type) {
 	case float64:

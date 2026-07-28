@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：gradeforms_test.go
+// 功能说明：验证评分表的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -13,6 +19,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestGradeformsMigrationPersistsRealProjectPatientRecords 验证评分表数据库迁移患者记录的预期行为、异常边界和回归约束。
 func TestGradeformsMigrationPersistsRealProjectPatientRecords(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "041_gradeforms.sql"))
 	if err != nil {
@@ -33,6 +40,7 @@ func TestGradeformsMigrationPersistsRealProjectPatientRecords(t *testing.T) {
 	}
 }
 
+// TestGradeformsApplicationMigrationSeedsApplicationAndMenus 验证评分表应用数据库迁移应用菜单的预期行为、异常边界和回归约束。
 func TestGradeformsApplicationMigrationSeedsApplicationAndMenus(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "054_gradeforms_application.sql"))
 	if err != nil {
@@ -51,6 +59,7 @@ func TestGradeformsApplicationMigrationSeedsApplicationAndMenus(t *testing.T) {
 	}
 }
 
+// TestGradeformWhereCombinesProjectPatientTypeAndDataScope 验证评分表筛选条件患者数据范围的预期行为、异常边界和回归约束。
 func TestGradeformWhereCombinesProjectPatientTypeAndDataScope(t *testing.T) {
 	user := model.User{ID: 7, ProjectDataScopes: map[int64][]model.DataScopeGrant{
 		12: {{Scope: "SELF"}, {Scope: "CUSTOM", DepartmentIDs: []int64{20, 21}}},
@@ -67,6 +76,7 @@ func TestGradeformWhereCombinesProjectPatientTypeAndDataScope(t *testing.T) {
 	}
 }
 
+// TestGradeformWhereSeparatesSysAssessKindsAndKeepsHistoricalDailyRecords 验证评分表筛选条件每日记录的预期行为、异常边界和回归约束。
 func TestGradeformWhereSeparatesSysAssessKindsAndKeepsHistoricalDailyRecords(t *testing.T) {
 	user := model.User{ProjectAdmins: map[int64]bool{12: true}}
 	where, args := gradeformWhere(12, user, model.GradeformQuery{
@@ -86,15 +96,18 @@ func TestGradeformWhereSeparatesSysAssessKindsAndKeepsHistoricalDailyRecords(t *
 
 type gradeformAuditFailingExecutor struct{ called bool }
 
+// ExecContext 执行上下文，并保持调用方约定的输入、输出和错误边界。
 func (executor *gradeformAuditFailingExecutor) ExecContext(context.Context, string, ...any) (sql.Result, error) {
 	executor.called = true
 	return nil, errors.New("audit insert failed")
 }
 
+// QueryRowContext 执行查询上下文，并保持调用方约定的输入、输出和错误边界。
 func (*gradeformAuditFailingExecutor) QueryRowContext(context.Context, string, ...any) *sql.Row {
 	return nil
 }
 
+// TestGradeformAuditFailureIsReturnedToTransactionCaller 验证评分表审计事务的预期行为、异常边界和回归约束。
 func TestGradeformAuditFailureIsReturnedToTransactionCaller(t *testing.T) {
 	executor := &gradeformAuditFailingExecutor{}
 	err := writeGradeformAudit(context.Background(), executor, model.User{ID: 8, Username: "operator"}, model.GradeformAuditEvent{
@@ -107,15 +120,18 @@ func TestGradeformAuditFailureIsReturnedToTransactionCaller(t *testing.T) {
 
 type gradeformAuditCaptureExecutor struct{ arguments []any }
 
+// ExecContext 执行上下文，并保持调用方约定的输入、输出和错误边界。
 func (executor *gradeformAuditCaptureExecutor) ExecContext(_ context.Context, _ string, arguments ...any) (sql.Result, error) {
 	executor.arguments = append([]any(nil), arguments...)
 	return gradeformResultStub(1), nil
 }
 
+// QueryRowContext 执行查询上下文，并保持调用方约定的输入、输出和错误边界。
 func (*gradeformAuditCaptureExecutor) QueryRowContext(context.Context, string, ...any) *sql.Row {
 	return nil
 }
 
+// TestGradeformAuditIncludesProjectPatientRecordAndVersion 验证评分表审计患者记录版本的预期行为、异常边界和回归约束。
 func TestGradeformAuditIncludesProjectPatientRecordAndVersion(t *testing.T) {
 	executor := &gradeformAuditCaptureExecutor{}
 	err := writeGradeformAudit(context.Background(), executor, model.User{ID: 8, Username: "operator"}, model.GradeformAuditEvent{
@@ -145,6 +161,7 @@ type gradeformScannerStub struct {
 	fields []byte
 }
 
+// Scan 把测试预设的评分表字段写入扫描目标，模拟数据库单行结果。
 func (stub gradeformScannerStub) Scan(destinations ...any) error {
 	*destinations[0].(*int64) = 7
 	*destinations[1].(*int64) = 12
@@ -159,6 +176,7 @@ func (stub gradeformScannerStub) Scan(destinations ...any) error {
 	return nil
 }
 
+// TestScanGradeformPreservesJSONNumbersAndStructuredFields 验证评分表JSON字段的预期行为、异常边界和回归约束。
 func TestScanGradeformPreservesJSONNumbersAndStructuredFields(t *testing.T) {
 	record, err := scanGradeform(gradeformScannerStub{fields: []byte(`{
 		"crtDat":"2026-07-21 10:00:00",
@@ -180,9 +198,13 @@ func TestScanGradeformPreservesJSONNumbersAndStructuredFields(t *testing.T) {
 
 type gradeformResultStub int64
 
+// LastInsertId 执行标识，并保持调用方约定的输入、输出和错误边界。
 func (result gradeformResultStub) LastInsertId() (int64, error) { return 0, nil }
+
+// RowsAffected 返回测试桩预设的受影响行数，用于模拟数据库写入结果。
 func (result gradeformResultStub) RowsAffected() (int64, error) { return int64(result), nil }
 
+// TestRequireGradeformRowsAffectedEnforcesOptimisticLock 验证评分表的预期行为、异常边界和回归约束。
 func TestRequireGradeformRowsAffectedEnforcesOptimisticLock(t *testing.T) {
 	if !errors.Is(requireGradeformRowsAffected(gradeformResultStub(0)), ErrConflict) {
 		t.Fatal("zero changed rows must be reported as an optimistic-lock conflict")
@@ -192,6 +214,7 @@ func TestRequireGradeformRowsAffectedEnforcesOptimisticLock(t *testing.T) {
 	}
 }
 
+// TestGradeformAssessmentKindCannotMoveBetweenIndependentLists 验证评分表评估列表的预期行为、异常边界和回归约束。
 func TestGradeformAssessmentKindCannotMoveBetweenIndependentLists(t *testing.T) {
 	if !gradeformAssessmentKindChanged(model.GradeformSysAssess,
 		map[string]any{"assessmentKind": "nrs"}, map[string]any{"assessmentKind": "adl"}) {

@@ -1,4 +1,9 @@
-// Package dictionary implements project-scoped business reference data.
+// Package dictionary（字典）提供项目字典编码校验、批量查询和按类型聚合能力。
+//
+// 文件名称：service.go
+// 功能说明：实现服务相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package dictionary
 
 import (
@@ -13,12 +18,11 @@ const maxTypeCodes = 100
 
 var (
 	typeCodePattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,100}$`)
-	// ErrInvalidTypeCodes indicates a missing, malformed, or oversized type-code query.
+	// ErrInvalidTypeCodes 定义相关使用的固定值或共享状态。
 	ErrInvalidTypeCodes = errors.New("字典类型编码无效")
 )
 
-// Item is a project dictionary option. Its JSON names preserve the business
-// fields consumed by the Vue 2 controls while ownership fields remain private.
+// Item 定义相关使用的数据结构。
 type Item struct {
 	ID         int64  `json:"id"`
 	ProjectID  int64  `json:"projectId"`
@@ -32,33 +36,28 @@ type Item struct {
 	Version    int64  `json:"version"`
 }
 
-// Result groups items by requested type code so one request can populate
-// several form controls without losing explicit empty groups.
+// Result 定义相关使用的数据结构。
 type Result struct {
 	TypeCodes   []string          `json:"typeCodes"`
 	ItemsByType map[string][]Item `json:"itemsByType"`
 }
 
-// Repository is the persistence contract required by Service. Implementations
-// must enforce project isolation in the database query.
+// Repository 定义相关使用的接口契约。
 type Repository interface {
 	ListDictionaryItems(ctx context.Context, projectID int64, typeCodes []string) ([]Item, error)
 }
 
-// Service validates dictionary queries and groups repository rows. Reads have
-// no transaction or external-system side effects.
+// Service 定义服务使用的数据结构。
 type Service struct {
 	repository Repository
 }
 
-// NewService creates a project dictionary service using the supplied MySQL
-// repository implementation.
+// NewService 创建服务，并保持调用方约定的输入、输出和错误边界。
 func NewService(repository Repository) *Service {
 	return &Service{repository: repository}
 }
 
-// List validates the project and requested types, queries the repository, and
-// returns every requested code even when no active item exists for that code.
+// List 规范化请求的字典类型编码，查询项目字典项，并保证每个请求类型都在结果中拥有独立列表。
 func (s *Service) List(ctx context.Context, projectID int64, rawTypeCodes string) (Result, error) {
 	if projectID <= 0 || s == nil || s.repository == nil {
 		return Result{}, ErrInvalidTypeCodes
@@ -86,8 +85,7 @@ func (s *Service) List(ctx context.Context, projectID int64, rawTypeCodes string
 	return result, nil
 }
 
-// NormalizeTypeCodes accepts a comma-separated query, removes duplicates, and
-// sorts the result to make repository queries and cache keys deterministic.
+// NormalizeTypeCodes 归一化编码，并保持调用方约定的输入、输出和错误边界。
 func NormalizeTypeCodes(raw string) ([]string, error) {
 	seen := make(map[string]struct{})
 	for part := range strings.SplitSeq(raw, ",") {

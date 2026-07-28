@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：knowledge_base_excel.go
+// 功能说明：负责知识库表格相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -22,6 +28,7 @@ const (
 	knowledgeBaseExcelMaxFiles        = 8
 )
 
+// pageKnowledgeBaseExcelImport 处理知识库表格页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageKnowledgeBaseExcelImport(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -122,6 +129,7 @@ func (s *Server) pageKnowledgeBaseExcelImport(w http.ResponseWriter, r *http.Req
 	http.Redirect(w, r, redirectWithNotice(destination, notice), http.StatusSeeOther)
 }
 
+// pageKnowledgeBaseLibraryExport 处理知识库目录页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageKnowledgeBaseLibraryExport(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.knowledgeBaseExcelReadContext(w, r)
 	if !ok {
@@ -147,6 +155,7 @@ func (s *Server) pageKnowledgeBaseLibraryExport(w http.ResponseWriter, r *http.R
 	writeKnowledgeBaseExcelDownload(w, knowledgeBaseExcelFilename(library.Name, "知识库"), buffer.Bytes())
 }
 
+// pageKnowledgeBaseNodeOptionsExport 处理知识库节点选项页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageKnowledgeBaseNodeOptionsExport(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.knowledgeBaseExcelReadContext(w, r)
 	if !ok {
@@ -172,6 +181,7 @@ func (s *Server) pageKnowledgeBaseNodeOptionsExport(w http.ResponseWriter, r *ht
 	writeKnowledgeBaseExcelDownload(w, knowledgeBaseExcelFilename(node.Name, "选项"), buffer.Bytes())
 }
 
+// knowledgeBaseExcelReadContext 执行知识库表格上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) knowledgeBaseExcelReadContext(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -190,6 +200,7 @@ func (s *Server) knowledgeBaseExcelReadContext(w http.ResponseWriter, r *http.Re
 	return projectID, user, true
 }
 
+// redirectKnowledgeBaseExcelError 执行知识库表格错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) redirectKnowledgeBaseExcelError(w http.ResponseWriter, r *http.Request, destination string, err error) {
 	message := strings.TrimSpace(err.Error())
 	if message == "" {
@@ -205,6 +216,7 @@ func (s *Server) redirectKnowledgeBaseExcelError(w http.ResponseWriter, r *http.
 	http.Redirect(w, r, destination+separator+"error="+url.QueryEscape(message), http.StatusSeeOther)
 }
 
+// writeKnowledgeBaseExcelDownload 写入知识库表格下载，并保持调用方约定的输入、输出和错误边界。
 func writeKnowledgeBaseExcelDownload(w http.ResponseWriter, filename string, data []byte) {
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", "knowledge-base.xlsx", url.PathEscape(filename)))
@@ -213,6 +225,7 @@ func writeKnowledgeBaseExcelDownload(w http.ResponseWriter, filename string, dat
 	_, _ = w.Write(data)
 }
 
+// knowledgeBaseExcelFilename 执行知识库表格，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseExcelFilename(name, suffix string) string {
 	name = strings.TrimSpace(name)
 	if name == "" {

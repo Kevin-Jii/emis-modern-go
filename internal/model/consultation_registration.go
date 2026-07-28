@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：consultation_registration.go
+// 功能说明：定义会诊登记相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import (
@@ -8,8 +14,7 @@ import (
 	"time"
 )
 
-// ConsultationRegistrationModule is the project-scoped permission module for
-// the legacy not-menu-consultation-reg entry point.
+// ConsultationRegistrationModule 定义会诊登记模块使用的固定值或共享状态。
 const ConsultationRegistrationModule = "NOT_MENU_CONSULTATION_REG"
 
 const (
@@ -26,9 +31,7 @@ var (
 	consultationDepartmentPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 )
 
-// ConsultationRegistrationRow is the normalized pending-consultation shape
-// consumed by the migrated Vue page. Patient identity fields always come from
-// the project-scoped patients table rather than from denormalized input.
+// ConsultationRegistrationRow 定义会诊登记使用的数据结构。
 type ConsultationRegistrationRow struct {
 	ConsultationSequence string `json:"cstSeq"`
 	PatientName          string `json:"cstNam"`
@@ -67,14 +70,12 @@ type ConsultationRegistrationAuditEvent struct {
 	Detail string
 }
 
-// Normalize binds a list request to the authenticated employee. The legacy
-// empid query parameter is accepted only when it names that same principal.
+// Normalize 规范化会诊登记列表的员工号筛选，并校验其与当前用户身份的一致性。
 func (query ConsultationRegistrationListQuery) Normalize(user User) (string, error) {
 	return normalizeConsultationEmployee(query.EmployeeNo, user)
 }
 
-// Normalize validates and parses the complete sign command before a database
-// transaction starts. A batch is deliberately bounded to keep locking finite.
+// Normalize 校验签入用户、员工号和签入时间，并构建可供存储层执行的会诊签入命令。
 func (input ConsultationRegistrationSignInput) Normalize(user User) (ConsultationRegistrationSignCommand, error) {
 	if user.ID <= 0 || strings.TrimSpace(user.Username) == "" {
 		return ConsultationRegistrationSignCommand{}, consultationValidationError("当前登录用户身份无效")
@@ -122,6 +123,7 @@ func (input ConsultationRegistrationSignInput) Normalize(user User) (Consultatio
 	}, nil
 }
 
+// normalizeConsultationEmployee 归一化会诊员工，并保持调用方约定的输入、输出和错误边界。
 func normalizeConsultationEmployee(requested string, user User) (string, error) {
 	principal := strings.TrimSpace(user.EmployeeNo)
 	if principal == "" {
@@ -146,6 +148,7 @@ func normalizeConsultationEmployee(requested string, user User) (string, error) 
 	return principal, nil
 }
 
+// consultationValidationError 执行会诊错误，并保持调用方约定的输入、输出和错误边界。
 func consultationValidationError(message string) error {
 	return fmt.Errorf("%w: %s", ErrConsultationRegistrationValidation, message)
 }

@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：knowledge_base_test.go
+// 功能说明：验证知识库的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -10,6 +16,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestKnowledgeBaseMigrationDefinesDepartmentScopedContent 验证知识库数据库迁移部门的预期行为、异常边界和回归约束。
 func TestKnowledgeBaseMigrationDefinesDepartmentScopedContent(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "064_knowledge_base.sql"))
 	if err != nil {
@@ -31,6 +38,7 @@ func TestKnowledgeBaseMigrationDefinesDepartmentScopedContent(t *testing.T) {
 	}
 }
 
+// TestKnowledgeBaseExcelMigrationAddsSearchMetadataAndImageType 验证知识库表格数据库迁移检索元数据的预期行为、异常边界和回归约束。
 func TestKnowledgeBaseExcelMigrationAddsSearchMetadataAndImageType(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "065_knowledge_base_excel_options.sql"))
 	if err != nil {
@@ -44,6 +52,7 @@ func TestKnowledgeBaseExcelMigrationAddsSearchMetadataAndImageType(t *testing.T)
 	}
 }
 
+// TestKnowledgeBaseOptionValueMigrationPreservesCaseDistinctCodes 验证知识库选项数据库迁移编码的预期行为、异常边界和回归约束。
 func TestKnowledgeBaseOptionValueMigrationPreservesCaseDistinctCodes(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "066_knowledge_base_option_value_case_sensitive.sql"))
 	if err != nil {
@@ -54,6 +63,7 @@ func TestKnowledgeBaseOptionValueMigrationPreservesCaseDistinctCodes(t *testing.
 	}
 }
 
+// TestClinicalDictionaryMigrationCreatesIndependentMaintenanceMenus 验证临床字典数据库迁移新增维护菜单的预期行为、异常边界和回归约束。
 func TestClinicalDictionaryMigrationCreatesIndependentMaintenanceMenus(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "067_surgery_and_disease_dictionaries.sql"))
 	if err != nil {
@@ -70,6 +80,7 @@ func TestClinicalDictionaryMigrationCreatesIndependentMaintenanceMenus(t *testin
 	}
 }
 
+// TestNormalizeKnowledgeDictionaryMutation 验证知识库字典变更的预期行为、异常边界和回归约束。
 func TestNormalizeKnowledgeDictionaryMutation(t *testing.T) {
 	input := model.KnowledgeDictionaryMutation{
 		Code: " A00.001 ", Name: " 霍乱 ", PinyinCode: " HL ", WubiCode: " AI ",
@@ -87,6 +98,7 @@ func TestNormalizeKnowledgeDictionaryMutation(t *testing.T) {
 	}
 }
 
+// TestNormalizeKnowledgeDictionaryQueryBoundsPagination 验证知识库字典查询的预期行为、异常边界和回归约束。
 func TestNormalizeKnowledgeDictionaryQueryBoundsPagination(t *testing.T) {
 	query := normalizeKnowledgeDictionaryQuery(model.KnowledgeDictionaryQuery{Keyword: "  A00 ", Status: "9", Page: -2, PageSize: 500})
 	if query.Keyword != "A00" || query.Status != "" || query.Page != 1 || query.PageSize != 50 {
@@ -97,6 +109,7 @@ func TestNormalizeKnowledgeDictionaryQueryBoundsPagination(t *testing.T) {
 	}
 }
 
+// TestNormalizeKnowledgeBaseNodeMutationValidatesOptions 验证知识库节点变更校验选项的预期行为、异常边界和回归约束。
 func TestNormalizeKnowledgeBaseNodeMutationValidatesOptions(t *testing.T) {
 	input := model.KnowledgeBaseNodeMutation{
 		Code: "7", Name: "意识", ValueType: "multiple", Status: "0",
@@ -119,6 +132,7 @@ func TestNormalizeKnowledgeBaseNodeMutationValidatesOptions(t *testing.T) {
 	}
 }
 
+// TestNormalizeKnowledgeBaseNodeMutationClearsIrrelevantOptions 验证知识库节点变更选项的预期行为、异常边界和回归约束。
 func TestNormalizeKnowledgeBaseNodeMutationClearsIrrelevantOptions(t *testing.T) {
 	input := model.KnowledgeBaseNodeMutation{
 		Code: "temperature", Name: "体温", ValueType: "number", DictionaryType: "SHOULD_CLEAR",
@@ -132,6 +146,7 @@ func TestNormalizeKnowledgeBaseNodeMutationClearsIrrelevantOptions(t *testing.T)
 	}
 }
 
+// TestNormalizedPositiveIDsRemovesInvalidAndDuplicateValues 验证关联标识规范化会过滤非正数、去重并排序。
 func TestNormalizedPositiveIDsRemovesInvalidAndDuplicateValues(t *testing.T) {
 	ids := normalizedPositiveIDs([]int64{9, 0, 3, 9, -1, 5})
 	if len(ids) != 3 || ids[0] != 3 || ids[1] != 5 || ids[2] != 9 {

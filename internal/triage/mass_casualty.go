@@ -1,3 +1,9 @@
+// Package triage（分诊）提供分诊规则、群伤事件、协同成员和提醒业务编排能力。
+//
+// 文件名称：mass_casualty.go
+// 功能说明：实现群伤相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package triage
 
 import (
@@ -10,14 +16,13 @@ import (
 )
 
 var (
-	// ErrInvalidMassCasualtyEvent indicates invalid event fields or pagination.
+	// ErrInvalidMassCasualtyEvent 定义相关群伤伤员事件使用的固定值或共享状态。
 	ErrInvalidMassCasualtyEvent = errors.New("群伤事件字段无效")
-	// ErrInvalidMassCasualtyVersion indicates a missing optimistic-lock version.
+	// ErrInvalidMassCasualtyVersion 定义相关群伤伤员版本使用的固定值或共享状态。
 	ErrInvalidMassCasualtyVersion = errors.New("群伤事件版本无效")
 )
 
-// MassCasualtyEvent is a project-scoped group-injury incident. Counts are
-// server-owned summaries that later member resources update transactionally.
+// MassCasualtyEvent 定义群伤伤员事件使用的数据结构。
 type MassCasualtyEvent struct {
 	ID            int64  `json:"id"`
 	ProjectID     int64  `json:"projectId"`
@@ -35,8 +40,7 @@ type MassCasualtyEvent struct {
 	UpdatedAt     string `json:"updatedAt"`
 }
 
-// MassCasualtyEventInput contains client-writable incident fields. Project,
-// row ownership, counts, status, and timestamps are always server-owned.
+// MassCasualtyEventInput 定义群伤伤员事件输入使用的数据结构。
 type MassCasualtyEventInput struct {
 	OccurredAt    string `json:"occurredAt"`
 	EventTypeCode string `json:"eventTypeCode"`
@@ -45,14 +49,14 @@ type MassCasualtyEventInput struct {
 	Version       int64  `json:"version"`
 }
 
-// MassCasualtyEventQuery defines a project list filter and page window.
+// MassCasualtyEventQuery 定义群伤伤员事件查询使用的数据结构。
 type MassCasualtyEventQuery struct {
 	Condition string
 	PageNum   int
 	PageSize  int
 }
 
-// MassCasualtyEventPage is the standard list response payload.
+// MassCasualtyEventPage 定义群伤伤员事件页面使用的数据结构。
 type MassCasualtyEventPage struct {
 	Rows     []MassCasualtyEvent `json:"rows"`
 	Total    int                 `json:"total"`
@@ -60,8 +64,7 @@ type MassCasualtyEventPage struct {
 	PageSize int                 `json:"pageSize"`
 }
 
-// MassCasualtyRepository is the persistence boundary for incident CRUD. Every
-// operation is project-scoped; writes must commit their audit event atomically.
+// MassCasualtyRepository 定义群伤伤员使用的接口契约。
 type MassCasualtyRepository interface {
 	ListMassCasualtyEvents(context.Context, int64, model.User, MassCasualtyEventQuery) (MassCasualtyEventPage, error)
 	CreateMassCasualtyEventAudited(context.Context, int64, model.User, MassCasualtyEventInput, AuditEvent) (MassCasualtyEvent, error)
@@ -69,18 +72,17 @@ type MassCasualtyRepository interface {
 	DeleteMassCasualtyEventAudited(context.Context, int64, int64, int64, model.User, AuditEvent) error
 }
 
-// MassCasualtyService validates incident use cases and delegates transaction,
-// row-scope, concurrency, and audit enforcement to its repository.
+// MassCasualtyService 定义群伤伤员服务使用的数据结构。
 type MassCasualtyService struct {
 	repository MassCasualtyRepository
 }
 
-// NewMassCasualtyService creates the group-injury incident service.
+// NewMassCasualtyService 创建群伤服务，并保持调用方约定的输入、输出和错误边界。
 func NewMassCasualtyService(repository MassCasualtyRepository) *MassCasualtyService {
 	return &MassCasualtyService{repository: repository}
 }
 
-// List normalizes a page query and returns only rows visible to the caller.
+// List 规范化分页与筛选条件后查询用户数据范围内的群伤事件。
 func (s *MassCasualtyService) List(ctx context.Context, projectID int64, user model.User, query MassCasualtyEventQuery) (MassCasualtyEventPage, error) {
 	if projectID <= 0 || s == nil || s.repository == nil {
 		return MassCasualtyEventPage{}, ErrInvalidMassCasualtyEvent
@@ -101,7 +103,7 @@ func (s *MassCasualtyService) List(ctx context.Context, projectID int64, user mo
 	return s.repository.ListMassCasualtyEvents(ctx, projectID, user, query)
 }
 
-// Create validates an event and atomically persists it with one audit record.
+// Create 校验群伤事件输入并以初始版本创建事件，同时记录审计信息。
 func (s *MassCasualtyService) Create(ctx context.Context, projectID int64, user model.User, input MassCasualtyEventInput, event AuditEvent) (MassCasualtyEvent, error) {
 	if projectID <= 0 || s == nil || s.repository == nil {
 		return MassCasualtyEvent{}, ErrInvalidMassCasualtyEvent
@@ -113,7 +115,7 @@ func (s *MassCasualtyService) Create(ctx context.Context, projectID int64, user 
 	return s.repository.CreateMassCasualtyEventAudited(ctx, projectID, user, input, event)
 }
 
-// Update validates a complete event and applies an optimistic-lock update with audit.
+// Update 校验事件标识、版本和业务字段后更新群伤事件。
 func (s *MassCasualtyService) Update(ctx context.Context, projectID, eventID int64, user model.User, input MassCasualtyEventInput, event AuditEvent) (MassCasualtyEvent, error) {
 	if projectID <= 0 || eventID <= 0 || s == nil || s.repository == nil {
 		return MassCasualtyEvent{}, ErrInvalidMassCasualtyEvent
@@ -127,7 +129,7 @@ func (s *MassCasualtyService) Update(ctx context.Context, projectID, eventID int
 	return s.repository.UpdateMassCasualtyEventAudited(ctx, projectID, eventID, user, input, event)
 }
 
-// Delete soft-deletes one visible event using its current optimistic version.
+// Delete 按项目、事件和版本删除群伤事件，并由仓储层保证审计一致性。
 func (s *MassCasualtyService) Delete(ctx context.Context, projectID, eventID, version int64, user model.User, event AuditEvent) error {
 	if projectID <= 0 || eventID <= 0 || version <= 0 || s == nil || s.repository == nil {
 		return ErrInvalidMassCasualtyVersion
@@ -135,6 +137,7 @@ func (s *MassCasualtyService) Delete(ctx context.Context, projectID, eventID, ve
 	return s.repository.DeleteMassCasualtyEventAudited(ctx, projectID, eventID, version, user, event)
 }
 
+// validateMassCasualtyInput 校验群伤输入，并保持调用方约定的输入、输出和错误边界。
 func validateMassCasualtyInput(input *MassCasualtyEventInput) error {
 	input.OccurredAt = strings.TrimSpace(input.OccurredAt)
 	input.EventTypeCode = strings.TrimSpace(input.EventTypeCode)

@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：document_center.go
+// 功能说明：负责文档中心相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -22,6 +28,7 @@ const (
 	documentCenterMaxRequestBytes  = int64(12 << 20)
 )
 
+// apiProjectDocumentCenter 处理文档中心接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectDocumentCenter(w http.ResponseWriter, r *http.Request) {
 	projectID, ok := projectIDFromChi(w, r, s)
 	if !ok {
@@ -71,6 +78,7 @@ type documentTemplateReader interface {
 	GetDocumentTemplate(context.Context, int64, int64) (model.DocumentTemplate, error)
 }
 
+// apiDocumentTemplate 处理文档模板接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiDocumentTemplate(w http.ResponseWriter, r *http.Request, projectID, templateID int64, user model.User) {
 	var reader documentTemplateReader
 	if s.store != nil {
@@ -79,6 +87,7 @@ func (s *Server) apiDocumentTemplate(w http.ResponseWriter, r *http.Request, pro
 	s.apiDocumentTemplateWithReader(w, r, projectID, templateID, user, reader)
 }
 
+// apiDocumentTemplateWithReader 处理文档模板接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiDocumentTemplateWithReader(w http.ResponseWriter, r *http.Request, projectID, templateID int64, user model.User, reader documentTemplateReader) {
 	if r.Method != http.MethodGet {
 		documentCenterMethodNotAllowed(w, http.MethodGet)
@@ -103,6 +112,7 @@ func (s *Server) apiDocumentTemplateWithReader(w http.ResponseWriter, r *http.Re
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": item})
 }
 
+// apiDocumentTemplates 处理文档模板接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiDocumentTemplates(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
 	requiredBit := authz.PermQuery
 	if r.Method == http.MethodPost {
@@ -167,6 +177,7 @@ func (s *Server) apiDocumentTemplates(w http.ResponseWriter, r *http.Request, pr
 	}
 }
 
+// apiPublishDocumentTemplate 处理文档模板接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiPublishDocumentTemplate(w http.ResponseWriter, r *http.Request, projectID, templateID int64, user model.User) {
 	if r.Method != http.MethodPost {
 		documentCenterMethodNotAllowed(w, http.MethodPost)
@@ -183,6 +194,7 @@ func (s *Server) apiPublishDocumentTemplate(w http.ResponseWriter, r *http.Reque
 	s.writeDocumentCenterStoreError(w, err, "发布文书模板失败", item)
 }
 
+// apiDocumentTemplatePermissions 处理文档模板权限接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiDocumentTemplatePermissions(w http.ResponseWriter, r *http.Request, projectID, templateID int64, user model.User) {
 	if r.Method != http.MethodPut {
 		documentCenterMethodNotAllowed(w, http.MethodPut)
@@ -216,6 +228,7 @@ func (s *Server) apiDocumentTemplatePermissions(w http.ResponseWriter, r *http.R
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": permissions})
 }
 
+// apiDocuments 处理文档接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiDocuments(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
 	requiredBit := authz.PermQuery
 	if r.Method == http.MethodPost {
@@ -257,6 +270,7 @@ func (s *Server) apiDocuments(w http.ResponseWriter, r *http.Request, projectID 
 	s.writeDocumentCenterStoreError(w, err, "创建文书失败", item)
 }
 
+// apiDocument 处理文档接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiDocument(w http.ResponseWriter, r *http.Request, projectID, documentID int64, user model.User) {
 	var requiredBit uint64
 	switch r.Method {
@@ -290,6 +304,7 @@ func (s *Server) apiDocument(w http.ResponseWriter, r *http.Request, projectID, 
 	s.writeDocumentCenterStoreError(w, err, "更新文书失败", item)
 }
 
+// decodeDocumentCenterRequest 解码文档中心请求，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) decodeDocumentCenterRequest(w http.ResponseWriter, r *http.Request, target any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, documentCenterMaxRequestBytes)
 	if err := decodeStrictJSONReader(r.Body, target); err != nil {
@@ -304,6 +319,7 @@ func (s *Server) decodeDocumentCenterRequest(w http.ResponseWriter, r *http.Requ
 	return true
 }
 
+// apiRenderDocument 处理渲染文档接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, projectID, documentID int64, user model.User) {
 	if r.Method != http.MethodPost {
 		documentCenterMethodNotAllowed(w, http.MethodPost)
@@ -369,6 +385,7 @@ func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, proje
 	s.writeJSON(w, status, map[string]any{"code": status, "message": message, "msg": message, "errorCode": errorCode, "data": job})
 }
 
+// documentPrintParameters 执行文档打印参数，并保持调用方约定的输入、输出和错误边界。
 func documentPrintParameters(document model.Document, template model.DocumentTemplate, user model.User) map[string]string {
 	margins, _ := json.Marshal(template.Margins)
 	return map[string]string{
@@ -389,6 +406,7 @@ func documentPrintParameters(document model.Document, template model.DocumentTem
 	}
 }
 
+// documentRenderFailure 执行文档渲染，并保持调用方约定的输入、输出和错误边界。
 func documentRenderFailure(err error) (int, string, string) {
 	if integration.PublicErrorCode(err) == string(integration.ErrorUnavailable) {
 		return http.StatusNotImplemented, "NOT_CONFIGURED", "PDF 渲染依赖未配置；请配置 Go PrintService/Playwright PDF 渲染适配器"
@@ -396,6 +414,7 @@ func documentRenderFailure(err error) (int, string, string) {
 	return http.StatusBadGateway, "RENDER_FAILED", "文书 PDF 渲染失败"
 }
 
+// apiRenderJobs 处理渲染任务接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRenderJobs(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
 	if r.Method != http.MethodGet {
 		documentCenterMethodNotAllowed(w, http.MethodGet)
@@ -421,6 +440,7 @@ func (s *Server) apiRenderJobs(w http.ResponseWriter, r *http.Request, projectID
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": page})
 }
 
+// apiRenderJob 处理渲染任务接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRenderJob(w http.ResponseWriter, r *http.Request, projectID, jobID int64, user model.User) {
 	if r.Method != http.MethodGet {
 		documentCenterMethodNotAllowed(w, http.MethodGet)
@@ -445,6 +465,7 @@ func (s *Server) apiRenderJob(w http.ResponseWriter, r *http.Request, projectID,
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": job})
 }
 
+// apiRenderJobFile 处理渲染任务文件接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRenderJobFile(w http.ResponseWriter, r *http.Request, projectID, jobID int64, user model.User) {
 	if r.Method != http.MethodGet {
 		documentCenterMethodNotAllowed(w, http.MethodGet)
@@ -481,6 +502,7 @@ func (s *Server) apiRenderJobFile(w http.ResponseWriter, r *http.Request, projec
 	_, _ = w.Write(content)
 }
 
+// requireDocumentCenterPermission 校验并取得文档中心权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireDocumentCenterPermission(w http.ResponseWriter, user model.User, projectID int64, requiredBit uint64, customAction string) bool {
 	if !documentCenterCanAccessProject(user, projectID) {
 		s.writeAPIError(w, http.StatusForbidden, "PROJECT_ACCESS_DENIED", "没有该项目的访问权限")
@@ -502,6 +524,7 @@ func (s *Server) requireDocumentCenterPermission(w http.ResponseWriter, user mod
 	return true
 }
 
+// documentCenterCanAccessProject 执行文档中心，并保持调用方约定的输入、输出和错误边界。
 func documentCenterCanAccessProject(user model.User, projectID int64) bool {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return true
@@ -509,6 +532,7 @@ func documentCenterCanAccessProject(user model.User, projectID int64) bool {
 	return len(user.ProjectRoles[projectID]) > 0 || len(user.ProjectPermissions[projectID]) > 0 || len(user.ProjectMenuGrants[projectID]) > 0
 }
 
+// documentTemplateQuery 执行文档模板查询，并保持调用方约定的输入、输出和错误边界。
 func documentTemplateQuery(r *http.Request) (model.DocumentTemplateQuery, bool, error) {
 	values := r.URL.Query()
 	queryKeys := []string{"keyword", "templateType", "type", "departmentId", "status", "enabled", "pageNum", "pageSize"}
@@ -568,6 +592,7 @@ func documentTemplateQuery(r *http.Request) (model.DocumentTemplateQuery, bool, 
 	return query, paginated, nil
 }
 
+// documentQuery 执行文档查询，并保持调用方约定的输入、输出和错误边界。
 func documentQuery(r *http.Request) (model.DocumentQuery, error) {
 	query := model.DocumentQuery{VisitNo: strings.TrimSpace(r.URL.Query().Get("visitNo")), Status: strings.TrimSpace(r.URL.Query().Get("status"))}
 	for key, target := range map[string]*int64{"templateId": &query.TemplateID, "patientId": &query.PatientID} {
@@ -591,6 +616,7 @@ func documentQuery(r *http.Request) (model.DocumentQuery, error) {
 	return query, nil
 }
 
+// renderJobQuery 渲染任务查询，并保持调用方约定的输入、输出和错误边界。
 func renderJobQuery(r *http.Request) (model.RenderJobQuery, error) {
 	query := model.RenderJobQuery{}
 	for key, target := range map[string]*int{"pageNum": &query.PageNum, "pageSize": &query.PageSize} {
@@ -605,6 +631,7 @@ func renderJobQuery(r *http.Request) (model.RenderJobQuery, error) {
 	return query, nil
 }
 
+// documentCenterMethodNotAllowed 执行文档中心，并保持调用方约定的输入、输出和错误边界。
 func documentCenterMethodNotAllowed(w http.ResponseWriter, allow string) {
 	w.Header().Set("Allow", allow)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -612,6 +639,7 @@ func documentCenterMethodNotAllowed(w http.ResponseWriter, allow string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"code": http.StatusMethodNotAllowed, "message": "请求方法不允许", "msg": "请求方法不允许", "errorCode": "METHOD_NOT_ALLOWED"})
 }
 
+// writeDocumentCenterStoreError 写入文档中心存储错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeDocumentCenterStoreError(w http.ResponseWriter, err error, fallback string, data any) {
 	switch {
 	case err == nil:

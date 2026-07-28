@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：notifications.go
+// 功能说明：负责通知相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -36,18 +42,26 @@ type notificationBroker struct {
 	subscribers map[int64]map[chan struct{}]struct{}
 }
 
+// newNotificationBroker 创建通知，并保持调用方约定的输入、输出和错误边界。
 func newNotificationBroker() *notificationBroker {
 	return &notificationBroker{subscribers: make(map[int64]map[chan struct{}]struct{})}
 }
 
+// registerNotificationMaintenanceRoutes 注册通知维护相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerNotificationMaintenanceRoutes(project chi.Router) {
+	// GET /notifications：查询通知。
 	project.Get("/notifications", s.apiProjectNotifications)
+	// POST /notifications：创建或提交通知。
 	project.Post("/notifications", s.apiProjectNotifications)
+	// GET /notifications/{notificationId}：查询通知。
 	project.Get("/notifications/{notificationId}", s.apiProjectNotification)
+	// PUT /notifications/{notificationId}：完整更新通知。
 	project.Put("/notifications/{notificationId}", s.apiProjectNotification)
+	// DELETE /notifications/{notificationId}：删除通知。
 	project.Delete("/notifications/{notificationId}", s.apiProjectNotification)
 }
 
+// apiProjectNotifications 处理通知接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNotifications(w http.ResponseWriter, r *http.Request) {
 	required := authz.PermQuery
 	if r.Method == http.MethodPost {
@@ -94,6 +108,7 @@ func (s *Server) apiProjectNotifications(w http.ResponseWriter, r *http.Request)
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "创建成功", "data": created})
 }
 
+// apiProjectNotification 处理通知接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNotification(w http.ResponseWriter, r *http.Request) {
 	required := notificationMaintenanceMethodPermission(r.Method)
 	if required == 0 {
@@ -162,6 +177,7 @@ func (s *Server) apiProjectNotification(w http.ResponseWriter, r *http.Request) 
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "保存成功", "data": updated})
 }
 
+// subscribe 为指定用户注册带单元素缓冲的更新通道，并返回幂等清理所需的注销函数。
 func (b *notificationBroker) subscribe(userID int64) (<-chan struct{}, func()) {
 	updates := make(chan struct{}, 1)
 	b.mu.Lock()
@@ -181,6 +197,7 @@ func (b *notificationBroker) subscribe(userID int64) (<-chan struct{}, func()) {
 	}
 }
 
+// publish 在互斥保护下向用户的所有订阅者非阻塞通知；缓冲区已有信号时合并重复更新，避免写操作被慢客户端拖住。
 func (b *notificationBroker) publish(userID int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -192,6 +209,7 @@ func (b *notificationBroker) publish(userID int64) {
 	}
 }
 
+// apiNotifications 处理通知接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiNotifications(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -219,6 +237,7 @@ func (s *Server) apiNotifications(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
+// apiNotificationRead 处理通知接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiNotificationRead(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -241,6 +260,7 @@ func (s *Server) apiNotificationRead(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success"})
 }
 
+// apiNotificationsReadAll 处理通知接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiNotificationsReadAll(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -256,6 +276,7 @@ func (s *Server) apiNotificationsReadAll(w http.ResponseWriter, r *http.Request)
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"affected": affected}})
 }
 
+// apiNotificationStream 处理通知事件流接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiNotificationStream(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -318,6 +339,7 @@ func (s *Server) apiNotificationStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// createUserNotification 创建用户通知，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) createUserNotification(ctx context.Context, input model.NotificationCreateInput) (model.Notification, error) {
 	value, err := s.store.CreateNotification(ctx, input)
 	if err == nil {
@@ -326,6 +348,7 @@ func (s *Server) createUserNotification(ctx context.Context, input model.Notific
 	return value, err
 }
 
+// notificationQuery 执行通知查询，并保持调用方约定的输入、输出和错误边界。
 func notificationQuery(r *http.Request) (model.NotificationQuery, error) {
 	pageNum, pageSize := 1, 30
 	var err error
@@ -355,6 +378,7 @@ func notificationQuery(r *http.Request) (model.NotificationQuery, error) {
 	return model.NotificationQuery{UnreadOnly: status == "unread", Category: category, PageNum: pageNum, PageSize: pageSize}, nil
 }
 
+// notificationMaintenanceQuery 执行通知维护查询，并保持调用方约定的输入、输出和错误边界。
 func notificationMaintenanceQuery(r *http.Request) (model.NotificationMaintenanceQuery, error) {
 	query := model.NotificationMaintenanceQuery{PageNum: 1, PageSize: 20, Status: model.NotificationStatusActive}
 	var err error
@@ -398,6 +422,7 @@ func notificationMaintenanceQuery(r *http.Request) (model.NotificationMaintenanc
 	return query, nil
 }
 
+// notificationInput 执行通知输入，并保持调用方约定的输入、输出和错误边界。
 func (request notificationMaintenanceRequest) notificationInput(projectID int64) (model.NotificationCreateInput, error) {
 	occurredAt, err := notificationOccurredAt(request.OccurredAt)
 	if err != nil {
@@ -410,6 +435,7 @@ func (request notificationMaintenanceRequest) notificationInput(projectID int64)
 	}, nil
 }
 
+// notificationOccurredAt 执行通知，并保持调用方约定的输入、输出和错误边界。
 func notificationOccurredAt(value string) (time.Time, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -423,6 +449,7 @@ func notificationOccurredAt(value string) (time.Time, error) {
 	return time.Time{}, errors.New("occurredAt 必须使用 YYYY-MM-DD HH:mm:ss 或 RFC3339")
 }
 
+// notificationMaintenanceContext 执行通知维护上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) notificationMaintenanceContext(w http.ResponseWriter, r *http.Request, required uint64) (int64, model.User, bool) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -440,6 +467,7 @@ func (s *Server) notificationMaintenanceContext(w http.ResponseWriter, r *http.R
 	return projectID, user, true
 }
 
+// requireNotificationMaintenancePermission 校验并取得通知维护权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireNotificationMaintenancePermission(w http.ResponseWriter, user model.User, projectID int64, required uint64) bool {
 	if authz.HasBusinessPermission(user, projectID, model.NotificationManagementModule, required) {
 		return true
@@ -452,6 +480,7 @@ func (s *Server) requireNotificationMaintenancePermission(w http.ResponseWriter,
 	return false
 }
 
+// notificationMaintenanceMethodPermission 执行通知维护权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func notificationMaintenanceMethodPermission(method string) uint64 {
 	switch method {
 	case http.MethodGet:
@@ -465,6 +494,7 @@ func notificationMaintenanceMethodPermission(method string) uint64 {
 	}
 }
 
+// notificationMaintenancePermissions 执行通知维护权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func notificationMaintenancePermissions(user model.User, projectID int64) map[string]bool {
 	return map[string]bool{
 		"query":  authz.HasBusinessPermission(user, projectID, model.NotificationManagementModule, authz.PermQuery),
@@ -474,6 +504,7 @@ func notificationMaintenancePermissions(user model.User, projectID int64) map[st
 	}
 }
 
+// notificationMaintenanceAuditEvent 执行通知维护审计事件，并保持调用方约定的输入、输出和错误边界。
 func notificationMaintenanceAuditEvent(r *http.Request, action, detail string) model.NotificationAuditEvent {
 	return model.NotificationAuditEvent{
 		Module: model.NotificationManagementModule, Action: action, Method: r.Method,
@@ -481,6 +512,7 @@ func notificationMaintenanceAuditEvent(r *http.Request, action, detail string) m
 	}
 }
 
+// writeNotificationMaintenanceError 写入通知维护错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeNotificationMaintenanceError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrNotificationInvalidInput):

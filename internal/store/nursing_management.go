@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：nursing_management.go
+// 功能说明：负责护理管理相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -43,6 +49,7 @@ type nursingManagementRecord struct {
 	UpdatedAt    string
 }
 
+// ListNursingManagementRecords 查询护理管理记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListNursingManagementRecords(ctx context.Context, projectID int64, user model.User, kind model.NursingManagementRecordKind, query model.NursingManagementQuery) (model.NursingManagementPage, error) {
 	if projectID <= 0 || query.EmgSeq <= 0 {
 		return model.NursingManagementPage{}, errors.New("project and emgSeq are required")
@@ -80,6 +87,7 @@ func (s *Store) ListNursingManagementRecords(ctx context.Context, projectID int6
 	return model.NursingManagementPage{Rows: result, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// GetNursingAdmissionAssessment 读取护理入院评估，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetNursingAdmissionAssessment(ctx context.Context, projectID int64, user model.User, emgSeq int64) (map[string]any, error) {
 	page, err := s.ListNursingManagementRecords(ctx, projectID, user, model.NursingKindAdmissionAssessment, model.NursingManagementQuery{
 		EmgSeq: emgSeq, PageNum: 1, PageSize: 1,
@@ -93,6 +101,7 @@ func (s *Store) GetNursingAdmissionAssessment(ctx context.Context, projectID int
 	return page.Rows[0], nil
 }
 
+// CreateNursingAdmissionAssessment 创建护理入院评估，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateNursingAdmissionAssessment(
 	ctx context.Context,
 	projectID int64,
@@ -133,6 +142,7 @@ func (s *Store) CreateNursingAdmissionAssessment(
 	}), nil
 }
 
+// normalizeNursingAssessmentTime 归一化护理评估，并保持调用方约定的输入、输出和错误边界。
 func normalizeNursingAssessmentTime(value string) (string, error) {
 	text := strings.TrimSpace(value)
 	if text == "" {
@@ -146,6 +156,7 @@ func normalizeNursingAssessmentTime(value string) (string, error) {
 	return "", errors.New("occurredAt must use YYYY-MM-DD HH:mm:ss")
 }
 
+// DeleteNursingManagementRecord 删除护理管理记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteNursingManagementRecord(ctx context.Context, projectID int64, user model.User, kind model.NursingManagementRecordKind, recordID int64, event model.NursingManagementAuditEvent) error {
 	if projectID <= 0 || recordID <= 0 {
 		return errors.New("project and record ID are required")
@@ -188,6 +199,7 @@ func (s *Store) DeleteNursingManagementRecord(ctx context.Context, projectID int
 	return tx.Commit()
 }
 
+// nursingManagementWhere 执行护理管理筛选条件，并保持调用方约定的输入、输出和错误边界。
 func nursingManagementWhere(projectID int64, user model.User, kind model.NursingManagementRecordKind, query model.NursingManagementQuery, recordID int64) ([]string, []any, error) {
 	predicate, predicateArgs, err := nursingManagementResourcePredicate(kind)
 	if err != nil {
@@ -233,6 +245,7 @@ func nursingManagementWhere(projectID int64, user model.User, kind model.Nursing
 	return where, args, nil
 }
 
+// nursingManagementIDPredicate 执行护理管理标识查询条件，并保持调用方约定的输入、输出和错误边界。
 func nursingManagementIDPredicate(kind model.NursingManagementRecordKind, recordID int64) (string, []any) {
 	legacyID := strconv.FormatInt(recordID, 10)
 	switch kind {
@@ -249,6 +262,7 @@ func nursingManagementIDPredicate(kind model.NursingManagementRecordKind, record
 	}
 }
 
+// nursingManagementResourcePredicate 执行护理管理资源查询条件，并保持调用方约定的输入、输出和错误边界。
 func nursingManagementResourcePredicate(kind model.NursingManagementRecordKind) (string, []any, error) {
 	markedDocument := `(r.record_type=? AND (JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.nursingManagementType'))=? OR JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.legacyContract'))=?))`
 	switch kind {
@@ -270,6 +284,7 @@ func nursingManagementResourcePredicate(kind model.NursingManagementRecordKind) 
 
 type nursingManagementScanner interface{ Scan(...any) error }
 
+// scanNursingManagementRecord 扫描并转换护理管理记录，并保持调用方约定的输入、输出和错误边界。
 func scanNursingManagementRecord(scanner nursingManagementScanner) (nursingManagementRecord, error) {
 	var record nursingManagementRecord
 	var fields []byte
@@ -289,6 +304,7 @@ func scanNursingManagementRecord(scanner nursingManagementScanner) (nursingManag
 	return record, nil
 }
 
+// nursingManagementResponse 构建护理管理响应，并保持调用方约定的输入、输出和错误边界。
 func nursingManagementResponse(kind model.NursingManagementRecordKind, source nursingManagementRecord) map[string]any {
 	result := make(map[string]any, len(source.Fields)+12)
 	for key, value := range source.Fields {
@@ -336,6 +352,7 @@ func nursingManagementResponse(kind model.NursingManagementRecordKind, source nu
 	return result
 }
 
+// setNursingField 设置护理字段，并保持调用方约定的输入、输出和错误边界。
 func setNursingField(fields map[string]any, key string, value any) {
 	current, exists := fields[key]
 	if !exists || current == nil || current == "" {
@@ -343,12 +360,14 @@ func setNursingField(fields map[string]any, key string, value any) {
 	}
 }
 
+// copyNursingField 复制护理字段，并保持调用方约定的输入、输出和错误边界。
 func copyNursingField(fields map[string]any, target, source string) {
 	if value, exists := fields[source]; exists {
 		setNursingField(fields, target, value)
 	}
 }
 
+// normalizeNursingManagementPage 归一化护理管理页面，并保持调用方约定的输入、输出和错误边界。
 func normalizeNursingManagementPage(query *model.NursingManagementQuery) {
 	if query.PageNum <= 0 {
 		query.PageNum = 1
@@ -361,6 +380,7 @@ func normalizeNursingManagementPage(query *model.NursingManagementQuery) {
 	}
 }
 
+// writeNursingManagementAudit 写入护理管理审计，并保持调用方约定的输入、输出和错误边界。
 func writeNursingManagementAudit(ctx context.Context, executor sqlExecutor, user model.User, event model.NursingManagementAuditEvent, recordType string, recordID, version int64, state string) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
 		return errors.New("nursing management audit metadata is required")

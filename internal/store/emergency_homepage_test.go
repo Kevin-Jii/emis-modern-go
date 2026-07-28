@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：emergency_homepage_test.go
+// 功能说明：验证急诊首页的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -8,6 +14,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestEmergencyPatientRangeKeepsProjectAndDepartmentScope 验证急诊患者部门数据范围的预期行为、异常边界和回归约束。
 func TestEmergencyPatientRangeKeepsProjectAndDepartmentScope(t *testing.T) {
 	start := time.Date(2026, time.July, 1, 0, 0, 0, 0, time.Local)
 	end := start.AddDate(0, 0, 1)
@@ -29,6 +36,7 @@ func TestEmergencyPatientRangeKeepsProjectAndDepartmentScope(t *testing.T) {
 	}
 }
 
+// TestEmergencyPatientRangeRejectsInvalidBoundary 验证急诊患者的预期行为、异常边界和回归约束。
 func TestEmergencyPatientRangeRejectsInvalidBoundary(t *testing.T) {
 	start := time.Date(2026, time.July, 1, 0, 0, 0, 0, time.Local)
 	if _, _, err := emergencyPatientRange(model.User{}, 12, start, start); err == nil {

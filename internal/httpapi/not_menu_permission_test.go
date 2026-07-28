@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：not_menu_permission_test.go
+// 功能说明：验证非菜单权限的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -14,6 +20,7 @@ import (
 	"emis-unified-go/internal/store"
 )
 
+// TestNotMenuPermissionRequiresAuthentication 验证非菜单权限认证的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionRequiresAuthentication(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	recorder := httptest.NewRecorder()
@@ -24,6 +31,7 @@ func TestNotMenuPermissionRequiresAuthentication(t *testing.T) {
 	}
 }
 
+// TestNotMenuPermissionRejectsUnsupportedMethods 验证非菜单权限的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionRejectsUnsupportedMethods(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	recorder := httptest.NewRecorder()
@@ -34,6 +42,7 @@ func TestNotMenuPermissionRejectsUnsupportedMethods(t *testing.T) {
 	}
 }
 
+// TestNotMenuPermissionAvailabilityIsExplicit 验证非菜单权限的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionAvailabilityIsExplicit(t *testing.T) {
 	availability := notMenuPermissionAvailability()
 	if availability.ModuleCode != "not_menu_permission" || availability.SourcePrefix != "not-menu-permission" {
@@ -50,6 +59,7 @@ func TestNotMenuPermissionAvailabilityIsExplicit(t *testing.T) {
 	}
 }
 
+// TestNotMenuPermissionModuleRegistrationsDeclareOnlyCapabilityPaths 验证非菜单权限模块登记能力状态的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionModuleRegistrationsDeclareOnlyCapabilityPaths(t *testing.T) {
 	server := &Server{}
 	global := chi.NewRouter()
@@ -71,9 +81,11 @@ func TestNotMenuPermissionModuleRegistrationsDeclareOnlyCapabilityPaths(t *testi
 	}
 }
 
+// TestNotMenuPermissionProjectRouteRequiresAuthentication 验证非菜单权限路由认证的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionProjectRouteRequiresAuthentication(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerNotMenuPermissionRoutes)
 
 	recorder := httptest.NewRecorder()
@@ -83,9 +95,11 @@ func TestNotMenuPermissionProjectRouteRequiresAuthentication(t *testing.T) {
 	}
 }
 
+// TestNotMenuPermissionProjectRouteRejectsUnsupportedMethods 验证非菜单权限路由的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionProjectRouteRejectsUnsupportedMethods(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerNotMenuPermissionRoutes)
 
 	recorder := httptest.NewRecorder()
@@ -95,6 +109,7 @@ func TestNotMenuPermissionProjectRouteRejectsUnsupportedMethods(t *testing.T) {
 	}
 }
 
+// TestNotMenuPermissionCapabilityAccessDoesNotCrossProjects 验证非菜单权限能力状态项目的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionCapabilityAccessDoesNotCrossProjects(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectRoles: map[int64][]string{101: {"project-member"}}}
@@ -115,9 +130,11 @@ func TestNotMenuPermissionCapabilityAccessDoesNotCrossProjects(t *testing.T) {
 	}
 }
 
+// TestNotMenuPermissionProjectRouteRejectsInvalidPathProject 验证非菜单权限路由的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionProjectRouteRejectsInvalidPathProject(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerNotMenuPermissionRoutes)
 
 	recorder := httptest.NewRecorder()
@@ -127,6 +144,7 @@ func TestNotMenuPermissionProjectRouteRejectsInvalidPathProject(t *testing.T) {
 	}
 }
 
+// TestNotMenuPermissionAuthorizedCapabilityStaysUnavailable 验证非菜单权限能力状态不可用状态的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionAuthorizedCapabilityStaysUnavailable(t *testing.T) {
 	server := &Server{}
 	recorder := httptest.NewRecorder()

@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：not_menu_iframe.go
+// 功能说明：负责非菜单内嵌页面相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -21,17 +27,12 @@ var notMenuIframeMissingContracts = [...]string{
 	"allowed_target_hosts",
 }
 
-// NotMenuIframeAvailability deliberately returns a migration boundary rather
-// than reading an invented target-url column. Legacy EMIS only stores the
-// iframe target as part of a dynamic menu component string; that is not a
-// stable backend data contract and must be mapped explicitly before serving.
+// NotMenuIframeAvailability 执行非菜单内嵌页面，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) NotMenuIframeAvailability(_ context.Context, projectID int64) (model.NotMenuIframeContractStatus, error) {
 	return UnavailableNotMenuIframeContract(projectID), nil
 }
 
-// UnavailableNotMenuIframeContract returns a fresh immutable-by-caller
-// capability payload. The catalog table name is metadata, not evidence that a
-// target URL table or a safe target configuration exists.
+// UnavailableNotMenuIframeContract 执行不可用状态非菜单内嵌页面契约，并保持调用方约定的输入、输出和错误边界。
 func UnavailableNotMenuIframeContract(projectID int64) model.NotMenuIframeContractStatus {
 	missingContracts := make([]string, len(notMenuIframeMissingContracts))
 	copy(missingContracts, notMenuIframeMissingContracts[:])

@@ -1,9 +1,16 @@
+// 文件名称：login.templ
+// 功能说明：定义登录相关的服务端页面组件与交互结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
+// LoginPage 渲染登录页面组件，并根据输入数据输出对应的服务端页面结构。
 templ LoginPage(errorMessage string) {
 	@layout("EMIS 主身份认证平台", loginContent(errorMessage))
 }
 
+// loginContent 渲染登录组件，并根据输入数据输出对应的服务端页面结构。
 templ loginContent(errorMessage string) {
 	<div class="login-page">
 		<section class="login-intro">

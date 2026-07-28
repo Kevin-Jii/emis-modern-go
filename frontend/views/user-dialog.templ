@@ -1,7 +1,13 @@
+// 文件名称：user-dialog.templ
+// 功能说明：定义用户相关的服务端页面组件与交互结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
 import "fmt"
 
+// UserDialog 渲染用户组件，并根据输入数据输出对应的服务端页面结构。
 templ UserDialog(data ResourcePageData) {
 	<sl-dialog class="project-menu-dialog resource-user-dialog sl-theme-dark" data-menu-dialog data-close-url={ resourcePagePath(data) } label={ resourceFormHeading(data) } open>
 		<div class="project-menu-dialog-context">
@@ -39,6 +45,7 @@ templ UserDialog(data ResourcePageData) {
 	</sl-dialog>
 }
 
+// resourceSelectedProjectName 执行资源，并保持调用方约定的输入、输出和错误边界。
 func resourceSelectedProjectName(data ResourcePageData) string {
 	for _, project := range data.Projects {
 		if project.ID == data.ProjectID {
@@ -48,6 +55,7 @@ func resourceSelectedProjectName(data ResourcePageData) string {
 	return "未选择项目"
 }
 
+// userPasswordPlaceholder 执行用户密码，并保持调用方约定的输入、输出和错误边界。
 func userPasswordPlaceholder(data ResourcePageData) string {
 	if data.FormMode == "edit" {
 		return "留空表示不修改"

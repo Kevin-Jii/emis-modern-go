@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：gradeforms_test.go
+// 功能说明：验证评分表的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import (
@@ -6,6 +12,7 @@ import (
 	"testing"
 )
 
+// TestValidateGradeformInputPreservesLegacyFieldsWithoutCalculatingClinicalValues 验证校验评分表输入旧版兼容字段临床的预期行为、异常边界和回归约束。
 func TestValidateGradeformInputPreservesLegacyFieldsWithoutCalculatingClinicalValues(t *testing.T) {
 	input := GradeformInput{
 		EmgSeq: 1,
@@ -23,6 +30,7 @@ func TestValidateGradeformInputPreservesLegacyFieldsWithoutCalculatingClinicalVa
 	}
 }
 
+// TestValidateGradeformInputRequiresVersionAndRejectsControlledFields 验证校验评分表输入版本字段的预期行为、异常边界和回归约束。
 func TestValidateGradeformInputRequiresVersionAndRejectsControlledFields(t *testing.T) {
 	input := GradeformInput{EmgSeq: 1, Fields: map[string]any{"hlDate": "2026-07-21 09:30:00"}}
 	if err := ValidateGradeformInput(GradeformRating, input, false); err == nil {
@@ -35,6 +43,7 @@ func TestValidateGradeformInputRequiresVersionAndRejectsControlledFields(t *test
 	}
 }
 
+// TestValidateGradeformInputRejectsNullTimestamp 验证校验评分表输入的预期行为、异常边界和回归约束。
 func TestValidateGradeformInputRejectsNullTimestamp(t *testing.T) {
 	input := GradeformInput{EmgSeq: 1, Fields: map[string]any{"crtDat": nil}}
 	if err := ValidateGradeformInput(GradeformSysAssess, input, true); err == nil {
@@ -42,6 +51,7 @@ func TestValidateGradeformInputRejectsNullTimestamp(t *testing.T) {
 	}
 }
 
+// TestValidateGradeformInputAcceptsLegacySysAssessTimeAliases 验证校验评分表输入旧版兼容的预期行为、异常边界和回归约束。
 func TestValidateGradeformInputAcceptsLegacySysAssessTimeAliases(t *testing.T) {
 	for _, field := range []string{"crtDat", "hlDate", "pgDate", "morsePfsj"} {
 		t.Run(field, func(t *testing.T) {
@@ -55,6 +65,7 @@ func TestValidateGradeformInputAcceptsLegacySysAssessTimeAliases(t *testing.T) {
 	}
 }
 
+// TestValidateGradeformInputPreservesStructuredFieldsWithoutComputingScores 验证校验评分表输入字段的预期行为、异常边界和回归约束。
 func TestValidateGradeformInputPreservesStructuredFieldsWithoutComputingScores(t *testing.T) {
 	input := GradeformInput{EmgSeq: 1, Fields: map[string]any{
 		"hlDate": "2026-07-21 09:30:00",
@@ -71,6 +82,7 @@ func TestValidateGradeformInputPreservesStructuredFieldsWithoutComputingScores(t
 	}
 }
 
+// TestValidateGradeformInputRejectsUnsafeNestedFieldsAndValues 验证校验评分表输入字段的预期行为、异常边界和回归约束。
 func TestValidateGradeformInputRejectsUnsafeNestedFieldsAndValues(t *testing.T) {
 	input := GradeformInput{EmgSeq: 1, Fields: map[string]any{
 		"crtDat":   "2026-07-21 09:30:00",
@@ -85,6 +97,7 @@ func TestValidateGradeformInputRejectsUnsafeNestedFieldsAndValues(t *testing.T) 
 	}
 }
 
+// TestSysAssessDiscriminatorWhitelistCoversEveryLegacyForm 验证旧版兼容表单的预期行为、异常边界和回归约束。
 func TestSysAssessDiscriminatorWhitelistCoversEveryLegacyForm(t *testing.T) {
 	pairs := map[string]string{
 		"daily-system-assessment": "editForm",
@@ -107,6 +120,7 @@ func TestSysAssessDiscriminatorWhitelistCoversEveryLegacyForm(t *testing.T) {
 	}
 }
 
+// TestSysAssessDiscriminatorAllowsHistoricalDailyRecordAndRejectsMismatch 验证每日记录的预期行为、异常边界和回归约束。
 func TestSysAssessDiscriminatorAllowsHistoricalDailyRecordAndRejectsMismatch(t *testing.T) {
 	historical := GradeformInput{EmgSeq: 1, Fields: map[string]any{"crtDat": "2026-07-21 09:30:00"}}
 	if err := ValidateGradeformInput(GradeformSysAssess, historical, true); err != nil {
@@ -129,6 +143,7 @@ func TestSysAssessDiscriminatorAllowsHistoricalDailyRecordAndRejectsMismatch(t *
 	}
 }
 
+// TestGradeformAPIRecordUsesLegacyPrimaryKeyNames 验证评分表记录旧版兼容的预期行为、异常边界和回归约束。
 func TestGradeformAPIRecordUsesLegacyPrimaryKeyNames(t *testing.T) {
 	rating := GradeformRecord{RecordID: 8, FormType: GradeformRating, Fields: map[string]any{"pgId": 999}}
 	if got := rating.APIRecord()["pgId"]; got != int64(8) {

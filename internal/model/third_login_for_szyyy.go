@@ -1,12 +1,15 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：third_login_for_szyyy.go
+// 功能说明：定义第三方登录相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
-// ThirdLoginForSzyyyEntry is intentionally empty. Identity comes from the
-// authenticated server session; hospital and target selection require
-// server-owned allowlists. The browser is not allowed to assert any of them.
+// ThirdLoginForSzyyyEntry 定义第三方登录条目使用的数据结构。
 type ThirdLoginForSzyyyEntry struct{}
 
-// ThirdLoginForSzyyyAvailability describes the fail-closed migration boundary.
-// Empty allowlists are intentional and mean that no entry can be issued.
+// ThirdLoginForSzyyyAvailability 定义第三方登录使用的数据结构。
 type ThirdLoginForSzyyyAvailability struct {
 	ProjectID                         int64    `json:"projectId"`
 	ModuleCode                        string   `json:"moduleCode"`

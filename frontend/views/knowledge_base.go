@@ -1,3 +1,9 @@
+// Package views（业务模块）提供的能力包括：服务端页面数据准备与视图辅助能力。
+//
+// 文件名称：knowledge_base.go
+// 功能说明：实现知识库相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package views
 
 import (
@@ -52,6 +58,7 @@ type KnowledgeBasePageData struct {
 	Error                string
 }
 
+// BuildKnowledgeBaseNodeTree 构建知识库节点，并保持调用方约定的输入、输出和错误边界。
 func BuildKnowledgeBaseNodeTree(nodes []model.KnowledgeBaseNode) []KnowledgeBaseNodeTreeNode {
 	byParent := make(map[int64][]model.KnowledgeBaseNode)
 	known := make(map[int64]bool, len(nodes))
@@ -87,6 +94,7 @@ func BuildKnowledgeBaseNodeTree(nodes []model.KnowledgeBaseNode) []KnowledgeBase
 	return result
 }
 
+// BuildKnowledgeBaseDepartmentTree 构建知识库部门，并保持调用方约定的输入、输出和错误边界。
 func BuildKnowledgeBaseDepartmentTree(departments []model.Department) []KnowledgeBaseDepartmentTreeNode {
 	byParent := make(map[int64][]model.Department)
 	known := make(map[int64]bool, len(departments))
@@ -122,6 +130,7 @@ func BuildKnowledgeBaseDepartmentTree(departments []model.Department) []Knowledg
 	return result
 }
 
+// knowledgeBasePath 生成知识库，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBasePath(projectID, knowledgeBaseID, nodeID int64) string {
 	values := url.Values{}
 	if projectID > 0 {
@@ -139,6 +148,7 @@ func knowledgeBasePath(projectID, knowledgeBaseID, nodeID int64) string {
 	return "/knowledge-base?" + values.Encode()
 }
 
+// knowledgeBasePermissionPath 生成知识库权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func knowledgeBasePermissionPath(data KnowledgeBasePageData, departmentID int64) string {
 	values := url.Values{"project_id": {strconv.FormatInt(data.ProjectID, 10)}, "view": {"permissions"}}
 	if departmentID > 0 {
@@ -147,6 +157,7 @@ func knowledgeBasePermissionPath(data KnowledgeBasePageData, departmentID int64)
 	return "/knowledge-base?" + values.Encode()
 }
 
+// knowledgeBaseFormPath 生成知识库表单，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseFormPath(data KnowledgeBasePageData, mode string, parentID int64) string {
 	base := knowledgeBasePath(data.ProjectID, data.SelectedLibrary.ID, data.SelectedNode.ID)
 	separator := "?"
@@ -160,6 +171,7 @@ func knowledgeBaseFormPath(data KnowledgeBasePageData, mode string, parentID int
 	return base
 }
 
+// knowledgeBaseNodeTypeLabel 生成知识库节点标签，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseNodeTypeLabel(value string) string {
 	return map[string]string{
 		"text": "文本", "date": "日期", "time": "时间", "number": "数值", "list": "列表",
@@ -168,6 +180,7 @@ func knowledgeBaseNodeTypeLabel(value string) string {
 	}[value]
 }
 
+// knowledgeBaseNodeTypeOptions 构建知识库节点选项，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseNodeTypeOptions() []ResourceOption {
 	return []ResourceOption{
 		{Value: "text", Label: "文本"},
@@ -182,10 +195,12 @@ func knowledgeBaseNodeTypeOptions() []ResourceOption {
 	}
 }
 
+// knowledgeBaseSupportsOptions 构建知识库选项，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseSupportsOptions(valueType string) bool {
 	return valueType == "list" || valueType == "single" || valueType == "multiple"
 }
 
+// knowledgeBaseStatusLabel 生成知识库状态标签，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseStatusLabel(status string) string {
 	if status == "1" {
 		return "停用"
@@ -193,6 +208,7 @@ func knowledgeBaseStatusLabel(status string) string {
 	return "启用"
 }
 
+// knowledgeBaseStatusClass 生成知识库状态，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseStatusClass(status string) string {
 	if status == "1" {
 		return "knowledge-status is-disabled"
@@ -200,6 +216,7 @@ func knowledgeBaseStatusClass(status string) string {
 	return "knowledge-status is-active"
 }
 
+// knowledgeBaseSelectedClass 生成知识库，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseSelectedClass(base string, selected bool) string {
 	if selected {
 		return base + " is-selected"
@@ -207,6 +224,7 @@ func knowledgeBaseSelectedClass(base string, selected bool) string {
 	return base
 }
 
+// knowledgeBaseTabClass 生成知识库，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseTabClass(selected bool) string {
 	if selected {
 		return "is-active"
@@ -214,6 +232,7 @@ func knowledgeBaseTabClass(selected bool) string {
 	return ""
 }
 
+// knowledgeBaseLibraryAction 执行知识库目录操作，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseLibraryAction(data KnowledgeBasePageData) string {
 	if data.FormMode == "library-edit" {
 		return "/knowledge-base/libraries/" + strconv.FormatInt(data.SelectedLibrary.ID, 10) + "/update"
@@ -221,6 +240,7 @@ func knowledgeBaseLibraryAction(data KnowledgeBasePageData) string {
 	return "/knowledge-base/libraries/create"
 }
 
+// knowledgeBaseNodeAction 执行知识库节点操作，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseNodeAction(data KnowledgeBasePageData) string {
 	if data.FormMode == "node-create" {
 		return "/knowledge-base/nodes/create"
@@ -228,14 +248,17 @@ func knowledgeBaseNodeAction(data KnowledgeBasePageData) string {
 	return "/knowledge-base/nodes/" + strconv.FormatInt(data.SelectedNode.ID, 10) + "/update"
 }
 
+// knowledgeBaseLibraryExportPath 生成知识库目录导出，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseLibraryExportPath(data KnowledgeBasePageData) string {
 	return "/knowledge-base/libraries/" + strconv.FormatInt(data.SelectedLibrary.ID, 10) + "/export?project_id=" + strconv.FormatInt(data.ProjectID, 10)
 }
 
+// knowledgeBaseNodeOptionsExportPath 生成知识库节点选项导出，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseNodeOptionsExportPath(data KnowledgeBasePageData) string {
 	return "/knowledge-base/nodes/" + strconv.FormatInt(data.SelectedNode.ID, 10) + "/options/export?knowledge_base_id=" + strconv.FormatInt(data.SelectedLibrary.ID, 10) + "&project_id=" + strconv.FormatInt(data.ProjectID, 10)
 }
 
+// knowledgeBaseOptionsProvided 执行知识库选项，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseOptionsProvided(data KnowledgeBasePageData) string {
 	if data.OptionsTruncated {
 		return "0"
@@ -243,6 +266,7 @@ func knowledgeBaseOptionsProvided(data KnowledgeBasePageData) string {
 	return "1"
 }
 
+// knowledgeBaseOptionCountLabel 生成知识库选项数量标签，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseOptionCountLabel(data KnowledgeBasePageData) string {
 	if data.HasSelectedNode {
 		return fmt.Sprintf("%s · %d 条", knowledgeBaseNodeTypeLabel(data.NodeForm.ValueType), data.SelectedNode.OptionCount)
@@ -250,6 +274,7 @@ func knowledgeBaseOptionCountLabel(data KnowledgeBasePageData) string {
 	return knowledgeBaseNodeTypeLabel(data.NodeForm.ValueType)
 }
 
+// knowledgeBaseNodeFormHeading 生成知识库节点表单，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseNodeFormHeading(data KnowledgeBasePageData) string {
 	if data.FormMode == "node-create" {
 		return "新增知识库节点"
@@ -257,6 +282,7 @@ func knowledgeBaseNodeFormHeading(data KnowledgeBasePageData) string {
 	return "修改知识库节点"
 }
 
+// knowledgeBaseLibraryFormHeading 生成知识库目录表单，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseLibraryFormHeading(data KnowledgeBasePageData) string {
 	if data.FormMode == "library-edit" {
 		return "修改知识库"
@@ -264,6 +290,7 @@ func knowledgeBaseLibraryFormHeading(data KnowledgeBasePageData) string {
 	return "新增知识库"
 }
 
+// knowledgeBaseOptionRows 构建知识库选项，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseOptionRows(data KnowledgeBasePageData) []model.KnowledgeBaseNodeOption {
 	rows := append([]model.KnowledgeBaseNodeOption(nil), data.NodeForm.Options...)
 	if knowledgeBaseSupportsOptions(data.NodeForm.ValueType) || data.FormMode == "node-create" {

@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：not_menu_permission_test.go
+// 功能说明：验证非菜单权限的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -6,6 +12,7 @@ import (
 	"testing"
 )
 
+// TestNotMenuPermissionModuleAvailabilityDoesNotClaimProjectAuthorization 验证非菜单权限模块授权的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionModuleAvailabilityDoesNotClaimProjectAuthorization(t *testing.T) {
 	availability := NotMenuPermissionModuleAvailability()
 	if availability.ProjectID != 0 || availability.CapabilityScope != "module" || availability.ProjectAccessRequired {
@@ -19,6 +26,7 @@ func TestNotMenuPermissionModuleAvailabilityDoesNotClaimProjectAuthorization(t *
 	}
 }
 
+// TestNotMenuPermissionProjectAvailabilityIsCapabilityOnly 验证非菜单权限能力状态的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionProjectAvailabilityIsCapabilityOnly(t *testing.T) {
 	availability := NotMenuPermissionProjectAvailability(101)
 	if availability.ProjectID != 101 || availability.CapabilityScope != "project" || !availability.ProjectAccessRequired {
@@ -42,6 +50,7 @@ func TestNotMenuPermissionProjectAvailabilityIsCapabilityOnly(t *testing.T) {
 	}
 }
 
+// TestNotMenuPermissionAvailabilityReturnsIndependentEvidence 验证非菜单权限的预期行为、异常边界和回归约束。
 func TestNotMenuPermissionAvailabilityReturnsIndependentEvidence(t *testing.T) {
 	first := NotMenuPermissionProjectAvailability(101)
 	first.LegacyClientBehavior[0] = "mutated"

@@ -1,6 +1,9 @@
-// Package integration defines typed boundaries for external clinical systems.
-// Production code must return explicit errors when an adapter is unavailable;
-// it must never fabricate patient, order, signature, or print data.
+// Package integration（集成）提供的能力包括：外部临床系统契约、容错边界与适配能力。
+//
+// 文件名称：contracts.go
+// 功能说明：实现契约相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package integration
 
 import (
@@ -8,7 +11,7 @@ import (
 	"time"
 )
 
-// Adapters contains every external capability consumed by EMIS services.
+// Adapters 定义相关使用的数据结构。
 type Adapters struct {
 	MPI   MPIClient
 	HIS   HISClient
@@ -18,7 +21,7 @@ type Adapters struct {
 	Print PrintService
 }
 
-// PatientSearchQuery contains the supported MPI patient matching criteria.
+// PatientSearchQuery 定义患者检索查询使用的数据结构。
 type PatientSearchQuery struct {
 	Name           string
 	IdentityNumber string
@@ -26,7 +29,7 @@ type PatientSearchQuery struct {
 	VisitCard      string
 }
 
-// PatientSummary is the minimum MPI identity returned by patient searches.
+// PatientSummary 定义患者汇总使用的数据结构。
 type PatientSummary struct {
 	PatientID   string `json:"patientId"`
 	Name        string `json:"name"`
@@ -36,7 +39,7 @@ type PatientSummary struct {
 	PhoneNumber string `json:"phoneNumber"`
 }
 
-// Encounter identifies one HIS visit without exposing implementation-specific payloads.
+// Encounter 定义相关使用的数据结构。
 type Encounter struct {
 	EncounterID string    `json:"encounterId"`
 	PatientID   string    `json:"patientId"`
@@ -45,9 +48,7 @@ type Encounter struct {
 	AdmittedAt  time.Time `json:"admittedAt"`
 }
 
-// EmergencyVitalSigns contains the measurements submitted with one emergency
-// registration. Values remain strings because upstream HIS installations use
-// different decimal precision and explicit unmeasurable flags.
+// EmergencyVitalSigns 定义急诊使用的数据结构。
 type EmergencyVitalSigns struct {
 	Temperature          string `json:"temperature"`
 	HeartRate            string `json:"heartRate"`
@@ -60,9 +61,7 @@ type EmergencyVitalSigns struct {
 	BloodGlucose         string `json:"bloodGlucose"`
 }
 
-// EmergencyRegistrationRequest is the typed HIS command used when a patient
-// is added to a mass-casualty event. Project and operator values are supplied
-// by the authenticated server context, never accepted from browser fields.
+// EmergencyRegistrationRequest 定义急诊登记请求使用的数据结构。
 type EmergencyRegistrationRequest struct {
 	ProjectID          int64               `json:"projectId"`
 	EventID            int64               `json:"eventId"`
@@ -77,7 +76,7 @@ type EmergencyRegistrationRequest struct {
 	VitalSigns         EmergencyVitalSigns `json:"vitalSigns"`
 }
 
-// ClinicalOrder represents an order returned by HIS.
+// ClinicalOrder 定义临床医嘱使用的数据结构。
 type ClinicalOrder struct {
 	OrderID     string `json:"orderId"`
 	EncounterID string `json:"encounterId"`
@@ -85,7 +84,7 @@ type ClinicalOrder struct {
 	Status      string `json:"status"`
 }
 
-// Charge represents an HIS fee item associated with an encounter.
+// Charge 定义相关使用的数据结构。
 type Charge struct {
 	ChargeID   string `json:"chargeId"`
 	Name       string `json:"name"`
@@ -93,18 +92,14 @@ type Charge struct {
 	Status     string `json:"status"`
 }
 
-// InfusionLabelDataScope limits HIS infusion-label reads to the authenticated
-// user's project data scope. The service still validates every returned row so
-// an upstream adapter cannot accidentally widen access.
+// InfusionLabelDataScope 定义输液标签数据数据范围使用的数据结构。
 type InfusionLabelDataScope struct {
 	All                  bool    `json:"all"`
 	OwnerUserID          int64   `json:"ownerUserId,omitempty"`
 	AllowedDepartmentIDs []int64 `json:"allowedDepartmentIds,omitempty"`
 }
 
-// InfusionLabelQuery contains the project-owned HIS filters used by the
-// infusion-label page. PrescriptionNumbers is server-only and supports the
-// authorization check performed before sort and print mutations.
+// InfusionLabelQuery 定义输液标签查询使用的数据结构。
 type InfusionLabelQuery struct {
 	ProjectID           int64                  `json:"projectId"`
 	EncounterSequence   int64                  `json:"encounterSequence,omitempty"`
@@ -116,7 +111,7 @@ type InfusionLabelQuery struct {
 	Scope               InfusionLabelDataScope `json:"scope"`
 }
 
-// InfusionMedication is one medication line rendered inside an infusion label.
+// InfusionMedication 定义输液药品使用的数据结构。
 type InfusionMedication struct {
 	AdministrationRoute string `json:"administrationRoute"`
 	OrderName           string `json:"orderName"`
@@ -124,9 +119,7 @@ type InfusionMedication struct {
 	Warning             bool   `json:"warning"`
 }
 
-// InfusionLabel is one HIS prescription group ready for screen display. The
-// department and owner IDs are mandatory authorization metadata and are not
-// intended for printing.
+// InfusionLabel 定义输液标签使用的数据结构。
 type InfusionLabel struct {
 	PrescriptionNumber  string               `json:"prescriptionNumber"`
 	SortOrder           int                  `json:"sortOrder"`
@@ -152,7 +145,7 @@ type InfusionLabel struct {
 	OwnerUserID         int64                `json:"ownerUserId"`
 }
 
-// InfusionLabelPage is the row-scoped HIS page returned to the domain service.
+// InfusionLabelPage 定义输液标签页面使用的数据结构。
 type InfusionLabelPage struct {
 	Rows       []InfusionLabel `json:"rows"`
 	Total      int             `json:"total"`
@@ -160,8 +153,7 @@ type InfusionLabelPage struct {
 	PageSize   int             `json:"pageSize"`
 }
 
-// InfusionLabelSortRequest changes one prescription group's display order.
-// This mutation must be attempted once because legacy HIS has no idempotency key.
+// InfusionLabelSortRequest 定义输液标签排序请求使用的数据结构。
 type InfusionLabelSortRequest struct {
 	ProjectID          int64  `json:"projectId"`
 	PrescriptionNumber string `json:"prescriptionNumber"`
@@ -170,8 +162,7 @@ type InfusionLabelSortRequest struct {
 	OperatorEmployeeNo string `json:"operatorEmployeeNo"`
 }
 
-// InfusionLabelsPrintedRequest marks submitted labels as printed in HIS after
-// PrintService accepts the print job. It must never be retried automatically.
+// InfusionLabelsPrintedRequest 定义输液请求使用的数据结构。
 type InfusionLabelsPrintedRequest struct {
 	ProjectID           int64     `json:"projectId"`
 	PrescriptionNumbers []string  `json:"prescriptionNumbers"`
@@ -181,7 +172,7 @@ type InfusionLabelsPrintedRequest struct {
 	OperatorEmployeeNo  string    `json:"operatorEmployeeNo"`
 }
 
-// LabResult contains a typed LIS result summary.
+// LabResult 定义相关使用的数据结构。
 type LabResult struct {
 	ReportID   string    `json:"reportId"`
 	ItemCode   string    `json:"itemCode"`
@@ -191,7 +182,7 @@ type LabResult struct {
 	ReportedAt time.Time `json:"reportedAt"`
 }
 
-// ImagingExamination contains a PACS examination summary and viewer URL.
+// ImagingExamination 定义相关使用的数据结构。
 type ImagingExamination struct {
 	ExaminationID string    `json:"examinationId"`
 	Modality      string    `json:"modality"`
@@ -201,7 +192,7 @@ type ImagingExamination struct {
 	ExaminedAt    time.Time `json:"examinedAt"`
 }
 
-// SignAuthorizationRequest starts a CA identity authorization operation.
+// SignAuthorizationRequest 定义相关授权请求使用的数据结构。
 type SignAuthorizationRequest struct {
 	ProjectID  int64  `json:"projectId"`
 	UserID     int64  `json:"userId"`
@@ -209,27 +200,27 @@ type SignAuthorizationRequest struct {
 	Purpose    string `json:"purpose"`
 }
 
-// SignAuthorization is the CA authorization state returned to the caller.
+// SignAuthorization 定义相关授权使用的数据结构。
 type SignAuthorization struct {
 	AuthorizationID string `json:"authorizationId"`
 	Status          string `json:"status"`
 }
 
-// SignRequest contains the digest and authorization required for a CA signature.
+// SignRequest 定义相关请求使用的数据结构。
 type SignRequest struct {
 	AuthorizationID string `json:"authorizationId"`
 	Digest          string `json:"digest"`
 	Algorithm       string `json:"algorithm"`
 }
 
-// SignatureResult contains a CA signature without storing the source document.
+// SignatureResult 定义签名使用的数据结构。
 type SignatureResult struct {
 	SignatureID string    `json:"signatureId"`
 	Signature   string    `json:"signature"`
 	SignedAt    time.Time `json:"signedAt"`
 }
 
-// PrintRequest describes a document render or print submission.
+// PrintRequest 定义打印请求使用的数据结构。
 type PrintRequest struct {
 	ProjectID    int64             `json:"projectId"`
 	TemplateCode string            `json:"templateCode"`
@@ -237,28 +228,26 @@ type PrintRequest struct {
 	Parameters   map[string]string `json:"parameters"`
 }
 
-// RenderedDocument contains generated document bytes and their content type.
+// RenderedDocument 定义相关文档使用的数据结构。
 type RenderedDocument struct {
 	ContentType string `json:"contentType"`
 	FileName    string `json:"fileName"`
 	Content     []byte `json:"-"`
 }
 
-// PrintJob identifies a submitted printer job.
+// PrintJob 定义打印任务使用的数据结构。
 type PrintJob struct {
 	JobID  string `json:"jobId"`
 	Status string `json:"status"`
 }
 
-// MPIClient provides patient identity matching and lookup.
+// MPIClient 定义患者主索引使用的接口契约。
 type MPIClient interface {
 	SearchPatients(context.Context, PatientSearchQuery) ([]PatientSummary, error)
 	GetPatientByCard(context.Context, string) (PatientSummary, error)
 }
 
-// HISClient provides encounter, order, charge, and emergency registration
-// operations used by EMIS. CreateEmergencyRegistration is mutating and callers
-// must not retry it unless a future adapter supplies an idempotency contract.
+// HISClient 定义院内系统使用的接口契约。
 type HISClient interface {
 	GetEncounter(context.Context, string) (Encounter, error)
 	ListOrders(context.Context, string) ([]ClinicalOrder, error)
@@ -269,24 +258,24 @@ type HISClient interface {
 	MarkInfusionLabelsPrinted(context.Context, InfusionLabelsPrintedRequest) error
 }
 
-// LISClient provides laboratory result queries for one encounter.
+// LISClient 定义相关使用的接口契约。
 type LISClient interface {
 	ListLabResults(context.Context, string) ([]LabResult, error)
 }
 
-// PACSClient provides imaging examination queries for one encounter.
+// PACSClient 定义相关使用的接口契约。
 type PACSClient interface {
 	ListExaminations(context.Context, string) ([]ImagingExamination, error)
 }
 
-// CASigner provides authorization verification and document signing.
+// CASigner 定义相关使用的接口契约。
 type CASigner interface {
 	CreateAuthorization(context.Context, SignAuthorizationRequest) (SignAuthorization, error)
 	VerifyAuthorization(context.Context, string) (SignAuthorization, error)
 	Sign(context.Context, SignRequest) (SignatureResult, error)
 }
 
-// PrintService renders documents and submits them to configured printers.
+// PrintService 定义打印服务使用的接口契约。
 type PrintService interface {
 	Render(context.Context, PrintRequest) (RenderedDocument, error)
 	Submit(context.Context, PrintRequest) (PrintJob, error)

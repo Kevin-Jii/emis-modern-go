@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：registration_edit_test.go
+// 功能说明：验证登记编辑的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -12,9 +18,11 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestRegistrationEditRoutesRequireAuthentication 验证登记编辑路由认证的预期行为、异常边界和回归约束。
 func TestRegistrationEditRoutesRequireAuthentication(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerRegistrationEditRoutes)
 	tests := []struct {
 		method string
@@ -40,9 +48,11 @@ func TestRegistrationEditRoutesRequireAuthentication(t *testing.T) {
 	}
 }
 
+// TestRegistrationEditLegacyDeleteAliasRejectsGET 验证登记编辑旧版兼容的预期行为、异常边界和回归约束。
 func TestRegistrationEditLegacyDeleteAliasRejectsGET(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerRegistrationEditRoutes)
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet,
@@ -52,6 +62,7 @@ func TestRegistrationEditLegacyDeleteAliasRejectsGET(t *testing.T) {
 	}
 }
 
+// TestDecodeRegistrationEditInputAcceptsNestedAndLegacyTopLevelFields 验证登记编辑输入旧版兼容字段的预期行为、异常边界和回归约束。
 func TestDecodeRegistrationEditInputAcceptsNestedAndLegacyTopLevelFields(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{
 		"emgSeq":"41", "version":2,
@@ -67,6 +78,7 @@ func TestDecodeRegistrationEditInputAcceptsNestedAndLegacyTopLevelFields(t *test
 	}
 }
 
+// TestRegistrationEditPermissionIsProjectScopedAndUsesCRUDMask 验证登记编辑权限增删改查的预期行为、异常边界和回归约束。
 func TestRegistrationEditPermissionIsProjectScopedAndUsesCRUDMask(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -87,6 +99,7 @@ func TestRegistrationEditPermissionIsProjectScopedAndUsesCRUDMask(t *testing.T) 
 	}
 }
 
+// TestDecodeRegistrationEditOutcomeInputRequiresExplicitVersionField 验证登记编辑去向输入版本字段的预期行为、异常边界和回归约束。
 func TestDecodeRegistrationEditOutcomeInputRequiresExplicitVersionField(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{
 		"sqlSeq":"9", "emgSeq":41, "sqlDat":"2026-07-21 10:30:00", "version":3

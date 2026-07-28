@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：document_center.go
+// 功能说明：负责文档中心相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -38,6 +44,7 @@ const renderJobSelect = `SELECT job_id, project_id, document_id, status, error_c
  COALESCE(DATE_FORMAT(completed_at, '%Y-%m-%dT%H:%i:%s'), '')
  FROM document_render_jobs`
 
+// encodeMargins 把页面边距配置编码为 JSON；未提供配置时写入空对象而不是 NULL。
 func encodeMargins(margins map[string]any) (string, error) {
 	if margins == nil {
 		return "{}", nil
@@ -49,6 +56,7 @@ func encodeMargins(margins map[string]any) (string, error) {
 	return string(data), nil
 }
 
+// decodeMargins 把数据库中的边距 JSON 解码为映射，格式损坏或结果为空时回退为空对象。
 func decodeMargins(raw string) map[string]any {
 	margins := map[string]any{}
 	if err := json.Unmarshal([]byte(raw), &margins); err != nil || margins == nil {
@@ -57,6 +65,7 @@ func decodeMargins(raw string) map[string]any {
 	return margins
 }
 
+// encodeProtectedFields 编码字段，并保持调用方约定的输入、输出和错误边界。
 func encodeProtectedFields(fields []model.DocumentTemplateProtectedField) (string, error) {
 	if fields == nil {
 		fields = make([]model.DocumentTemplateProtectedField, 0)
@@ -68,6 +77,7 @@ func encodeProtectedFields(fields []model.DocumentTemplateProtectedField) (strin
 	return string(data), nil
 }
 
+// decodeProtectedFields 解码字段，并保持调用方约定的输入、输出和错误边界。
 func decodeProtectedFields(raw string) []model.DocumentTemplateProtectedField {
 	fields := make([]model.DocumentTemplateProtectedField, 0)
 	if err := json.Unmarshal([]byte(raw), &fields); err != nil || fields == nil {
@@ -76,6 +86,7 @@ func decodeProtectedFields(raw string) []model.DocumentTemplateProtectedField {
 	return fields
 }
 
+// scanTemplate 扫描并转换模板，并保持调用方约定的输入、输出和错误边界。
 func scanTemplate(scanner interface{ Scan(...any) error }) (model.DocumentTemplate, error) {
 	var item model.DocumentTemplate
 	var margins, protectedFields string
@@ -90,6 +101,7 @@ func scanTemplate(scanner interface{ Scan(...any) error }) (model.DocumentTempla
 	return item, nil
 }
 
+// scanDocument 扫描并转换文档，并保持调用方约定的输入、输出和错误边界。
 func scanDocument(scanner interface{ Scan(...any) error }) (model.Document, error) {
 	var item model.Document
 	if err := scanner.Scan(&item.ID, &item.ProjectID, &item.TemplateID, &item.TemplateVersion,
@@ -100,6 +112,7 @@ func scanDocument(scanner interface{ Scan(...any) error }) (model.Document, erro
 	return item, nil
 }
 
+// scanRenderJob 扫描并转换渲染任务，并保持调用方约定的输入、输出和错误边界。
 func scanRenderJob(scanner interface{ Scan(...any) error }) (model.RenderJob, error) {
 	var job model.RenderJob
 	var contentType, fileName, errorCode, errorMessage sql.NullString
@@ -116,11 +129,13 @@ func scanRenderJob(scanner interface{ Scan(...any) error }) (model.RenderJob, er
 	return job, nil
 }
 
+// ListDocumentTemplates 查询文档模板，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListDocumentTemplates(ctx context.Context, projectID int64) ([]model.DocumentTemplate, error) {
 	items, _, err := s.listDocumentTemplates(ctx, projectID, model.DocumentTemplateQuery{}, false)
 	return items, err
 }
 
+// ListDocumentTemplatesPage 查询文档模板页面，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListDocumentTemplatesPage(ctx context.Context, projectID int64, query model.DocumentTemplateQuery) (model.DocumentTemplatePage, error) {
 	if projectID <= 0 || query.DepartmentID < 0 || query.PageNum < 0 || query.PageSize < 0 || query.PageSize > 100 {
 		return model.DocumentTemplatePage{}, ErrInvalidDocumentCenter
@@ -138,6 +153,7 @@ func (s *Store) ListDocumentTemplatesPage(ctx context.Context, projectID int64, 
 	return model.DocumentTemplatePage{Rows: items, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// listDocumentTemplates 查询文档模板，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) listDocumentTemplates(ctx context.Context, projectID int64, query model.DocumentTemplateQuery, paginated bool) ([]model.DocumentTemplate, int, error) {
 	where, args := documentTemplateWhere(projectID, query)
 	total := 0
@@ -192,6 +208,7 @@ func (s *Store) listDocumentTemplates(ctx context.Context, projectID int64, quer
 	return items, total, nil
 }
 
+// documentTemplateWhere 执行文档模板筛选条件，并保持调用方约定的输入、输出和错误边界。
 func documentTemplateWhere(projectID int64, query model.DocumentTemplateQuery) (string, []any) {
 	where := []string{"project_id=?"}
 	args := []any{projectID}
@@ -219,6 +236,7 @@ func documentTemplateWhere(projectID int64, query model.DocumentTemplateQuery) (
 	return strings.Join(where, " AND "), args
 }
 
+// documentTemplate 执行文档模板，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) documentTemplate(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
 	item, err := scanTemplate(s.db.QueryRowContext(ctx, documentTemplateSelect+` WHERE project_id=? AND template_id=?`, projectID, templateID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -231,14 +249,17 @@ func (s *Store) documentTemplate(ctx context.Context, projectID, templateID int6
 	return item, err
 }
 
+// GetDocumentTemplate 读取文档模板，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetDocumentTemplate(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
 	return s.documentTemplate(ctx, projectID, templateID)
 }
 
+// GetDocumentTemplateForRender 读取文档模板渲染，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetDocumentTemplateForRender(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
 	return s.GetDocumentTemplate(ctx, projectID, templateID)
 }
 
+// CreateDocumentTemplate 创建文档模板，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateDocumentTemplate(ctx context.Context, projectID int64, input model.DocumentTemplateInput) (model.DocumentTemplate, error) {
 	if !validDocumentTemplateInput(projectID, input, false) {
 		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
@@ -272,6 +293,7 @@ func (s *Store) CreateDocumentTemplate(ctx context.Context, projectID int64, inp
 	return s.documentTemplate(ctx, projectID, id)
 }
 
+// UpdateDocumentTemplate 更新文档模板，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateDocumentTemplate(ctx context.Context, projectID int64, input model.DocumentTemplateInput) (model.DocumentTemplate, error) {
 	if !validDocumentTemplateInput(projectID, input, true) {
 		return model.DocumentTemplate{}, ErrInvalidDocumentCenter
@@ -307,6 +329,7 @@ func (s *Store) UpdateDocumentTemplate(ctx context.Context, projectID int64, inp
 	return s.documentTemplate(ctx, projectID, input.ID)
 }
 
+// validDocumentTemplateInput 执行文档模板输入，并保持调用方约定的输入、输出和错误边界。
 func validDocumentTemplateInput(projectID int64, input model.DocumentTemplateInput, update bool) bool {
 	if projectID <= 0 || strings.TrimSpace(input.Code) == "" || strings.TrimSpace(input.Name) == "" || strings.TrimSpace(input.BodyHTML) == "" {
 		return false
@@ -320,6 +343,7 @@ func validDocumentTemplateInput(projectID int64, input model.DocumentTemplateInp
 	return input.SortOrder == nil || *input.SortOrder >= 0
 }
 
+// documentTemplateMaintenanceDefaults 执行文档模板维护，并保持调用方约定的输入、输出和错误边界。
 func documentTemplateMaintenanceDefaults(input model.DocumentTemplateInput) (string, int64, string, int, bool) {
 	templateType := ""
 	if input.TemplateType != nil {
@@ -344,6 +368,7 @@ func documentTemplateMaintenanceDefaults(input model.DocumentTemplateInput) (str
 	return templateType, departmentID, departmentName, sortOrder, enabled
 }
 
+// trimmedOptionalString 把可选文本转换为数据库参数，保留 nil 语义并清理非空值两端空白。
 func trimmedOptionalString(value *string) any {
 	if value == nil {
 		return nil
@@ -351,6 +376,7 @@ func trimmedOptionalString(value *string) any {
 	return strings.TrimSpace(*value)
 }
 
+// optionalInt64 把可选 int64 指针转换为数据库参数，空指针对应 NULL。
 func optionalInt64(value *int64) any {
 	if value == nil {
 		return nil
@@ -358,6 +384,7 @@ func optionalInt64(value *int64) any {
 	return *value
 }
 
+// optionalInt 把可选 int 指针转换为数据库参数，空指针对应 NULL。
 func optionalInt(value *int) any {
 	if value == nil {
 		return nil
@@ -365,6 +392,7 @@ func optionalInt(value *int) any {
 	return *value
 }
 
+// optionalBool 把可选布尔指针转换为数据库参数，空指针对应 NULL。
 func optionalBool(value *bool) any {
 	if value == nil {
 		return nil
@@ -372,6 +400,7 @@ func optionalBool(value *bool) any {
 	return *value
 }
 
+// PublishDocumentTemplate 执行文档模板，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) PublishDocumentTemplate(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
 	result, err := s.db.ExecContext(ctx, `UPDATE document_templates SET status='PUBLISHED', version=version+1, updated_by=? WHERE template_id=? AND project_id=?`, 0, templateID, projectID)
 	if err != nil {
@@ -383,6 +412,7 @@ func (s *Store) PublishDocumentTemplate(ctx context.Context, projectID, template
 	return s.documentTemplate(ctx, projectID, templateID)
 }
 
+// ListDocumentTemplatePermissions 查询文档模板权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Store) ListDocumentTemplatePermissions(ctx context.Context, projectID, templateID int64) ([]model.DocumentTemplatePermission, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT role_id, permission_mask FROM document_template_permissions WHERE project_id=? AND template_id=? ORDER BY role_id`, projectID, templateID)
 	if err != nil {
@@ -400,6 +430,7 @@ func (s *Store) ListDocumentTemplatePermissions(ctx context.Context, projectID, 
 	return permissions, rows.Err()
 }
 
+// listDocumentTemplatePermissionsByProject 查询文档模板权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Store) listDocumentTemplatePermissionsByProject(ctx context.Context, projectID int64) (map[int64][]model.DocumentTemplatePermission, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT template_id, role_id, permission_mask
 		FROM document_template_permissions WHERE project_id=? ORDER BY template_id, role_id`, projectID)
@@ -419,6 +450,7 @@ func (s *Store) listDocumentTemplatePermissionsByProject(ctx context.Context, pr
 	return permissions, rows.Err()
 }
 
+// ReplaceDocumentTemplatePermissions 执行文档模板权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Store) ReplaceDocumentTemplatePermissions(ctx context.Context, projectID, templateID int64, permissions []model.DocumentTemplatePermission) ([]model.DocumentTemplatePermission, error) {
 	if projectID <= 0 || templateID <= 0 {
 		return nil, ErrInvalidDocumentCenter
@@ -458,6 +490,7 @@ func (s *Store) ReplaceDocumentTemplatePermissions(ctx context.Context, projectI
 	return s.ListDocumentTemplatePermissions(ctx, projectID, templateID)
 }
 
+// ListDocuments 查询文档，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListDocuments(ctx context.Context, projectID int64, query model.DocumentQuery) (model.DocumentPage, error) {
 	if query.PageNum <= 0 {
 		query.PageNum = 1
@@ -505,6 +538,7 @@ func (s *Store) ListDocuments(ctx context.Context, projectID int64, query model.
 	return model.DocumentPage{Rows: items, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, rows.Err()
 }
 
+// GetDocument 读取文档，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetDocument(ctx context.Context, projectID, documentID int64) (model.Document, error) {
 	item, err := scanDocument(s.db.QueryRowContext(ctx, documentSelect+` WHERE project_id=? AND document_id=?`, projectID, documentID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -513,6 +547,7 @@ func (s *Store) GetDocument(ctx context.Context, projectID, documentID int64) (m
 	return item, err
 }
 
+// templateVersion 执行模板版本，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) templateVersion(ctx context.Context, projectID, templateID int64) (int64, error) {
 	var version int64
 	err := s.db.QueryRowContext(ctx, `SELECT version FROM document_templates WHERE project_id=? AND template_id=?`, projectID, templateID).Scan(&version)
@@ -522,6 +557,7 @@ func (s *Store) templateVersion(ctx context.Context, projectID, templateID int64
 	return version, err
 }
 
+// validateDocumentPatient 校验文档患者，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) validateDocumentPatient(ctx context.Context, projectID, patientID int64) error {
 	if patientID <= 0 {
 		return nil
@@ -534,6 +570,7 @@ func (s *Store) validateDocumentPatient(ctx context.Context, projectID, patientI
 	return err
 }
 
+// CreateDocument 创建文档，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateDocument(ctx context.Context, projectID int64, input model.DocumentInput) (model.Document, error) {
 	if projectID <= 0 || input.TemplateID <= 0 || strings.TrimSpace(input.Title) == "" || strings.TrimSpace(input.ContentHTML) == "" {
 		return model.Document{}, ErrInvalidDocumentCenter
@@ -567,6 +604,7 @@ func (s *Store) CreateDocument(ctx context.Context, projectID int64, input model
 	return s.GetDocument(ctx, projectID, id)
 }
 
+// UpdateDocument 更新文档，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateDocument(ctx context.Context, projectID, documentID int64, input model.DocumentInput) (model.Document, error) {
 	if projectID <= 0 || documentID <= 0 || input.TemplateID <= 0 || input.Version <= 0 || strings.TrimSpace(input.Title) == "" || strings.TrimSpace(input.ContentHTML) == "" {
 		return model.Document{}, ErrInvalidDocumentCenter
@@ -602,6 +640,7 @@ func (s *Store) UpdateDocument(ctx context.Context, projectID, documentID int64,
 	return s.GetDocument(ctx, projectID, documentID)
 }
 
+// CreateRenderJob 创建渲染任务，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateRenderJob(ctx context.Context, projectID, documentID, userID int64) (model.RenderJob, error) {
 	if _, err := s.GetDocument(ctx, projectID, documentID); err != nil {
 		return model.RenderJob{}, err
@@ -617,6 +656,7 @@ func (s *Store) CreateRenderJob(ctx context.Context, projectID, documentID, user
 	return s.GetRenderJob(ctx, projectID, id)
 }
 
+// CompleteRenderJob 完成渲染任务，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CompleteRenderJob(ctx context.Context, projectID, jobID int64, rendered integration.RenderedDocument) error {
 	result, err := s.db.ExecContext(ctx, `UPDATE document_render_jobs SET status='COMPLETED', content_type=?, file_name=?, output_blob=?, error_code=NULL, error_message=NULL, completed_at=CURRENT_TIMESTAMP(6) WHERE job_id=? AND project_id=? AND status='QUEUED'`, rendered.ContentType, rendered.FileName, rendered.Content, jobID, projectID)
 	if err != nil {
@@ -628,6 +668,7 @@ func (s *Store) CompleteRenderJob(ctx context.Context, projectID, jobID int64, r
 	return nil
 }
 
+// FailRenderJob 执行渲染任务，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) FailRenderJob(ctx context.Context, projectID, jobID int64, errorCode, message string) error {
 	result, err := s.db.ExecContext(ctx, `UPDATE document_render_jobs SET status='FAILED', error_code=?, error_message=?, completed_at=CURRENT_TIMESTAMP(6) WHERE job_id=? AND project_id=? AND status='QUEUED'`, errorCode, message, jobID, projectID)
 	if err != nil {
@@ -639,6 +680,7 @@ func (s *Store) FailRenderJob(ctx context.Context, projectID, jobID int64, error
 	return nil
 }
 
+// ListRenderJobs 查询渲染任务，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListRenderJobs(ctx context.Context, projectID int64, query model.RenderJobQuery) (model.RenderJobPage, error) {
 	if query.PageNum <= 0 {
 		query.PageNum = 1
@@ -670,6 +712,7 @@ func (s *Store) ListRenderJobs(ctx context.Context, projectID int64, query model
 	return model.RenderJobPage{Rows: items, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// GetRenderJob 读取渲染任务，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetRenderJob(ctx context.Context, projectID, jobID int64) (model.RenderJob, error) {
 	job, err := scanRenderJob(s.db.QueryRowContext(ctx, renderJobSelect+` WHERE project_id=? AND job_id=?`, projectID, jobID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -681,6 +724,7 @@ func (s *Store) GetRenderJob(ctx context.Context, projectID, jobID int64) (model
 	return job, nil
 }
 
+// ReadRenderJobOutput 读取渲染任务，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ReadRenderJobOutput(ctx context.Context, projectID, jobID int64) (model.RenderJob, []byte, error) {
 	job, err := s.GetRenderJob(ctx, projectID, jobID)
 	if err != nil {
@@ -696,6 +740,7 @@ func (s *Store) ReadRenderJobOutput(ctx context.Context, projectID, jobID int64)
 	return job, output, nil
 }
 
+// validDocumentStatus 执行文档状态，并保持调用方约定的输入、输出和错误边界。
 func validDocumentStatus(status string) bool {
 	switch status {
 	case "DRAFT", "FINAL", "VOID":

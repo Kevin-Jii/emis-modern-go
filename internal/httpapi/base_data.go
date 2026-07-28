@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：base_data.go
+// 功能说明：负责基础数据相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -25,18 +31,25 @@ type baseDataTargetRequest struct {
 	Version    any    `json:"version,omitempty"`
 }
 
-// registerBaseDataRoutes is intentionally module-local. The shared router is
-// wired by the coordinating migration session.
+// registerBaseDataRoutes 注册基础数据相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerBaseDataRoutes(project chi.Router) {
+	// GET /base-data/list-condition：查询基础数据列表。
 	project.Get("/base-data/list-condition", s.apiProjectBaseDataListCondition)
+	// GET /base-data/list：查询基础数据。
 	project.Get("/base-data/list", s.apiProjectBaseDataList)
+	// GET /base-data/data：查询基础数据。
 	project.Get("/base-data/data", s.apiProjectBaseData)
+	// POST /base-data/data：创建或提交基础数据。
 	project.Post("/base-data/data", s.apiProjectBaseData)
+	// PUT /base-data/data：完整更新基础数据。
 	project.Put("/base-data/data", s.apiProjectBaseData)
+	// DELETE /base-data/data：删除基础数据。
 	project.Delete("/base-data/data", s.apiProjectBaseData)
+	// POST /base-data/submit-approva：创建或提交基础数据。
 	project.Post("/base-data/submit-approva", s.apiProjectBaseDataApproval)
 }
 
+// apiProjectBaseDataListCondition 处理基础数据列表接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectBaseDataListCondition(w http.ResponseWriter, r *http.Request) {
 	projectID, _, ok := s.baseDataRequestContext(w, r, authz.PermQuery)
 	if !ok {
@@ -50,6 +63,7 @@ func (s *Server) apiProjectBaseDataListCondition(w http.ResponseWriter, r *http.
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": conditions})
 }
 
+// apiProjectBaseDataList 处理基础数据接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectBaseDataList(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.baseDataRequestContext(w, r, authz.PermQuery)
 	if !ok {
@@ -78,6 +92,7 @@ func (s *Server) apiProjectBaseDataList(w http.ResponseWriter, r *http.Request) 
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": data})
 }
 
+// apiProjectBaseData 处理基础数据接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectBaseData(w http.ResponseWriter, r *http.Request) {
 	permission := baseDataMethodPermission(r.Method)
 	if permission == 0 {
@@ -101,6 +116,7 @@ func (s *Server) apiProjectBaseData(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// getProjectBaseData 读取基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) getProjectBaseData(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
 	recordID, err := positiveBaseDataID(r.URL.Query().Get("businessId"))
 	if err != nil {
@@ -115,6 +131,7 @@ func (s *Server) getProjectBaseData(w http.ResponseWriter, r *http.Request, proj
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": value})
 }
 
+// createProjectBaseData 创建基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) createProjectBaseData(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
 	payload, err := decodeBaseDataObject(r)
 	if err != nil {
@@ -134,6 +151,7 @@ func (s *Server) createProjectBaseData(w http.ResponseWriter, r *http.Request, p
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": created})
 }
 
+// updateProjectBaseData 更新基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) updateProjectBaseData(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
 	payload, err := decodeBaseDataObject(r)
 	if err != nil {
@@ -153,6 +171,7 @@ func (s *Server) updateProjectBaseData(w http.ResponseWriter, r *http.Request, p
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": updated})
 }
 
+// deleteProjectBaseData 删除基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) deleteProjectBaseData(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
 	var request baseDataTargetRequest
 	if err := decodeStrictJSON(r, &request); err != nil {
@@ -179,6 +198,7 @@ func (s *Server) deleteProjectBaseData(w http.ResponseWriter, r *http.Request, p
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"businessId": recordID}})
 }
 
+// apiProjectBaseDataApproval 处理基础数据接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectBaseDataApproval(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.baseDataRequestContext(w, r, authz.PermApprove)
 	if !ok {
@@ -209,6 +229,7 @@ func (s *Server) apiProjectBaseDataApproval(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// baseDataRequestContext 执行基础数据请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) baseDataRequestContext(w http.ResponseWriter, r *http.Request, permission uint64) (int64, model.User, bool) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -226,6 +247,7 @@ func (s *Server) baseDataRequestContext(w http.ResponseWriter, r *http.Request, 
 	return projectID, user, true
 }
 
+// requireBaseDataPermission 校验并取得基础数据权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireBaseDataPermission(w http.ResponseWriter, user model.User, projectID int64, permission uint64) bool {
 	if authz.HasBusinessPermission(user, projectID, baseDataModuleCode, permission) {
 		return true
@@ -238,6 +260,7 @@ func (s *Server) requireBaseDataPermission(w http.ResponseWriter, user model.Use
 	return false
 }
 
+// baseDataMethodPermission 执行基础数据权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func baseDataMethodPermission(method string) uint64 {
 	switch method {
 	case http.MethodGet:
@@ -253,6 +276,7 @@ func baseDataMethodPermission(method string) uint64 {
 	}
 }
 
+// baseDataListAuthor 执行基础数据列表，并保持调用方约定的输入、输出和错误边界。
 func baseDataListAuthor(user model.User, projectID int64, approvalEnabled bool) []int {
 	result := make([]int, 0, 6)
 	for _, permission := range []struct {
@@ -274,6 +298,7 @@ func baseDataListAuthor(user model.User, projectID int64, approvalEnabled bool) 
 	return result
 }
 
+// parseBaseDataListQuery 解析基础数据列表查询，并保持调用方约定的输入、输出和错误边界。
 func parseBaseDataListQuery(r *http.Request) (model.BaseDataListQuery, error) {
 	query := model.BaseDataListQuery{Conditions: map[string]string{}, IsNeedPage: true, PageNum: 1, PageSize: 20}
 	conditions := strings.TrimSpace(r.URL.Query().Get("conditions"))
@@ -311,6 +336,7 @@ func parseBaseDataListQuery(r *http.Request) (model.BaseDataListQuery, error) {
 	return query, nil
 }
 
+// decodeBaseDataObject 解码基础数据，并保持调用方约定的输入、输出和错误边界。
 func decodeBaseDataObject(r *http.Request) (map[string]any, error) {
 	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	decoder.UseNumber()
@@ -324,6 +350,7 @@ func decodeBaseDataObject(r *http.Request) (map[string]any, error) {
 	return payload, nil
 }
 
+// baseDataMutationPayload 构建基础数据变更，并保持调用方约定的输入、输出和错误边界。
 func baseDataMutationPayload(payload map[string]any, requireIdentity bool) (string, map[string]any, int64, int64, error) {
 	modelValue, ok := payload["modelCode"]
 	if !ok {
@@ -361,6 +388,7 @@ func baseDataMutationPayload(payload map[string]any, requireIdentity bool) (stri
 	return strings.TrimSpace(modelCode), values, recordID, version, nil
 }
 
+// positiveBaseDataID 执行基础数据标识，并保持调用方约定的输入、输出和错误边界。
 func positiveBaseDataID(value string) (int64, error) {
 	parsed, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	if err != nil || parsed <= 0 {
@@ -369,6 +397,7 @@ func positiveBaseDataID(value string) (int64, error) {
 	return parsed, nil
 }
 
+// positiveBaseDataAnyID 执行基础数据标识，并保持调用方约定的输入、输出和错误边界。
 func positiveBaseDataAnyID(value any) (int64, error) {
 	switch item := value.(type) {
 	case json.Number:
@@ -394,6 +423,7 @@ func positiveBaseDataAnyID(value any) (int64, error) {
 	return 0, store.ErrBaseDataInvalidPayload
 }
 
+// baseDataAuditEvent 执行基础数据审计事件，并保持调用方约定的输入、输出和错误边界。
 func baseDataAuditEvent(r *http.Request, action, modelCode string, recordID int64) model.BaseDataAuditEvent {
 	detail := fmt.Sprintf("%s 动态基础数据模型 %s", action, modelCode)
 	if recordID > 0 {
@@ -402,6 +432,7 @@ func baseDataAuditEvent(r *http.Request, action, modelCode string, recordID int6
 	return model.BaseDataAuditEvent{Module: baseDataModuleCode, Action: action, Method: r.Method, Path: r.URL.Path, Detail: detail, IP: r.RemoteAddr}
 }
 
+// writeBaseDataError 写入基础数据错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeBaseDataError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrBaseDataInvalidModelCode):

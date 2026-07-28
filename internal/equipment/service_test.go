@@ -1,3 +1,9 @@
+// Package equipment（设备）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：service_test.go
+// 功能说明：验证服务的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package equipment
 
 import (
@@ -21,53 +27,64 @@ type repositoryStub struct {
 	auditErr      error
 }
 
+// ListEquipmentDevices 查询设备，并保持调用方约定的输入、输出和错误边界。
 func (r *repositoryStub) ListEquipmentDevices(_ context.Context, _ int64, _ model.User, query DeviceQuery) (DevicePage, error) {
 	r.deviceQuery = query
 	return DevicePage{PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// CreateEquipmentDeviceAudited 创建设备；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (r *repositoryStub) CreateEquipmentDeviceAudited(_ context.Context, _ int64, _ model.User, input DeviceInput, _ AuditEvent) (Device, error) {
 	r.deviceInput = input
 	return Device{}, nil
 }
 
+// UpdateEquipmentDeviceAudited 更新设备；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (r *repositoryStub) UpdateEquipmentDeviceAudited(_ context.Context, _ int64, _ int64, _ model.User, input DeviceInput, _ AuditEvent) (Device, error) {
 	r.deviceInput = input
 	return Device{}, nil
 }
 
+// DeleteEquipmentDeviceAudited 删除设备；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (*repositoryStub) DeleteEquipmentDeviceAudited(context.Context, int64, int64, int64, model.User, AuditEvent) error {
 	return nil
 }
 
+// ListEquipmentLoans 查询设备借用，并保持调用方约定的输入、输出和错误边界。
 func (*repositoryStub) ListEquipmentLoans(_ context.Context, _ int64, _ model.User, query LoanQuery) (LoanPage, error) {
 	return LoanPage{PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// CreateEquipmentLoanAudited 创建设备借用；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (r *repositoryStub) CreateEquipmentLoanAudited(_ context.Context, _ int64, _ int64, _ model.User, input LoanInput, _ AuditEvent) (Loan, error) {
 	r.loanInput = input
 	return Loan{}, nil
 }
 
+// ReturnEquipmentLoanAudited 归还设备借用；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (r *repositoryStub) ReturnEquipmentLoanAudited(_ context.Context, _ int64, _ int64, _ int64, _ model.User, input LoanReturnInput, _ AuditEvent) (Loan, error) {
 	r.returnInput = input
 	return Loan{}, nil
 }
 
+// ListEquipmentRepairs 查询设备维修，并保持调用方约定的输入、输出和错误边界。
 func (*repositoryStub) ListEquipmentRepairs(_ context.Context, _ int64, _ model.User, query RepairQuery) (RepairPage, error) {
 	return RepairPage{PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// CreateEquipmentRepairAudited 创建设备维修；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (r *repositoryStub) CreateEquipmentRepairAudited(_ context.Context, _ int64, _ int64, _ model.User, input RepairInput, _ AuditEvent) (Repair, error) {
 	r.repairInput = input
 	return Repair{}, nil
 }
 
+// CompleteEquipmentRepairAudited 完成设备维修；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (r *repositoryStub) CompleteEquipmentRepairAudited(_ context.Context, _ int64, _ int64, _ int64, _ model.User, input RepairCompleteInput, _ AuditEvent) (Repair, error) {
 	r.completeInput = input
 	return Repair{}, nil
 }
 
+// RecordEquipmentAudit 记录设备审计，并保持调用方约定的输入、输出和错误边界。
 func (r *repositoryStub) RecordEquipmentAudit(_ context.Context, _ model.User, _ AuditEvent, metadata map[string]any) error {
 	r.auditMetadata = metadata
 	return r.auditErr
@@ -78,14 +95,17 @@ type mpiStub struct {
 	err     error
 }
 
+// SearchPatients 检索患者，并保持调用方约定的输入、输出和错误边界。
 func (m mpiStub) SearchPatients(context.Context, integration.PatientSearchQuery) ([]integration.PatientSummary, error) {
 	return nil, m.err
 }
 
+// GetPatientByCard 读取患者就诊卡，并保持调用方约定的输入、输出和错误边界。
 func (m mpiStub) GetPatientByCard(context.Context, string) (integration.PatientSummary, error) {
 	return m.patient, m.err
 }
 
+// TestDeviceServiceNormalizesPageAndCreateVersion 验证设备服务页面新增版本的预期行为、异常边界和回归约束。
 func TestDeviceServiceNormalizesPageAndCreateVersion(t *testing.T) {
 	repository := &repositoryStub{}
 	service := NewService(repository, integration.NewDisabledAdapters().MPI, ExternalPolicy{})
@@ -102,6 +122,7 @@ func TestDeviceServiceNormalizesPageAndCreateVersion(t *testing.T) {
 	}
 }
 
+// TestEquipmentLifecycleRequiresIndependentVersions 验证设备版本的预期行为、异常边界和回归约束。
 func TestEquipmentLifecycleRequiresIndependentVersions(t *testing.T) {
 	service := NewService(&repositoryStub{}, integration.NewDisabledAdapters().MPI, ExternalPolicy{})
 	_, err := service.CreateLoan(context.Background(), 12, 7, model.User{}, LoanInput{
@@ -124,6 +145,7 @@ func TestEquipmentLifecycleRequiresIndependentVersions(t *testing.T) {
 	}
 }
 
+// TestBorrowerLookupUsesTypedMPIAndAuditsWithoutCard 验证借用人患者主索引审计就诊卡的预期行为、异常边界和回归约束。
 func TestBorrowerLookupUsesTypedMPIAndAuditsWithoutCard(t *testing.T) {
 	repository := &repositoryStub{}
 	service := NewService(repository, mpiStub{patient: integration.PatientSummary{
@@ -144,6 +166,7 @@ func TestBorrowerLookupUsesTypedMPIAndAuditsWithoutCard(t *testing.T) {
 	}
 }
 
+// TestBorrowerLookupKeepsDisabledMPIUnavailable 验证借用人禁用状态患者主索引不可用状态的预期行为、异常边界和回归约束。
 func TestBorrowerLookupKeepsDisabledMPIUnavailable(t *testing.T) {
 	repository := &repositoryStub{}
 	service := NewService(repository, integration.NewDisabledAdapters().MPI, ExternalPolicy{Timeout: time.Second})
@@ -156,6 +179,7 @@ func TestBorrowerLookupKeepsDisabledMPIUnavailable(t *testing.T) {
 	}
 }
 
+// TestBorrowerLookupMapsGenericAndEmptyUpstreamFailures 验证借用人的预期行为、异常边界和回归约束。
 func TestBorrowerLookupMapsGenericAndEmptyUpstreamFailures(t *testing.T) {
 	for _, adapter := range []mpiStub{
 		{err: errors.New("upstream failed")},

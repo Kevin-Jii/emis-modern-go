@@ -1,5 +1,9 @@
-// Package equipment implements project-scoped device inventory, lending, and
-// repair use cases. It keeps external patient lookup outside database writes.
+// Package equipment（设备）提供设备档案、借用、维修和外部患者信息协同能力。
+//
+// 文件名称：service.go
+// 功能说明：实现服务相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package equipment
 
 import (
@@ -13,34 +17,34 @@ import (
 )
 
 const (
-	// DeviceStateAvailable identifies equipment that can be lent or repaired.
+	// DeviceStateAvailable 定义设备状态可用使用的固定值或共享状态。
 	DeviceStateAvailable = "AVAILABLE"
-	// DeviceStateLoaned identifies equipment with one active loan.
+	// DeviceStateLoaned 定义设备状态使用的固定值或共享状态。
 	DeviceStateLoaned = "LOANED"
-	// DeviceStateRepairing identifies equipment with one active repair.
+	// DeviceStateRepairing 定义设备状态使用的固定值或共享状态。
 	DeviceStateRepairing = "REPAIRING"
-	// LoanStateBorrowed identifies a loan that has not been returned.
+	// LoanStateBorrowed 定义借用状态使用的固定值或共享状态。
 	LoanStateBorrowed = "BORROWED"
-	// LoanStateReturned identifies a completed loan.
+	// LoanStateReturned 定义借用状态使用的固定值或共享状态。
 	LoanStateReturned = "RETURNED"
-	// RepairStateInProgress identifies equipment currently under repair.
+	// RepairStateInProgress 定义维修状态使用的固定值或共享状态。
 	RepairStateInProgress = "IN_PROGRESS"
-	// RepairStateCompleted identifies a completed repair record.
+	// RepairStateCompleted 定义维修状态使用的固定值或共享状态。
 	RepairStateCompleted = "COMPLETED"
 )
 
 var (
-	// ErrInvalidDevice indicates invalid inventory fields, filters, IDs, or versions.
+	// ErrInvalidDevice 定义相关设备使用的固定值或共享状态。
 	ErrInvalidDevice = errors.New("设备字段无效")
-	// ErrInvalidLoan indicates invalid loan fields, filters, IDs, or versions.
+	// ErrInvalidLoan 定义相关借用使用的固定值或共享状态。
 	ErrInvalidLoan = errors.New("设备租借字段无效")
-	// ErrInvalidRepair indicates invalid repair fields, filters, IDs, or versions.
+	// ErrInvalidRepair 定义相关维修使用的固定值或共享状态。
 	ErrInvalidRepair = errors.New("设备维修字段无效")
-	// ErrDeviceUnavailable indicates that the current device state rejects an operation.
+	// ErrDeviceUnavailable 定义相关设备不可用状态使用的固定值或共享状态。
 	ErrDeviceUnavailable = errors.New("设备当前状态不允许该操作")
 )
 
-// ActiveLoan summarizes the one open loan displayed on a device card.
+// ActiveLoan 定义有效借用使用的数据结构。
 type ActiveLoan struct {
 	ID            int64  `json:"id"`
 	BorrowerName  string `json:"borrowerName"`
@@ -50,7 +54,7 @@ type ActiveLoan struct {
 	Version       int64  `json:"version"`
 }
 
-// ActiveRepair summarizes the one open repair displayed on a device card.
+// ActiveRepair 定义有效维修使用的数据结构。
 type ActiveRepair struct {
 	ID         int64  `json:"id"`
 	SentAt     string `json:"sentAt"`
@@ -58,8 +62,7 @@ type ActiveRepair struct {
 	Version    int64  `json:"version"`
 }
 
-// Device is one project-owned equipment inventory row. Project, ownership,
-// state, status, audit timestamps, and active records are server-controlled.
+// Device 定义设备使用的数据结构。
 type Device struct {
 	ID             int64         `json:"id"`
 	ProjectID      int64         `json:"projectId"`
@@ -79,8 +82,7 @@ type Device struct {
 	UpdatedAt      string        `json:"updatedAt"`
 }
 
-// DeviceInput contains client-writable inventory fields. Version is required
-// only for PUT; project, row ownership, state, status, and audit fields are ignored.
+// DeviceInput 定义设备输入使用的数据结构。
 type DeviceInput struct {
 	DeviceTypeCode string `json:"deviceTypeCode"`
 	DeviceNumber   string `json:"deviceNumber"`
@@ -88,7 +90,7 @@ type DeviceInput struct {
 	Version        int64  `json:"version"`
 }
 
-// DeviceQuery defines device filters and a standard page window.
+// DeviceQuery 定义设备查询使用的数据结构。
 type DeviceQuery struct {
 	DeviceTypeCode string
 	DeviceState    string
@@ -96,7 +98,7 @@ type DeviceQuery struct {
 	PageSize       int
 }
 
-// DevicePage is the standard equipment inventory list response.
+// DevicePage 定义设备页面使用的数据结构。
 type DevicePage struct {
 	Rows     []Device `json:"rows"`
 	Total    int      `json:"total"`
@@ -104,8 +106,7 @@ type DevicePage struct {
 	PageSize int      `json:"pageSize"`
 }
 
-// Loan is one immutable loan lifecycle row. Return fields are populated only
-// by the versioned return operation.
+// Loan 定义借用使用的数据结构。
 type Loan struct {
 	ID             int64  `json:"id"`
 	ProjectID      int64  `json:"projectId"`
@@ -128,8 +129,7 @@ type Loan struct {
 	UpdatedAt      string `json:"updatedAt"`
 }
 
-// LoanInput starts a loan. The selected lender employee number is resolved by
-// the repository against users authorized for the project.
+// LoanInput 定义借用输入使用的数据结构。
 type LoanInput struct {
 	BorrowerName     string `json:"borrowerName"`
 	BorrowerPhone    string `json:"borrowerPhone"`
@@ -138,7 +138,7 @@ type LoanInput struct {
 	DeviceVersion    int64  `json:"deviceVersion"`
 }
 
-// LoanReturnInput completes an active loan and returns its device atomically.
+// LoanReturnInput 定义借用输入使用的数据结构。
 type LoanReturnInput struct {
 	ReturnedAt         string `json:"returnedAt"`
 	ReceiverEmployeeNo string `json:"receiverEmployeeNo"`
@@ -146,7 +146,7 @@ type LoanReturnInput struct {
 	DeviceVersion      int64  `json:"deviceVersion"`
 }
 
-// LoanQuery defines history filters and a standard page window.
+// LoanQuery 定义借用查询使用的数据结构。
 type LoanQuery struct {
 	StartDate      string
 	EndDate        string
@@ -156,7 +156,7 @@ type LoanQuery struct {
 	PageSize       int
 }
 
-// LoanPage is the standard loan history response.
+// LoanPage 定义借用页面使用的数据结构。
 type LoanPage struct {
 	Rows     []Loan `json:"rows"`
 	Total    int    `json:"total"`
@@ -164,7 +164,7 @@ type LoanPage struct {
 	PageSize int    `json:"pageSize"`
 }
 
-// Repair is one device repair lifecycle row.
+// Repair 定义维修使用的数据结构。
 type Repair struct {
 	ID             int64  `json:"id"`
 	ProjectID      int64  `json:"projectId"`
@@ -185,20 +185,20 @@ type Repair struct {
 	UpdatedAt      string `json:"updatedAt"`
 }
 
-// RepairInput starts a repair using the current authenticated user as sender.
+// RepairInput 定义维修输入使用的数据结构。
 type RepairInput struct {
 	SentAt        string `json:"sentAt"`
 	DeviceVersion int64  `json:"deviceVersion"`
 }
 
-// RepairCompleteInput completes an active repair and releases its device.
+// RepairCompleteInput 定义维修输入使用的数据结构。
 type RepairCompleteInput struct {
 	CompletedAt   string `json:"completedAt"`
 	Version       int64  `json:"version"`
 	DeviceVersion int64  `json:"deviceVersion"`
 }
 
-// RepairQuery defines repair history filters and a standard page window.
+// RepairQuery 定义维修查询使用的数据结构。
 type RepairQuery struct {
 	DeviceTypeCode string
 	RepairState    string
@@ -206,7 +206,7 @@ type RepairQuery struct {
 	PageSize       int
 }
 
-// RepairPage is the standard repair history response.
+// RepairPage 定义维修页面使用的数据结构。
 type RepairPage struct {
 	Rows     []Repair `json:"rows"`
 	Total    int      `json:"total"`
@@ -214,7 +214,7 @@ type RepairPage struct {
 	PageSize int      `json:"pageSize"`
 }
 
-// Borrower is the minimum MPI identity needed to populate a loan form.
+// Borrower 定义借用人使用的数据结构。
 type Borrower struct {
 	PatientID   string `json:"patientId"`
 	Name        string `json:"name"`
@@ -222,7 +222,7 @@ type Borrower struct {
 	VisitCard   string `json:"visitCard"`
 }
 
-// AuditEvent contains immutable request context persisted with an equipment action.
+// AuditEvent 定义审计事件使用的数据结构。
 type AuditEvent struct {
 	Module string
 	Action string
@@ -232,8 +232,7 @@ type AuditEvent struct {
 	IP     string
 }
 
-// Repository is the equipment MySQL boundary. Mutation methods must commit
-// state changes and their audit row in one transaction.
+// Repository 定义相关使用的接口契约。
 type Repository interface {
 	ListEquipmentDevices(context.Context, int64, model.User, DeviceQuery) (DevicePage, error)
 	CreateEquipmentDeviceAudited(context.Context, int64, model.User, DeviceInput, AuditEvent) (Device, error)
@@ -248,22 +247,21 @@ type Repository interface {
 	RecordEquipmentAudit(context.Context, model.User, AuditEvent, map[string]any) error
 }
 
-// ExternalPolicy controls timeout and retry behavior for idempotent MPI reads.
+// ExternalPolicy 定义外部系统使用的数据结构。
 type ExternalPolicy struct {
 	Timeout    time.Duration
 	MaxRetries int
 	RetryDelay time.Duration
 }
 
-// Service validates equipment use cases and coordinates repository and MPI boundaries.
-// Database transactions are owned by the repository; MPI calls never run in them.
+// Service 定义服务使用的数据结构。
 type Service struct {
 	repository Repository
 	mpi        integration.MPIClient
 	policy     ExternalPolicy
 }
 
-// NewService creates an equipment service with explicit persistence and MPI dependencies.
+// NewService 创建服务，并保持调用方约定的输入、输出和错误边界。
 func NewService(repository Repository, mpi integration.MPIClient, policy ExternalPolicy) *Service {
 	if policy.Timeout <= 0 {
 		policy.Timeout = 5 * time.Second
@@ -274,7 +272,7 @@ func NewService(repository Repository, mpi integration.MPIClient, policy Externa
 	return &Service{repository: repository, mpi: mpi, policy: policy}
 }
 
-// ListDevices returns a normalized, row-scoped device page.
+// ListDevices 查询设备，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) ListDevices(ctx context.Context, projectID int64, user model.User, query DeviceQuery) (DevicePage, error) {
 	if projectID <= 0 || s == nil || s.repository == nil {
 		return DevicePage{}, ErrInvalidDevice
@@ -287,7 +285,7 @@ func (s *Service) ListDevices(ctx context.Context, projectID int64, user model.U
 	return s.repository.ListEquipmentDevices(ctx, projectID, user, query)
 }
 
-// CreateDevice validates a new inventory row and atomically persists it with audit.
+// CreateDevice 创建设备，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) CreateDevice(ctx context.Context, projectID int64, user model.User, input DeviceInput, event AuditEvent) (Device, error) {
 	if projectID <= 0 || s == nil || s.repository == nil {
 		return Device{}, ErrInvalidDevice
@@ -299,7 +297,7 @@ func (s *Service) CreateDevice(ctx context.Context, projectID int64, user model.
 	return s.repository.CreateEquipmentDeviceAudited(ctx, projectID, user, input, event)
 }
 
-// UpdateDevice validates a complete versioned inventory update and records audit atomically.
+// UpdateDevice 更新设备，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) UpdateDevice(ctx context.Context, projectID, deviceID int64, user model.User, input DeviceInput, event AuditEvent) (Device, error) {
 	if projectID <= 0 || deviceID <= 0 || s == nil || s.repository == nil || input.Version <= 0 || !normalizeDeviceInput(&input) {
 		return Device{}, ErrInvalidDevice
@@ -307,7 +305,7 @@ func (s *Service) UpdateDevice(ctx context.Context, projectID, deviceID int64, u
 	return s.repository.UpdateEquipmentDeviceAudited(ctx, projectID, deviceID, user, input, event)
 }
 
-// DeleteDevice soft-deletes an available versioned inventory row with audit.
+// DeleteDevice 删除设备，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) DeleteDevice(ctx context.Context, projectID, deviceID, version int64, user model.User, event AuditEvent) error {
 	if projectID <= 0 || deviceID <= 0 || version <= 0 || s == nil || s.repository == nil {
 		return ErrInvalidDevice
@@ -315,7 +313,7 @@ func (s *Service) DeleteDevice(ctx context.Context, projectID, deviceID, version
 	return s.repository.DeleteEquipmentDeviceAudited(ctx, projectID, deviceID, version, user, event)
 }
 
-// ListLoans returns normalized loan history visible to the caller.
+// ListLoans 查询借用，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) ListLoans(ctx context.Context, projectID int64, user model.User, query LoanQuery) (LoanPage, error) {
 	if projectID <= 0 || s == nil || s.repository == nil {
 		return LoanPage{}, ErrInvalidLoan
@@ -330,7 +328,7 @@ func (s *Service) ListLoans(ctx context.Context, projectID int64, user model.Use
 	return s.repository.ListEquipmentLoans(ctx, projectID, user, query)
 }
 
-// CreateLoan validates one loan and atomically changes the device to LOANED.
+// CreateLoan 创建借用，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) CreateLoan(ctx context.Context, projectID, deviceID int64, user model.User, input LoanInput, event AuditEvent) (Loan, error) {
 	if projectID <= 0 || deviceID <= 0 || s == nil || s.repository == nil || !normalizeLoanInput(&input) {
 		return Loan{}, ErrInvalidLoan
@@ -338,7 +336,7 @@ func (s *Service) CreateLoan(ctx context.Context, projectID, deviceID int64, use
 	return s.repository.CreateEquipmentLoanAudited(ctx, projectID, deviceID, user, input, event)
 }
 
-// ReturnLoan validates a return and atomically releases the associated device.
+// ReturnLoan 归还借用，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) ReturnLoan(ctx context.Context, projectID, deviceID, loanID int64, user model.User, input LoanReturnInput, event AuditEvent) (Loan, error) {
 	input.ReturnedAt = strings.TrimSpace(input.ReturnedAt)
 	input.ReceiverEmployeeNo = strings.TrimSpace(input.ReceiverEmployeeNo)
@@ -348,7 +346,7 @@ func (s *Service) ReturnLoan(ctx context.Context, projectID, deviceID, loanID in
 	return s.repository.ReturnEquipmentLoanAudited(ctx, projectID, deviceID, loanID, user, input, event)
 }
 
-// ListRepairs returns normalized repair history visible to the caller.
+// ListRepairs 查询维修，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) ListRepairs(ctx context.Context, projectID int64, user model.User, query RepairQuery) (RepairPage, error) {
 	if projectID <= 0 || s == nil || s.repository == nil {
 		return RepairPage{}, ErrInvalidRepair
@@ -361,7 +359,7 @@ func (s *Service) ListRepairs(ctx context.Context, projectID int64, user model.U
 	return s.repository.ListEquipmentRepairs(ctx, projectID, user, query)
 }
 
-// CreateRepair validates a repair and atomically changes the device to REPAIRING.
+// CreateRepair 创建维修，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) CreateRepair(ctx context.Context, projectID, deviceID int64, user model.User, input RepairInput, event AuditEvent) (Repair, error) {
 	input.SentAt = strings.TrimSpace(input.SentAt)
 	if projectID <= 0 || deviceID <= 0 || s == nil || s.repository == nil || input.DeviceVersion <= 0 || !validDateTime(input.SentAt) {
@@ -370,7 +368,7 @@ func (s *Service) CreateRepair(ctx context.Context, projectID, deviceID int64, u
 	return s.repository.CreateEquipmentRepairAudited(ctx, projectID, deviceID, user, input, event)
 }
 
-// CompleteRepair validates completion and atomically releases the associated device.
+// CompleteRepair 完成维修，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) CompleteRepair(ctx context.Context, projectID, deviceID, repairID int64, user model.User, input RepairCompleteInput, event AuditEvent) (Repair, error) {
 	input.CompletedAt = strings.TrimSpace(input.CompletedAt)
 	if projectID <= 0 || deviceID <= 0 || repairID <= 0 || s == nil || s.repository == nil || input.Version <= 0 || input.DeviceVersion <= 0 || !validDateTime(input.CompletedAt) {
@@ -379,8 +377,7 @@ func (s *Service) CompleteRepair(ctx context.Context, projectID, deviceID, repai
 	return s.repository.CompleteEquipmentRepairAudited(ctx, projectID, deviceID, repairID, user, input, event)
 }
 
-// LookupBorrower performs an idempotent MPI card lookup outside a database
-// transaction and records only operation outcome metadata, never the card value.
+// LookupBorrower 执行借用人，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) LookupBorrower(ctx context.Context, user model.User, visitCard string, event AuditEvent) (Borrower, error) {
 	visitCard = strings.TrimSpace(visitCard)
 	if s == nil || s.repository == nil || s.mpi == nil || visitCard == "" || len(visitCard) > 100 {
@@ -416,12 +413,14 @@ func (s *Service) LookupBorrower(ctx context.Context, user model.User, visitCard
 	return Borrower{PatientID: patient.PatientID, Name: patient.Name, PhoneNumber: patient.PhoneNumber, VisitCard: patient.VisitCard}, nil
 }
 
+// normalizeDeviceInput 归一化设备输入，并保持调用方约定的输入、输出和错误边界。
 func normalizeDeviceInput(input *DeviceInput) bool {
 	input.DeviceTypeCode = strings.TrimSpace(input.DeviceTypeCode)
 	input.DeviceNumber = strings.TrimSpace(input.DeviceNumber)
 	return input.DeviceTypeCode != "" && len(input.DeviceTypeCode) <= 100 && input.DeviceNumber != "" && len(input.DeviceNumber) <= 100 && input.OrderNumber > 0 && input.OrderNumber <= 1_000_000
 }
 
+// normalizeLoanInput 归一化借用输入，并保持调用方约定的输入、输出和错误边界。
 func normalizeLoanInput(input *LoanInput) bool {
 	input.BorrowerName = strings.TrimSpace(input.BorrowerName)
 	input.BorrowerPhone = strings.TrimSpace(input.BorrowerPhone)
@@ -430,6 +429,7 @@ func normalizeLoanInput(input *LoanInput) bool {
 	return input.BorrowerName != "" && len(input.BorrowerName) <= 150 && len(input.BorrowerPhone) <= 50 && input.LenderEmployeeNo != "" && len(input.LenderEmployeeNo) <= 100 && input.DeviceVersion > 0 && validDateTime(input.LentAt)
 }
 
+// normalizePage 归一化页面，并保持调用方约定的输入、输出和错误边界。
 func normalizePage(pageNum, pageSize *int, maxSize int) bool {
 	if *pageNum <= 0 {
 		*pageNum = 1
@@ -440,11 +440,13 @@ func normalizePage(pageNum, pageSize *int, maxSize int) bool {
 	return *pageSize <= maxSize
 }
 
+// validDateTime 执行日期，并保持调用方约定的输入、输出和错误边界。
 func validDateTime(value string) bool {
 	_, err := time.ParseInLocation("2006-01-02 15:04:05", value, time.Local)
 	return err == nil
 }
 
+// validDateRange 执行日期，并保持调用方约定的输入、输出和错误边界。
 func validDateRange(start, end string) bool {
 	if start == "" && end == "" {
 		return true
@@ -457,6 +459,7 @@ func validDateRange(start, end string) bool {
 	return startErr == nil && endErr == nil && !endDate.Before(startDate)
 }
 
+// validOptionalState 执行状态，并保持调用方约定的输入、输出和错误边界。
 func validOptionalState(value string, allowed ...string) bool {
 	if value == "" {
 		return true

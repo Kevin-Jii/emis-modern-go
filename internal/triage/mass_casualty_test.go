@@ -1,3 +1,9 @@
+// Package triage（分诊）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：mass_casualty_test.go
+// 功能说明：验证群伤的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package triage
 
 import (
@@ -18,26 +24,31 @@ type massCasualtyRepositoryStub struct {
 	result    MassCasualtyEvent
 }
 
+// ListMassCasualtyEvents 查询群伤事件，并保持调用方约定的输入、输出和错误边界。
 func (r *massCasualtyRepositoryStub) ListMassCasualtyEvents(_ context.Context, projectID int64, _ model.User, query MassCasualtyEventQuery) (MassCasualtyEventPage, error) {
 	r.projectID, r.query = projectID, query
 	return MassCasualtyEventPage{PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// CreateMassCasualtyEventAudited 创建群伤事件；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (r *massCasualtyRepositoryStub) CreateMassCasualtyEventAudited(_ context.Context, projectID int64, _ model.User, input MassCasualtyEventInput, event AuditEvent) (MassCasualtyEvent, error) {
 	r.projectID, r.input, r.event = projectID, input, event
 	return r.result, nil
 }
 
+// UpdateMassCasualtyEventAudited 更新群伤事件；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (r *massCasualtyRepositoryStub) UpdateMassCasualtyEventAudited(_ context.Context, projectID, eventID int64, _ model.User, input MassCasualtyEventInput, event AuditEvent) (MassCasualtyEvent, error) {
 	r.projectID, r.eventID, r.input, r.event = projectID, eventID, input, event
 	return r.result, nil
 }
 
+// DeleteMassCasualtyEventAudited 删除群伤事件；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (r *massCasualtyRepositoryStub) DeleteMassCasualtyEventAudited(_ context.Context, projectID, eventID, version int64, _ model.User, event AuditEvent) error {
 	r.projectID, r.eventID, r.version, r.event = projectID, eventID, version, event
 	return nil
 }
 
+// TestMassCasualtyServiceNormalizesListPage 验证群伤服务列表页面的预期行为、异常边界和回归约束。
 func TestMassCasualtyServiceNormalizesListPage(t *testing.T) {
 	repository := &massCasualtyRepositoryStub{}
 	page, err := NewMassCasualtyService(repository).List(context.Background(), 12, model.User{}, MassCasualtyEventQuery{Condition: "  车祸  "})
@@ -49,6 +60,7 @@ func TestMassCasualtyServiceNormalizesListPage(t *testing.T) {
 	}
 }
 
+// TestMassCasualtyServiceValidatesCreateAndUpdateVersions 验证群伤服务校验新增更新版本的预期行为、异常边界和回归约束。
 func TestMassCasualtyServiceValidatesCreateAndUpdateVersions(t *testing.T) {
 	repository := &massCasualtyRepositoryStub{}
 	service := NewMassCasualtyService(repository)
@@ -71,6 +83,7 @@ func TestMassCasualtyServiceValidatesCreateAndUpdateVersions(t *testing.T) {
 	}
 }
 
+// TestMassCasualtyServiceRejectsInvalidFields 验证群伤服务字段的预期行为、异常边界和回归约束。
 func TestMassCasualtyServiceRejectsInvalidFields(t *testing.T) {
 	service := NewMassCasualtyService(&massCasualtyRepositoryStub{})
 	inputs := []MassCasualtyEventInput{

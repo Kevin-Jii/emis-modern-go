@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：third_login_for_szyyy_test.go
+// 功能说明：验证第三方登录的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -20,21 +26,27 @@ type thirdLoginForSzyyyAuditExecutor struct {
 	err   error
 }
 
+// ExecContext 执行上下文，并保持调用方约定的输入、输出和错误边界。
 func (executor *thirdLoginForSzyyyAuditExecutor) ExecContext(_ context.Context, query string, args ...any) (sql.Result, error) {
 	executor.query = query
 	executor.args = args
 	return thirdLoginForSzyyyAuditResult(1), executor.err
 }
 
+// QueryRowContext 执行查询上下文，并保持调用方约定的输入、输出和错误边界。
 func (*thirdLoginForSzyyyAuditExecutor) QueryRowContext(context.Context, string, ...any) *sql.Row {
 	return nil
 }
 
 type thirdLoginForSzyyyAuditResult int64
 
+// LastInsertId 执行标识，并保持调用方约定的输入、输出和错误边界。
 func (result thirdLoginForSzyyyAuditResult) LastInsertId() (int64, error) { return int64(result), nil }
+
+// RowsAffected 返回测试桩预设的受影响行数，用于模拟数据库写入结果。
 func (result thirdLoginForSzyyyAuditResult) RowsAffected() (int64, error) { return int64(result), nil }
 
+// TestThirdLoginForSzyyyAvailabilityFailsClosed 验证第三方登录的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyAvailabilityFailsClosed(t *testing.T) {
 	availability, err := (&Store{}).ThirdLoginForSzyyyAvailability(context.Background(), 101)
 	if err != nil {
@@ -63,12 +75,14 @@ func TestThirdLoginForSzyyyAvailabilityFailsClosed(t *testing.T) {
 	}
 }
 
+// TestThirdLoginForSzyyyAvailabilityRejectsInvalidProject 验证第三方登录的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyAvailabilityRejectsInvalidProject(t *testing.T) {
 	if _, err := (&Store{}).ThirdLoginForSzyyyAvailability(context.Background(), 0); err == nil {
 		t.Fatal("invalid project ID should be rejected")
 	}
 }
 
+// TestThirdLoginForSzyyyAuditContainsOnlyServerOwnedOutcome 验证第三方登录审计服务去向的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyAuditContainsOnlyServerOwnedOutcome(t *testing.T) {
 	executor := &thirdLoginForSzyyyAuditExecutor{}
 	err := writeThirdLoginForSzyyyAudit(context.Background(), executor, model.User{ID: 8, Username: "operator"}, ThirdLoginForSzyyyAuditEvent{
@@ -104,6 +118,7 @@ func TestThirdLoginForSzyyyAuditContainsOnlyServerOwnedOutcome(t *testing.T) {
 	}
 }
 
+// TestThirdLoginForSzyyyAuditRejectsInvalidMetadataAndFailures 验证第三方登录审计元数据的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyAuditRejectsInvalidMetadataAndFailures(t *testing.T) {
 	valid := ThirdLoginForSzyyyAuditEvent{ProjectID: 101, Outcome: ThirdLoginForSzyyyAuditPayloadRejected, Method: http.MethodPost}
 	for name, event := range map[string]ThirdLoginForSzyyyAuditEvent{
@@ -128,6 +143,7 @@ func TestThirdLoginForSzyyyAuditRejectsInvalidMetadataAndFailures(t *testing.T) 
 	}
 }
 
+// TestThirdLoginForSzyyyMigrationSeedsEntryPermission 验证第三方登录数据库迁移条目权限的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyMigrationSeedsEntryPermission(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "022_seed_third_login_for_szyyy.sql"))
 	if err != nil {

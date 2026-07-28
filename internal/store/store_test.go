@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：store_test.go
+// 功能说明：验证存储的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -7,6 +13,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestGenerateProjectIdentifiers 验证项目编码与系统标识格式、长度和随机唯一性。
 func TestGenerateProjectIdentifiers(t *testing.T) {
 	code, systemID, err := generateProjectIdentifiers()
 	if err != nil {
@@ -23,6 +30,7 @@ func TestGenerateProjectIdentifiers(t *testing.T) {
 	}
 }
 
+// TestGenerateCampusCodeIsEightDigits 验证编码的预期行为、异常边界和回归约束。
 func TestGenerateCampusCodeIsEightDigits(t *testing.T) {
 	code, err := generateCampusCode()
 	if err != nil {
@@ -38,6 +46,7 @@ func TestGenerateCampusCodeIsEightDigits(t *testing.T) {
 	}
 }
 
+// TestPatientWhereAppliesProjectAndDelegatedScope 验证患者筛选条件数据范围的预期行为、异常边界和回归约束。
 func TestPatientWhereAppliesProjectAndDelegatedScope(t *testing.T) {
 	user := model.User{
 		ID: 9,
@@ -55,6 +64,7 @@ func TestPatientWhereAppliesProjectAndDelegatedScope(t *testing.T) {
 	}
 }
 
+// TestPatientWhereDeniesUnscopedUser 验证患者筛选条件用户的预期行为、异常边界和回归约束。
 func TestPatientWhereDeniesUnscopedUser(t *testing.T) {
 	where, args := patientWhere(model.User{}, 101, model.PatientListQuery{})
 	if strings.Join(where, " AND ") != "project_id = ? AND 1 = 0" || len(args) != 1 || args[0] != int64(101) {

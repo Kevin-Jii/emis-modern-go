@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：patient_operations_test.go
+// 功能说明：验证患者操作的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -9,6 +15,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestPatientWhereAppliesSoftDeleteAnd72HourRetention 验证患者筛选条件的预期行为、异常边界和回归约束。
 func TestPatientWhereAppliesSoftDeleteAnd72HourRetention(t *testing.T) {
 	user := model.User{ProjectAdmins: map[int64]bool{12: true}}
 	where, args := patientWhere(user, 12, model.PatientListQuery{Max24HzlFlag: "2"})
@@ -23,6 +30,7 @@ func TestPatientWhereAppliesSoftDeleteAnd72HourRetention(t *testing.T) {
 	}
 }
 
+// TestGreenChannelProfileRequiresPersistedLegacyIdentityFields 验证绿色通道个人资料旧版兼容字段的预期行为、异常边界和回归约束。
 func TestGreenChannelProfileRequiresPersistedLegacyIdentityFields(t *testing.T) {
 	complete := patientOperationRecord{
 		BingrenID: "MPI-1", VisitCard: "V-1", PatientName: "张三", IdentityNumber: "3301",
@@ -40,6 +48,7 @@ func TestGreenChannelProfileRequiresPersistedLegacyIdentityFields(t *testing.T) 
 	}
 }
 
+// TestOutcomeHelpersKeepLegacyNursingAndDisposalSemantics 验证去向旧版兼容护理的预期行为、异常边界和回归约束。
 func TestOutcomeHelpersKeepLegacyNursingAndDisposalSemantics(t *testing.T) {
 	input := model.PatientOutcomeCreateInput{EscortNurse: " 护士甲 ", DisposalFlag: 1, DisposalDetails: " 吸氧,监护 "}
 	if got := patientOutcomeNurseName(input, model.User{RealName: "当前用户"}); got != "护士甲" {
@@ -54,6 +63,7 @@ func TestOutcomeHelpersKeepLegacyNursingAndDisposalSemantics(t *testing.T) {
 	}
 }
 
+// TestPatientOutcomeBedAssignmentKeepsCurrentBedUntilExplicitClear 验证患者去向床位当前床位的预期行为、异常边界和回归约束。
 func TestPatientOutcomeBedAssignmentKeepsCurrentBedUntilExplicitClear(t *testing.T) {
 	content, err := os.ReadFile("patient_operations.go")
 	if err != nil {
@@ -82,6 +92,7 @@ func TestPatientOutcomeBedAssignmentKeepsCurrentBedUntilExplicitClear(t *testing
 	}
 }
 
+// TestWorkstationPatientOperationMigrationOwnsOnlyMissingResources 验证工作站患者操作数据库迁移资源的预期行为、异常边界和回归约束。
 func TestWorkstationPatientOperationMigrationOwnsOnlyMissingResources(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "057_workstation_patient_operations.sql"))
 	if err != nil {
@@ -103,6 +114,7 @@ func TestWorkstationPatientOperationMigrationOwnsOnlyMissingResources(t *testing
 	}
 }
 
+// TestHealthEducationCatalogMigrationKeepsLegacyItemHierarchy 验证健康宣教数据库迁移旧版兼容的预期行为、异常边界和回归约束。
 func TestHealthEducationCatalogMigrationKeepsLegacyItemHierarchy(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "059_patient_health_education_catalog.sql"))
 	if err != nil {
@@ -116,6 +128,7 @@ func TestHealthEducationCatalogMigrationKeepsLegacyItemHierarchy(t *testing.T) {
 	}
 }
 
+// TestWorkstationPatientDirectoryMigrationRegistersMenusAndCopiesRoleGrants 验证工作站患者数据库迁移菜单角色的预期行为、异常边界和回归约束。
 func TestWorkstationPatientDirectoryMigrationRegistersMenusAndCopiesRoleGrants(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "060_workstation_patient_directory_menus.sql"))
 	if err != nil {

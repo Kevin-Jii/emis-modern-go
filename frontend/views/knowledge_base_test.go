@@ -1,3 +1,9 @@
+// Package views（业务模块）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：knowledge_base_test.go
+// 功能说明：验证知识库的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package views
 
 import (
@@ -8,6 +14,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestBuildKnowledgeBaseNodeTreeKeepsHierarchy 验证知识库节点的预期行为、异常边界和回归约束。
 func TestBuildKnowledgeBaseNodeTreeKeepsHierarchy(t *testing.T) {
 	nodes := []model.KnowledgeBaseNode{
 		{ID: 1, Name: "一般情况"},
@@ -24,6 +31,7 @@ func TestBuildKnowledgeBaseNodeTreeKeepsHierarchy(t *testing.T) {
 	}
 }
 
+// TestKnowledgeBasePageExposesExcelImportAndExport 验证知识库页面表格导入导出的预期行为、异常边界和回归约束。
 func TestKnowledgeBasePageExposesExcelImportAndExport(t *testing.T) {
 	library := model.KnowledgeBase{ID: 10, ProjectID: 101, Code: "VITAL_SIGNS", Name: "体征", Status: "0", Version: 1}
 	node := model.KnowledgeBaseNode{ID: 20, ProjectID: 101, KnowledgeBaseID: 10, Code: "7", Name: "意识", ValueType: "multiple", Status: "0", Version: 1}
@@ -56,6 +64,7 @@ func TestKnowledgeBasePageExposesExcelImportAndExport(t *testing.T) {
 	}
 }
 
+// TestKnowledgeBasePageProtectsLargeOptionSets 验证知识库页面选项的预期行为、异常边界和回归约束。
 func TestKnowledgeBasePageProtectsLargeOptionSets(t *testing.T) {
 	library := model.KnowledgeBase{ID: 10, ProjectID: 101, Code: "CM3", Name: "手术编码数据", Status: "0", Version: 1}
 	node := model.KnowledgeBaseNode{ID: 20, ProjectID: 101, KnowledgeBaseID: 10, Code: "cm3", Name: "手术编码数据", ValueType: "list", OptionCount: 23040, Status: "0", Version: 1}
@@ -77,6 +86,7 @@ func TestKnowledgeBasePageProtectsLargeOptionSets(t *testing.T) {
 	}
 }
 
+// TestBuildKnowledgeBaseDepartmentTreeKeepsProjectHierarchy 验证知识库部门的预期行为、异常边界和回归约束。
 func TestBuildKnowledgeBaseDepartmentTreeKeepsProjectHierarchy(t *testing.T) {
 	departments := []model.Department{
 		{ID: 1, Name: "急诊科"},

@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：imitate_login_test.go
+// 功能说明：验证模拟登录的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -14,6 +20,7 @@ import (
 	"emis-unified-go/internal/store"
 )
 
+// TestImitateLoginRouteRequiresAuthentication 验证模拟登录路由认证的预期行为、异常边界和回归约束。
 func TestImitateLoginRouteRequiresAuthentication(t *testing.T) {
 	server := &Server{}
 	handler := chi.NewRouter()
@@ -30,9 +37,11 @@ func TestImitateLoginRouteRequiresAuthentication(t *testing.T) {
 	}
 }
 
+// TestRegisterImitateLoginRoutesMatchesOnlyPost 验证模拟登录路由的预期行为、异常边界和回归约束。
 func TestRegisterImitateLoginRoutesMatchesOnlyPost(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerImitateLoginRoutes)
 
 	response := httptest.NewRecorder()
@@ -42,6 +51,7 @@ func TestRegisterImitateLoginRoutesMatchesOnlyPost(t *testing.T) {
 	}
 }
 
+// TestImitateLoginPermissionRequiresProjectMembershipAndCustomAction 验证模拟登录权限操作的预期行为、异常边界和回归约束。
 func TestImitateLoginPermissionRequiresProjectMembershipAndCustomAction(t *testing.T) {
 	permission := authz.BusinessCode(101, imitateLoginModule, imitateLoginAction)
 	allowed := model.User{
@@ -67,6 +77,7 @@ func TestImitateLoginPermissionRequiresProjectMembershipAndCustomAction(t *testi
 	}
 }
 
+// TestImitateLoginEmployeeMustMatchAuthenticatedPrincipal 验证模拟登录员工主要信息的预期行为、异常边界和回归约束。
 func TestImitateLoginEmployeeMustMatchAuthenticatedPrincipal(t *testing.T) {
 	user := model.User{EmployeeNo: "E-100"}
 	if !imitateLoginEmployeeMatches(user, model.ImitateLoginEntry{EmployeeNo: "E-100"}) {
@@ -80,6 +91,7 @@ func TestImitateLoginEmployeeMustMatchAuthenticatedPrincipal(t *testing.T) {
 	}
 }
 
+// TestImitateLoginAccessTokenRejectsURLAndMalformedAuthorization 验证模拟登录令牌地址授权的预期行为、异常边界和回归约束。
 func TestImitateLoginAccessTokenRejectsURLAndMalformedAuthorization(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/entry?access_token=leaked", nil)
 	if _, ok := imitateLoginAccessToken(request); ok {
@@ -98,6 +110,7 @@ func TestImitateLoginAccessTokenRejectsURLAndMalformedAuthorization(t *testing.T
 	}
 }
 
+// TestDecodeImitateLoginEntryIsStrict 验证模拟登录条目的预期行为、异常边界和回归约束。
 func TestDecodeImitateLoginEntryIsStrict(t *testing.T) {
 	valid := `{"employeeNo":"E-1","visitCard":"V-1","mode":"2","systemId":"SYS-1","patientNumber":"MZ-1"}`
 	request := imitateLoginJSONRequest(valid)
@@ -134,6 +147,7 @@ func TestDecodeImitateLoginEntryIsStrict(t *testing.T) {
 	}
 }
 
+// TestImitateLoginAuditFailureClosesEntry 验证模拟登录审计条目的预期行为、异常边界和回归约束。
 func TestImitateLoginAuditFailureClosesEntry(t *testing.T) {
 	server := &Server{store: &store.Store{}}
 	response := httptest.NewRecorder()
@@ -146,6 +160,7 @@ func TestImitateLoginAuditFailureClosesEntry(t *testing.T) {
 	}
 }
 
+// imitateLoginJSONRequest 执行模拟登录JSON请求，并保持调用方约定的输入、输出和错误边界。
 func imitateLoginJSONRequest(body string) *http.Request {
 	request := httptest.NewRequest(http.MethodPost, "/entry", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json; charset=utf-8")

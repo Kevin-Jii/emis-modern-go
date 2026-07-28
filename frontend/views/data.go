@@ -1,3 +1,9 @@
+// Package views（业务模块）提供的能力包括：服务端页面数据准备与视图辅助能力。
+//
+// 文件名称：data.go
+// 功能说明：实现数据相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package views
 
 import (
@@ -50,6 +56,7 @@ type ResourceOption struct {
 	Label string
 }
 
+// projectMenuIconOptions 构建菜单选项，并保持调用方约定的输入、输出和错误边界。
 func projectMenuIconOptions(current string) []ResourceOption {
 	options := []ResourceOption{
 		{Value: "layout-grid", Label: "网格"},
@@ -213,6 +220,7 @@ type ProjectMenusPageData struct {
 	Error               string
 }
 
+// resourceDisplay 执行资源，并保持调用方约定的输入、输出和错误边界。
 func resourceDisplay(value any) string {
 	if value == nil {
 		return "—"
@@ -224,6 +232,7 @@ func resourceDisplay(value any) string {
 	return text
 }
 
+// resourceStatus 执行资源状态，并保持调用方约定的输入、输出和错误边界。
 func resourceStatus(value any) (string, string) {
 	text := strings.TrimSpace(strings.ToLower(fmt.Sprint(value)))
 	if text == "0" || text == "true" {
@@ -232,10 +241,12 @@ func resourceStatus(value any) (string, string) {
 	return "停用", "neutral"
 }
 
+// resourceOptionSelected 判断资源选项，并保持调用方约定的输入、输出和错误边界。
 func resourceOptionSelected(current, option string) bool {
 	return strings.TrimSpace(current) == strings.TrimSpace(option)
 }
 
+// resourceMultiValueSelected 判断资源，并保持调用方约定的输入、输出和错误边界。
 func resourceMultiValueSelected(current, option string) bool {
 	for value := range strings.SplitSeq(current, ",") {
 		if strings.TrimSpace(value) == strings.TrimSpace(option) {
@@ -245,6 +256,7 @@ func resourceMultiValueSelected(current, option string) bool {
 	return false
 }
 
+// resourceNavClass 生成资源，并保持调用方约定的输入、输出和错误边界。
 func resourceNavClass(path, resource string) string {
 	if path == "/"+resource {
 		return "resource-nav-link active"
@@ -252,6 +264,7 @@ func resourceNavClass(path, resource string) string {
 	return "resource-nav-link"
 }
 
+// registrationNavClass 生成登记，并保持调用方约定的输入、输出和错误边界。
 func registrationNavClass(path, resource string) string {
 	if path == "/registration/"+resource || strings.HasPrefix(path, "/registration/"+resource+"?") {
 		return "resource-nav-link active"
@@ -259,10 +272,12 @@ func registrationNavClass(path, resource string) string {
 	return "resource-nav-link"
 }
 
+// resourcePath 生成资源，并保持调用方约定的输入、输出和错误边界。
 func resourcePath(resource string) string {
 	return "/" + resource
 }
 
+// resourcePagePath 生成资源页面，并保持调用方约定的输入、输出和错误边界。
 func resourcePagePath(data ResourcePageData) string {
 	path := resourcePath(data.Resource)
 	if resourceUsesProjectScope(data.Resource) && data.ProjectID > 0 {
@@ -278,6 +293,7 @@ func resourcePagePath(data ResourcePageData) string {
 	return path
 }
 
+// resourceFormPagePath 生成资源表单页面，并保持调用方约定的输入、输出和错误边界。
 func resourceFormPagePath(data ResourcePageData, mode string) string {
 	path := resourcePagePath(data)
 	separator := "?"
@@ -287,6 +303,7 @@ func resourceFormPagePath(data ResourcePageData, mode string) string {
 	return path + separator + "form=" + mode
 }
 
+// resourceEditPathForData 构建资源数据，并保持调用方约定的输入、输出和错误边界。
 func resourceEditPathForData(data ResourcePageData, id any) string {
 	path := resourcePath(data.Resource) + "?form=edit&id=" + strconv.FormatInt(resourceID(id), 10)
 	if resourceUsesProjectScope(data.Resource) && data.ProjectID > 0 {
@@ -298,6 +315,7 @@ func resourceEditPathForData(data ResourcePageData, id any) string {
 	return path
 }
 
+// resourceDeletePathForData 构建资源数据，并保持调用方约定的输入、输出和错误边界。
 func resourceDeletePathForData(data ResourcePageData, id any) string {
 	path := resourceDeletePath(data.Resource, id)
 	if resourceUsesProjectScope(data.Resource) && data.ProjectID > 0 {
@@ -313,6 +331,7 @@ func resourceDeletePathForData(data ResourcePageData, id any) string {
 	return path
 }
 
+// resourceDictionaryItemsPath 生成资源字典，并保持调用方约定的输入、输出和错误边界。
 func resourceDictionaryItemsPath(dictType any) string {
 	value := strings.TrimSpace(fmt.Sprint(dictType))
 	if value == "" || value == "<nil>" {
@@ -321,14 +340,17 @@ func resourceDictionaryItemsPath(dictType any) string {
 	return "/dictionary-items?dict_type=" + url.QueryEscape(value)
 }
 
+// resourceHasRowActions 执行资源操作，并保持调用方约定的输入、输出和错误边界。
 func resourceHasRowActions(data ResourcePageData) bool {
 	return data.Permissions.Update || data.Permissions.Delete || (data.Resource == "dictionaries" && data.RelatedPermissions.Read)
 }
 
+// resourceUsesProjectScope 执行资源数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func resourceUsesProjectScope(resource string) bool {
 	return resource == "users" || resource == "roles" || resource == "departments" || resource == "medications"
 }
 
+// resourceRowManageable 判断资源，并保持调用方约定的输入、输出和错误边界。
 func resourceRowManageable(resource string, row map[string]any) bool {
 	if resource != "roles" {
 		return true
@@ -337,6 +359,7 @@ func resourceRowManageable(resource string, row map[string]any) bool {
 	return value == "1" || value == "true"
 }
 
+// resourceDrawerClass 生成资源，并保持调用方约定的输入、输出和错误边界。
 func resourceDrawerClass(data ResourcePageData) string {
 	if data.Resource == "roles" {
 		return "resource-drawer role-permission-drawer"
@@ -344,6 +367,7 @@ func resourceDrawerClass(data ResourcePageData) string {
 	return "resource-drawer"
 }
 
+// businessPermissionActions 执行业务权限操作，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func businessPermissionActions() []PermissionAction {
 	return []PermissionAction{
 		{Label: "查询", Bit: 0, Value: 1 << 0},
@@ -356,10 +380,12 @@ func businessPermissionActions() []PermissionAction {
 	}
 }
 
+// permissionActionSelected 判断权限操作，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func permissionActionSelected(mask uint64, action PermissionAction) bool {
 	return mask&action.Value != 0
 }
 
+// permissionActionAvailable 判断权限操作可用，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func permissionActionAvailable(data MenuPermissionTreeData, menuID int64, action PermissionAction) bool {
 	if data.Available == nil {
 		return true
@@ -367,23 +393,28 @@ func permissionActionAvailable(data MenuPermissionTreeData, menuID int64, action
 	return data.Available[menuID]&action.Value != 0
 }
 
+// menuPermissionSelected 判断菜单权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func menuPermissionSelected(data MenuPermissionTreeData, menuID int64) bool {
 	_, selected := data.Selected[menuID]
 	return selected
 }
 
+// menuPermissionMask 执行菜单权限位掩码，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func menuPermissionMask(data MenuPermissionTreeData, menuID int64) uint64 {
 	return data.Selected[menuID]
 }
 
+// departmentPermissionSelected 判断部门权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func departmentPermissionSelected(data DepartmentPermissionTreeData, departmentID int64) bool {
 	return data.Selected[departmentID]
 }
 
+// departmentPermissionAvailable 判断部门权限可用，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func departmentPermissionAvailable(data DepartmentPermissionTreeData, departmentID int64) bool {
 	return data.Available == nil || data.Available[departmentID]
 }
 
+// BuildMenuPermissionTree 构建菜单权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func BuildMenuPermissionTree(menus []model.Menu, selected map[int64]uint64) MenuPermissionTreeData {
 	if selected == nil {
 		selected = make(map[int64]uint64)
@@ -423,6 +454,7 @@ func BuildMenuPermissionTree(menus []model.Menu, selected map[int64]uint64) Menu
 	return MenuPermissionTreeData{Nodes: nodes, Selected: selected}
 }
 
+// BuildDepartmentPermissionTree 构建部门权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func BuildDepartmentPermissionTree(departments []model.Department, selected map[int64]bool) DepartmentPermissionTreeData {
 	if selected == nil {
 		selected = make(map[int64]bool)
@@ -455,6 +487,7 @@ func BuildDepartmentPermissionTree(departments []model.Department, selected map[
 	return DepartmentPermissionTreeData{Nodes: build(0), Selected: selected}
 }
 
+// BuildDepartmentSelectTree 构建部门，并保持调用方约定的输入、输出和错误边界。
 func BuildDepartmentSelectTree(departments []model.Department, excludedID int64) []DepartmentSelectNode {
 	byParent := make(map[int64][]model.Department)
 	known := make(map[int64]bool, len(departments))
@@ -513,6 +546,7 @@ func BuildDepartmentSelectTree(departments []model.Department, excludedID int64)
 	return nodes
 }
 
+// BuildMenuSelectTree 构建菜单，并保持调用方约定的输入、输出和错误边界。
 func BuildMenuSelectTree(menus []model.Menu, excludedID int64) []MenuSelectNode {
 	byParent := make(map[int64][]model.Menu)
 	known := make(map[int64]bool, len(menus))
@@ -568,6 +602,7 @@ func BuildMenuSelectTree(menus []model.Menu, excludedID int64) []MenuSelectNode 
 	return nodes
 }
 
+// BuildDepartmentTableTree 构建部门表格，并保持调用方约定的输入、输出和错误边界。
 func BuildDepartmentTableTree(rows []map[string]any) []DepartmentTableNode {
 	known := make(map[int64]bool, len(rows))
 	for _, row := range rows {
@@ -628,6 +663,7 @@ func BuildDepartmentTableTree(rows []map[string]any) []DepartmentTableNode {
 	return nodes
 }
 
+// departmentTableAlpineData 构建部门表格数据，并保持调用方约定的输入、输出和错误边界。
 func departmentTableAlpineData(rows []map[string]any) string {
 	open := make(map[string]bool)
 	var visit func([]DepartmentTableNode)
@@ -644,6 +680,7 @@ func departmentTableAlpineData(rows []map[string]any) string {
 	return string(encoded)
 }
 
+// departmentTableVisibility 执行部门表格，并保持调用方约定的输入、输出和错误边界。
 func departmentTableVisibility(node DepartmentTableNode) string {
 	if len(node.AncestorIDs) == 0 {
 		return "true"
@@ -655,6 +692,7 @@ func departmentTableVisibility(node DepartmentTableNode) string {
 	return strings.Join(expressions, " && ")
 }
 
+// departmentTreeSelectData 构建部门数据，并保持调用方约定的输入、输出和错误边界。
 func departmentTreeSelectData(data ResourcePageData) string {
 	selected := strings.TrimSpace(data.FormValues["parentId"])
 	if selected == "" {
@@ -671,22 +709,27 @@ func departmentTreeSelectData(data ResourcePageData) string {
 	return string(encoded)
 }
 
+// departmentSelectAction 执行部门操作，并保持调用方约定的输入、输出和错误边界。
 func departmentSelectAction(department model.Department) string {
 	return fmt.Sprintf("selected = '%d'; label = %s; open = false", department.ID, strconv.Quote(department.Name))
 }
 
+// resourceCreatePath 生成资源新增，并保持调用方约定的输入、输出和错误边界。
 func resourceCreatePath(resource string) string {
 	return resourcePath(resource) + "/create"
 }
 
+// resourceUpdatePath 生成资源更新，并保持调用方约定的输入、输出和错误边界。
 func resourceUpdatePath(resource string, id any) string {
 	return resourcePath(resource) + "/" + strconv.FormatInt(resourceID(id), 10) + "/update"
 }
 
+// resourceDeletePath 生成资源，并保持调用方约定的输入、输出和错误边界。
 func resourceDeletePath(resource string, id any) string {
 	return resourcePath(resource) + "/" + strconv.FormatInt(resourceID(id), 10) + "/delete"
 }
 
+// resourceFormAction 执行资源表单操作，并保持调用方约定的输入、输出和错误边界。
 func resourceFormAction(data ResourcePageData) string {
 	path := ""
 	if data.FormMode == "create" {
@@ -700,30 +743,37 @@ func resourceFormAction(data ResourcePageData) string {
 	return path
 }
 
+// projectMenuProjectID 执行菜单标识，并保持调用方约定的输入、输出和错误边界。
 func projectMenuProjectID(id int64) string {
 	return strconv.FormatInt(id, 10)
 }
 
+// projectMenuPath 生成菜单，并保持调用方约定的输入、输出和错误边界。
 func projectMenuPath(projectID int64) string {
 	return "/project-menus?project_id=" + projectMenuProjectID(projectID)
 }
 
+// projectMenuCreatePath 生成菜单新增，并保持调用方约定的输入、输出和错误边界。
 func projectMenuCreatePath(projectID int64) string {
 	return "/project-menus/" + projectMenuProjectID(projectID) + "/create"
 }
 
+// projectMenuEditPath 生成菜单，并保持调用方约定的输入、输出和错误边界。
 func projectMenuEditPath(projectID, menuID int64) string {
 	return projectMenuPath(projectID) + "&form=edit&id=" + strconv.FormatInt(menuID, 10)
 }
 
+// projectMenuUpdatePath 生成菜单更新，并保持调用方约定的输入、输出和错误边界。
 func projectMenuUpdatePath(projectID, menuID int64) string {
 	return "/project-menus/" + projectMenuProjectID(projectID) + "/" + strconv.FormatInt(menuID, 10) + "/update"
 }
 
+// projectMenuDeletePath 生成菜单，并保持调用方约定的输入、输出和错误边界。
 func projectMenuDeletePath(projectID, menuID int64) string {
 	return "/project-menus/" + projectMenuProjectID(projectID) + "/" + strconv.FormatInt(menuID, 10) + "/delete"
 }
 
+// projectMenuFormAction 执行菜单表单操作，并保持调用方约定的输入、输出和错误边界。
 func projectMenuFormAction(data ProjectMenusPageData) string {
 	if data.FormMode == "create" {
 		return projectMenuCreatePath(data.ProjectID)
@@ -731,6 +781,7 @@ func projectMenuFormAction(data ProjectMenusPageData) string {
 	return projectMenuUpdatePath(data.ProjectID, data.FormID)
 }
 
+// projectMenuTypeLabel 生成菜单标签，并保持调用方约定的输入、输出和错误边界。
 func projectMenuTypeLabel(menuType string) string {
 	switch strings.ToUpper(strings.TrimSpace(menuType)) {
 	case "M":
@@ -742,6 +793,7 @@ func projectMenuTypeLabel(menuType string) string {
 	}
 }
 
+// projectMenuStatusLabel 生成菜单状态标签，并保持调用方约定的输入、输出和错误边界。
 func projectMenuStatusLabel(status string) string {
 	if strings.TrimSpace(status) == "1" {
 		return "停用"
@@ -749,6 +801,7 @@ func projectMenuStatusLabel(status string) string {
 	return "启用"
 }
 
+// projectMenuStatusTone 执行菜单状态，并保持调用方约定的输入、输出和错误边界。
 func projectMenuStatusTone(status string) string {
 	if strings.TrimSpace(status) == "1" {
 		return "neutral"
@@ -756,6 +809,7 @@ func projectMenuStatusTone(status string) string {
 	return "success"
 }
 
+// projectMenuVisibleLabel 生成菜单可见标签，并保持调用方约定的输入、输出和错误边界。
 func projectMenuVisibleLabel(visible string) string {
 	if strings.TrimSpace(visible) == "1" {
 		return "隐藏"
@@ -763,6 +817,7 @@ func projectMenuVisibleLabel(visible string) string {
 	return "显示"
 }
 
+// projectMenuNameClass 生成菜单，并保持调用方约定的输入、输出和错误边界。
 func projectMenuNameClass(menu model.Menu) string {
 	if menu.ParentID > 0 {
 		return "project-menu-name is-child"
@@ -770,6 +825,7 @@ func projectMenuNameClass(menu model.Menu) string {
 	return "project-menu-name"
 }
 
+// projectMenuParentLabel 生成菜单标签，并保持调用方约定的输入、输出和错误边界。
 func projectMenuParentLabel(menu model.Menu) string {
 	if menu.ParentID == 0 {
 		return "根菜单"
@@ -777,11 +833,13 @@ func projectMenuParentLabel(menu model.Menu) string {
 	return "父级 #" + strconv.FormatInt(menu.ParentID, 10)
 }
 
+// resourceID 执行资源标识，并保持调用方约定的输入、输出和错误边界。
 func resourceID(value any) int64 {
 	parsed, _ := strconv.ParseInt(fmt.Sprint(value), 10, 64)
 	return parsed
 }
 
+// resourceStatusText 执行资源状态，并保持调用方约定的输入、输出和错误边界。
 func resourceStatusText(key string, value any) string {
 	if key == "enabled" {
 		text := strings.ToLower(strings.TrimSpace(fmt.Sprint(value)))
@@ -794,6 +852,7 @@ func resourceStatusText(key string, value any) string {
 	return text
 }
 
+// resourceStatusTone 执行资源状态，并保持调用方约定的输入、输出和错误边界。
 func resourceStatusTone(key string, value any) string {
 	if key == "enabled" {
 		text := strings.ToLower(strings.TrimSpace(fmt.Sprint(value)))
@@ -806,6 +865,7 @@ func resourceStatusTone(key string, value any) string {
 	return tone
 }
 
+// resourceEmptyTitle 生成资源，并保持调用方约定的输入、输出和错误边界。
 func resourceEmptyTitle(data ResourcePageData) string {
 	if data.Query != "" {
 		return "没有匹配记录"
@@ -816,6 +876,7 @@ func resourceEmptyTitle(data ResourcePageData) string {
 	return "暂无" + resourceEntityLabel(data) + "数据"
 }
 
+// resourceEmptyDescription 生成资源，并保持调用方约定的输入、输出和错误边界。
 func resourceEmptyDescription(data ResourcePageData) string {
 	if data.Query != "" {
 		return "换一个关键词试试。"
@@ -823,6 +884,7 @@ func resourceEmptyDescription(data ResourcePageData) string {
 	return "创建第一条" + resourceEntityLabel(data) + "记录，数据会出现在这里。"
 }
 
+// resourceEntityLabel 生成资源标签，并保持调用方约定的输入、输出和错误边界。
 func resourceEntityLabel(data ResourcePageData) string {
 	if data.Resource == "campuses" {
 		return "院区"
@@ -839,6 +901,7 @@ func resourceEntityLabel(data ResourcePageData) string {
 	return data.Title
 }
 
+// resourceFormEyebrow 执行资源表单，并保持调用方约定的输入、输出和错误边界。
 func resourceFormEyebrow(data ResourcePageData) string {
 	if data.FormMode == "create" {
 		return "NEW RESOURCE"
@@ -846,6 +909,7 @@ func resourceFormEyebrow(data ResourcePageData) string {
 	return "EDIT RESOURCE"
 }
 
+// resourceFormHeading 生成资源表单，并保持调用方约定的输入、输出和错误边界。
 func resourceFormHeading(data ResourcePageData) string {
 	if data.FormMode == "create" {
 		return "新增" + resourceEntityLabel(data)

@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：timeline_maintenance.go
+// 功能说明：负责时间轴维护相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -23,6 +29,7 @@ type timelineDocument struct {
 	Stages []model.TimelineStage `json:"stages"`
 }
 
+// ListTimelineDefinitions 查询时间轴定义，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListTimelineDefinitions(
 	ctx context.Context,
 	projectID int64,
@@ -69,6 +76,7 @@ func (s *Store) ListTimelineDefinitions(
 	return summaries, rows.Err()
 }
 
+// TimelineDefinition 执行时间轴定义，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) TimelineDefinition(ctx context.Context, projectID, timelineID int64) (model.TimelineDefinition, error) {
 	if s == nil || s.db == nil {
 		return model.TimelineDefinition{}, errors.New("timeline database is unavailable")
@@ -81,6 +89,7 @@ func (s *Store) TimelineDefinition(ctx context.Context, projectID, timelineID in
 	return definition, err
 }
 
+// PublishedTimelineDefinition 执行时间轴定义，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) PublishedTimelineDefinition(ctx context.Context, projectID int64, code string) (model.TimelineDefinition, error) {
 	if s == nil || s.db == nil {
 		return model.TimelineDefinition{}, errors.New("timeline database is unavailable")
@@ -93,6 +102,7 @@ func (s *Store) PublishedTimelineDefinition(ctx context.Context, projectID int64
 	return definition, err
 }
 
+// CreateTimelineDefinitionAudited 创建时间轴定义；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateTimelineDefinitionAudited(
 	ctx context.Context,
 	projectID int64,
@@ -136,6 +146,7 @@ func (s *Store) CreateTimelineDefinitionAudited(
 	return s.TimelineDefinition(ctx, projectID, timelineID)
 }
 
+// UpdateTimelineDefinitionAudited 更新时间轴定义；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateTimelineDefinitionAudited(
 	ctx context.Context,
 	projectID, timelineID int64,
@@ -178,6 +189,7 @@ func (s *Store) UpdateTimelineDefinitionAudited(
 	return s.TimelineDefinition(ctx, projectID, timelineID)
 }
 
+// DeleteTimelineDefinitionAudited 删除时间轴定义；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteTimelineDefinitionAudited(
 	ctx context.Context,
 	projectID, timelineID, version int64,
@@ -208,6 +220,7 @@ func (s *Store) DeleteTimelineDefinitionAudited(
 	return tx.Commit()
 }
 
+// scanTimelineDefinition 扫描并转换时间轴定义，并保持调用方约定的输入、输出和错误边界。
 func scanTimelineDefinition(row interface{ Scan(...any) error }) (model.TimelineDefinition, error) {
 	var definition model.TimelineDefinition
 	var encoded []byte
@@ -229,6 +242,7 @@ func scanTimelineDefinition(row interface{ Scan(...any) error }) (model.Timeline
 	return definition, nil
 }
 
+// ensureTimelineMutationAffected 确保时间轴变更，并保持调用方约定的输入、输出和错误边界。
 func ensureTimelineMutationAffected(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -253,6 +267,7 @@ func ensureTimelineMutationAffected(
 	return ErrConflict
 }
 
+// timelineMutationError 执行时间轴变更错误，并保持调用方约定的输入、输出和错误边界。
 func timelineMutationError(err error) error {
 	var mysqlErr *mysql.MySQLError
 	if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
@@ -261,6 +276,7 @@ func timelineMutationError(err error) error {
 	return err
 }
 
+// writeTimelineAudit 写入时间轴审计，并保持调用方约定的输入、输出和错误边界。
 func writeTimelineAudit(
 	ctx context.Context,
 	executor sqlExecutor,

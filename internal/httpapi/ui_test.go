@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：ui_test.go
+// 功能说明：验证HTTP 接口层的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -11,6 +17,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestPortalProjectPagesKeepEightSlotsAndTwoRows 验证门户页面的预期行为、异常边界和回归约束。
 func TestPortalProjectPagesKeepEightSlotsAndTwoRows(t *testing.T) {
 	pages := portalProjectPages([]views.ProjectCard{{Name: "急诊综合系统"}, {Name: "项目管理平台"}})
 	if len(pages) != 1 {
@@ -45,6 +52,7 @@ func TestPortalProjectPagesKeepEightSlotsAndTwoRows(t *testing.T) {
 	}
 }
 
+// TestMenusAssignableByUserKeepsGrantedMenuAncestors 验证菜单用户菜单的预期行为、异常边界和回归约束。
 func TestMenusAssignableByUserKeepsGrantedMenuAncestors(t *testing.T) {
 	menus := []model.Menu{
 		{ID: 1, Name: "急诊工作台", MenuType: "M"},
@@ -58,6 +66,7 @@ func TestMenusAssignableByUserKeepsGrantedMenuAncestors(t *testing.T) {
 	}
 }
 
+// TestProjectPermissionCodesUseExtendedMaskAndCustomButtons 验证权限编码的预期行为、异常边界和回归约束。
 func TestProjectPermissionCodesUseExtendedMaskAndCustomButtons(t *testing.T) {
 	menus := []model.Menu{
 		{ID: 2, ProjectID: 101, MenuType: "C", ModuleCode: "PATIENT"},
@@ -70,6 +79,7 @@ func TestProjectPermissionCodesUseExtendedMaskAndCustomButtons(t *testing.T) {
 	}
 }
 
+// TestAuthorizationObjectsKeepSystemAndProjectDomainsSeparate 验证授权系统的预期行为、异常边界和回归约束。
 func TestAuthorizationObjectsKeepSystemAndProjectDomainsSeparate(t *testing.T) {
 	if got := authorizationObject("projects", 0); got != "system:projects" {
 		t.Fatalf("unexpected project object: %s", got)
@@ -88,6 +98,7 @@ func TestAuthorizationObjectsKeepSystemAndProjectDomainsSeparate(t *testing.T) {
 	}
 }
 
+// TestDictionaryTypePageProvidesItemMaintenanceLink 验证字典页面维护的预期行为、异常边界和回归约束。
 func TestDictionaryTypePageProvidesItemMaintenanceLink(t *testing.T) {
 	data := views.ResourcePageData{
 		Title:              "数据字典",
@@ -111,6 +122,7 @@ func TestDictionaryTypePageProvidesItemMaintenanceLink(t *testing.T) {
 	}
 }
 
+// TestCampusConfigurationRequiresSuperAdmin 验证配置的预期行为、异常边界和回归约束。
 func TestCampusConfigurationRequiresSuperAdmin(t *testing.T) {
 	delegatedUser := model.User{
 		Username:    "operator",
@@ -141,6 +153,7 @@ func TestCampusConfigurationRequiresSuperAdmin(t *testing.T) {
 	}
 }
 
+// TestProjectConfigurationFormDoesNotExposeGeneratedIdentifiers 验证配置表单的预期行为、异常边界和回归约束。
 func TestProjectConfigurationFormDoesNotExposeGeneratedIdentifiers(t *testing.T) {
 	definition := uiResourceDefinition("projects")
 	for _, field := range definition.Fields {
@@ -150,6 +163,7 @@ func TestProjectConfigurationFormDoesNotExposeGeneratedIdentifiers(t *testing.T)
 	}
 }
 
+// TestCampusConfigurationFormDoesNotExposeGeneratedCode 验证配置表单编码的预期行为、异常边界和回归约束。
 func TestCampusConfigurationFormDoesNotExposeGeneratedCode(t *testing.T) {
 	definition := uiResourceDefinition("campuses")
 	for _, field := range definition.Fields {
@@ -159,6 +173,7 @@ func TestCampusConfigurationFormDoesNotExposeGeneratedCode(t *testing.T) {
 	}
 }
 
+// TestDepartmentSelectTreeKeepsThreeLevelsAndExcludesCurrentSubtree 验证部门当前的预期行为、异常边界和回归约束。
 func TestDepartmentSelectTreeKeepsThreeLevelsAndExcludesCurrentSubtree(t *testing.T) {
 	departments := []model.Department{
 		{ID: 1, Name: "门诊临床科室"},
@@ -180,6 +195,7 @@ func TestDepartmentSelectTreeKeepsThreeLevelsAndExcludesCurrentSubtree(t *testin
 	}
 }
 
+// TestPortalProjectPagesPaginateAndPadLastPage 验证门户页面的预期行为、异常边界和回归约束。
 func TestPortalProjectPagesPaginateAndPadLastPage(t *testing.T) {
 	projects := make([]views.ProjectCard, 13)
 	for index := range projects {
@@ -202,6 +218,7 @@ func TestPortalProjectPagesPaginateAndPadLastPage(t *testing.T) {
 	}
 }
 
+// TestDepartmentTableTreeKeepsParentChildOrder 验证部门表格医嘱的预期行为、异常边界和回归约束。
 func TestDepartmentTableTreeKeepsParentChildOrder(t *testing.T) {
 	rows := []map[string]any{
 		{"dept_id": int64(1), "parent_id": int64(0), "dept_name": "门诊临床科室"},
@@ -222,6 +239,7 @@ func TestDepartmentTableTreeKeepsParentChildOrder(t *testing.T) {
 	}
 }
 
+// TestDepartmentSearchKeepsMatchingAncestors 验证部门检索的预期行为、异常边界和回归约束。
 func TestDepartmentSearchKeepsMatchingAncestors(t *testing.T) {
 	rows := []map[string]any{
 		{"dept_id": int64(1), "parent_id": int64(0), "dept_name": "门诊临床科室"},
@@ -240,6 +258,7 @@ func TestDepartmentSearchKeepsMatchingAncestors(t *testing.T) {
 	}
 }
 
+// TestMutationFailureMessageKeepsSafeReason 验证变更消息的预期行为、异常边界和回归约束。
 func TestMutationFailureMessageKeepsSafeReason(t *testing.T) {
 	message := mutationFailureMessage("update", errors.New("上级部门不存在或不属于当前项目"))
 	if message != "保存失败：上级部门不存在或不属于当前项目" {
@@ -251,6 +270,7 @@ func TestMutationFailureMessageKeepsSafeReason(t *testing.T) {
 	}
 }
 
+// TestLoginPageUsesEmployeeNumberAndGlobalFeedback 验证登录页面员工的预期行为、异常边界和回归约束。
 func TestLoginPageUsesEmployeeNumberAndGlobalFeedback(t *testing.T) {
 	var rendered strings.Builder
 	if err := views.LoginPage("").Render(context.Background(), &rendered); err != nil {
@@ -264,6 +284,7 @@ func TestLoginPageUsesEmployeeNumberAndGlobalFeedback(t *testing.T) {
 	}
 }
 
+// TestProjectMenuFormUsesShoelaceDialogControls 验证菜单表单的预期行为、异常边界和回归约束。
 func TestProjectMenuFormUsesShoelaceDialogControls(t *testing.T) {
 	data := views.ProjectMenusPageData{
 		ProjectID:           101,
@@ -309,6 +330,7 @@ func TestProjectMenuFormUsesShoelaceDialogControls(t *testing.T) {
 	}
 }
 
+// TestUserFormUsesEmployeeIdentityAndNamedProjectOptions 验证用户表单员工选项的预期行为、异常边界和回归约束。
 func TestUserFormUsesEmployeeIdentityAndNamedProjectOptions(t *testing.T) {
 	if !resourceUsesCampusScope("users") {
 		t.Fatal("user management must be scoped to the selected project for department and role options")
@@ -353,6 +375,7 @@ func TestUserFormUsesEmployeeIdentityAndNamedProjectOptions(t *testing.T) {
 	}
 }
 
+// TestMedicationResourceIsProjectScopedAndMaintainsDrugMasterFields 验证药品资源用药字段的预期行为、异常边界和回归约束。
 func TestMedicationResourceIsProjectScopedAndMaintainsDrugMasterFields(t *testing.T) {
 	if uiResourcePath("/medications") != "medications" {
 		t.Fatal("medication page path must be registered")

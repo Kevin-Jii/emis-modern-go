@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：consultation_registration_test.go
+// 功能说明：验证会诊登记的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -13,6 +19,7 @@ import (
 	"emis-unified-go/internal/store"
 )
 
+// TestConsultationRegistrationPermissionsUseQueryAndApproveBits 验证会诊登记权限查询的预期行为、异常边界和回归约束。
 func TestConsultationRegistrationPermissionsUseQueryAndApproveBits(t *testing.T) {
 	user := model.User{ProjectPermissions: map[int64][]string{
 		12: {authz.BusinessCode(12, model.ConsultationRegistrationModule, authz.PermissionMaskCode(authz.PermQuery|authz.PermApprove))},
@@ -33,6 +40,7 @@ func TestConsultationRegistrationPermissionsUseQueryAndApproveBits(t *testing.T)
 	}
 }
 
+// TestConsultationRegistrationErrorsExposeSafeStatusCodes 验证会诊登记错误状态编码的预期行为、异常边界和回归约束。
 func TestConsultationRegistrationErrorsExposeSafeStatusCodes(t *testing.T) {
 	server := &Server{}
 	tests := []struct {
@@ -54,9 +62,11 @@ func TestConsultationRegistrationErrorsExposeSafeStatusCodes(t *testing.T) {
 	}
 }
 
+// TestConsultationRegistrationModuleRouteRegistration 验证会诊登记模块路由登记的预期行为、异常边界和回归约束。
 func TestConsultationRegistrationModuleRouteRegistration(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerConsultationRegistrationRoutes)
 
 	recorder := httptest.NewRecorder()
@@ -74,6 +84,7 @@ func TestConsultationRegistrationModuleRouteRegistration(t *testing.T) {
 	}
 }
 
+// TestConsultationRegistrationRoutesAreProjectScoped 验证会诊登记路由的预期行为、异常边界和回归约束。
 func TestConsultationRegistrationRoutesAreProjectScoped(t *testing.T) {
 	handler := (&Server{}).routes()
 	recorder := httptest.NewRecorder()

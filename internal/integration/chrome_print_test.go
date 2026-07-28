@@ -1,3 +1,9 @@
+// Package integration（集成）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：chrome_print_test.go
+// 功能说明：验证浏览器打印的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package integration
 
 import (
@@ -8,6 +14,7 @@ import (
 	"time"
 )
 
+// TestDocumentPrintHTMLComposesTemplateAndEscapesFields 验证文档打印页面内容模板字段的预期行为、异常边界和回归约束。
 func TestDocumentPrintHTMLComposesTemplateAndEscapesFields(t *testing.T) {
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
 		"templateBodyHtml": `<h1>{{document.title}}</h1><main>{{document.content}}</main><p>{{patient.name}}</p>`,
@@ -32,6 +39,7 @@ func TestDocumentPrintHTMLComposesTemplateAndEscapesFields(t *testing.T) {
 	}
 }
 
+// TestDocumentPrintHTMLDoesNotRecursivelyInsertTemplate 验证文档打印页面内容模板的预期行为、异常边界和回归约束。
 func TestDocumentPrintHTMLDoesNotRecursivelyInsertTemplate(t *testing.T) {
 	templateBody := `<h1>{{document.title}}</h1><p>{{document.content}}</p>`
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
@@ -47,6 +55,7 @@ func TestDocumentPrintHTMLDoesNotRecursivelyInsertTemplate(t *testing.T) {
 	}
 }
 
+// TestDocumentPrintHTMLDoesNotReapplyTemplateToComposedBody 验证文档打印页面内容模板的预期行为、异常边界和回归约束。
 func TestDocumentPrintHTMLDoesNotReapplyTemplateToComposedBody(t *testing.T) {
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
 		"templateBodyHtml": `<section data-template-shell><main>{{document.content}}</main><span>{{page.number}} / {{page.count}}</span></section>`,
@@ -77,6 +86,7 @@ func TestDocumentPrintHTMLDoesNotReapplyTemplateToComposedBody(t *testing.T) {
 	}
 }
 
+// TestDocumentPrintHTMLOnlyHonorsComposedMarkerOnRoot 验证文档打印页面内容的预期行为、异常边界和回归约束。
 func TestDocumentPrintHTMLOnlyHonorsComposedMarkerOnRoot(t *testing.T) {
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
 		"templateBodyHtml": `<section data-template-shell>{{document.content}}</section>`,
@@ -90,6 +100,7 @@ func TestDocumentPrintHTMLOnlyHonorsComposedMarkerOnRoot(t *testing.T) {
 	}
 }
 
+// TestDocumentPrintHTMLDoesNotPrependSlotlessTemplateToCompleteBody 验证文档打印页面内容模板的预期行为、异常边界和回归约束。
 func TestDocumentPrintHTMLDoesNotPrependSlotlessTemplateToCompleteBody(t *testing.T) {
 	templateBody := `<article data-repro><h1>{{document.title}}</h1><p>病程记录</p></article>`
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
@@ -108,6 +119,7 @@ func TestDocumentPrintHTMLDoesNotPrependSlotlessTemplateToCompleteBody(t *testin
 	}
 }
 
+// TestDocumentPrintHTMLAcceptsWhitespaceInContentToken 验证文档打印页面内容令牌的预期行为、异常边界和回归约束。
 func TestDocumentPrintHTMLAcceptsWhitespaceInContentToken(t *testing.T) {
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
 		"templateBodyHtml": `<main>{{ document.content }}</main>`,
@@ -121,6 +133,7 @@ func TestDocumentPrintHTMLAcceptsWhitespaceInContentToken(t *testing.T) {
 	}
 }
 
+// TestDocumentPrintHTMLRendersFixedHeaderFooterAndHospitalName 验证文档打印页面内容渲染的预期行为、异常边界和回归约束。
 func TestDocumentPrintHTMLRendersFixedHeaderFooterAndHospitalName(t *testing.T) {
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
 		"bodyHtml":     `<p>患者文书</p>`,
@@ -157,6 +170,7 @@ func TestDocumentPrintHTMLRendersFixedHeaderFooterAndHospitalName(t *testing.T) 
 	}
 }
 
+// TestDocumentPrintHTMLPreservesHighlightAndChartBackgroundColors 验证文档打印页面内容的预期行为、异常边界和回归约束。
 func TestDocumentPrintHTMLPreservesHighlightAndChartBackgroundColors(t *testing.T) {
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
 		"bodyHtml": `<mark style="background-color:#fde047">重点文字</mark><figure style="background:#cffafe">牙周图</figure>`,
@@ -175,6 +189,7 @@ func TestDocumentPrintHTMLPreservesHighlightAndChartBackgroundColors(t *testing.
 	}
 }
 
+// TestDocumentPrintHTMLAddsScopedTableDefaults 验证文档打印页面内容表格的预期行为、异常边界和回归约束。
 func TestDocumentPrintHTMLAddsScopedTableDefaults(t *testing.T) {
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
 		"bodyHtml": `<table><thead><tr><th>牙位</th></tr></thead><tbody><tr><td>18</td></tr></tbody></table>`,
@@ -203,6 +218,7 @@ func TestDocumentPrintHTMLAddsScopedTableDefaults(t *testing.T) {
 	}
 }
 
+// TestDocumentPrintHTMLKeepsHistoricalPeriodontalChartRegionsTogether 验证文档打印页面内容的预期行为、异常边界和回归约束。
 func TestDocumentPrintHTMLKeepsHistoricalPeriodontalChartRegionsTogether(t *testing.T) {
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
 		"bodyHtml": `<figure data-periodontal-chart="legacy-payload"><figcaption>牙周图</figcaption><section>牙位图</section><div>牙面图例</div></figure>`,
@@ -223,6 +239,7 @@ func TestDocumentPrintHTMLKeepsHistoricalPeriodontalChartRegionsTogether(t *test
 	}
 }
 
+// TestDocumentPrintHTMLReplacesPageTokensAndStylesFillableUnderline 验证文档打印页面内容页面令牌的预期行为、异常边界和回归约束。
 func TestDocumentPrintHTMLReplacesPageTokensAndStylesFillableUnderline(t *testing.T) {
 	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
 		"bodyHtml":   `<span class="document-fillable-underline">可填写文字</span>`,
@@ -247,6 +264,7 @@ func TestDocumentPrintHTMLReplacesPageTokensAndStylesFillableUnderline(t *testin
 	}
 }
 
+// TestDocumentPageCSSSupportsLabelOrientation 验证文档页面标签的预期行为、异常边界和回归约束。
 func TestDocumentPageCSSSupportsLabelOrientation(t *testing.T) {
 	css := documentPageCSS(map[string]string{"paperSize": "LABEL", "orientation": "LANDSCAPE"})
 	if !strings.Contains(css, "size:150mm 100mm") {
@@ -254,6 +272,7 @@ func TestDocumentPageCSSSupportsLabelOrientation(t *testing.T) {
 	}
 }
 
+// TestChromePrintArgumentsKeepInputAndOutputExplicit 验证浏览器打印输入的预期行为、异常边界和回归约束。
 func TestChromePrintArgumentsKeepInputAndOutputExplicit(t *testing.T) {
 	args := chromePrintArguments("/tmp/job", "/tmp/job/input file.html", "/tmp/job/output.pdf")
 	joined := strings.Join(args, "\n")
@@ -262,6 +281,7 @@ func TestChromePrintArgumentsKeepInputAndOutputExplicit(t *testing.T) {
 	}
 }
 
+// TestChromePrintServiceRendersWithInstalledBrowser 验证浏览器打印服务渲染的预期行为、异常边界和回归约束。
 func TestChromePrintServiceRendersWithInstalledBrowser(t *testing.T) {
 	service, err := NewChromePrintService("", 30*time.Second)
 	if err != nil {
@@ -285,6 +305,7 @@ func TestChromePrintServiceRendersWithInstalledBrowser(t *testing.T) {
 	}
 }
 
+// TestChromePrintServiceRendersSlotlessCompleteBodyAsOnePage 验证浏览器打印服务渲染页面的预期行为、异常边界和回归约束。
 func TestChromePrintServiceRendersSlotlessCompleteBodyAsOnePage(t *testing.T) {
 	service, err := NewChromePrintService("", 30*time.Second)
 	if err != nil {
@@ -309,6 +330,7 @@ func TestChromePrintServiceRendersSlotlessCompleteBodyAsOnePage(t *testing.T) {
 	}
 }
 
+// TestChromePrintServiceRendersFixedRegionsWithoutAddingPages 验证浏览器打印服务渲染页面的预期行为、异常边界和回归约束。
 func TestChromePrintServiceRendersFixedRegionsWithoutAddingPages(t *testing.T) {
 	service, err := NewChromePrintService("", 30*time.Second)
 	if err != nil {
@@ -334,6 +356,7 @@ func TestChromePrintServiceRendersFixedRegionsWithoutAddingPages(t *testing.T) {
 	}
 }
 
+// TestChromePrintServiceKeepsOnePageWithFixedRegions 验证浏览器打印服务页面的预期行为、异常边界和回归约束。
 func TestChromePrintServiceKeepsOnePageWithFixedRegions(t *testing.T) {
 	service, err := NewChromePrintService("", 30*time.Second)
 	if err != nil {
@@ -358,6 +381,7 @@ func TestChromePrintServiceKeepsOnePageWithFixedRegions(t *testing.T) {
 	}
 }
 
+// TestChromePrintServiceDoesNotClaimUnsupportedPrintPayloads 验证浏览器打印服务打印的预期行为、异常边界和回归约束。
 func TestChromePrintServiceDoesNotClaimUnsupportedPrintPayloads(t *testing.T) {
 	service := &ChromePrintService{}
 	_, err := service.Render(context.Background(), PrintRequest{TemplateCode: "external-printer-template"})

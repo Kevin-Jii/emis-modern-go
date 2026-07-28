@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：emergency_coordination_test.go
+// 功能说明：验证急诊协同的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -14,9 +20,11 @@ import (
 	"emis-unified-go/internal/store"
 )
 
+// TestEmergencyCoordinationRoutesRequireAuthentication 验证急诊协同路由认证的预期行为、异常边界和回归约束。
 func TestEmergencyCoordinationRoutesRequireAuthentication(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerEmergencyCoordinationRoutes)
 	requests := []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/projects/12/emergency-coordination/summary"},
@@ -36,6 +44,7 @@ func TestEmergencyCoordinationRoutesRequireAuthentication(t *testing.T) {
 	}
 }
 
+// TestEmergencyCoordinationPermissionsSeparateModulesAndPatientData 验证急诊协同权限模块患者数据的预期行为、异常边界和回归约束。
 func TestEmergencyCoordinationPermissionsSeparateModulesAndPatientData(t *testing.T) {
 	server := &Server{}
 	flowQuery := authz.BusinessCode(12, model.EmergencyFlowModule, authz.PermissionMaskCode(authz.PermQuery))
@@ -59,6 +68,7 @@ func TestEmergencyCoordinationPermissionsSeparateModulesAndPatientData(t *testin
 	}
 }
 
+// TestEmergencyCoordinationQueryValidatesModuleStatusAndPagination 验证急诊协同查询校验模块状态的预期行为、异常边界和回归约束。
 func TestEmergencyCoordinationQueryValidatesModuleStatusAndPagination(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/?emgSeq=17&status=called&priority=1&pageNum=2&pageSize=50&keyword=%E8%83%B8%E7%97%9B", nil)
 	query, err := parseEmergencyCoordinationQuery(request, model.EmergencyKindTriageQueue)
@@ -75,6 +85,7 @@ func TestEmergencyCoordinationQueryValidatesModuleStatusAndPagination(t *testing
 	}
 }
 
+// TestEmergencyCoordinationErrorsExposeConflictAndNotFound 验证急诊协同错误的预期行为、异常边界和回归约束。
 func TestEmergencyCoordinationErrorsExposeConflictAndNotFound(t *testing.T) {
 	server := &Server{}
 	for err, expected := range map[error]string{

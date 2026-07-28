@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：notification.go
+// 功能说明：定义通知相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import (
@@ -96,6 +102,7 @@ type NotificationAuditEvent struct {
 	Detail string
 }
 
+// ValidNotificationCategory 执行通知分类，并保持调用方约定的输入、输出和错误边界。
 func ValidNotificationCategory(value string) bool {
 	switch strings.ToUpper(strings.TrimSpace(value)) {
 	case NotificationCriticalValue, NotificationConsultation, NotificationBed, NotificationExamCompleted, NotificationPendingReview:
@@ -105,6 +112,7 @@ func ValidNotificationCategory(value string) bool {
 	}
 }
 
+// ValidNotificationSeverity 执行通知，并保持调用方约定的输入、输出和错误边界。
 func ValidNotificationSeverity(value string) bool {
 	switch strings.ToUpper(strings.TrimSpace(value)) {
 	case NotificationSeverityCritical, NotificationSeverityWarning, NotificationSeverityInfo:
@@ -114,6 +122,7 @@ func ValidNotificationSeverity(value string) bool {
 	}
 }
 
+// ValidNotificationStatus 执行通知状态，并保持调用方约定的输入、输出和错误边界。
 func ValidNotificationStatus(value string) bool {
 	switch strings.ToUpper(strings.TrimSpace(value)) {
 	case NotificationStatusActive, NotificationStatusDeleted:

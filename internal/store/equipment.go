@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：equipment.go
+// 功能说明：负责设备相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -58,8 +64,7 @@ const equipmentRepairJoins = `
 	LEFT JOIN project_dictionary_items di ON di.project_id=d.project_id
 		AND di.type_code='LEASE_DEVICE_TYPE' AND di.info_code=d.device_type_code AND di.status='0'`
 
-// ListEquipmentDevices returns one project and row-scope filtered inventory page.
-// It is read-only and does not write audit records or call external systems.
+// ListEquipmentDevices 查询设备，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListEquipmentDevices(ctx context.Context, projectID int64, user model.User, query equipment.DeviceQuery) (equipment.DevicePage, error) {
 	where := []string{"d.project_id=?", "d.status='ACTIVE'"}
 	args := []any{projectID}
@@ -103,8 +108,7 @@ func (s *Store) ListEquipmentDevices(ctx context.Context, projectID int64, user 
 	return page, nil
 }
 
-// CreateEquipmentDeviceAudited inserts one inventory row and its audit event
-// in the same transaction. The device type must exist in the project dictionary.
+// CreateEquipmentDeviceAudited 创建设备；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateEquipmentDeviceAudited(ctx context.Context, projectID int64, user model.User, input equipment.DeviceInput, event equipment.AuditEvent) (equipment.Device, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -138,8 +142,7 @@ func (s *Store) CreateEquipmentDeviceAudited(ctx context.Context, projectID int6
 	return s.getEquipmentDevice(ctx, projectID, deviceID, user)
 }
 
-// UpdateEquipmentDeviceAudited applies a scoped optimistic inventory update
-// and audit event atomically without changing operational device state.
+// UpdateEquipmentDeviceAudited 更新设备；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateEquipmentDeviceAudited(ctx context.Context, projectID, deviceID int64, user model.User, input equipment.DeviceInput, event equipment.AuditEvent) (equipment.Device, error) {
 	if _, err := s.getEquipmentDevice(ctx, projectID, deviceID, user); err != nil {
 		return equipment.Device{}, err
@@ -174,8 +177,7 @@ func (s *Store) UpdateEquipmentDeviceAudited(ctx context.Context, projectID, dev
 	return s.getEquipmentDevice(ctx, projectID, deviceID, user)
 }
 
-// DeleteEquipmentDeviceAudited soft-deletes one available device using its
-// current version and commits the audit row in the same transaction.
+// DeleteEquipmentDeviceAudited 删除设备；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteEquipmentDeviceAudited(ctx context.Context, projectID, deviceID, version int64, user model.User, event equipment.AuditEvent) error {
 	device, err := s.getEquipmentDevice(ctx, projectID, deviceID, user)
 	if err != nil {
@@ -204,7 +206,7 @@ func (s *Store) DeleteEquipmentDeviceAudited(ctx context.Context, projectID, dev
 	return tx.Commit()
 }
 
-// ListEquipmentLoans returns project and row-scope filtered loan history.
+// ListEquipmentLoans 查询设备借用，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListEquipmentLoans(ctx context.Context, projectID int64, user model.User, query equipment.LoanQuery) (equipment.LoanPage, error) {
 	where := []string{"l.project_id=?", "l.status='ACTIVE'"}
 	args := []any{projectID}
@@ -252,8 +254,7 @@ func (s *Store) ListEquipmentLoans(ctx context.Context, projectID int64, user mo
 	return page, nil
 }
 
-// CreateEquipmentLoanAudited changes an available device to LOANED, inserts
-// its loan row, and writes audit in one transaction.
+// CreateEquipmentLoanAudited 创建设备借用；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateEquipmentLoanAudited(ctx context.Context, projectID, deviceID int64, user model.User, input equipment.LoanInput, event equipment.AuditEvent) (equipment.Loan, error) {
 	device, err := s.getEquipmentDevice(ctx, projectID, deviceID, user)
 	if err != nil {
@@ -303,8 +304,7 @@ func (s *Store) CreateEquipmentLoanAudited(ctx context.Context, projectID, devic
 	return s.getEquipmentLoan(ctx, projectID, deviceID, loanID, user)
 }
 
-// ReturnEquipmentLoanAudited completes one visible loan and releases its device
-// with independent optimistic versions in one transaction.
+// ReturnEquipmentLoanAudited 归还设备借用；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) ReturnEquipmentLoanAudited(ctx context.Context, projectID, deviceID, loanID int64, user model.User, input equipment.LoanReturnInput, event equipment.AuditEvent) (equipment.Loan, error) {
 	device, err := s.getEquipmentDevice(ctx, projectID, deviceID, user)
 	if err != nil {
@@ -356,7 +356,7 @@ func (s *Store) ReturnEquipmentLoanAudited(ctx context.Context, projectID, devic
 	return s.getEquipmentLoan(ctx, projectID, deviceID, loanID, user)
 }
 
-// ListEquipmentRepairs returns project and row-scope filtered repair history.
+// ListEquipmentRepairs 查询设备维修，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListEquipmentRepairs(ctx context.Context, projectID int64, user model.User, query equipment.RepairQuery) (equipment.RepairPage, error) {
 	where := []string{"r.project_id=?", "r.status='ACTIVE'"}
 	args := []any{projectID}
@@ -400,8 +400,7 @@ func (s *Store) ListEquipmentRepairs(ctx context.Context, projectID int64, user 
 	return page, nil
 }
 
-// CreateEquipmentRepairAudited changes an available device to REPAIRING,
-// inserts its repair row, and writes audit in one transaction.
+// CreateEquipmentRepairAudited 创建设备维修；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateEquipmentRepairAudited(ctx context.Context, projectID, deviceID int64, user model.User, input equipment.RepairInput, event equipment.AuditEvent) (equipment.Repair, error) {
 	device, err := s.getEquipmentDevice(ctx, projectID, deviceID, user)
 	if err != nil {
@@ -448,8 +447,7 @@ func (s *Store) CreateEquipmentRepairAudited(ctx context.Context, projectID, dev
 	return s.getEquipmentRepair(ctx, projectID, deviceID, repairID, user)
 }
 
-// CompleteEquipmentRepairAudited completes one visible repair and releases its
-// device with independent optimistic versions in one transaction.
+// CompleteEquipmentRepairAudited 完成设备维修；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CompleteEquipmentRepairAudited(ctx context.Context, projectID, deviceID, repairID int64, user model.User, input equipment.RepairCompleteInput, event equipment.AuditEvent) (equipment.Repair, error) {
 	device, err := s.getEquipmentDevice(ctx, projectID, deviceID, user)
 	if err != nil {
@@ -497,12 +495,12 @@ func (s *Store) CompleteEquipmentRepairAudited(ctx context.Context, projectID, d
 	return s.getEquipmentRepair(ctx, projectID, deviceID, repairID, user)
 }
 
-// RecordEquipmentAudit writes one non-transactional audit row for an external
-// read after that call has completed. Metadata must not contain visit-card values.
+// RecordEquipmentAudit 记录设备审计，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) RecordEquipmentAudit(ctx context.Context, user model.User, event equipment.AuditEvent, metadata map[string]any) error {
 	return writeEquipmentAudit(ctx, s.db, user, event, metadata)
 }
 
+// getEquipmentDevice 读取设备，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getEquipmentDevice(ctx context.Context, projectID, deviceID int64, user model.User) (equipment.Device, error) {
 	row := s.db.QueryRowContext(ctx, "SELECT "+equipmentDeviceSelect+" FROM equipment_devices d "+equipmentDeviceJoins+" WHERE d.project_id=? AND d.device_id=? AND d.status='ACTIVE'", projectID, deviceID)
 	device, err := scanEquipmentDevice(row)
@@ -518,6 +516,7 @@ func (s *Store) getEquipmentDevice(ctx context.Context, projectID, deviceID int6
 	return device, nil
 }
 
+// getEquipmentLoan 读取设备借用，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getEquipmentLoan(ctx context.Context, projectID, deviceID, loanID int64, user model.User) (equipment.Loan, error) {
 	row := s.db.QueryRowContext(ctx, "SELECT "+equipmentLoanSelect+" FROM equipment_loans l "+equipmentLoanJoins+" WHERE l.project_id=? AND l.device_id=? AND l.loan_id=? AND l.status='ACTIVE'", projectID, deviceID, loanID)
 	loan, err := scanEquipmentLoan(row)
@@ -533,6 +532,7 @@ func (s *Store) getEquipmentLoan(ctx context.Context, projectID, deviceID, loanI
 	return loan, nil
 }
 
+// getEquipmentRepair 读取设备维修，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getEquipmentRepair(ctx context.Context, projectID, deviceID, repairID int64, user model.User) (equipment.Repair, error) {
 	row := s.db.QueryRowContext(ctx, "SELECT "+equipmentRepairSelect+" FROM equipment_repairs r "+equipmentRepairJoins+" WHERE r.project_id=? AND r.device_id=? AND r.repair_id=? AND r.status='ACTIVE'", projectID, deviceID, repairID)
 	repair, err := scanEquipmentRepair(row)
@@ -552,6 +552,7 @@ type equipmentScanner interface {
 	Scan(...any) error
 }
 
+// scanEquipmentDevice 扫描并转换设备，并保持调用方约定的输入、输出和错误边界。
 func scanEquipmentDevice(scanner equipmentScanner) (equipment.Device, error) {
 	var value equipment.Device
 	var loanID, loanVersion, repairID, repairVersion sql.NullInt64
@@ -576,6 +577,7 @@ func scanEquipmentDevice(scanner equipmentScanner) (equipment.Device, error) {
 	return value, nil
 }
 
+// scanEquipmentLoan 扫描并转换设备借用，并保持调用方约定的输入、输出和错误边界。
 func scanEquipmentLoan(scanner equipmentScanner) (equipment.Loan, error) {
 	var value equipment.Loan
 	if err := scanner.Scan(
@@ -590,6 +592,7 @@ func scanEquipmentLoan(scanner equipmentScanner) (equipment.Loan, error) {
 	return value, nil
 }
 
+// scanEquipmentRepair 扫描并转换设备维修，并保持调用方约定的输入、输出和错误边界。
 func scanEquipmentRepair(scanner equipmentScanner) (equipment.Repair, error) {
 	var value equipment.Repair
 	if err := scanner.Scan(
@@ -604,6 +607,7 @@ func scanEquipmentRepair(scanner equipmentScanner) (equipment.Repair, error) {
 	return value, nil
 }
 
+// requireEquipmentType 校验并取得设备，并保持调用方约定的输入、输出和错误边界。
 func requireEquipmentType(ctx context.Context, executor sqlExecutor, projectID int64, code string) error {
 	var exists int
 	if err := executor.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_dictionary_items
@@ -616,6 +620,7 @@ func requireEquipmentType(ctx context.Context, executor sqlExecutor, projectID i
 	return nil
 }
 
+// resolveProjectEmployee 解析员工，并保持调用方约定的输入、输出和错误边界。
 func resolveProjectEmployee(ctx context.Context, executor sqlExecutor, projectID int64, employeeNo string, current model.User) (int64, string, error) {
 	if (employeeNo == current.EmployeeNo || employeeNo == current.Username) && current.ID > 0 {
 		return current.ID, displayUserName(current), nil
@@ -635,6 +640,7 @@ func resolveProjectEmployee(ctx context.Context, executor sqlExecutor, projectID
 	return userID, name, err
 }
 
+// displayUserName 生成用户，并保持调用方约定的输入、输出和错误边界。
 func displayUserName(user model.User) string {
 	if strings.TrimSpace(user.RealName) != "" {
 		return strings.TrimSpace(user.RealName)
@@ -642,6 +648,7 @@ func displayUserName(user model.User) string {
 	return strings.TrimSpace(user.Username)
 }
 
+// writeEquipmentAudit 写入设备审计，并保持调用方约定的输入、输出和错误边界。
 func writeEquipmentAudit(ctx context.Context, executor sqlExecutor, user model.User, event equipment.AuditEvent, metadata map[string]any) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
 		return nil
@@ -659,6 +666,7 @@ func writeEquipmentAudit(ctx context.Context, executor sqlExecutor, user model.U
 	return err
 }
 
+// before 按本地时区解析标准日期时间，并仅在两侧均有效且左值更早时返回 true。
 func before(left, right string) bool {
 	leftTime, leftErr := time.ParseInLocation("2006-01-02 15:04:05", left, time.Local)
 	rightTime, rightErr := time.ParseInLocation("2006-01-02 15:04:05", right, time.Local)

@@ -8,6 +8,7 @@ require (
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/pressly/goose/v3 v3.27.3
 	github.com/swaggest/swgui v1.8.9
+	go.uber.org/zap v1.27.1
 	golang.org/x/crypto v0.54.0
 	gopkg.in/yaml.v3 v3.0.1
 )

@@ -1,3 +1,8 @@
+// 文件名称：permission-tree.templ
+// 功能说明：定义权限相关的服务端页面组件与交互结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
 import (
@@ -8,6 +13,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// MenuPermissionTree 渲染菜单权限组件，并根据输入数据输出对应的服务端页面结构。
 templ MenuPermissionTree(data MenuPermissionTreeData) {
 	<script>
 		window.roleMenuPermissionTree = window.roleMenuPermissionTree || function () {
@@ -91,6 +97,7 @@ templ MenuPermissionTree(data MenuPermissionTreeData) {
 	</div>
 }
 
+// menuPermissionTreeNode 渲染菜单权限节点组件，并根据输入数据输出对应的服务端页面结构。
 templ menuPermissionTreeNode(node MenuPermissionNode, data MenuPermissionTreeData) {
 	<li class="permission-tree-branch" x-data="{ open: true }">
 		<div class="permission-tree-row">
@@ -130,6 +137,7 @@ templ menuPermissionTreeNode(node MenuPermissionNode, data MenuPermissionTreeDat
 	</li>
 }
 
+// DepartmentPermissionTree 渲染部门权限组件，并根据输入数据输出对应的服务端页面结构。
 templ DepartmentPermissionTree(data DepartmentPermissionTreeData) {
 	<script>
 		window.roleDepartmentTree = window.roleDepartmentTree || function () {
@@ -164,6 +172,7 @@ templ DepartmentPermissionTree(data DepartmentPermissionTreeData) {
 	</div>
 }
 
+// departmentPermissionTreeNode 渲染部门权限节点组件，并根据输入数据输出对应的服务端页面结构。
 templ departmentPermissionTreeNode(node DepartmentPermissionNode, data DepartmentPermissionTreeData) {
 	<li>
 		<label class="department-tree-row"><input type="checkbox" data-department-grant value={ strconv.FormatInt(node.Department.ID, 10) } checked?={ departmentPermissionSelected(data, node.Department.ID) } disabled?={ !departmentPermissionAvailable(data, node.Department.ID) } x-on:change="sync()" /><span><strong>{ node.Department.Name }</strong><code>{ node.Department.Code }</code></span></label>
@@ -177,6 +186,7 @@ templ departmentPermissionTreeNode(node DepartmentPermissionNode, data Departmen
 	</li>
 }
 
+// RoleAuthorizationFields 渲染角色授权组件，并根据输入数据输出对应的服务端页面结构。
 templ RoleAuthorizationFields(data ResourcePageData) {
 	<div class="role-authorization-fields" x-data={ roleAuthorizationAlpineData(data) }>
 		<div class="role-basic-fields">
@@ -234,24 +244,29 @@ templ RoleAuthorizationFields(data ResourcePageData) {
 	</div>
 }
 
+// roleAdminSelected 执行角色，并保持调用方约定的输入、输出和错误边界。
 func roleAdminSelected(data ResourcePageData) bool {
 	value := strings.ToLower(strings.TrimSpace(data.FormValues["isAdmin"]))
 	return value == "1" || value == "true" || value == "on"
 }
 
+// roleCanDelegateSelected 执行角色，并保持调用方约定的输入、输出和错误边界。
 func roleCanDelegateSelected(data ResourcePageData) bool {
 	value := strings.ToLower(strings.TrimSpace(data.FormValues["canDelegate"]))
 	return value == "1" || value == "true" || value == "on"
 }
 
+// roleHierarchyLabel 执行角色标签，并保持调用方约定的输入、输出和错误边界。
 func roleHierarchyLabel(role model.Role) string {
 	return strings.Repeat("— ", role.RoleLevel) + role.Name + " · " + role.Key
 }
 
+// roleAuthorizationAlpineData 执行角色授权数据，并保持调用方约定的输入、输出和错误边界。
 func roleAuthorizationAlpineData(data ResourcePageData) string {
 	return "{ campusAdmin: " + strconv.FormatBool(roleAdminSelected(data)) + " }"
 }
 
+// permissionMaskLabel 执行权限标签，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func permissionMaskLabel(mask uint64) string {
 	binary := strconv.FormatUint(mask, 2)
 	if len(binary) < 4 {

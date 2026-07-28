@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：doctor_order_entry.go
+// 功能说明：负责医生医嘱录入相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -10,6 +16,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// ListDoctorMedicationSystems 查询医生药品系统，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListDoctorMedicationSystems(ctx context.Context, projectID int64) ([]model.DoctorOrderOption, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT system_code, system_name
 		FROM medications WHERE project_id=? AND status='0' AND system_code<>''
@@ -29,6 +36,7 @@ func (s *Store) ListDoctorMedicationSystems(ctx context.Context, projectID int64
 	return result, rows.Err()
 }
 
+// ListDoctorOrderCatalogItems 查询医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListDoctorOrderCatalogItems(ctx context.Context, projectID int64, query model.DoctorOrderCatalogQuery) (model.DoctorOrderCatalogPage, error) {
 	query.Kind = strings.ToUpper(strings.TrimSpace(query.Kind))
 	query.Condition = strings.TrimSpace(query.Condition)
@@ -46,6 +54,7 @@ func (s *Store) ListDoctorOrderCatalogItems(ctx context.Context, projectID int64
 	}
 }
 
+// GetDoctorOrderCatalogItem 读取医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetDoctorOrderCatalogItem(ctx context.Context, projectID int64, kind, itemCode string) (model.DoctorOrderCatalogItem, error) {
 	kind = strings.ToUpper(strings.TrimSpace(kind))
 	itemCode = strings.TrimSpace(itemCode)
@@ -102,6 +111,7 @@ func (s *Store) GetDoctorOrderCatalogItem(ctx context.Context, projectID int64, 
 	return item, nil
 }
 
+// ListDoctorParentOrders 查询医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListDoctorParentOrders(ctx context.Context, projectID, emgSeq int64, user model.User, condition string) ([]model.DoctorParentOrder, error) {
 	where := []string{
 		"r.project_id=?", "r.record_type='orders'", "r.emg_seq=?", "r.status='ACTIVE'",
@@ -148,6 +158,7 @@ func (s *Store) ListDoctorParentOrders(ctx context.Context, projectID, emgSeq in
 	return result, rows.Err()
 }
 
+// listDoctorMedications 查询医生药品，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) listDoctorMedications(ctx context.Context, projectID int64, query model.DoctorOrderCatalogQuery) (model.DoctorOrderCatalogPage, error) {
 	where := []string{"project_id=?", "status='0'"}
 	args := []any{projectID}
@@ -198,6 +209,7 @@ func (s *Store) listDoctorMedications(ctx context.Context, projectID int64, quer
 	return model.DoctorOrderCatalogPage{Rows: items, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// listDoctorOrderTemplates 查询医生医嘱模板，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) listDoctorOrderTemplates(ctx context.Context, projectID int64, query model.DoctorOrderCatalogQuery) (model.DoctorOrderCatalogPage, error) {
 	where := []string{"project_id=?", "item_kind=?", "status='0'"}
 	args := []any{projectID, query.Kind}

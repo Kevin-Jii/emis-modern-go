@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：timeline_maintenance.go
+// 功能说明：定义时间轴维护相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 const TimelineMaintenanceModule = "TIMELINE_MAINTENANCE"
@@ -8,9 +14,7 @@ const (
 	TimelineStatusDisabled  = "DISABLED"
 )
 
-// TimelineDefinition is a project-owned clinical process configuration. The
-// stage and node hierarchy is stored as one versioned document so editors can
-// publish an internally consistent timeline in a single transaction.
+// TimelineDefinition 定义时间轴使用的数据结构。
 type TimelineDefinition struct {
 	ID          int64           `json:"timelineId"`
 	ProjectID   int64           `json:"projectId"`

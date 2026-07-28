@@ -1,3 +1,9 @@
+// Package infusionlabel（业务模块）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：service_test.go
+// 功能说明：验证服务的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package infusionlabel
 
 import (
@@ -19,6 +25,7 @@ type repositoryStub struct {
 	err      error
 }
 
+// RecordInfusionLabelAudit 记录输液标签审计，并保持调用方约定的输入、输出和错误边界。
 func (r *repositoryStub) RecordInfusionLabelAudit(_ context.Context, _ model.User, _ AuditEvent, metadata map[string]any) error {
 	copyMetadata := make(map[string]any, len(metadata))
 	for key, value := range metadata {
@@ -41,22 +48,27 @@ type hisStub struct {
 	markErr    error
 }
 
+// GetEncounter 返回空就诊信息，满足输液标签测试所需的 HIS 接口。
 func (h *hisStub) GetEncounter(context.Context, string) (integration.Encounter, error) {
 	return integration.Encounter{}, nil
 }
 
+// ListOrders 查询医嘱，并保持调用方约定的输入、输出和错误边界。
 func (h *hisStub) ListOrders(context.Context, string) ([]integration.ClinicalOrder, error) {
 	return nil, nil
 }
 
+// ListCharges 返回空收费列表，满足输液标签测试所需的 HIS 接口。
 func (h *hisStub) ListCharges(context.Context, string) ([]integration.Charge, error) {
 	return nil, nil
 }
 
+// CreateEmergencyRegistration 创建急诊登记，并保持调用方约定的输入、输出和错误边界。
 func (h *hisStub) CreateEmergencyRegistration(context.Context, integration.EmergencyRegistrationRequest) (integration.Encounter, error) {
 	return integration.Encounter{}, nil
 }
 
+// ListInfusionLabels 查询输液标签，并保持调用方约定的输入、输出和错误边界。
 func (h *hisStub) ListInfusionLabels(_ context.Context, query integration.InfusionLabelQuery) (integration.InfusionLabelPage, error) {
 	h.lastQuery = query
 	call := h.listCalls
@@ -67,12 +79,14 @@ func (h *hisStub) ListInfusionLabels(_ context.Context, query integration.Infusi
 	return h.page, nil
 }
 
+// UpdateInfusionLabelSort 更新输液标签排序，并保持调用方约定的输入、输出和错误边界。
 func (h *hisStub) UpdateInfusionLabelSort(_ context.Context, request integration.InfusionLabelSortRequest) error {
 	h.sortCalls++
 	h.lastSort = request
 	return h.sortErr
 }
 
+// MarkInfusionLabelsPrinted 标记输液标签，并保持调用方约定的输入、输出和错误边界。
 func (h *hisStub) MarkInfusionLabelsPrinted(_ context.Context, request integration.InfusionLabelsPrintedRequest) error {
 	h.markCalls++
 	h.lastMarked = request
@@ -88,18 +102,21 @@ type printStub struct {
 	err         error
 }
 
+// Render 记录预览请求次数和最后请求，并返回测试预设的文档或错误。
 func (p *printStub) Render(_ context.Context, request integration.PrintRequest) (integration.RenderedDocument, error) {
 	p.renderCalls++
 	p.lastRequest = request
 	return p.rendered, p.err
 }
 
+// Submit 记录打印请求次数和最后请求，并返回测试预设的任务或错误。
 func (p *printStub) Submit(_ context.Context, request integration.PrintRequest) (integration.PrintJob, error) {
 	p.submitCalls++
 	p.lastRequest = request
 	return p.job, p.err
 }
 
+// TestListRetriesHISReadAndRejectsWiderUpstreamRows 验证列表重试院内系统的预期行为、异常边界和回归约束。
 func TestListRetriesHISReadAndRejectsWiderUpstreamRows(t *testing.T) {
 	repository := &repositoryStub{}
 	his := &hisStub{
@@ -124,6 +141,7 @@ func TestListRetriesHISReadAndRejectsWiderUpstreamRows(t *testing.T) {
 	}
 }
 
+// TestUpdateSortChecksRowScopeAndNeverRetriesMutation 验证更新排序数据范围重试变更的预期行为、异常边界和回归约束。
 func TestUpdateSortChecksRowScopeAndNeverRetriesMutation(t *testing.T) {
 	his := &hisStub{page: integration.InfusionLabelPage{Rows: []integration.InfusionLabel{validExternalLabel("RX-1", 7, 20)}}}
 	service := NewService(&repositoryStub{}, his, &printStub{}, ExternalPolicy{HISMaxRetries: 5})
@@ -148,6 +166,7 @@ func TestUpdateSortChecksRowScopeAndNeverRetriesMutation(t *testing.T) {
 	}
 }
 
+// TestPreviewUsesServerTemplateAndReturnsBase64Content 验证服务模板的预期行为、异常边界和回归约束。
 func TestPreviewUsesServerTemplateAndReturnsBase64Content(t *testing.T) {
 	his := &hisStub{page: integration.InfusionLabelPage{Rows: []integration.InfusionLabel{validExternalLabel("RX-1", 7, 20)}}}
 	printer := &printStub{rendered: integration.RenderedDocument{ContentType: "application/pdf", FileName: "labels.pdf", Content: []byte("pdf-bytes")}}
@@ -170,6 +189,7 @@ func TestPreviewUsesServerTemplateAndReturnsBase64Content(t *testing.T) {
 	}
 }
 
+// TestPrintSubmitsOnceThenMarksHISPrintedOnce 验证打印院内系统的预期行为、异常边界和回归约束。
 func TestPrintSubmitsOnceThenMarksHISPrintedOnce(t *testing.T) {
 	his := &hisStub{page: integration.InfusionLabelPage{Rows: []integration.InfusionLabel{validExternalLabel("RX-1", 7, 20)}}}
 	printer := &printStub{job: integration.PrintJob{JobID: "JOB-1", Status: "QUEUED"}}
@@ -190,6 +210,7 @@ func TestPrintSubmitsOnceThenMarksHISPrintedOnce(t *testing.T) {
 	}
 }
 
+// TestDisabledHISReturnsStructuredUnavailableWithoutSyntheticLabels 验证禁用状态院内系统不可用状态标签的预期行为、异常边界和回归约束。
 func TestDisabledHISReturnsStructuredUnavailableWithoutSyntheticLabels(t *testing.T) {
 	disabled := integration.NewDisabledAdapters()
 	service := NewService(&repositoryStub{}, disabled.HIS, disabled.Print, ExternalPolicy{})
@@ -199,6 +220,7 @@ func TestDisabledHISReturnsStructuredUnavailableWithoutSyntheticLabels(t *testin
 	}
 }
 
+// scopedUser 执行用户，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func scopedUser() model.User {
 	return model.User{
 		ID: 20, EmployeeNo: "N001",
@@ -206,6 +228,7 @@ func scopedUser() model.User {
 	}
 }
 
+// validExternalLabel 生成外部系统标签，并保持调用方约定的输入、输出和错误边界。
 func validExternalLabel(prescriptionNumber string, departmentID, ownerUserID int64) integration.InfusionLabel {
 	return integration.InfusionLabel{
 		PrescriptionNumber: prescriptionNumber, EncounterSequence: 88,

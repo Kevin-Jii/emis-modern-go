@@ -1,3 +1,9 @@
+// Package triage（分诊）提供分诊规则、群伤事件、协同成员和提醒业务编排能力。
+//
+// 文件名称：coordination.go
+// 功能说明：实现协同相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package triage
 
 import (
@@ -11,12 +17,12 @@ import (
 )
 
 var (
-	// ErrInvalidCoordination indicates malformed participant or narrative fields.
+	// ErrInvalidCoordination 定义相关协同使用的固定值或共享状态。
 	ErrInvalidCoordination = errors.New("群伤协调记录字段无效")
 	coordinationCode       = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
 )
 
-// MassCasualtyCoordination records organization and follow-up for one incident.
+// MassCasualtyCoordination 定义群伤伤员协同使用的数据结构。
 type MassCasualtyCoordination struct {
 	ID                     int64    `json:"id"`
 	ProjectID              int64    `json:"projectId"`
@@ -33,8 +39,7 @@ type MassCasualtyCoordination struct {
 	UpdatedAt              string   `json:"updatedAt"`
 }
 
-// MassCasualtyCoordinationInput is the writable coordination DTO. Project,
-// event ownership, status, timestamps, and audit fields are server-controlled.
+// MassCasualtyCoordinationInput 定义群伤伤员协同输入使用的数据结构。
 type MassCasualtyCoordinationInput struct {
 	ParticipantTypeCodes   []string `json:"participantTypeCodes"`
 	ParticipantNames       string   `json:"participantNames"`
@@ -43,8 +48,7 @@ type MassCasualtyCoordinationInput struct {
 	Version                int64    `json:"version"`
 }
 
-// CoordinationRepository is the nested persistence boundary for incident
-// coordination records. Writes must include audit data in the same transaction.
+// CoordinationRepository 定义协同使用的接口契约。
 type CoordinationRepository interface {
 	ListMassCasualtyCoordinations(context.Context, int64, int64, model.User) ([]MassCasualtyCoordination, error)
 	CreateMassCasualtyCoordinationAudited(context.Context, int64, int64, model.User, MassCasualtyCoordinationInput, AuditEvent) (MassCasualtyCoordination, error)
@@ -52,17 +56,17 @@ type CoordinationRepository interface {
 	DeleteMassCasualtyCoordinationAudited(context.Context, int64, int64, int64, int64, model.User, AuditEvent) error
 }
 
-// CoordinationService validates nested coordination records before persistence.
+// CoordinationService 定义协同服务使用的数据结构。
 type CoordinationService struct {
 	repository CoordinationRepository
 }
 
-// NewCoordinationService creates an incident coordination service.
+// NewCoordinationService 创建协同服务，并保持调用方约定的输入、输出和错误边界。
 func NewCoordinationService(repository CoordinationRepository) *CoordinationService {
 	return &CoordinationService{repository: repository}
 }
 
-// List returns active coordination records after the repository verifies parent access.
+// List 校验项目和事件标识后查询用户可访问的群伤协同记录。
 func (s *CoordinationService) List(ctx context.Context, projectID, eventID int64, user model.User) ([]MassCasualtyCoordination, error) {
 	if projectID <= 0 || eventID <= 0 || s == nil || s.repository == nil {
 		return nil, ErrInvalidCoordination
@@ -70,7 +74,7 @@ func (s *CoordinationService) List(ctx context.Context, projectID, eventID int64
 	return s.repository.ListMassCasualtyCoordinations(ctx, projectID, eventID, user)
 }
 
-// Create validates and atomically inserts a coordination with its audit event.
+// Create 清理并校验群伤协同输入，以初始版本创建记录并同步写入审计日志。
 func (s *CoordinationService) Create(ctx context.Context, projectID, eventID int64, user model.User, input MassCasualtyCoordinationInput, event AuditEvent) (MassCasualtyCoordination, error) {
 	if projectID <= 0 || eventID <= 0 || s == nil || s.repository == nil {
 		return MassCasualtyCoordination{}, ErrInvalidCoordination
@@ -82,7 +86,7 @@ func (s *CoordinationService) Create(ctx context.Context, projectID, eventID int
 	return s.repository.CreateMassCasualtyCoordinationAudited(ctx, projectID, eventID, user, input, event)
 }
 
-// Update validates and atomically updates one versioned coordination and audit.
+// Update 校验记录标识、乐观锁版本和协同字段后更新群伤协同记录。
 func (s *CoordinationService) Update(ctx context.Context, projectID, eventID, coordinationID int64, user model.User, input MassCasualtyCoordinationInput, event AuditEvent) (MassCasualtyCoordination, error) {
 	if projectID <= 0 || eventID <= 0 || coordinationID <= 0 || input.Version <= 0 || s == nil || s.repository == nil {
 		return MassCasualtyCoordination{}, ErrInvalidCoordination
@@ -93,7 +97,7 @@ func (s *CoordinationService) Update(ctx context.Context, projectID, eventID, co
 	return s.repository.UpdateMassCasualtyCoordinationAudited(ctx, projectID, eventID, coordinationID, user, input, event)
 }
 
-// Delete soft-deletes one coordination using its current optimistic version.
+// Delete 按项目、事件、记录和版本删除群伤协同记录，并保留审计链路。
 func (s *CoordinationService) Delete(ctx context.Context, projectID, eventID, coordinationID, version int64, user model.User, event AuditEvent) error {
 	if projectID <= 0 || eventID <= 0 || coordinationID <= 0 || version <= 0 || s == nil || s.repository == nil {
 		return ErrInvalidCoordination
@@ -101,6 +105,7 @@ func (s *CoordinationService) Delete(ctx context.Context, projectID, eventID, co
 	return s.repository.DeleteMassCasualtyCoordinationAudited(ctx, projectID, eventID, coordinationID, version, user, event)
 }
 
+// normalizeCoordinationInput 归一化协同输入，并保持调用方约定的输入、输出和错误边界。
 func normalizeCoordinationInput(input *MassCasualtyCoordinationInput) error {
 	seen := make(map[string]struct{}, len(input.ParticipantTypeCodes))
 	codes := make([]string, 0, len(input.ParticipantTypeCodes))

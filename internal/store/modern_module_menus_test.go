@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：modern_module_menus_test.go
+// 功能说明：验证模块菜单的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -7,6 +13,7 @@ import (
 	"testing"
 )
 
+// TestModernModuleMenuSeedExposesVue3EntryPoints 验证模块菜单条目的预期行为、异常边界和回归约束。
 func TestModernModuleMenuSeedExposesVue3EntryPoints(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "023_seed_modern_module_menus.sql"))
 	if err != nil {
@@ -34,6 +41,7 @@ func TestModernModuleMenuSeedExposesVue3EntryPoints(t *testing.T) {
 	}
 }
 
+// TestEquipmentInventoryMenuPermissionRepairTargetsExistingRows 验证设备库存菜单权限维修的预期行为、异常边界和回归约束。
 func TestEquipmentInventoryMenuPermissionRepairTargetsExistingRows(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "024_fix_equipment_inventory_menu_permission.sql"))
 	if err != nil {

@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：userdirectory.go
+// 功能说明：负责项目人员目录和人员角色接口的参数校验、访问控制与响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -14,9 +20,7 @@ import (
 	"emis-unified-go/internal/userdirectory"
 )
 
-// apiProjectUserDirectory searches active project members for staff selectors.
-// Input is projectId and queryLike; output excludes contact and credential data.
-// The read has no transaction, audit mutation, or external-system side effect.
+// apiProjectUserDirectory 处理用户接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectUserDirectory(w http.ResponseWriter, r *http.Request) {
 	projectID, ok := projectIDFromChi(w, r, s)
 	if !ok {
@@ -45,8 +49,7 @@ func (s *Server) apiProjectUserDirectory(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// apiProjectUserRoles returns active role keys for the requested project
-// member. employeeNo defaults to the authenticated user when omitted.
+// apiProjectUserRoles 处理用户角色接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectUserRoles(w http.ResponseWriter, r *http.Request) {
 	projectID, ok := projectIDFromChi(w, r, s)
 	if !ok {
@@ -67,8 +70,7 @@ func (s *Server) apiProjectUserRoles(w http.ResponseWriter, r *http.Request) {
 	s.writeProjectUserRoles(w, r, projectID, employeeNo)
 }
 
-// legacyProjectUserRoles preserves the old role-array response while sourcing
-// real active role keys. It never returns a fixed nurse or administrator role.
+// legacyProjectUserRoles 执行旧版兼容用户角色，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func (s *Server) legacyProjectUserRoles(w http.ResponseWriter, r *http.Request, payload url.Values) {
 	token := firstValue(payload, "access_token", "token")
 	if token == "" {
@@ -94,7 +96,7 @@ func (s *Server) legacyProjectUserRoles(w http.ResponseWriter, r *http.Request, 
 	s.writeLegacyProjectUserRoles(w, r, projectID, employeeNo)
 }
 
-// writeProjectUserRoles queries the service and writes the new typed role DTO.
+// writeProjectUserRoles 写入用户角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeProjectUserRoles(w http.ResponseWriter, r *http.Request, projectID int64, employeeNo string) {
 	roles, err := s.userDirectoryService.Roles(r.Context(), projectID, employeeNo)
 	if errors.Is(err, userdirectory.ErrInvalidQuery) {
@@ -111,8 +113,7 @@ func (s *Server) writeProjectUserRoles(w http.ResponseWriter, r *http.Request, p
 	})
 }
 
-// writeLegacyProjectUserRoles writes the old data-array shape after a real
-// project role query so legacy consumers can migrate independently.
+// writeLegacyProjectUserRoles 写入旧版兼容用户角色，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func (s *Server) writeLegacyProjectUserRoles(w http.ResponseWriter, r *http.Request, projectID int64, employeeNo string) {
 	roles, err := s.userDirectoryService.Roles(r.Context(), projectID, employeeNo)
 	if errors.Is(err, userdirectory.ErrInvalidQuery) {
@@ -126,8 +127,7 @@ func (s *Server) writeLegacyProjectUserRoles(w http.ResponseWriter, r *http.Requ
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": roles})
 }
 
-// requireUserReferencePermission allows non-sensitive staff references only
-// to users with a Query bit in the same project.
+// requireUserReferencePermission 校验并取得用户引用数据权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireUserReferencePermission(w http.ResponseWriter, user model.User, projectID int64) bool {
 	if authz.HasAnyBusinessPermission(user, projectID, authz.PermQuery) {
 		return true
@@ -136,8 +136,7 @@ func (s *Server) requireUserReferencePermission(w http.ResponseWriter, user mode
 	return false
 }
 
-// projectIDFromChi parses the common project path parameter and writes the
-// structured validation error used by project-scoped Chi handlers.
+// projectIDFromChi 执行标识，并保持调用方约定的输入、输出和错误边界。
 func projectIDFromChi(w http.ResponseWriter, r *http.Request, s *Server) (int64, bool) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {

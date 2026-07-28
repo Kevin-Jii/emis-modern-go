@@ -1,3 +1,9 @@
+// Package knowledgebaseexcel（知识库表格处理）提供知识库和节点选项工作簿的导入、兼容解析与导出能力。
+//
+// 文件名称：workbook.go
+// 功能说明：实现知识库表格处理相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package knowledgebaseexcel
 
 import (
@@ -37,6 +43,7 @@ type File struct {
 	Data []byte
 }
 
+// Parse 读取单个 Excel 文件并交由统一解析流程识别知识库或节点选项工作簿。
 func Parse(reader io.Reader, filename string) (ImportWorkbook, error) {
 	data, err := io.ReadAll(reader)
 	if err != nil {
@@ -52,6 +59,7 @@ func Parse(reader io.Reader, filename string) (ImportWorkbook, error) {
 	return imports[0], nil
 }
 
+// ParseFiles 解析文件，并保持调用方约定的输入、输出和错误边界。
 func ParseFiles(files []File) ([]ImportWorkbook, error) {
 	if len(files) == 0 {
 		return nil, errors.New("请选择 Excel 文件")
@@ -106,6 +114,7 @@ func ParseFiles(files []File) ([]ImportWorkbook, error) {
 	return result, nil
 }
 
+// parseSingle 打开工作簿并根据工作表名称选择知识库目录或节点选项解析器。
 func parseSingle(file File) (ImportWorkbook, error) {
 	reader := bytes.NewReader(file.Data)
 	book, err := excelize.OpenReader(reader)
@@ -123,6 +132,7 @@ func parseSingle(file File) (ImportWorkbook, error) {
 	return parseOptionWorkbook(book, sheets[0], file.Name)
 }
 
+// parseLegacyWorkbookPair 解析旧版兼容，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func parseLegacyWorkbookPair(nodeFile, optionFile File) (ImportWorkbook, error) {
 	nodeBook, err := excelize.OpenReader(bytes.NewReader(nodeFile.Data))
 	if err != nil {
@@ -230,6 +240,7 @@ func parseLegacyWorkbookPair(nodeFile, optionFile File) (ImportWorkbook, error) 
 	}, nil
 }
 
+// parseLibraryWorkbook 解析知识库目录，并保持调用方约定的输入、输出和错误边界。
 func parseLibraryWorkbook(book *excelize.File) (ImportWorkbook, error) {
 	libraryRows, err := book.GetRows("知识库")
 	if err != nil {
@@ -337,6 +348,7 @@ func parseLibraryWorkbook(book *excelize.File) (ImportWorkbook, error) {
 	return ImportWorkbook{Kind: KindLibrary, SheetName: "知识库", SuggestedCode: library.Code, Package: model.KnowledgeBaseImportPackage{Library: library, Nodes: nodes}}, nil
 }
 
+// parseOptionWorkbook 解析选项，并保持调用方约定的输入、输出和错误边界。
 func parseOptionWorkbook(book *excelize.File, sheetName, filename string) (ImportWorkbook, error) {
 	rows, err := book.GetRows(sheetName)
 	if err != nil {
@@ -377,6 +389,7 @@ func parseOptionWorkbook(book *excelize.File, sheetName, filename string) (Impor
 	}, nil
 }
 
+// optionFromTable 执行选项表格，并保持调用方约定的输入、输出和错误边界。
 func optionFromTable(table tableData, row []string, defaultOrder int, value, text string) model.KnowledgeBaseNodeOption {
 	return model.KnowledgeBaseNodeOption{
 		Value:      value,
@@ -389,6 +402,7 @@ func optionFromTable(table tableData, row []string, defaultOrder int, value, tex
 	}
 }
 
+// ExportLibrary 执行导出知识库目录，并保持调用方约定的输入、输出和错误边界。
 func ExportLibrary(writer io.Writer, library model.KnowledgeBase, nodes []model.KnowledgeBaseNode) error {
 	book := excelize.NewFile()
 	defer book.Close()
@@ -426,6 +440,7 @@ func ExportLibrary(writer io.Writer, library model.KnowledgeBase, nodes []model.
 	return book.Write(writer)
 }
 
+// ExportOptions 构建导出选项，并保持调用方约定的输入、输出和错误边界。
 func ExportOptions(writer io.Writer, sheetName string, options []model.KnowledgeBaseNodeOption) error {
 	book := excelize.NewFile()
 	defer book.Close()
@@ -452,6 +467,7 @@ type tableData struct {
 	rows     [][]string
 }
 
+// newTable 创建表格，并保持调用方约定的输入、输出和错误边界。
 func newTable(rows [][]string) (tableData, error) {
 	if len(rows) < 2 {
 		return tableData{}, errors.New("工作表至少需要表头和一行数据")
@@ -466,6 +482,7 @@ func newTable(rows [][]string) (tableData, error) {
 	return tableData{headings: headings, rows: rows[1:]}, nil
 }
 
+// value 按候选表头顺序读取当前行的首个匹配单元格，并去除首尾空白。
 func (table tableData) value(row []string, names ...string) string {
 	for _, name := range names {
 		index, exists := table.headings[normalizeHeading(name)]
@@ -476,15 +493,18 @@ func (table tableData) value(row []string, names ...string) string {
 	return ""
 }
 
+// required 读取必填列的规范化值；具体缺失校验由调用方结合行号生成业务错误。
 func (table tableData) required(row []string, names ...string) string {
 	return table.value(row, names...)
 }
 
+// normalizeHeading 统一表头大小写并移除空格、连接符和中英文括号，兼容不同导入模板写法。
 func normalizeHeading(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
 	return strings.NewReplacer(" ", "", "_", "", "-", "", "（", "", "）", "", "(", "", ")", "").Replace(value)
 }
 
+// containsSheet 忽略工作表名称首尾空白，判断工作簿是否包含指定页面。
 func containsSheet(sheets []string, name string) bool {
 	for _, sheet := range sheets {
 		if strings.TrimSpace(sheet) == name {
@@ -494,6 +514,7 @@ func containsSheet(sheets []string, name string) bool {
 	return false
 }
 
+// parseOrder 解析医嘱，并保持调用方约定的输入、输出和错误边界。
 func parseOrder(value string, fallback int) int {
 	parsed, err := strconv.Atoi(strings.TrimSpace(value))
 	if err != nil || parsed < 0 {
@@ -502,6 +523,7 @@ func parseOrder(value string, fallback int) int {
 	return parsed
 }
 
+// firstNonEmpty 按参数顺序返回首个去除空白后仍非空的字符串。
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if value = strings.TrimSpace(value); value != "" {
@@ -511,6 +533,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// parseStatus 解析状态，并保持调用方约定的输入、输出和错误边界。
 func parseStatus(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "1", "停用", "禁用", "disabled", "inactive":
@@ -520,6 +543,7 @@ func parseStatus(value string) string {
 	}
 }
 
+// parseValueType 把中英文节点类型名称转换为内部枚举，不支持的类型返回包含原值的校验错误。
 func parseValueType(value string) (string, error) {
 	types := map[string]string{
 		"文本": "text", "text": "text", "日期": "date", "date": "date", "时间": "time", "time": "time",
@@ -534,6 +558,7 @@ func parseValueType(value string) (string, error) {
 	return "", fmt.Errorf("不支持的节点类型: %s", value)
 }
 
+// parseLegacyValueType 解析旧版兼容，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func parseLegacyValueType(value string) (string, error) {
 	switch normalizeHeading(value) {
 	case "", "text":
@@ -557,6 +582,7 @@ func parseLegacyValueType(value string) (string, error) {
 	}
 }
 
+// statusLabel 生成状态标签，并保持调用方约定的输入、输出和错误边界。
 func statusLabel(status string) string {
 	if status == "1" {
 		return "停用"
@@ -564,10 +590,12 @@ func statusLabel(status string) string {
 	return "启用"
 }
 
+// valueTypeLabel 生成标签，并保持调用方约定的输入、输出和错误边界。
 func valueTypeLabel(value string) string {
 	return map[string]string{"text": "文本", "date": "日期", "time": "时间", "number": "数值", "list": "列表", "single": "单选框", "multiple": "复选框", "system_dictionary": "系统字典", "image": "图片"}[value]
 }
 
+// suggestedCode 生成编码，并保持调用方约定的输入、输出和错误边界。
 func suggestedCode(filename string) string {
 	value := strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
 	value = nonCodeCharacter.ReplaceAllString(value, "_")
@@ -581,6 +609,7 @@ func suggestedCode(filename string) string {
 	return value
 }
 
+// safeSheetName 替换 Excel 禁止字符、补齐空名称并按 Unicode 字符限制到 31 个字符。
 func safeSheetName(value string) string {
 	value = strings.TrimSpace(value)
 	value = strings.NewReplacer("/", "_", "\\", "_", "?", "_", "*", "_", "[", "_", "]", "_", ":", "_").Replace(value)
@@ -593,6 +622,7 @@ func safeSheetName(value string) string {
 	return value
 }
 
+// workbookStyles 创建导出工作簿共用的表头和正文样式，并返回两个样式标识供流式写入复用。
 func workbookStyles(book *excelize.File) (int, int, error) {
 	header, err := book.NewStyle(&excelize.Style{
 		Font:      &excelize.Font{Bold: true, Color: "FFFFFF", Family: "Microsoft YaHei", Size: 11},
@@ -611,6 +641,7 @@ func workbookStyles(book *excelize.File) (int, int, error) {
 	return header, body, err
 }
 
+// writeSheet 使用流式写入器输出表头和数据行，统一应用样式、列宽并确保缓冲内容刷新到工作簿。
 func writeSheet(book *excelize.File, sheet string, headers []string, rows [][]any, widths []float64, headerStyle, bodyStyle int) error {
 	stream, err := book.NewStreamWriter(sheet)
 	if err != nil {

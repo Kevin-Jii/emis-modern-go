@@ -1,3 +1,10 @@
+<!--
+文件名称：development.md
+功能说明：记录本地开发环境、常用命令、代码生成和验证流程。
+Git 用户：Sigma <jeckwell@126.com>
+记录时间：2026-07-29 03:22:48 +0800
+-->
+
 # 开发与部署
 
 ## 快速启动
@@ -46,6 +53,25 @@ npm run css:build
 - 开发热更新：[scripts/dev.sh](../scripts/dev.sh)、[.air.toml](../.air.toml)
 
 `frontend` 不是 Vue SPA，只保留 Templ 页面、Tailwind 样式和 Go embed 静态资源。独立 Vue 3 业务前端位于其他工作区，通过 JSON API 接入。
+
+## 结构化日志
+
+服务端和迁移命令统一使用 Zap。默认配置输出 JSON 到标准输出，错误输出通道使用标准错误：
+
+```yaml
+logging:
+  level: info
+  encoding: json
+  development: false
+  output_paths:
+    - stdout
+  error_output_paths:
+    - stderr
+```
+
+本地调试可将 `encoding` 改为 `console`，或通过 `EMIS_LOG_LEVEL=debug` 临时覆盖日志级别。文件输出可在 `output_paths` 中填写文件路径，父目录必须提前存在。
+
+HTTP 访问日志包含 `request_id`、`method`、`path`、`status`、`duration`、`response_bytes`、`client_ip` 和 `user_agent`。请求会透传合法的 `X-Request-ID`，否则自动生成；日志不会记录查询参数、请求体或认证头。
 
 ## 数据库迁移
 

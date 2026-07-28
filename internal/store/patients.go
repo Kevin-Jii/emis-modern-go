@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：patients.go
+// 功能说明：负责患者相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -31,6 +37,7 @@ type patientScanner interface {
 	Scan(dest ...any) error
 }
 
+// ListPatients 查询患者，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPatients(ctx context.Context, projectID int64, user model.User, query model.PatientListQuery) (model.PatientPage, error) {
 	if projectID <= 0 {
 		return model.PatientPage{}, fmt.Errorf("project is required")
@@ -78,9 +85,7 @@ func (s *Store) ListPatients(ctx context.Context, projectID int64, user model.Us
 	return model.PatientPage{Rows: patients, Total: total, PjZlsj: "", PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
-// ListTriageReminderPatients returns unresolved patients for timeout
-// calculation. Pagination is deliberately applied after threshold evaluation
-// because the configured rule can exclude any candidate row.
+// ListTriageReminderPatients 查询分诊提醒患者，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListTriageReminderPatients(ctx context.Context, projectID int64, user model.User, query model.PatientListQuery) ([]model.Patient, error) {
 	if projectID <= 0 {
 		return nil, fmt.Errorf("project is required")
@@ -106,6 +111,7 @@ func (s *Store) ListTriageReminderPatients(ctx context.Context, projectID int64,
 	return patients, nil
 }
 
+// scanPatient 扫描并转换患者，并保持调用方约定的输入、输出和错误边界。
 func scanPatient(scanner patientScanner) (model.Patient, error) {
 	var patient model.Patient
 	err := scanner.Scan(
@@ -131,6 +137,7 @@ func scanPatient(scanner patientScanner) (model.Patient, error) {
 	return patient, err
 }
 
+// patientWhere 执行患者筛选条件，并保持调用方约定的输入、输出和错误边界。
 func patientWhere(user model.User, projectID int64, query model.PatientListQuery) ([]string, []any) {
 	where := []string{"project_id = ?"}
 	args := []any{projectID}
@@ -210,6 +217,7 @@ func patientWhere(user model.User, projectID int64, query model.PatientListQuery
 	return where, args
 }
 
+// patientScope 执行患者数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func patientScope(user model.User, projectID int64) (string, []any) {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return "", nil
@@ -245,6 +253,7 @@ func patientScope(user model.User, projectID int64) (string, []any) {
 	return "(" + strings.Join(clauses, " OR ") + ")", args
 }
 
+// appendAgeFilter 追加年龄筛选，并保持调用方约定的输入、输出和错误边界。
 func appendAgeFilter(where *[]string, args *[]any, ageType, ageOne, ageTwo string) {
 	if ageOne == "" {
 		return
@@ -271,6 +280,7 @@ func appendAgeFilter(where *[]string, args *[]any, ageType, ageOne, ageTwo strin
 	*args = append(*args, value)
 }
 
+// isTrue 兼容查询参数中的 1、true、yes 和 on 表示法，其余输入均视为 false。
 func isTrue(value string) bool {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "1", "true", "yes", "on":

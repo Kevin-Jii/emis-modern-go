@@ -1,3 +1,9 @@
+// Package config（配置）提供的能力包括：应用配置加载、默认值处理与合法性校验能力。
+//
+// 文件名称：config.go
+// 功能说明：实现配置相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package config
 
 import (
@@ -13,6 +19,7 @@ type Config struct {
 	MySQL        MySQLConfig        `yaml:"mysql"`
 	Auth         AuthConfig         `yaml:"auth"`
 	CORS         CORSConfig         `yaml:"cors"`
+	Logging      LoggingConfig      `yaml:"logging"`
 	Integrations IntegrationsConfig `yaml:"integrations"`
 }
 
@@ -24,7 +31,7 @@ type ServerConfig struct {
 type MySQLConfig struct {
 	DSN          string `yaml:"dsn"`
 	MigrationDir string `yaml:"migration_dir"`
-	// SchemaFile is retained as a compatibility alias for existing deployments.
+	// SchemaFile 表示数据库结构文件，具体取值受所属结构的业务规则约束。
 	SchemaFile      string `yaml:"schema_file"`
 	AutoMigrate     bool   `yaml:"auto_migrate"`
 	MaxOpenConns    int    `yaml:"max_open_conns"`
@@ -42,8 +49,15 @@ type CORSConfig struct {
 	AllowedOrigins []string `yaml:"allowed_origins"`
 }
 
-// IntegrationsConfig groups external clinical system connection settings.
-// Empty or disabled entries never fall back to synthetic medical data.
+type LoggingConfig struct {
+	Level            string   `yaml:"level"`
+	Encoding         string   `yaml:"encoding"`
+	Development      bool     `yaml:"development"`
+	OutputPaths      []string `yaml:"output_paths"`
+	ErrorOutputPaths []string `yaml:"error_output_paths"`
+}
+
+// IntegrationsConfig 定义相关配置使用的数据结构。
 type IntegrationsConfig struct {
 	MPI   ExternalSystemConfig `yaml:"mpi"`
 	HIS   ExternalSystemConfig `yaml:"his"`
@@ -53,8 +67,7 @@ type IntegrationsConfig struct {
 	Print ExternalSystemConfig `yaml:"print"`
 }
 
-// ExternalSystemConfig describes one upstream endpoint and its resilience
-// policy. Token values are read from deployment configuration, never logged.
+// ExternalSystemConfig 定义外部系统系统配置使用的数据结构。
 type ExternalSystemConfig struct {
 	Enabled        bool   `yaml:"enabled"`
 	BaseURL        string `yaml:"base_url"`
@@ -64,6 +77,7 @@ type ExternalSystemConfig struct {
 	RetryMax       int    `yaml:"retry_max"`
 }
 
+// Load 读取 YAML 配置，应用环境变量覆盖、默认值和合法性校验，并返回最终运行配置。
 func Load() (Config, error) {
 	configPath := envString("EMIS_AUTH_CONFIG", "config/config.yaml")
 	path, content, err := readConfig(configPath)
@@ -97,6 +111,21 @@ func Load() (Config, error) {
 	if cfg.MySQL.MaxIdleConns == 0 {
 		cfg.MySQL.MaxIdleConns = 5
 	}
+	if value := os.Getenv("EMIS_LOG_LEVEL"); value != "" {
+		cfg.Logging.Level = value
+	}
+	if cfg.Logging.Level == "" {
+		cfg.Logging.Level = "info"
+	}
+	if cfg.Logging.Encoding == "" {
+		cfg.Logging.Encoding = "json"
+	}
+	if len(cfg.Logging.OutputPaths) == 0 {
+		cfg.Logging.OutputPaths = []string{"stdout"}
+	}
+	if len(cfg.Logging.ErrorOutputPaths) == 0 {
+		cfg.Logging.ErrorOutputPaths = []string{"stderr"}
+	}
 	applyIntegrationDefaults(&cfg.Integrations)
 	if cfg.MySQL.MigrationDir == "" {
 		cfg.MySQL.MigrationDir = cfg.MySQL.SchemaFile
@@ -112,6 +141,7 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
+// applyIntegrationDefaults 应用集成，并保持调用方约定的输入、输出和错误边界。
 func applyIntegrationDefaults(integrations *IntegrationsConfig) {
 	for _, system := range []*ExternalSystemConfig{
 		&integrations.MPI, &integrations.HIS, &integrations.LIS,
@@ -126,6 +156,7 @@ func applyIntegrationDefaults(integrations *IntegrationsConfig) {
 	}
 }
 
+// readConfig 读取配置，并保持调用方约定的输入、输出和错误边界。
 func readConfig(configPath string) (string, []byte, error) {
 	candidates := []string{configPath}
 	if !filepath.IsAbs(configPath) {
@@ -149,10 +180,12 @@ func readConfig(configPath string) (string, []byte, error) {
 	return "", nil, lastErr
 }
 
+// Address 执行地址，并保持调用方约定的输入、输出和错误边界。
 func (c Config) Address() string {
 	return c.Server.Host + ":" + strconv.Itoa(c.Server.Port)
 }
 
+// envString 优先读取非空环境变量，未配置时返回调用方提供的默认值。
 func envString(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
 		return value

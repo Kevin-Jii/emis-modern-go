@@ -1,3 +1,8 @@
+# 文件名称：openapi.yaml
+# 功能说明：定义服务对外提供的 OpenAPI 接口、数据结构、认证方式和错误契约。
+# Git 用户：Sigma <jeckwell@126.com>
+# 记录时间：2026-07-29 03:22:48 +0800
+
 openapi: 3.0.3
 info:
   title: EMIS Unified Identity Platform API

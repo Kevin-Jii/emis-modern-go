@@ -1,3 +1,9 @@
+// Package migration（数据库迁移）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：migration_test.go
+// 功能说明：验证数据库迁移的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package migration
 
 import (
@@ -11,6 +17,7 @@ import (
 	"testing"
 )
 
+// TestBuildMigrationFSAdaptsLegacyFilesWithoutChangingChecksum 验证数据库迁移旧版兼容文件校验和的预期行为、异常边界和回归约束。
 func TestBuildMigrationFSAdaptsLegacyFilesWithoutChangingChecksum(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "001_init.sql")
@@ -43,6 +50,7 @@ func TestBuildMigrationFSAdaptsLegacyFilesWithoutChangingChecksum(t *testing.T) 
 	}
 }
 
+// TestBuildMigrationFSPreservesGooseMigration 验证数据库迁移的预期行为、异常边界和回归约束。
 func TestBuildMigrationFSPreservesGooseMigration(t *testing.T) {
 	dir := t.TempDir()
 	content := []byte("-- +goose Up\nSELECT 1;\n\n-- +goose Down\nSELECT 2;\n")
@@ -70,6 +78,7 @@ func TestBuildMigrationFSPreservesGooseMigration(t *testing.T) {
 	}
 }
 
+// TestValidateLegacyRecordsSortsVersionsAndChecksChecksum 验证校验旧版兼容记录排序版本校验和的预期行为、异常边界和回归约束。
 func TestValidateLegacyRecordsSortsVersionsAndChecksChecksum(t *testing.T) {
 	sources := map[string]source{
 		"001_init.sql": {name: "001_init.sql", version: 1, checksum: "aaa"},
@@ -95,6 +104,34 @@ func TestValidateLegacyRecordsSortsVersionsAndChecksChecksum(t *testing.T) {
 	}
 }
 
+// TestValidateLegacyRecordsAcceptsKnownChecksumPredecessor 验证校验旧版兼容记录校验和的预期行为、异常边界和回归约束。
+func TestValidateLegacyRecordsAcceptsKnownChecksumPredecessor(t *testing.T) {
+	sources := map[string]source{
+		"076_document_template_designer.sql": {
+			name:     "076_document_template_designer.sql",
+			version:  76,
+			checksum: "current",
+		},
+	}
+	records := []legacyRecord{{
+		name:      "076_document_template_designer.sql",
+		checksum:  "bbb7d7b5fade72c1162ea2384e0c4a92b7405d602498691e3f20e2d0cadbf6f8",
+		appliedAt: "2026-07-29 10:00:00",
+	}}
+	versions, err := validateLegacyRecords(records, sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(versions) != "[76]" {
+		t.Fatalf("known predecessor resolved to unexpected versions: %v", versions)
+	}
+	records[0].checksum = "unknown"
+	if _, err := validateLegacyRecords(records, sources); err == nil || !strings.Contains(err.Error(), "checksum changed") {
+		t.Fatalf("unknown predecessor checksum must still fail, got %v", err)
+	}
+}
+
+// TestValidateLegacyRecordsResolvesRenamedFileByChecksum 验证校验旧版兼容记录文件校验和的预期行为、异常边界和回归约束。
 func TestValidateLegacyRecordsResolvesRenamedFileByChecksum(t *testing.T) {
 	sources := map[string]source{
 		"020_seed_consultation_registration_menu.sql": {
@@ -115,6 +152,7 @@ func TestValidateLegacyRecordsResolvesRenamedFileByChecksum(t *testing.T) {
 	}
 }
 
+// TestValidateLegacyRecordsDeduplicatesOldAndCurrentFilenames 验证校验旧版兼容记录当前的预期行为、异常边界和回归约束。
 func TestValidateLegacyRecordsDeduplicatesOldAndCurrentFilenames(t *testing.T) {
 	sources := map[string]source{
 		"020_seed_consultation_registration_menu.sql": {
@@ -139,6 +177,58 @@ func TestValidateLegacyRecordsDeduplicatesOldAndCurrentFilenames(t *testing.T) {
 	}
 }
 
+// TestValidateLegacyRecordsAllowsArchivedMigrationInHistoricalGap 验证校验旧版兼容记录数据库迁移的预期行为、异常边界和回归约束。
+func TestValidateLegacyRecordsAllowsArchivedMigrationInHistoricalGap(t *testing.T) {
+	sources := map[string]source{
+		"050_current.sql": {name: "050_current.sql", version: 50, checksum: "before"},
+		"052_current.sql": {name: "052_current.sql", version: 52, checksum: "after"},
+	}
+	records := []legacyRecord{
+		{name: "050_current.sql", checksum: "before", appliedAt: "2026-07-29 10:00:00"},
+		{name: "051_pre_triage_reference_data.sql", checksum: "archived", appliedAt: "2026-07-29 10:01:00"},
+		{name: "052_current.sql", checksum: "after", appliedAt: "2026-07-29 10:02:00"},
+	}
+	versions, err := validateLegacyRecords(records, sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(versions) != "[50 52]" {
+		t.Fatalf("archived migration must not enter the Goose ledger: %v", versions)
+	}
+	if records[0].name != "050_current.sql" || records[1].name != "052_current.sql" {
+		t.Fatalf("resolved records were not compacted around archived migration: %#v", records)
+	}
+}
+
+// TestValidateLegacyRecordsAllowsArchivedMigrationWithReusedPrefix 验证校验旧版兼容记录数据库迁移的预期行为、异常边界和回归约束。
+func TestValidateLegacyRecordsAllowsArchivedMigrationWithReusedPrefix(t *testing.T) {
+	sources := map[string]source{
+		"052_current.sql": {name: "052_current.sql", version: 52, checksum: "current"},
+	}
+	records := []legacyRecord{
+		{name: "052_archived.sql", checksum: "archived", appliedAt: "2026-07-29 10:00:00"},
+		{name: "052_current.sql", checksum: "current", appliedAt: "2026-07-29 10:01:00"},
+	}
+	versions, err := validateLegacyRecords(records, sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(versions) != "[52]" || records[0].name != "052_current.sql" {
+		t.Fatalf("archived migration with reused prefix was not ignored: %v, %#v", versions, records)
+	}
+}
+
+// TestValidateLegacyRecordsRejectsMissingFileOutsideHistoricalManifest 验证校验旧版兼容记录文件的预期行为、异常边界和回归约束。
+func TestValidateLegacyRecordsRejectsMissingFileOutsideHistoricalManifest(t *testing.T) {
+	records := []legacyRecord{
+		{name: "078_removed.sql", checksum: "removed", appliedAt: "2026-07-29 10:00:00"},
+	}
+	if _, err := validateLegacyRecords(records, nil); err == nil || !strings.Contains(err.Error(), "no current SQL file") {
+		t.Fatalf("expected post-manifest error, got %v", err)
+	}
+}
+
+// TestBuildProjectMigrationSet 验证数据库迁移的预期行为、异常边界和回归约束。
 func TestBuildProjectMigrationSet(t *testing.T) {
 	_, sources, byName, _, err := buildMigrationFS(filepath.Join("..", "..", "migrations"))
 	if err != nil {
@@ -155,6 +245,7 @@ func TestBuildProjectMigrationSet(t *testing.T) {
 	}
 }
 
+// TestHistoricalManifestRejectsInsertedLowVersion 验证版本的预期行为、异常边界和回归约束。
 func TestHistoricalManifestRejectsInsertedLowVersion(t *testing.T) {
 	paths, err := migrationPaths(filepath.Join("..", "..", "migrations"))
 	if err != nil {
@@ -167,6 +258,7 @@ func TestHistoricalManifestRejectsInsertedLowVersion(t *testing.T) {
 	}
 }
 
+// TestCreateUsesNextSequentialGooseVersion 验证新增版本的预期行为、异常边界和回归约束。
 func TestCreateUsesNextSequentialGooseVersion(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "001_init.sql"), []byte("SELECT 1;\n"), 0o600); err != nil {
@@ -184,6 +276,7 @@ func TestCreateUsesNextSequentialGooseVersion(t *testing.T) {
 	}
 }
 
+// TestInstalledGooseValidatesProjectMigrationSet 验证校验数据库迁移的预期行为、异常边界和回归约束。
 func TestInstalledGooseValidatesProjectMigrationSet(t *testing.T) {
 	_, err := exec.LookPath("goose")
 	if err != nil {
@@ -194,6 +287,7 @@ func TestInstalledGooseValidatesProjectMigrationSet(t *testing.T) {
 	}
 }
 
+// TestMigrationVersionRejectsInvalidFilename 验证数据库迁移版本的预期行为、异常边界和回归约束。
 func TestMigrationVersionRejectsInvalidFilename(t *testing.T) {
 	if version, err := migrationVersion("077_add_table.sql"); err != nil || version != 77 {
 		t.Fatalf("unexpected version result: %d, %v", version, err)

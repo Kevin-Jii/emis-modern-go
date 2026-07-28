@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：third_login_for_szyyy.go
+// 功能说明：负责第三方登录相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -6,12 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"mime"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"go.uber.org/zap"
 
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
@@ -29,15 +35,13 @@ var (
 	errThirdLoginForSzyyyPayloadTooLarge      = errors.New("third login for szyyy payload too large")
 )
 
-// registerThirdLoginForSzyyyRoutes keeps this module independently mountable.
-// The shared router already mounts the same handler and remains untouched.
+// registerThirdLoginForSzyyyRoutes 注册第三方登录相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerThirdLoginForSzyyyRoutes(project chi.Router) {
+	// 路由 /third-login-for-szyyy/entry：由第三方登录处理，并按请求方法分派查询或变更操作。
 	project.Handle("/third-login-for-szyyy/entry", http.HandlerFunc(s.apiProjectThirdLoginForSzyyy))
 }
 
-// apiProjectThirdLoginForSzyyy accepts an empty command only. The actor comes
-// from the authenticated session, while hospital and target selection remain
-// denied until server-owned allowlists and an identity adapter are verified.
+// apiProjectThirdLoginForSzyyy 处理第三方登录接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectThirdLoginForSzyyy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
@@ -114,6 +118,7 @@ func (s *Server) apiProjectThirdLoginForSzyyy(w http.ResponseWriter, r *http.Req
 	s.writeThirdLoginForSzyyyUnavailable(w, availability)
 }
 
+// decodeThirdLoginForSzyyyEntry 解码第三方登录条目，并保持调用方约定的输入、输出和错误边界。
 func decodeThirdLoginForSzyyyEntry(r *http.Request) (model.ThirdLoginForSzyyyEntry, error) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
@@ -147,6 +152,7 @@ func decodeThirdLoginForSzyyyEntry(r *http.Request) (model.ThirdLoginForSzyyyEnt
 	return model.ThirdLoginForSzyyyEntry{}, nil
 }
 
+// thirdLoginForSzyyyAccessToken 执行第三方登录令牌，并保持调用方约定的输入、输出和错误边界。
 func thirdLoginForSzyyyAccessToken(r *http.Request) (string, bool) {
 	if authorization := strings.TrimSpace(r.Header.Get("Authorization")); authorization != "" {
 		parts := strings.Fields(authorization)
@@ -162,11 +168,13 @@ func thirdLoginForSzyyyAccessToken(r *http.Request) (string, bool) {
 	return strings.TrimSpace(cookie.Value), true
 }
 
+// canEnterThirdLoginForSzyyy 判断是否可以第三方登录，并保持调用方约定的输入、输出和错误边界。
 func canEnterThirdLoginForSzyyy(user model.User, projectID int64) bool {
 	return userCanAccessProject(user, projectID) &&
 		authz.HasCustomBusinessPermission(user, projectID, thirdLoginForSzyyyPermissionModule, thirdLoginForSzyyyPermissionAction)
 }
 
+// auditUnauthenticatedThirdLoginForSzyyy 执行审计第三方登录，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) auditUnauthenticatedThirdLoginForSzyyy(r *http.Request, projectID int64) {
 	if s.store == nil {
 		return
@@ -178,10 +186,14 @@ func (s *Server) auditUnauthenticatedThirdLoginForSzyyy(r *http.Request, project
 		Path:      r.URL.Path,
 		IP:        r.RemoteAddr,
 	}); err != nil {
-		log.Printf("write third login for szyyy authentication audit: %v", err)
+		s.requestLogger(r).Error("write third-login authentication audit",
+			zap.Error(err),
+			zap.Int64("project_id", projectID),
+		)
 	}
 }
 
+// auditThirdLoginForSzyyyOrReject 执行审计第三方登录，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) auditThirdLoginForSzyyyOrReject(w http.ResponseWriter, r *http.Request, user model.User, projectID int64, outcome string) bool {
 	err := s.store.WriteThirdLoginForSzyyyAudit(r.Context(), user, store.ThirdLoginForSzyyyAuditEvent{
 		ProjectID: projectID,
@@ -193,11 +205,16 @@ func (s *Server) auditThirdLoginForSzyyyOrReject(w http.ResponseWriter, r *http.
 	if err == nil {
 		return true
 	}
-	log.Printf("write third login for szyyy audit: %v", err)
+	s.requestLogger(r).Error("write third-login audit",
+		zap.Error(err),
+		zap.Int64("project_id", projectID),
+		zap.String("outcome", outcome),
+	)
 	s.writeAPIError(w, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "安全审计不可用，入口请求已拒绝")
 	return false
 }
 
+// writeThirdLoginForSzyyyPermissionDenied 写入第三方登录权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) writeThirdLoginForSzyyyPermissionDenied(w http.ResponseWriter, projectID int64) {
 	s.writeJSON(w, http.StatusForbidden, map[string]any{
 		"code": http.StatusForbidden, "message": "没有该项目的第三方登录入口权限", "msg": "没有该项目的第三方登录入口权限",
@@ -205,6 +222,7 @@ func (s *Server) writeThirdLoginForSzyyyPermissionDenied(w http.ResponseWriter, 
 	})
 }
 
+// writeThirdLoginForSzyyyUnavailable 写入第三方登录不可用状态，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeThirdLoginForSzyyyUnavailable(w http.ResponseWriter, availability model.ThirdLoginForSzyyyAvailability) {
 	s.writeJSON(w, http.StatusNotImplemented, map[string]any{
 		"code":      http.StatusNotImplemented,

@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：account.go
+// 功能说明：负责账户相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -15,8 +21,7 @@ var (
 	ErrPasswordUnchanged        = errors.New("new password matches current password")
 )
 
-// UpdateAccountProfile only changes fields owned by the signed-in user. Identity,
-// organization, status, and authorization fields remain administrator-managed.
+// UpdateAccountProfile 更新账户个人资料，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateAccountProfile(ctx context.Context, userID int64, realName, phone, email string) (model.User, error) {
 	if _, err := s.db.ExecContext(ctx, `UPDATE users SET real_name=?, nick_name=?, phonenumber=?, email=? WHERE user_id=?`, realName, realName, phone, email, userID); err != nil {
 		return model.User{}, err
@@ -28,8 +33,7 @@ func (s *Store) UpdateAccountProfile(ctx context.Context, userID int64, realName
 	return user, err
 }
 
-// ChangeAccountPassword serializes changes for the user and keeps the current
-// token valid while invalidating every other active session.
+// ChangeAccountPassword 执行变更账户密码，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ChangeAccountPassword(ctx context.Context, userID int64, currentPassword, newPassword, currentToken string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

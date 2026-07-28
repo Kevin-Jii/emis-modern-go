@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：equipment_test.go
+// 功能说明：验证设备的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -7,6 +13,7 @@ import (
 	"testing"
 )
 
+// TestEquipmentMigrationDefinesScopedVersionedLifecycleTables 验证设备数据库迁移表格的预期行为、异常边界和回归约束。
 func TestEquipmentMigrationDefinesScopedVersionedLifecycleTables(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "011_equipment_management.sql"))
 	if err != nil {
@@ -36,6 +43,7 @@ func TestEquipmentMigrationDefinesScopedVersionedLifecycleTables(t *testing.T) {
 	}
 }
 
+// TestEquipmentMutationsKeepAuditInsideTransaction 验证设备变更审计事务的预期行为、异常边界和回归约束。
 func TestEquipmentMutationsKeepAuditInsideTransaction(t *testing.T) {
 	source, err := os.ReadFile("equipment.go")
 	if err != nil {
@@ -65,6 +73,7 @@ func TestEquipmentMutationsKeepAuditInsideTransaction(t *testing.T) {
 	}
 }
 
+// TestEquipmentLeaseMenuSeedUsesLeaseModule 验证设备菜单模块的预期行为、异常边界和回归约束。
 func TestEquipmentLeaseMenuSeedUsesLeaseModule(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "018_seed_equipment_lease_menu.sql"))
 	if err != nil {

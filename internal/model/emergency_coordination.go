@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：emergency_coordination.go
+// 功能说明：定义急诊协同相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import (
@@ -217,30 +223,36 @@ type EmergencyCoordinationAuditEvent struct {
 	Detail string
 }
 
+// EmergencyKindForResource 执行急诊资源，并保持调用方约定的输入、输出和错误边界。
 func EmergencyKindForResource(resource string) (EmergencyCoordinationKind, bool) {
 	kind, ok := emergencyResourceKinds[strings.ToLower(strings.TrimSpace(resource))]
 	return kind, ok
 }
 
+// EmergencyModuleForKind 执行急诊模块，并保持调用方约定的输入、输出和错误边界。
 func EmergencyModuleForKind(kind EmergencyCoordinationKind) (string, bool) {
 	module, ok := emergencyKindModules[kind]
 	return module, ok
 }
 
+// EmergencyInitialStatus 执行急诊状态，并保持调用方约定的输入、输出和错误边界。
 func EmergencyInitialStatus(kind EmergencyCoordinationKind) string {
 	return emergencyInitialStatuses[kind]
 }
 
+// EmergencyStatusTransitionAllowed 执行急诊状态，并保持调用方约定的输入、输出和错误边界。
 func EmergencyStatusTransitionAllowed(kind EmergencyCoordinationKind, from, to string) bool {
 	from = strings.ToUpper(strings.TrimSpace(from))
 	to = strings.ToUpper(strings.TrimSpace(to))
 	return emergencyStatusTransitions[kind][from][to]
 }
 
+// EmergencyStatusIsTerminal 执行急诊状态，并保持调用方约定的输入、输出和错误边界。
 func EmergencyStatusIsTerminal(status string) bool {
 	return emergencyTerminalStatuses[strings.ToUpper(strings.TrimSpace(status))]
 }
 
+// EmergencyStatusValid 执行急诊状态，并保持调用方约定的输入、输出和错误边界。
 func EmergencyStatusValid(kind EmergencyCoordinationKind, status string) bool {
 	status = strings.ToUpper(strings.TrimSpace(status))
 	if status == EmergencyInitialStatus(kind) {
@@ -261,6 +273,7 @@ func EmergencyStatusValid(kind EmergencyCoordinationKind, status string) bool {
 	return false
 }
 
+// NormalizeEmergencyRecordInput 归一化急诊记录输入，并保持调用方约定的输入、输出和错误边界。
 func NormalizeEmergencyRecordInput(input *EmergencyCoordinationRecordInput) error {
 	input.RecordCode = strings.ToUpper(strings.TrimSpace(input.RecordCode))
 	input.Title = strings.TrimSpace(input.Title)
@@ -287,6 +300,7 @@ func NormalizeEmergencyRecordInput(input *EmergencyCoordinationRecordInput) erro
 	return validateEmergencyRecordFields(input.EmgSeq, input.Title, input.Priority, input.CurrentNode, input.Location, input.AssignedUserID)
 }
 
+// NormalizeEmergencyUpdateInput 归一化急诊更新输入，并保持调用方约定的输入、输出和错误边界。
 func NormalizeEmergencyUpdateInput(input *EmergencyCoordinationUpdateInput) error {
 	input.Title = strings.TrimSpace(input.Title)
 	input.CurrentNode = strings.TrimSpace(input.CurrentNode)
@@ -302,6 +316,7 @@ func NormalizeEmergencyUpdateInput(input *EmergencyCoordinationUpdateInput) erro
 	return validateEmergencyRecordFields(1, input.Title, input.Priority, input.CurrentNode, input.Location, input.AssignedUserID)
 }
 
+// NormalizeEmergencyTransitionInput 归一化急诊输入，并保持调用方约定的输入、输出和错误边界。
 func NormalizeEmergencyTransitionInput(kind EmergencyCoordinationKind, currentStatus string, input *EmergencyCoordinationTransitionInput) error {
 	input.TargetStatus = strings.ToUpper(strings.TrimSpace(input.TargetStatus))
 	input.CurrentNode = strings.TrimSpace(input.CurrentNode)
@@ -327,6 +342,7 @@ func NormalizeEmergencyTransitionInput(kind EmergencyCoordinationKind, currentSt
 	return validateEmergencyEventFields(input.EventType, input.CurrentNode, input.Note)
 }
 
+// NormalizeEmergencyEventInput 归一化急诊事件输入，并保持调用方约定的输入、输出和错误边界。
 func NormalizeEmergencyEventInput(input *EmergencyCoordinationEventInput) error {
 	input.EventType = strings.ToUpper(strings.TrimSpace(input.EventType))
 	input.Node = strings.TrimSpace(input.Node)
@@ -345,6 +361,7 @@ func NormalizeEmergencyEventInput(input *EmergencyCoordinationEventInput) error 
 	return validateEmergencyEventFields(input.EventType, input.Node, input.Note)
 }
 
+// NormalizeEmergencyTimestamp 归一化急诊，并保持调用方约定的输入、输出和错误边界。
 func NormalizeEmergencyTimestamp(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -358,6 +375,7 @@ func NormalizeEmergencyTimestamp(value string) (string, error) {
 	return "", errors.New("timestamp format is invalid")
 }
 
+// validateEmergencyRecordFields 校验急诊记录字段，并保持调用方约定的输入、输出和错误边界。
 func validateEmergencyRecordFields(emgSeq int64, title string, priority int, node, location string, assignedUserID int64) error {
 	if emgSeq <= 0 {
 		return errors.New("emgSeq must be positive")
@@ -377,6 +395,7 @@ func validateEmergencyRecordFields(emgSeq int64, title string, priority int, nod
 	return nil
 }
 
+// validateEmergencyEventFields 校验急诊事件字段，并保持调用方约定的输入、输出和错误边界。
 func validateEmergencyEventFields(eventType, node, note string) error {
 	if eventType == "" || len(eventType) > 64 {
 		return errors.New("eventType must contain 1 to 64 characters")
@@ -387,6 +406,7 @@ func validateEmergencyEventFields(eventType, node, note string) error {
 	return nil
 }
 
+// transitionMap 把状态到目标状态列表转换为常量时间可查询的二维集合。
 func transitionMap(source map[string][]string) map[string]map[string]bool {
 	result := make(map[string]map[string]bool, len(source))
 	for from, targets := range source {

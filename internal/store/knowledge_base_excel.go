@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：knowledge_base_excel.go
+// 功能说明：负责知识库表格相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -10,6 +16,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// ImportKnowledgeBasePackage 执行导入知识库，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ImportKnowledgeBasePackage(ctx context.Context, projectID, knowledgeBaseID, userID int64, input model.KnowledgeBaseImportPackage) (model.KnowledgeBaseImportResult, error) {
 	input.Library.ProjectID = projectID
 	if err := normalizeKnowledgeBase(&input.Library); err != nil {
@@ -121,6 +128,7 @@ func (s *Store) ImportKnowledgeBasePackage(ctx context.Context, projectID, knowl
 	return result, nil
 }
 
+// ImportKnowledgeBaseOptions 构建导入知识库选项，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ImportKnowledgeBaseOptions(ctx context.Context, projectID, knowledgeBaseID, nodeID, userID int64, nodeName, suggestedCode string, options []model.KnowledgeBaseNodeOption) (model.KnowledgeBaseImportResult, error) {
 	if err := normalizeKnowledgeBaseOptions(&options); err != nil || len(options) == 0 {
 		return model.KnowledgeBaseImportResult{}, ErrInvalidKnowledgeBase
@@ -204,6 +212,7 @@ func (s *Store) ImportKnowledgeBaseOptions(ctx context.Context, projectID, knowl
 	return model.KnowledgeBaseImportResult{KnowledgeBaseID: knowledgeBaseID, NodeID: nodeID, NodeCount: 1, OptionCount: len(options)}, nil
 }
 
+// validateKnowledgeBaseImportGraph 校验知识库导入，并保持调用方约定的输入、输出和错误边界。
 func validateKnowledgeBaseImportGraph(nodes []model.KnowledgeBaseImportNode) error {
 	parents := make(map[string]string, len(nodes))
 	for _, node := range nodes {
@@ -230,14 +239,17 @@ func validateKnowledgeBaseImportGraph(nodes []model.KnowledgeBaseImportNode) err
 	return nil
 }
 
+// uniqueKnowledgeBaseImportCode 生成知识库导入编码，并保持调用方约定的输入、输出和错误边界。
 func uniqueKnowledgeBaseImportCode(ctx context.Context, tx *sql.Tx, projectID int64, suggested string) (string, error) {
 	return uniqueKnowledgeBaseCode(ctx, tx, `SELECT COUNT(*) FROM knowledge_bases WHERE project_id=? AND base_code=?`, []any{projectID}, suggested)
 }
 
+// uniqueKnowledgeBaseNodeImportCode 生成知识库节点导入编码，并保持调用方约定的输入、输出和错误边界。
 func uniqueKnowledgeBaseNodeImportCode(ctx context.Context, tx *sql.Tx, projectID, knowledgeBaseID int64, suggested string) (string, error) {
 	return uniqueKnowledgeBaseCode(ctx, tx, `SELECT COUNT(*) FROM knowledge_base_nodes WHERE project_id=? AND knowledge_base_id=? AND node_code=?`, []any{projectID, knowledgeBaseID}, suggested)
 }
 
+// uniqueKnowledgeBaseCode 生成知识库编码，并保持调用方约定的输入、输出和错误边界。
 func uniqueKnowledgeBaseCode(ctx context.Context, tx *sql.Tx, query string, prefixArgs []any, suggested string) (string, error) {
 	for suffix := 1; suffix <= 999; suffix++ {
 		candidate := suggested

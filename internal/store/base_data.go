@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：base_data.go
+// 功能说明：负责基础数据相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -42,10 +48,12 @@ type baseDataQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
+// GetBaseDataModel 读取基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetBaseDataModel(ctx context.Context, projectID int64, modelCode string) (model.BaseDataModel, error) {
 	return loadBaseDataModel(ctx, s.db, projectID, modelCode)
 }
 
+// ListBaseDataConditions 查询基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListBaseDataConditions(ctx context.Context, projectID int64, modelCode string) ([]model.BaseDataListCondition, error) {
 	metadata, err := s.GetBaseDataModel(ctx, projectID, modelCode)
 	if err != nil {
@@ -66,6 +74,7 @@ func (s *Store) ListBaseDataConditions(ctx context.Context, projectID int64, mod
 	return conditions, nil
 }
 
+// ListBaseData 查询基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListBaseData(ctx context.Context, projectID int64, modelCode string, user model.User, query model.BaseDataListQuery) (model.BaseDataPage, model.BaseDataModel, error) {
 	metadata, err := s.GetBaseDataModel(ctx, projectID, modelCode)
 	if err != nil {
@@ -111,6 +120,7 @@ func (s *Store) ListBaseData(ctx context.Context, projectID int64, modelCode str
 	return model.BaseDataPage{Rows: result, Total: total}, metadata, nil
 }
 
+// GetBaseData 读取基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetBaseData(ctx context.Context, projectID int64, modelCode string, recordID int64, user model.User) (map[string]any, model.BaseDataModel, error) {
 	metadata, err := s.GetBaseDataModel(ctx, projectID, modelCode)
 	if err != nil {
@@ -129,6 +139,7 @@ func (s *Store) GetBaseData(ctx context.Context, projectID int64, modelCode stri
 	return baseDataRecordMap(record, metadata, false), metadata, nil
 }
 
+// CreateBaseData 创建基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateBaseData(ctx context.Context, projectID int64, modelCode string, user model.User, values map[string]any, event model.BaseDataAuditEvent) (map[string]any, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -170,6 +181,7 @@ func (s *Store) CreateBaseData(ctx context.Context, projectID int64, modelCode s
 	return created, err
 }
 
+// UpdateBaseData 更新基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateBaseData(ctx context.Context, projectID int64, modelCode string, recordID, version int64, user model.User, values map[string]any, event model.BaseDataAuditEvent) (map[string]any, error) {
 	if recordID <= 0 || version <= 0 {
 		return nil, ErrBaseDataInvalidPayload
@@ -222,9 +234,7 @@ func (s *Store) UpdateBaseData(ctx context.Context, projectID int64, modelCode s
 	return updated, err
 }
 
-// DeleteBaseData locks the current row and uses its database version when the
-// compatibility client omits version. Supplying version still enables stale
-// client detection without changing the established DELETE body.
+// DeleteBaseData 删除基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteBaseData(ctx context.Context, projectID int64, modelCode string, recordID, version int64, user model.User, event model.BaseDataAuditEvent) error {
 	if recordID <= 0 {
 		return ErrBaseDataInvalidPayload
@@ -265,9 +275,7 @@ func (s *Store) DeleteBaseData(ctx context.Context, projectID int64, modelCode s
 	return tx.Commit()
 }
 
-// BaseDataApprovalTarget validates the real project/model/record boundary.
-// The actual workflow call remains unavailable until an approval adapter and
-// provider contract are supplied to the shared server dependency boundary.
+// BaseDataApprovalTarget 执行基础数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) BaseDataApprovalTarget(ctx context.Context, projectID int64, modelCode string, recordID int64, user model.User) (model.BaseDataModel, error) {
 	_, metadata, err := s.GetBaseData(ctx, projectID, modelCode, recordID, user)
 	if err != nil {
@@ -282,6 +290,7 @@ func (s *Store) BaseDataApprovalTarget(ctx context.Context, projectID int64, mod
 	return metadata, ErrBaseDataApprovalUnavailable
 }
 
+// loadBaseDataModel 加载基础数据，并保持调用方约定的输入、输出和错误边界。
 func loadBaseDataModel(ctx context.Context, queryer baseDataQueryer, projectID int64, modelCode string) (model.BaseDataModel, error) {
 	modelCode = strings.TrimSpace(modelCode)
 	if projectID <= 0 || !baseDataCodePattern.MatchString(modelCode) {
@@ -325,6 +334,7 @@ func loadBaseDataModel(ctx context.Context, queryer baseDataQueryer, projectID i
 	return metadata, nil
 }
 
+// validBaseDataField 执行基础数据字段，并保持调用方约定的输入、输出和错误边界。
 func validBaseDataField(field model.BaseDataField) bool {
 	if !baseDataCodePattern.MatchString(field.Code) || strings.TrimSpace(field.Name) == "" {
 		return false
@@ -343,6 +353,7 @@ func validBaseDataField(field model.BaseDataField) bool {
 	}
 }
 
+// baseDataListWhere 执行基础数据列表筛选条件，并保持调用方约定的输入、输出和错误边界。
 func baseDataListWhere(metadata model.BaseDataModel, projectID int64, user model.User, conditions map[string]string) (string, []any, error) {
 	where := []string{"r.project_id=?", "r.model_id=?", "r.status='ACTIVE'"}
 	args := []any{projectID, metadata.ID}
@@ -395,6 +406,7 @@ func baseDataListWhere(metadata model.BaseDataModel, projectID int64, user model
 	return strings.Join(where, " AND "), args, nil
 }
 
+// baseDataScopeClause 执行基础数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func baseDataScopeClause(user model.User, projectID int64, alias string) (string, []any) {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return "", nil
@@ -440,6 +452,7 @@ func baseDataScopeClause(user model.User, projectID int64, alias string) (string
 	return "(" + strings.Join(clauses, " OR ") + ")", args
 }
 
+// queryBaseDataRecord 执行查询基础数据记录，并保持调用方约定的输入、输出和错误边界。
 func queryBaseDataRecord(ctx context.Context, queryer baseDataQueryer, where string, args []any, forUpdate bool) (model.BaseDataRecord, error) {
 	query := `SELECT r.record_id, r.project_id, r.model_id, r.department_id, r.owner_user_id,
 		CAST(r.data_json AS CHAR), r.approval_state, r.version,
@@ -459,6 +472,7 @@ type baseDataScanner interface {
 	Scan(...any) error
 }
 
+// scanBaseDataRecord 扫描并转换基础数据记录，并保持调用方约定的输入、输出和错误边界。
 func scanBaseDataRecord(scanner baseDataScanner) (model.BaseDataRecord, error) {
 	var record model.BaseDataRecord
 	var encoded []byte
@@ -477,6 +491,7 @@ func scanBaseDataRecord(scanner baseDataScanner) (model.BaseDataRecord, error) {
 	return record, nil
 }
 
+// baseDataRecordMap 执行基础数据记录，并保持调用方约定的输入、输出和错误边界。
 func baseDataRecordMap(record model.BaseDataRecord, metadata model.BaseDataModel, listOnly bool) map[string]any {
 	result := make(map[string]any, len(record.Values)+7)
 	for _, field := range metadata.Fields {
@@ -502,6 +517,7 @@ func baseDataRecordMap(record model.BaseDataRecord, metadata model.BaseDataModel
 	return result
 }
 
+// normalizeBaseDataPayload 归一化基础数据，并保持调用方约定的输入、输出和错误边界。
 func normalizeBaseDataPayload(metadata model.BaseDataModel, values map[string]any) (map[string]any, error) {
 	if values == nil {
 		return nil, ErrBaseDataInvalidPayload
@@ -537,6 +553,7 @@ func normalizeBaseDataPayload(metadata model.BaseDataModel, values map[string]an
 	return normalized, nil
 }
 
+// validBaseDataValue 执行基础数据，并保持调用方约定的输入、输出和错误边界。
 func validBaseDataValue(dataType string, value any) bool {
 	if value == nil {
 		return true
@@ -578,6 +595,7 @@ func validBaseDataValue(dataType string, value any) bool {
 	}
 }
 
+// finiteBaseDataNumber 执行基础数据，并保持调用方约定的输入、输出和错误边界。
 func finiteBaseDataNumber(value any) bool {
 	switch number := value.(type) {
 	case json.Number:
@@ -594,6 +612,7 @@ func finiteBaseDataNumber(value any) bool {
 	}
 }
 
+// integerBaseDataNumber 执行基础数据，并保持调用方约定的输入、输出和错误边界。
 func integerBaseDataNumber(value any) bool {
 	switch number := value.(type) {
 	case json.Number:
@@ -610,16 +629,19 @@ func integerBaseDataNumber(value any) bool {
 	}
 }
 
+// escapeBaseDataLike 执行基础数据，并保持调用方约定的输入、输出和错误边界。
 func escapeBaseDataLike(value string) string {
 	value = strings.ReplaceAll(value, `\`, `\\`)
 	value = strings.ReplaceAll(value, "%", `\%`)
 	return strings.ReplaceAll(value, "_", `\_`)
 }
 
+// baseDataEditableState 执行基础数据状态，并保持调用方约定的输入、输出和错误边界。
 func baseDataEditableState(state *string) bool {
 	return state == nil || *state == "3" || *state == "6"
 }
 
+// requireBaseDataRow 校验并取得基础数据，并保持调用方约定的输入、输出和错误边界。
 func requireBaseDataRow(result sql.Result) error {
 	rows, err := result.RowsAffected()
 	if err != nil {
@@ -631,6 +653,7 @@ func requireBaseDataRow(result sql.Result) error {
 	return nil
 }
 
+// writeBaseDataAudit 写入基础数据审计，并保持调用方约定的输入、输出和错误边界。
 func writeBaseDataAudit(ctx context.Context, executor sqlExecutor, user model.User, event model.BaseDataAuditEvent, modelCode string, recordID, version int64) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
 		return errors.New("base-data audit metadata is required")

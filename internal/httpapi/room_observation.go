@@ -1,34 +1,48 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：room_observation.go
+// 功能说明：负责抢救留观相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"go.uber.org/zap"
 
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/store"
 )
 
-// registerRoomObservationRoutes remains module-local so the shared router can
-// be integrated by its owning session without this module editing router.go.
+// registerRoomObservationRoutes 注册抢救留观相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerRoomObservationRoutes(project chi.Router) {
+	// GET /room-observation/patients：查询抢救留观患者。
 	project.Get("/room-observation/patients", s.apiProjectRoomObservationPatients)
+	// GET /room-observation/beds：查询抢救留观床位。
 	project.Get("/room-observation/beds", s.apiProjectRoomObservationBeds)
+	// POST /room-observation/beds：创建抢救留观床位。
 	project.Post("/room-observation/beds", s.apiProjectRoomObservationBedCreate)
+	// PUT /room-observation/beds/{bedId}：更新抢救留观床位。
 	project.Put("/room-observation/beds/{bedId}", s.apiProjectRoomObservationBedUpdate)
+	// DELETE /room-observation/beds/{bedId}：删除抢救留观床位。
 	project.Delete("/room-observation/beds/{bedId}", s.apiProjectRoomObservationBedDelete)
+	// GET /room-observation/waiting-patients：查询抢救留观患者。
 	project.Get("/room-observation/waiting-patients", s.apiProjectRoomObservationWaitingPatients)
+	// PUT /room-observation/beds/{bedId}/assignment：完整更新抢救留观患者。
 	project.Put("/room-observation/beds/{bedId}/assignment", s.apiProjectRoomObservationMovePatient)
+	// DELETE /room-observation/beds/{bedId}/assignment：删除抢救留观床位。
 	project.Delete("/room-observation/beds/{bedId}/assignment", s.apiProjectRoomObservationClearBed)
 }
 
+// apiProjectRoomObservationBedCreate 处理抢救留观床位接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectRoomObservationBedCreate(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.roomObservationRequestContext(w, r, authz.PermCreate)
 	if !ok {
@@ -53,6 +67,7 @@ func (s *Server) apiProjectRoomObservationBedCreate(w http.ResponseWriter, r *ht
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": bed})
 }
 
+// apiProjectRoomObservationBedUpdate 处理抢救留观床位接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectRoomObservationBedUpdate(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.roomObservationRequestContext(w, r, authz.PermUpdate)
 	if !ok {
@@ -81,6 +96,7 @@ func (s *Server) apiProjectRoomObservationBedUpdate(w http.ResponseWriter, r *ht
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": bed})
 }
 
+// apiProjectRoomObservationBedDelete 处理抢救留观床位接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectRoomObservationBedDelete(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.roomObservationRequestContext(w, r, authz.PermDelete)
 	if !ok {
@@ -103,6 +119,7 @@ func (s *Server) apiProjectRoomObservationBedDelete(w http.ResponseWriter, r *ht
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// apiProjectRoomObservationPatients 处理抢救留观患者接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectRoomObservationPatients(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.roomObservationRequestContext(w, r, authz.PermQuery)
 	if !ok {
@@ -121,6 +138,7 @@ func (s *Server) apiProjectRoomObservationPatients(w http.ResponseWriter, r *htt
 	s.writeJSON(w, http.StatusOK, patientListResponse(page))
 }
 
+// apiProjectRoomObservationBeds 处理抢救留观床位接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectRoomObservationBeds(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.roomObservationRequestContext(w, r, authz.PermQuery)
 	if !ok {
@@ -141,6 +159,7 @@ func (s *Server) apiProjectRoomObservationBeds(w http.ResponseWriter, r *http.Re
 	})
 }
 
+// apiProjectRoomObservationWaitingPatients 处理抢救留观患者接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectRoomObservationWaitingPatients(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.roomObservationRequestContext(w, r, authz.PermQuery)
 	if !ok {
@@ -163,6 +182,7 @@ func (s *Server) apiProjectRoomObservationWaitingPatients(w http.ResponseWriter,
 	s.writeJSON(w, http.StatusOK, patientListResponse(page))
 }
 
+// apiProjectRoomObservationMovePatient 处理抢救留观患者接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectRoomObservationMovePatient(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.roomObservationRequestContext(w, r, authz.PermUpdate)
 	if !ok {
@@ -195,6 +215,7 @@ func (s *Server) apiProjectRoomObservationMovePatient(w http.ResponseWriter, r *
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": result})
 }
 
+// apiProjectRoomObservationClearBed 处理抢救留观床位接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectRoomObservationClearBed(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.roomObservationRequestContext(w, r, authz.PermUpdate)
 	if !ok {
@@ -227,6 +248,7 @@ func (s *Server) apiProjectRoomObservationClearBed(w http.ResponseWriter, r *htt
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": result})
 }
 
+// roomObservationRequestContext 执行抢救留观请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) roomObservationRequestContext(w http.ResponseWriter, r *http.Request, roomPermission uint64) (int64, model.User, bool) {
 	projectID, ok := projectIDFromChi(w, r, s)
 	if !ok {
@@ -243,6 +265,7 @@ func (s *Server) roomObservationRequestContext(w http.ResponseWriter, r *http.Re
 	return projectID, user, true
 }
 
+// requireRoomObservationPermissions 校验并取得抢救留观权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireRoomObservationPermissions(w http.ResponseWriter, user model.User, projectID int64, roomPermission uint64) bool {
 	if !authz.HasBusinessPermission(user, projectID, model.RoomObservationPermissionModule, roomPermission) {
 		permission := authz.BusinessCode(projectID, model.RoomObservationPermissionModule, authz.PermissionMaskCode(roomPermission))
@@ -263,6 +286,7 @@ func (s *Server) requireRoomObservationPermissions(w http.ResponseWriter, user m
 	return true
 }
 
+// parseRoomObservationPatientQuery 解析抢救留观患者查询，并保持调用方约定的输入、输出和错误边界。
 func parseRoomObservationPatientQuery(r *http.Request) (model.PatientListQuery, error) {
 	values := r.URL.Query()
 	query := patientQueryFromValues(values)
@@ -301,6 +325,7 @@ func parseRoomObservationPatientQuery(r *http.Request) (model.PatientListQuery, 
 	return query, nil
 }
 
+// positiveRoomObservationPageValue 执行抢救留观页面，并保持调用方约定的输入、输出和错误边界。
 func positiveRoomObservationPageValue(value string, fallback, maximum int) (int, error) {
 	if strings.TrimSpace(value) == "" {
 		return fallback, nil
@@ -315,6 +340,7 @@ func positiveRoomObservationPageValue(value string, fallback, maximum int) (int,
 	return parsed, nil
 }
 
+// parseRoomObservationInBed 解析抢救留观床位，并保持调用方约定的输入、输出和错误边界。
 func parseRoomObservationInBed(value string) (bool, error) {
 	switch strings.TrimSpace(value) {
 	case "", "2":
@@ -326,6 +352,7 @@ func parseRoomObservationInBed(value string) (bool, error) {
 	}
 }
 
+// roomObservationBedID 执行抢救留观床位标识，并保持调用方约定的输入、输出和错误边界。
 func roomObservationBedID(w http.ResponseWriter, r *http.Request, s *Server) (int64, bool) {
 	bedID, err := strconv.ParseInt(chi.URLParam(r, "bedId"), 10, 64)
 	if err != nil || bedID <= 0 {
@@ -335,6 +362,7 @@ func roomObservationBedID(w http.ResponseWriter, r *http.Request, s *Server) (in
 	return bedID, true
 }
 
+// roomObservationAuditEvent 执行抢救留观审计事件，并保持调用方约定的输入、输出和错误边界。
 func roomObservationAuditEvent(r *http.Request, action, detail string) model.RoomObservationAuditEvent {
 	return model.RoomObservationAuditEvent{
 		Module: model.RoomObservationPermissionModule, Action: action, Method: r.Method,
@@ -342,6 +370,7 @@ func roomObservationAuditEvent(r *http.Request, action, detail string) model.Roo
 	}
 }
 
+// roomObservationValidationMessage 执行抢救留观消息，并保持调用方约定的输入、输出和错误边界。
 func roomObservationValidationMessage(err error) string {
 	message := err.Error()
 	replacements := map[string]string{
@@ -364,6 +393,7 @@ func roomObservationValidationMessage(err error) string {
 	return message
 }
 
+// writeRoomObservationError 写入抢救留观错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeRoomObservationError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrRoomObservationBedExists):
@@ -379,7 +409,7 @@ func (s *Server) writeRoomObservationError(w http.ResponseWriter, err error, fal
 	case errors.Is(err, store.ErrNotFound):
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "床位或患者不存在，或不在当前数据权限范围内")
 	default:
-		log.Printf("room observation database operation: %v", err)
+		s.zapLogger().Error("room observation database operation", zap.Error(err))
 		s.writeAPIError(w, http.StatusInternalServerError, "ROOM_OBSERVATION_DATA_SOURCE_ERROR", fallback)
 	}
 }

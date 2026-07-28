@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：imitate_login.go
+// 功能说明：负责模拟登录相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -53,8 +59,7 @@ type ImitateLoginAuditEvent struct {
 	IP        string
 }
 
-// ImitateLoginAvailability returns a deliberate migration boundary. No
-// external call is attempted until all three upstream contracts are verified.
+// ImitateLoginAvailability 执行模拟登录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ImitateLoginAvailability(_ context.Context, projectID int64) (model.ImitateLoginAvailability, error) {
 	if projectID <= 0 {
 		return model.ImitateLoginAvailability{}, fmt.Errorf("invalid project id")
@@ -73,9 +78,7 @@ func (s *Store) ImitateLoginAvailability(_ context.Context, projectID int64) (mo
 	}, nil
 }
 
-// WriteImitateLoginAudit records only the project and outcome. Entry values
-// are intentionally absent so credentials and clinical identifiers cannot
-// leak into audit storage.
+// WriteImitateLoginAudit 写入模拟登录审计，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) WriteImitateLoginAudit(ctx context.Context, user model.User, event ImitateLoginAuditEvent) error {
 	if s == nil || s.db == nil {
 		return errImitateLoginAuditStoreUnavailable
@@ -83,6 +86,7 @@ func (s *Store) WriteImitateLoginAudit(ctx context.Context, user model.User, eve
 	return writeImitateLoginAudit(ctx, s.db, user, event)
 }
 
+// writeImitateLoginAudit 写入模拟登录审计，并保持调用方约定的输入、输出和错误边界。
 func writeImitateLoginAudit(ctx context.Context, executor sqlExecutor, user model.User, event ImitateLoginAuditEvent) error {
 	if event.ProjectID <= 0 {
 		return fmt.Errorf("invalid imitate login audit project id")

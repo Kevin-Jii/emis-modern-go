@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：personnel_maintenance_test.go
+// 功能说明：验证人员维护的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -7,6 +13,7 @@ import (
 	"testing"
 )
 
+// TestPersonnelMaintenanceMigrationDefinesScopedVersionedResources 验证人员维护数据库迁移资源的预期行为、异常边界和回归约束。
 func TestPersonnelMaintenanceMigrationDefinesScopedVersionedResources(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "044_personnel_maintenance.sql"))
 	if err != nil {
@@ -35,6 +42,7 @@ func TestPersonnelMaintenanceMigrationDefinesScopedVersionedResources(t *testing
 	}
 }
 
+// TestPersonnelMaintenanceMutationsAuditInsideTransactions 验证人员维护变更审计事务的预期行为、异常边界和回归约束。
 func TestPersonnelMaintenanceMutationsAuditInsideTransactions(t *testing.T) {
 	content, err := os.ReadFile("personnel_maintenance.go")
 	if err != nil {
@@ -66,6 +74,7 @@ func TestPersonnelMaintenanceMutationsAuditInsideTransactions(t *testing.T) {
 	}
 }
 
+// TestPersonnelMaintenanceQueriesKeepProjectAndDataScope 验证人员维护查询数据范围的预期行为、异常边界和回归约束。
 func TestPersonnelMaintenanceQueriesKeepProjectAndDataScope(t *testing.T) {
 	if !strings.Contains(personnelStaffSelect, "p.project_id") || !strings.Contains(personnelStaffSelect, "p.version") {
 		t.Fatal("staff queries must return project and version fields")
@@ -82,6 +91,7 @@ func TestPersonnelMaintenanceQueriesKeepProjectAndDataScope(t *testing.T) {
 	}
 }
 
+// TestPersonnelShiftDurationSupportsOvernightShifts 验证人员班次的预期行为、异常边界和回归约束。
 func TestPersonnelShiftDurationSupportsOvernightShifts(t *testing.T) {
 	if got := personnelShiftDuration("08:00", "16:30"); got != "8.5小时" {
 		t.Fatalf("unexpected day shift duration: %q", got)
@@ -91,6 +101,7 @@ func TestPersonnelShiftDurationSupportsOvernightShifts(t *testing.T) {
 	}
 }
 
+// personnelStoreMethodSource 执行人员存储，并保持调用方约定的输入、输出和错误边界。
 func personnelStoreMethodSource(t *testing.T, source, method string) string {
 	t.Helper()
 	start := strings.Index(source, "func (s *Store) "+method)

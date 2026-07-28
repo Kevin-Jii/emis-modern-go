@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：nurse_workstation_test.go
+// 功能说明：验证护士工作站的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -11,6 +17,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestNurseWorkstationPermissionUsesAnyPageQueryBitWithinProject 验证护士工作站权限页面查询的预期行为、异常边界和回归约束。
 func TestNurseWorkstationPermissionUsesAnyPageQueryBitWithinProject(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -28,6 +35,7 @@ func TestNurseWorkstationPermissionUsesAnyPageQueryBitWithinProject(t *testing.T
 	}
 }
 
+// TestNurseWorkstationReadyAdvertisesVerifiedResources 验证护士工作站资源的预期行为、异常边界和回归约束。
 func TestNurseWorkstationReadyAdvertisesVerifiedResources(t *testing.T) {
 	availability := model.NurseWorkstationReady(12)
 	if availability.Availability != "READY" || availability.LegacyPageCount != 18 || availability.DirectAPIContractCount != 10 {
@@ -38,6 +46,7 @@ func TestNurseWorkstationReadyAdvertisesVerifiedResources(t *testing.T) {
 	}
 }
 
+// TestNurseWorkstationRouteRequiresAuthentication 验证护士工作站路由认证的预期行为、异常边界和回归约束。
 func TestNurseWorkstationRouteRequiresAuthentication(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	recorder := httptest.NewRecorder()
@@ -47,6 +56,7 @@ func TestNurseWorkstationRouteRequiresAuthentication(t *testing.T) {
 	}
 }
 
+// TestNurseWorkstationResourceModulesDoNotCrossMenuBoundaries 验证护士工作站资源模块菜单的预期行为、异常边界和回归约束。
 func TestNurseWorkstationResourceModulesDoNotCrossMenuBoundaries(t *testing.T) {
 	if !nurseResourceModules[model.NurseResourceCharges]["NURSE_COST_ENTRY"] {
 		t.Fatal("cost entry must be allowed to use charge records")
@@ -62,6 +72,7 @@ func TestNurseWorkstationResourceModulesDoNotCrossMenuBoundaries(t *testing.T) {
 	}
 }
 
+// TestNurseDepartmentStatisticsModuleIsARegisteredNurseModule 验证护士部门统计模块护士模块的预期行为、异常边界和回归约束。
 func TestNurseDepartmentStatisticsModuleIsARegisteredNurseModule(t *testing.T) {
 	found := false
 	for _, module := range model.NurseWorkstationPermissionModules {

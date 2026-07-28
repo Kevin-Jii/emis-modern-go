@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：personnel_maintenance.go
+// 功能说明：负责人员维护相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -55,6 +61,7 @@ type personnelScanner interface {
 	Scan(...any) error
 }
 
+// ListPersonnelStaff 查询人员，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPersonnelStaff(ctx context.Context, projectID int64, user model.User, query model.PersonnelPageQuery) (model.PersonnelStaffPage, error) {
 	normalizePersonnelPage(&query.PageNum, &query.PageSize)
 	where := []string{"p.project_id=?", "p.status='ACTIVE'"}
@@ -110,6 +117,7 @@ func (s *Store) ListPersonnelStaff(ctx context.Context, projectID int64, user mo
 	return page, nil
 }
 
+// ListPersonnelCandidates 查询人员候选人员，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPersonnelCandidates(ctx context.Context, projectID int64, user model.User, query model.PersonnelPageQuery) (model.PersonnelCandidatePage, error) {
 	normalizePersonnelPage(&query.PageNum, &query.PageSize)
 	where, args := personnelCandidateWhere(projectID, user, query.Condition)
@@ -157,6 +165,7 @@ func (s *Store) ListPersonnelCandidates(ctx context.Context, projectID int64, us
 	return page, nil
 }
 
+// AssignPersonnelStaffAudited 分配人员；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) AssignPersonnelStaffAudited(ctx context.Context, projectID int64, user model.User, employeeNumbers []string, event model.PersonnelAuditEvent) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -193,6 +202,7 @@ func (s *Store) AssignPersonnelStaffAudited(ctx context.Context, projectID int64
 	return tx.Commit()
 }
 
+// UpdatePersonnelStaffAudited 更新人员；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdatePersonnelStaffAudited(ctx context.Context, projectID int64, user model.User, input model.PersonnelStaffUpdateInput, event model.PersonnelAuditEvent) (model.PersonnelStaff, error) {
 	if _, err := s.getPersonnelStaff(ctx, projectID, input.StaffID, user); err != nil {
 		return model.PersonnelStaff{}, err
@@ -224,6 +234,7 @@ func (s *Store) UpdatePersonnelStaffAudited(ctx context.Context, projectID int64
 	return s.getPersonnelStaff(ctx, projectID, input.StaffID, user)
 }
 
+// DeletePersonnelStaffAudited 删除人员；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeletePersonnelStaffAudited(ctx context.Context, projectID, staffID, version int64, user model.User, event model.PersonnelAuditEvent) error {
 	staff, err := s.getPersonnelStaff(ctx, projectID, staffID, user)
 	if err != nil {
@@ -254,6 +265,7 @@ func (s *Store) DeletePersonnelStaffAudited(ctx context.Context, projectID, staf
 	return tx.Commit()
 }
 
+// ReorderPersonnelStaffAudited 调整顺序人员；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) ReorderPersonnelStaffAudited(ctx context.Context, projectID int64, user model.User, input model.PersonnelStaffOrderBatchInput, event model.PersonnelAuditEvent) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -287,6 +299,7 @@ func (s *Store) ReorderPersonnelStaffAudited(ctx context.Context, projectID int6
 	return tx.Commit()
 }
 
+// ListPersonnelShifts 查询人员班次，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPersonnelShifts(ctx context.Context, projectID int64, query model.PersonnelShiftQuery) (model.PersonnelShiftPage, error) {
 	normalizePersonnelPage(&query.PageNum, &query.PageSize)
 	where := []string{"s.project_id=?", "s.status='ACTIVE'"}
@@ -322,6 +335,7 @@ func (s *Store) ListPersonnelShifts(ctx context.Context, projectID int64, query 
 	return page, rows.Err()
 }
 
+// CreatePersonnelShiftAudited 创建人员班次；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreatePersonnelShiftAudited(ctx context.Context, projectID int64, user model.User, input model.PersonnelShiftInput, event model.PersonnelAuditEvent) (model.PersonnelShift, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -358,6 +372,7 @@ func (s *Store) CreatePersonnelShiftAudited(ctx context.Context, projectID int64
 	return s.getPersonnelShift(ctx, projectID, shiftID)
 }
 
+// UpdatePersonnelShiftAudited 更新人员班次；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdatePersonnelShiftAudited(ctx context.Context, projectID int64, user model.User, input model.PersonnelShiftInput, event model.PersonnelAuditEvent) (model.PersonnelShift, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -387,6 +402,7 @@ func (s *Store) UpdatePersonnelShiftAudited(ctx context.Context, projectID int64
 	return s.getPersonnelShift(ctx, projectID, input.BanciID)
 }
 
+// SetPersonnelShiftStateAudited 设置人员班次状态；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) SetPersonnelShiftStateAudited(ctx context.Context, projectID int64, user model.User, input model.PersonnelShiftStateInput, event model.PersonnelAuditEvent) (model.PersonnelShift, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -410,6 +426,7 @@ func (s *Store) SetPersonnelShiftStateAudited(ctx context.Context, projectID int
 	return s.getPersonnelShift(ctx, projectID, input.BanciID)
 }
 
+// ReorderPersonnelShiftsAudited 调整顺序人员班次；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) ReorderPersonnelShiftsAudited(ctx context.Context, projectID int64, user model.User, input model.PersonnelShiftReorderInput, event model.PersonnelAuditEvent) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -448,6 +465,7 @@ func (s *Store) ReorderPersonnelShiftsAudited(ctx context.Context, projectID int
 	return tx.Commit()
 }
 
+// DeletePersonnelShiftAudited 删除人员班次；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeletePersonnelShiftAudited(ctx context.Context, projectID, shiftID, version int64, user model.User, event model.PersonnelAuditEvent) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -472,6 +490,7 @@ func (s *Store) DeletePersonnelShiftAudited(ctx context.Context, projectID, shif
 	return tx.Commit()
 }
 
+// ListPersonnelWeeklySchedule 查询人员每周，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPersonnelWeeklySchedule(ctx context.Context, projectID int64, user model.User, weekDates []string) (model.PersonnelWeeklySchedule, error) {
 	staffPage, err := s.ListPersonnelStaff(ctx, projectID, user, model.PersonnelPageQuery{PageNum: 1, PageSize: 10000})
 	if err != nil {
@@ -525,6 +544,7 @@ func (s *Store) ListPersonnelWeeklySchedule(ctx context.Context, projectID int64
 	return result, rows.Err()
 }
 
+// SavePersonnelWeeklyScheduleAudited 保存人员每周；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) SavePersonnelWeeklyScheduleAudited(ctx context.Context, projectID int64, user model.User, input model.PersonnelWeeklyScheduleInput, event model.PersonnelAuditEvent) (model.PersonnelWeeklySchedule, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -594,6 +614,7 @@ func (s *Store) SavePersonnelWeeklyScheduleAudited(ctx context.Context, projectI
 	return s.ListPersonnelWeeklySchedule(ctx, projectID, user, input.WeekDates)
 }
 
+// ListPersonnelHandovers 查询人员交接班，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPersonnelHandovers(ctx context.Context, projectID int64, user model.User, query model.PersonnelHandoverQuery) (model.PersonnelHandoverPage, error) {
 	normalizePersonnelPage(&query.PageNum, &query.PageSize)
 	kind := personnelHandoverKind(query.JobFlag)
@@ -632,10 +653,12 @@ func (s *Store) ListPersonnelHandovers(ctx context.Context, projectID int64, use
 	return page, rows.Err()
 }
 
+// GetPersonnelHandover 读取人员交接班，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetPersonnelHandover(ctx context.Context, projectID, handoverID int64, user model.User) (model.PersonnelHandover, error) {
 	return s.getPersonnelHandover(ctx, projectID, handoverID, user)
 }
 
+// CreatePersonnelHandoverAudited 创建人员交接班；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreatePersonnelHandoverAudited(ctx context.Context, projectID int64, user model.User, input model.PersonnelHandoverInput, event model.PersonnelAuditEvent) (model.PersonnelHandover, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -687,6 +710,7 @@ func (s *Store) CreatePersonnelHandoverAudited(ctx context.Context, projectID in
 	return s.getPersonnelHandover(ctx, projectID, handoverID, user)
 }
 
+// UpdatePersonnelHandoverAudited 更新人员交接班；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdatePersonnelHandoverAudited(ctx context.Context, projectID int64, user model.User, input model.PersonnelHandoverInput, event model.PersonnelAuditEvent) (model.PersonnelHandover, error) {
 	if _, err := s.getPersonnelHandover(ctx, projectID, input.JJID, user); err != nil {
 		return model.PersonnelHandover{}, err
@@ -738,6 +762,7 @@ func (s *Store) UpdatePersonnelHandoverAudited(ctx context.Context, projectID in
 	return s.getPersonnelHandover(ctx, projectID, input.JJID, user)
 }
 
+// DeletePersonnelHandoverAudited 删除人员交接班；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeletePersonnelHandoverAudited(ctx context.Context, projectID, handoverID, version int64, user model.User, event model.PersonnelAuditEvent) error {
 	if _, err := s.getPersonnelHandover(ctx, projectID, handoverID, user); err != nil {
 		return err
@@ -761,6 +786,7 @@ func (s *Store) DeletePersonnelHandoverAudited(ctx context.Context, projectID, h
 	return tx.Commit()
 }
 
+// AffirmPersonnelHandoverAudited 确认人员交接班；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) AffirmPersonnelHandoverAudited(ctx context.Context, projectID, handoverID, version int64, user model.User, event model.PersonnelAuditEvent) (model.PersonnelHandover, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT department_id, owner_user_id, successor_employee_nos
 		FROM personnel_handovers WHERE handover_id=? AND project_id=? AND status='ACTIVE'`, handoverID, projectID)
@@ -796,6 +822,7 @@ func (s *Store) AffirmPersonnelHandoverAudited(ctx context.Context, projectID, h
 	return s.getPersonnelHandoverAllowSuccessor(ctx, projectID, handoverID, user)
 }
 
+// SearchPersonnelDoctors 检索人员医生，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) SearchPersonnelDoctors(ctx context.Context, projectID int64, user model.User, condition string) ([]model.PersonnelUserReference, error) {
 	where := []string{"u.status='0'", "r.project_id=?", "r.status='0'", `(LOWER(r.role_key) LIKE '%doctor%' OR LOWER(r.role_key) LIKE '%physician%' OR r.role_name LIKE '%医生%' OR r.role_name LIKE '%医师%')`}
 	args := []any{projectID}
@@ -836,6 +863,7 @@ func (s *Store) SearchPersonnelDoctors(ctx context.Context, projectID int64, use
 	return values, rows.Err()
 }
 
+// ListPersonnelMorningMeetings 查询人员早会，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPersonnelMorningMeetings(ctx context.Context, projectID int64, user model.User, query model.PersonnelMorningMeetingQuery) (model.PersonnelMorningMeetingPage, error) {
 	normalizePersonnelPage(&query.PageNum, &query.PageSize)
 	where := []string{"m.project_id=?", "m.status='ACTIVE'"}
@@ -877,6 +905,7 @@ func (s *Store) ListPersonnelMorningMeetings(ctx context.Context, projectID int6
 	return page, rows.Err()
 }
 
+// SavePersonnelMorningMeetingAudited 保存人员早会；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) SavePersonnelMorningMeetingAudited(ctx context.Context, projectID int64, user model.User, input model.PersonnelMorningMeetingInput, event model.PersonnelAuditEvent) (model.PersonnelMorningMeeting, error) {
 	if input.ID > 0 {
 		return s.updatePersonnelMorningMeeting(ctx, projectID, user, input, event)
@@ -915,6 +944,7 @@ func (s *Store) SavePersonnelMorningMeetingAudited(ctx context.Context, projectI
 	return s.getPersonnelMorningMeeting(ctx, projectID, meetingID, user)
 }
 
+// DeletePersonnelMorningMeetingAudited 删除人员早会；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeletePersonnelMorningMeetingAudited(ctx context.Context, projectID, meetingID, version int64, user model.User, event model.PersonnelAuditEvent) error {
 	if _, err := s.getPersonnelMorningMeeting(ctx, projectID, meetingID, user); err != nil {
 		return err
@@ -938,6 +968,7 @@ func (s *Store) DeletePersonnelMorningMeetingAudited(ctx context.Context, projec
 	return tx.Commit()
 }
 
+// updatePersonnelMorningMeeting 更新人员早会，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) updatePersonnelMorningMeeting(ctx context.Context, projectID int64, user model.User, input model.PersonnelMorningMeetingInput, event model.PersonnelAuditEvent) (model.PersonnelMorningMeeting, error) {
 	if _, err := s.getPersonnelMorningMeeting(ctx, projectID, input.ID, user); err != nil {
 		return model.PersonnelMorningMeeting{}, err
@@ -966,6 +997,7 @@ func (s *Store) updatePersonnelMorningMeeting(ctx context.Context, projectID int
 	return s.getPersonnelMorningMeeting(ctx, projectID, input.ID, user)
 }
 
+// getPersonnelStaff 读取人员，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getPersonnelStaff(ctx context.Context, projectID, staffID int64, user model.User) (model.PersonnelStaff, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT `+personnelStaffSelect+`
 		FROM personnel_staff_profiles p JOIN users u ON u.user_id=p.user_id
@@ -989,6 +1021,7 @@ func (s *Store) getPersonnelStaff(ctx context.Context, projectID, staffID int64,
 	return value, nil
 }
 
+// getPersonnelShift 读取人员班次，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getPersonnelShift(ctx context.Context, projectID, shiftID int64) (model.PersonnelShift, error) {
 	value, err := scanPersonnelShift(s.db.QueryRowContext(ctx, "SELECT "+personnelShiftSelect+" FROM personnel_shifts s WHERE s.shift_id=? AND s.project_id=? AND s.status='ACTIVE'", shiftID, projectID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -997,6 +1030,7 @@ func (s *Store) getPersonnelShift(ctx context.Context, projectID, shiftID int64)
 	return value, err
 }
 
+// getPersonnelHandover 读取人员交接班，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getPersonnelHandover(ctx context.Context, projectID, handoverID int64, user model.User) (model.PersonnelHandover, error) {
 	value, err := scanPersonnelHandover(s.db.QueryRowContext(ctx, `SELECT `+personnelHandoverSelect+`
 		FROM personnel_handovers h LEFT JOIN users creator ON creator.user_id=h.owner_user_id
@@ -1013,6 +1047,7 @@ func (s *Store) getPersonnelHandover(ctx context.Context, projectID, handoverID 
 	return value, nil
 }
 
+// getPersonnelHandoverAllowSuccessor 读取人员交接班，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getPersonnelHandoverAllowSuccessor(ctx context.Context, projectID, handoverID int64, user model.User) (model.PersonnelHandover, error) {
 	value, err := scanPersonnelHandover(s.db.QueryRowContext(ctx, `SELECT `+personnelHandoverSelect+`
 		FROM personnel_handovers h LEFT JOIN users creator ON creator.user_id=h.owner_user_id
@@ -1026,6 +1061,7 @@ func (s *Store) getPersonnelHandoverAllowSuccessor(ctx context.Context, projectI
 	return value, nil
 }
 
+// getPersonnelMorningMeeting 读取人员早会，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getPersonnelMorningMeeting(ctx context.Context, projectID, meetingID int64, user model.User) (model.PersonnelMorningMeeting, error) {
 	value, err := scanPersonnelMorningMeeting(s.db.QueryRowContext(ctx, "SELECT "+personnelMorningMeetingSelect+" FROM personnel_morning_meetings m WHERE m.meeting_id=? AND m.project_id=? AND m.status='ACTIVE'", meetingID, projectID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1040,6 +1076,7 @@ func (s *Store) getPersonnelMorningMeeting(ctx context.Context, projectID, meeti
 	return value, nil
 }
 
+// scanPersonnelStaff 扫描并转换人员，并保持调用方约定的输入、输出和错误边界。
 func scanPersonnelStaff(scanner personnelScanner) (model.PersonnelStaff, error) {
 	var value model.PersonnelStaff
 	var roles string
@@ -1054,6 +1091,7 @@ func scanPersonnelStaff(scanner personnelScanner) (model.PersonnelStaff, error) 
 	return value, nil
 }
 
+// scanPersonnelShift 扫描并转换人员班次，并保持调用方约定的输入、输出和错误边界。
 func scanPersonnelShift(scanner personnelScanner) (model.PersonnelShift, error) {
 	var value model.PersonnelShift
 	var bold int
@@ -1068,6 +1106,7 @@ func scanPersonnelShift(scanner personnelScanner) (model.PersonnelShift, error) 
 	return value, nil
 }
 
+// scanPersonnelHandover 扫描并转换人员交接班，并保持调用方约定的输入、输出和错误边界。
 func scanPersonnelHandover(scanner personnelScanner) (model.PersonnelHandover, error) {
 	var value model.PersonnelHandover
 	var kind, outgoing, outgoingNames, successors, successorNames string
@@ -1097,6 +1136,7 @@ func scanPersonnelHandover(scanner personnelScanner) (model.PersonnelHandover, e
 	return value, nil
 }
 
+// scanPersonnelMorningMeeting 扫描并转换人员早会，并保持调用方约定的输入、输出和错误边界。
 func scanPersonnelMorningMeeting(scanner personnelScanner) (model.PersonnelMorningMeeting, error) {
 	var value model.PersonnelMorningMeeting
 	err := scanner.Scan(&value.ID, &value.ProjectID, &value.MeetingDate, &value.SourceReference,
@@ -1107,6 +1147,7 @@ func scanPersonnelMorningMeeting(scanner personnelScanner) (model.PersonnelMorni
 	return value, err
 }
 
+// personnelCandidateWhere 执行人员候选人员筛选条件，并保持调用方约定的输入、输出和错误边界。
 func personnelCandidateWhere(projectID int64, user model.User, condition string) (string, []any) {
 	where := []string{personnelProjectMemberSQL("u"), `NOT EXISTS (
 		SELECT 1 FROM personnel_staff_profiles p
@@ -1122,6 +1163,7 @@ func personnelCandidateWhere(projectID int64, user model.User, condition string)
 	return strings.Join(where, " AND "), args
 }
 
+// personnelProjectMemberSQL 执行人员成员SQL，并保持调用方约定的输入、输出和错误边界。
 func personnelProjectMemberSQL(alias string) string {
 	return alias + `.status='0' AND (
 		EXISTS (SELECT 1 FROM departments member_department
@@ -1133,6 +1175,7 @@ func personnelProjectMemberSQL(alias string) string {
 			AND (member_user_role.valid_until IS NULL OR member_user_role.valid_until>=CURRENT_TIMESTAMP)))`
 }
 
+// personnelUserScope 执行人员用户数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func personnelUserScope(user model.User, projectID int64, alias string) (string, []any) {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return "", nil
@@ -1166,6 +1209,7 @@ func personnelUserScope(user model.User, projectID int64, alias string) (string,
 	return "(" + strings.Join(clauses, " OR ") + ")", args
 }
 
+// personnelProjectUser 执行人员用户，并保持调用方约定的输入、输出和错误边界。
 func personnelProjectUser(ctx context.Context, executor sqlExecutor, projectID int64, employeeNo string) (int64, int64, error) {
 	row := executor.QueryRowContext(ctx, `SELECT u.user_id,
 		CASE WHEN d.project_id=? THEN COALESCE(d.dept_id, 0) ELSE 0 END
@@ -1180,6 +1224,7 @@ func personnelProjectUser(ctx context.Context, executor sqlExecutor, projectID i
 	return userID, departmentID, nil
 }
 
+// resolvePersonnelReferences 解析人员引用数据，并保持调用方约定的输入、输出和错误边界。
 func resolvePersonnelReferences(ctx context.Context, executor sqlExecutor, projectID int64, user model.User, employeeNumbers []string) ([]string, []string, error) {
 	employeeNumbers = uniquePersonnelStrings(employeeNumbers)
 	names := make([]string, 0, len(employeeNumbers))
@@ -1201,6 +1246,7 @@ func resolvePersonnelReferences(ctx context.Context, executor sqlExecutor, proje
 	return employeeNumbers, names, nil
 }
 
+// personnelShiftExists 判断人员班次，并保持调用方约定的输入、输出和错误边界。
 func personnelShiftExists(ctx context.Context, executor sqlExecutor, projectID, shiftID int64) (int64, error) {
 	var value int64
 	if err := executor.QueryRowContext(ctx, `SELECT shift_id FROM personnel_shifts
@@ -1212,6 +1258,7 @@ func personnelShiftExists(ctx context.Context, executor sqlExecutor, projectID, 
 	return value, nil
 }
 
+// writePersonnelAudit 写入人员审计，并保持调用方约定的输入、输出和错误边界。
 func writePersonnelAudit(ctx context.Context, executor sqlExecutor, user model.User, event model.PersonnelAuditEvent, metadata map[string]any) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
 		return nil
@@ -1229,6 +1276,7 @@ func writePersonnelAudit(ctx context.Context, executor sqlExecutor, user model.U
 	return err
 }
 
+// normalizePersonnelPage 归一化人员页面，并保持调用方约定的输入、输出和错误边界。
 func normalizePersonnelPage(pageNum, pageSize *int) {
 	if *pageNum <= 0 {
 		*pageNum = 1
@@ -1238,6 +1286,7 @@ func normalizePersonnelPage(pageNum, pageSize *int) {
 	}
 }
 
+// personnelNullableString 执行人员，并保持调用方约定的输入、输出和错误边界。
 func personnelNullableString(value string) any {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -1246,6 +1295,7 @@ func personnelNullableString(value string) any {
 	return value
 }
 
+// uniquePersonnelStrings 执行人员，并保持调用方约定的输入、输出和错误边界。
 func uniquePersonnelStrings(values []string) []string {
 	seen := make(map[string]bool, len(values))
 	result := make([]string, 0, len(values))
@@ -1258,6 +1308,7 @@ func uniquePersonnelStrings(values []string) []string {
 	return result
 }
 
+// splitPersonnelCSV 执行人员表格文件，并保持调用方约定的输入、输出和错误边界。
 func splitPersonnelCSV(value string) []string {
 	if strings.TrimSpace(value) == "" {
 		return []string{}
@@ -1265,6 +1316,7 @@ func splitPersonnelCSV(value string) []string {
 	return uniquePersonnelStrings(strings.Split(value, ","))
 }
 
+// personnelStringContains 执行人员，并保持调用方约定的输入、输出和错误边界。
 func personnelStringContains(values []string, target string) bool {
 	for _, value := range values {
 		if value == target {
@@ -1274,6 +1326,7 @@ func personnelStringContains(values []string, target string) bool {
 	return false
 }
 
+// personnelHandoverKind 执行人员交接班，并保持调用方约定的输入、输出和错误边界。
 func personnelHandoverKind(jobFlag int) string {
 	if jobFlag == 0 {
 		return model.PersonnelHandoverKindDoctor
@@ -1281,6 +1334,7 @@ func personnelHandoverKind(jobFlag int) string {
 	return model.PersonnelHandoverKindNurse
 }
 
+// personnelShiftDuration 计算人员班次，并保持调用方约定的输入、输出和错误边界。
 func personnelShiftDuration(start, end string) string {
 	startTime, startErr := time.Parse("15:04", start)
 	endTime, endErr := time.Parse("15:04", end)
@@ -1295,6 +1349,7 @@ func personnelShiftDuration(start, end string) string {
 	return strconv.FormatFloat(hours, 'f', -1, 64) + "小时"
 }
 
+// personnelSeniority 执行人员，并保持调用方约定的输入、输出和错误边界。
 func personnelSeniority(employmentDate string) string {
 	start, err := time.Parse("2006-01-02", employmentDate)
 	if err != nil {
@@ -1311,6 +1366,7 @@ func personnelSeniority(employmentDate string) string {
 	return strconv.Itoa(years) + "年"
 }
 
+// nextPersonnelDate 执行人员日期，并保持调用方约定的输入、输出和错误边界。
 func nextPersonnelDate(value string) string {
 	parsed, err := time.Parse("2006-01-02", value)
 	if err != nil {

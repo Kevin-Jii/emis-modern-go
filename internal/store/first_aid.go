@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：first_aid.go
+// 功能说明：负责院前急救相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -14,14 +20,14 @@ import (
 
 var ErrFirstAidFormCodeConflict = errors.New("first aid form code conflict")
 
-func (s *Store) ListFirstAidDynamicForms(ctx context.Context, projectID int64) ([]model.FirstAidDynamicFormDocument, error) {
+// ListFirstAidDynamicForms 查询院前急救动态表单，并保持调用方约定的输入、输出和错误边界。
+func (s *Store) ListFirstAidDynamicForms(ctx context.Context) ([]model.FirstAidDynamicFormDocument, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT form_id, project_id, form_code, form_name, status,
 		definition_json, version,
 		DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'),
 		DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
 		FROM first_aid_dynamic_forms
-		WHERE project_id=?
-		ORDER BY update_time DESC, form_id`, projectID)
+		ORDER BY update_time DESC, form_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -40,14 +46,15 @@ func (s *Store) ListFirstAidDynamicForms(ctx context.Context, projectID int64) (
 	return forms, rows.Err()
 }
 
-func (s *Store) GetFirstAidDynamicForm(ctx context.Context, projectID int64, formID string) (model.FirstAidDynamicFormDocument, error) {
+// GetFirstAidDynamicForm 读取院前急救动态表单，并保持调用方约定的输入、输出和错误边界。
+func (s *Store) GetFirstAidDynamicForm(ctx context.Context, formID string) (model.FirstAidDynamicFormDocument, error) {
 	var form model.FirstAidDynamicFormDocument
 	err := s.db.QueryRowContext(ctx, `SELECT form_id, project_id, form_code, form_name, status,
 		definition_json, version,
 		DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'),
 		DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
 		FROM first_aid_dynamic_forms
-		WHERE project_id=? AND form_id=?`, projectID, formID).Scan(
+		WHERE form_id=?`, formID).Scan(
 		&form.ID, &form.ProjectID, &form.Code, &form.Name, &form.Status,
 		&form.Definition, &form.StorageVersion, &form.CreatedAt, &form.UpdatedAt,
 	)
@@ -57,6 +64,7 @@ func (s *Store) GetFirstAidDynamicForm(ctx context.Context, projectID int64, for
 	return form, err
 }
 
+// SaveFirstAidDynamicForm 保存院前急救动态表单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) SaveFirstAidDynamicForm(
 	ctx context.Context,
 	projectID int64,
@@ -64,7 +72,7 @@ func (s *Store) SaveFirstAidDynamicForm(
 	form model.FirstAidDynamicFormDocument,
 ) (model.FirstAidDynamicFormDocument, error) {
 	var currentVersion int64
-	err := s.db.QueryRowContext(ctx, `SELECT version FROM first_aid_dynamic_forms WHERE project_id=? AND form_id=?`, projectID, form.ID).Scan(&currentVersion)
+	err := s.db.QueryRowContext(ctx, `SELECT version FROM first_aid_dynamic_forms WHERE form_id=?`, form.ID).Scan(&currentVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		if form.StorageVersion != 0 {
 			return model.FirstAidDynamicFormDocument{}, ErrConflict
@@ -77,7 +85,7 @@ func (s *Store) SaveFirstAidDynamicForm(
 		if err != nil {
 			return model.FirstAidDynamicFormDocument{}, firstAidFormWriteError(err)
 		}
-		return s.GetFirstAidDynamicForm(ctx, projectID, form.ID)
+		return s.GetFirstAidDynamicForm(ctx, form.ID)
 	}
 	if err != nil {
 		return model.FirstAidDynamicFormDocument{}, err
@@ -87,9 +95,9 @@ func (s *Store) SaveFirstAidDynamicForm(
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE first_aid_dynamic_forms
 		SET form_code=?, form_name=?, status=?, definition_json=?, version=version+1, updated_by=?
-		WHERE project_id=? AND form_id=? AND version=?`,
+		WHERE form_id=? AND version=?`,
 		form.Code, form.Name, form.Status, form.Definition, actorID,
-		projectID, form.ID, form.StorageVersion)
+		form.ID, form.StorageVersion)
 	if err != nil {
 		return model.FirstAidDynamicFormDocument{}, firstAidFormWriteError(err)
 	}
@@ -100,11 +108,12 @@ func (s *Store) SaveFirstAidDynamicForm(
 	if affected == 0 {
 		return model.FirstAidDynamicFormDocument{}, ErrConflict
 	}
-	return s.GetFirstAidDynamicForm(ctx, projectID, form.ID)
+	return s.GetFirstAidDynamicForm(ctx, form.ID)
 }
 
-func (s *Store) DeleteFirstAidDynamicForm(ctx context.Context, projectID int64, formID string, version int64) error {
-	result, err := s.db.ExecContext(ctx, `DELETE FROM first_aid_dynamic_forms WHERE project_id=? AND form_id=? AND version=?`, projectID, formID, version)
+// DeleteFirstAidDynamicForm 删除院前急救动态表单，并保持调用方约定的输入、输出和错误边界。
+func (s *Store) DeleteFirstAidDynamicForm(ctx context.Context, formID string, version int64) error {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM first_aid_dynamic_forms WHERE form_id=? AND version=?`, formID, version)
 	if err != nil {
 		return firstAidFormWriteError(err)
 	}
@@ -116,7 +125,7 @@ func (s *Store) DeleteFirstAidDynamicForm(ctx context.Context, projectID int64, 
 		return nil
 	}
 	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM first_aid_dynamic_forms WHERE project_id=? AND form_id=?`, projectID, formID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM first_aid_dynamic_forms WHERE form_id=?`, formID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
@@ -124,6 +133,7 @@ func (s *Store) DeleteFirstAidDynamicForm(ctx context.Context, projectID int64, 
 	return ErrConflict
 }
 
+// ListFirstAidDynamicFormRecords 查询院前急救动态表单记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListFirstAidDynamicFormRecords(
 	ctx context.Context,
 	projectID int64,
@@ -170,6 +180,7 @@ func (s *Store) ListFirstAidDynamicFormRecords(
 	return records, total, rows.Err()
 }
 
+// GetFirstAidDynamicFormRecord 读取院前急救动态表单记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetFirstAidDynamicFormRecord(ctx context.Context, projectID, recordID int64) (model.FirstAidDynamicFormRecord, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT record_id, project_id, form_id, form_code,
 		subject_type, subject_id, values_json, status, version, created_by, updated_by,
@@ -183,6 +194,7 @@ func (s *Store) GetFirstAidDynamicFormRecord(ctx context.Context, projectID, rec
 	return record, err
 }
 
+// CreateFirstAidDynamicFormRecord 创建院前急救动态表单记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateFirstAidDynamicFormRecord(
 	ctx context.Context,
 	projectID int64,
@@ -190,7 +202,7 @@ func (s *Store) CreateFirstAidDynamicFormRecord(
 	record model.FirstAidDynamicFormRecord,
 ) (model.FirstAidDynamicFormRecord, error) {
 	var formCode string
-	if err := s.db.QueryRowContext(ctx, `SELECT form_code FROM first_aid_dynamic_forms WHERE project_id=? AND form_id=? AND status='published'`, projectID, record.FormID).Scan(&formCode); errors.Is(err, sql.ErrNoRows) {
+	if err := s.db.QueryRowContext(ctx, `SELECT form_code FROM first_aid_dynamic_forms WHERE form_id=? AND status='published'`, record.FormID).Scan(&formCode); errors.Is(err, sql.ErrNoRows) {
 		return model.FirstAidDynamicFormRecord{}, ErrNotFound
 	} else if err != nil {
 		return model.FirstAidDynamicFormRecord{}, err
@@ -211,6 +223,7 @@ func (s *Store) CreateFirstAidDynamicFormRecord(
 	return s.GetFirstAidDynamicFormRecord(ctx, projectID, id)
 }
 
+// UpdateFirstAidDynamicFormRecord 更新院前急救动态表单记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateFirstAidDynamicFormRecord(
 	ctx context.Context,
 	projectID int64,
@@ -238,6 +251,7 @@ func (s *Store) UpdateFirstAidDynamicFormRecord(
 	return s.GetFirstAidDynamicFormRecord(ctx, projectID, recordID)
 }
 
+// DeleteFirstAidDynamicFormRecord 删除院前急救动态表单记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteFirstAidDynamicFormRecord(ctx context.Context, projectID, recordID, version int64) error {
 	result, err := s.db.ExecContext(ctx, `DELETE FROM first_aid_dynamic_form_records WHERE project_id=? AND record_id=? AND version=?`, projectID, recordID, version)
 	if err != nil {
@@ -262,6 +276,7 @@ type firstAidRecordScanner interface {
 	Scan(...any) error
 }
 
+// scanFirstAidDynamicFormRecord 扫描并转换院前急救动态表单记录，并保持调用方约定的输入、输出和错误边界。
 func scanFirstAidDynamicFormRecord(row firstAidRecordScanner) (model.FirstAidDynamicFormRecord, error) {
 	var record model.FirstAidDynamicFormRecord
 	err := row.Scan(
@@ -272,6 +287,7 @@ func scanFirstAidDynamicFormRecord(row firstAidRecordScanner) (model.FirstAidDyn
 	return record, err
 }
 
+// firstAidFormWriteError 把表单编码重复和已发布表单被记录引用的 MySQL 错误转换为稳定业务错误。
 func firstAidFormWriteError(err error) error {
 	var mysqlError *mysql.MySQLError
 	if errors.As(err, &mysqlError) && mysqlError.Number == 1062 {

@@ -1,3 +1,9 @@
+/**
+ * 文件名称：app.js
+ * 功能说明：实现管理后台与门户页面的通用交互、菜单持久化、表单提交和加载状态管理。
+ * Git 用户：Sigma <jeckwell@126.com>
+ * 记录时间：2026-07-29 03:22:48 +0800
+ */
 (() => {
   "use strict";
 
@@ -22,18 +28,23 @@
     });
   }
 
+  // duration 根据“减少动态效果”偏好返回动画时长，启用无动画模式时统一返回零。
   const duration = (value) => (state.reducedMotion ? 0 : value);
+  // loadingElement 执行相关，并保持调用方约定的输入、输出和错误边界。
   const loadingElement = () => document.getElementById("global-loading");
 
+  // menuContextElement 执行菜单上下文，并保持调用方约定的输入、输出和错误边界。
   function menuContextElement() {
     return document.querySelector("[data-menu-context]");
   }
 
+  // menuStorageKey 执行菜单，并保持调用方约定的输入、输出和错误边界。
   function menuStorageKey(context) {
     const userID = context?.dataset.menuUserId || "anonymous";
     return `${menuStoragePrefix}${userID}`;
   }
 
+  // readSelectedMenu 读取相关菜单，并保持调用方约定的输入、输出和错误边界。
   function readSelectedMenu(context) {
     try {
       const value = window.localStorage.getItem(menuStorageKey(context));
@@ -43,6 +54,7 @@
     }
   }
 
+  // writeSelectedMenu 仅持久化同源菜单地址及其项目标识；存储不可用时静默降级，不阻断页面导航。
   function writeSelectedMenu(context, url) {
     if (!context || !url || url.origin !== window.location.origin) return;
     const record = {
@@ -54,10 +66,11 @@
     try {
       window.localStorage.setItem(menuStorageKey(context), JSON.stringify(record));
     } catch (_error) {
-      // Private browsing and restricted storage should not block navigation.
+      // 关键逻辑：无痕模式或浏览器限制可能禁用本地存储，此时只放弃记忆菜单，不能阻断本次导航。
     }
   }
 
+  // menuURL 执行菜单地址，并保持调用方约定的输入、输出和错误边界。
   function menuURL(link, context, cached) {
     const url = new URL(link.href, window.location.href);
     if (url.origin !== window.location.origin) return url;
@@ -70,6 +83,7 @@
     return url;
   }
 
+  // sameMenuPath 执行相关菜单，并保持调用方约定的输入、输出和错误边界。
   function sameMenuPath(left, right) {
     if (!left || !right || left.origin !== right.origin || left.pathname !== right.pathname) return false;
     const leftProjectID = left.searchParams.get("project_id");
@@ -77,6 +91,7 @@
     return !leftProjectID || !rightProjectID || leftProjectID === rightProjectID;
   }
 
+  // markSelectedMenu 执行相关菜单，并保持调用方约定的输入、输出和错误边界。
   function markSelectedMenu(context, link) {
     context.querySelectorAll("[data-persistent-menu]").forEach((item) => {
       const selected = item === link;
@@ -86,6 +101,7 @@
     });
   }
 
+  // initializeMenuPersistence 恢复当前用户最近选择的菜单与项目；缓存只用于补齐已授权项目，不替代服务端权限校验。
   function initializeMenuPersistence() {
     const context = menuContextElement();
     if (!context) return;
@@ -95,8 +111,7 @@
     const cached = readSelectedMenu(context);
     const currentURL = new URL(window.location.href);
 
-    // Project-scoped menu links historically omit project_id. Restore the
-    // last authorized project before the server falls back to the first one.
+    // 关键逻辑：旧版项目菜单链接可能缺少 project_id；先恢复最近一次已授权项目，避免服务端回退到其他默认项目。
     if (cached?.path === currentURL.pathname && !currentURL.searchParams.has("project_id") && cached.projectId) {
       const savedURL = new URL(cached.href, window.location.href);
       if (savedURL.searchParams.has("project_id")) {
@@ -121,6 +136,7 @@
     }
   }
 
+  // persistProjectSelection 执行相关，并保持调用方约定的输入、输出和错误边界。
   function persistProjectSelection(select) {
     const context = menuContextElement();
     if (!context || !select?.value) return;
@@ -132,6 +148,7 @@
     writeSelectedMenu(context, currentURL);
   }
 
+  // showLoading 显示相关，并保持调用方约定的输入、输出和错误边界。
   function showLoading() {
     const loading = loadingElement();
     if (!loading) return;
@@ -146,9 +163,11 @@
     }
   }
 
+  // hideLoading 执行相关，并保持调用方约定的输入、输出和错误边界。
   function hideLoading() {
     const loading = loadingElement();
     if (!loading) return;
+    // complete 在退场动画结束后隐藏全局加载层并恢复页面交互状态。
     const complete = () => {
       loading.setAttribute("aria-hidden", "true");
       document.documentElement.classList.remove("global-loading-active");
@@ -168,6 +187,7 @@
     }
   }
 
+  // removeToast 移除相关，并保持调用方约定的输入、输出和错误边界。
   function removeToast(toast) {
     if (!toast?.isConnected) return;
     if (window.gsap) {
@@ -184,6 +204,7 @@
     }
   }
 
+  // showToast 显示相关，并保持调用方约定的输入、输出和错误边界。
   function showToast(message, tone = "success") {
     const region = document.getElementById("global-toast-region");
     const text = String(message || "").trim();
@@ -225,6 +246,7 @@
     window.setTimeout(() => removeToast(toast), tone === "error" ? 5600 : 3600);
   }
 
+  // initializeToastFromPage 执行相关页面，并保持调用方约定的输入、输出和错误边界。
   function initializeToastFromPage() {
     const url = new URL(window.location.href);
     const notice = url.searchParams.get("notice");
@@ -243,11 +265,14 @@
     }
   }
 
+  // initializePortalClock 执行相关门户，并保持调用方约定的输入、输出和错误边界。
   function initializePortalClock() {
     const clock = document.querySelector(".portal-clock");
     if (!clock) return;
 
+    // pad 执行相关，并保持调用方约定的输入、输出和错误边界。
     const pad = (value) => String(value).padStart(2, "0");
+    // render 使用当前本地时间刷新门户时钟文本。
     const render = () => {
       const now = new Date();
       clock.textContent = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
@@ -261,6 +286,7 @@
     }, delay);
   }
 
+  // accountMenuElements 执行账户菜单，并保持调用方约定的输入、输出和错误边界。
   function accountMenuElements() {
     return {
       trigger: document.querySelector("[data-account-menu-trigger]"),
@@ -268,6 +294,7 @@
     };
   }
 
+  // setAccountMenuOpen 设置账户菜单打开，并保持调用方约定的输入、输出和错误边界。
   function setAccountMenuOpen(open, restoreFocus = false) {
     const { trigger, menu } = accountMenuElements();
     if (!trigger || !menu) return;
@@ -276,10 +303,12 @@
     if (restoreFocus) trigger.focus();
   }
 
+  // accountDialog 执行账户，并保持调用方约定的输入、输出和错误边界。
   function accountDialog(name) {
     return document.querySelector(`[data-account-dialog="${name}"]`);
   }
 
+  // setAccountFormError 设置账户表单错误，并保持调用方约定的输入、输出和错误边界。
   function setAccountFormError(form, message) {
     const error = form?.querySelector("[data-account-form-error]");
     const text = error?.querySelector("[data-account-form-error-message]");
@@ -288,6 +317,7 @@
     error.hidden = !text.textContent;
   }
 
+  // setAccountFormPending 设置账户表单，并保持调用方约定的输入、输出和错误边界。
   function setAccountFormPending(form, pending) {
     form?.setAttribute("aria-busy", String(pending));
     const name = form?.dataset.accountForm;
@@ -298,6 +328,7 @@
     }
   }
 
+  // openAccountDialog 打开账户，并保持调用方约定的输入、输出和错误边界。
   function openAccountDialog(name, invoker) {
     const dialog = accountDialog(name);
     if (!dialog) return;
@@ -307,11 +338,13 @@
     window.customElements.whenDefined("sl-dialog").then(() => dialog.show());
   }
 
+  // closeAccountDialog 关闭账户，并保持调用方约定的输入、输出和错误边界。
   function closeAccountDialog(dialog) {
     if (!dialog) return;
     window.customElements.whenDefined("sl-dialog").then(() => dialog.hide());
   }
 
+  // syncAccountProfile 同步账户个人资料，并保持调用方约定的输入、输出和错误边界。
   function syncAccountProfile(data, form) {
     const realName = String(data?.empName || "");
     const initial = String(data?.initial || realName.slice(0, 1) || "管");
@@ -336,6 +369,7 @@
     });
   }
 
+  // submitAccountForm 提交账户表单，并保持调用方约定的输入、输出和错误边界。
   async function submitAccountForm(form) {
     if (!form.reportValidity()) return;
     const values = new FormData(form);
@@ -386,6 +420,7 @@
     }
   }
 
+  // initializeAccountControls 执行相关账户，并保持调用方约定的输入、输出和错误边界。
   function initializeAccountControls() {
     document.querySelectorAll("[data-account-dialog]").forEach((dialog) => {
       dialog.addEventListener("sl-initial-focus", (event) => {
@@ -404,6 +439,7 @@
     });
   }
 
+  // animateDrawerEntrance 执行相关，并保持调用方约定的输入、输出和错误边界。
   function animateDrawerEntrance() {
     const backdrop = document.querySelector("[data-drawer-backdrop]");
     const drawer = backdrop?.querySelector("[data-drawer]");
@@ -420,10 +456,12 @@
     );
   }
 
+  // menuDialogElement 执行菜单，并保持调用方约定的输入、输出和错误边界。
   function menuDialogElement() {
     return document.querySelector("[data-menu-dialog]");
   }
 
+  // initializeMenuDialog 初始化菜单编辑弹窗的焦点与关闭跳转，并过滤子组件冒泡产生的伪关闭事件。
   function initializeMenuDialog() {
     const dialog = menuDialogElement();
     if (!dialog) return;
@@ -436,7 +474,7 @@
     });
 
     dialog.addEventListener("sl-after-hide", (event) => {
-      // sl-select also emits a bubbling sl-after-hide when its popup closes.
+      // 关键逻辑：sl-select 下拉层关闭时也会冒泡 sl-after-hide，只有事件源是弹窗本身时才执行页面跳转。
       if (event.target !== dialog) return;
       const destination = state.menuDialogDestination || dialog.dataset.closeUrl;
       state.menuDialogDestination = "";
@@ -444,6 +482,7 @@
     });
   }
 
+  // initializeTreeSelects 执行相关，并保持调用方约定的输入、输出和错误边界。
   function initializeTreeSelects() {
     document.querySelectorAll("[data-tree-select]").forEach((field) => {
       const dropdown = field.querySelector("sl-dropdown");
@@ -464,6 +503,7 @@
     });
   }
 
+  // validateTreeSelects 校验相关，并保持调用方约定的输入、输出和错误边界。
   function validateTreeSelects(form) {
     const requiredFields = [...form.querySelectorAll("[data-tree-select][data-tree-required]")];
     const invalid = requiredFields.find((field) => !field.querySelector("[data-tree-select-input]")?.value.trim());
@@ -473,6 +513,7 @@
     return false;
   }
 
+  // closeMenuDialog 关闭菜单，并保持调用方约定的输入、输出和错误边界。
   function closeMenuDialog(destination) {
     const dialog = menuDialogElement();
     if (!dialog) return false;
@@ -481,6 +522,7 @@
     return true;
   }
 
+  // closeDrawer 关闭相关，并保持调用方约定的输入、输出和错误边界。
   function closeDrawer(destination) {
     if (state.closingDrawer) return;
     const backdrop = document.querySelector("[data-drawer-backdrop]");
@@ -490,6 +532,7 @@
       return;
     }
     state.closingDrawer = true;
+    // navigate 执行相关，并保持调用方约定的输入、输出和错误边界。
     const navigate = () => {
       if (destination) window.location.assign(destination);
       else state.closingDrawer = false;
@@ -513,6 +556,7 @@
     }
   }
 
+  // setFormPending 设置表单，并保持调用方约定的输入、输出和错误边界。
   function setFormPending(form, pending) {
     form.setAttribute("aria-busy", String(pending));
     const scope = form.closest("[data-menu-dialog]") || form;
@@ -523,6 +567,7 @@
     });
   }
 
+  // extractResponseError 执行相关响应错误，并保持调用方约定的输入、输出和错误边界。
   function extractResponseError(markup, status) {
     const text = String(markup || "").trim();
     if (!text) return `请求失败（${status}）`;
@@ -535,6 +580,7 @@
     return text.replace(/\s+/g, " ").slice(0, 240);
   }
 
+  // setInlineFormError 设置相关表单错误，并保持调用方约定的输入、输出和错误边界。
   function setInlineFormError(form, message) {
     let error = form.querySelector(".resource-form-error");
     if (!error) {
@@ -546,6 +592,7 @@
     error.textContent = message;
   }
 
+  // submitDrawerForm 提交相关表单，并保持调用方约定的输入、输出和错误边界。
   async function submitDrawerForm(form) {
     if (!validateTreeSelects(form)) return;
     setFormPending(form, true);
@@ -577,6 +624,7 @@
     }
   }
 
+  // shouldShowLoadingForLink 执行相关，并保持调用方约定的输入、输出和错误边界。
   function shouldShowLoadingForLink(link, event) {
     if (!link?.href || link.hasAttribute("download") || link.target === "_blank") return false;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return false;
@@ -585,6 +633,7 @@
     return !(target.pathname === window.location.pathname && target.search === window.location.search && target.hash);
   }
 
+  // beginHtmxRequest 增加并发请求计数，并延迟显示加载层，避免极短请求造成界面闪烁。
   function beginHtmxRequest() {
     state.htmxRequests += 1;
     if (state.htmxLoadingTimer !== null) return;
@@ -594,6 +643,7 @@
     }, 160);
   }
 
+  // finishHtmxRequest 对同一请求只结算一次；全部并发请求完成且页面就绪后才隐藏加载层。
   function finishHtmxRequest(event) {
     const request = event?.detail?.xhr;
     if (request && state.finishedHtmxRequests.has(request)) return;

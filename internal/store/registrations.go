@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：registrations.go
+// 功能说明：负责登记相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -41,6 +47,7 @@ type registrationStoreSpec struct {
 	filters       func(model.RegistrationListQuery) ([]string, []any)
 }
 
+// ListRegistrations 查询登记，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListRegistrations(ctx context.Context, resource string, projectID int64, user model.User, query model.RegistrationListQuery) (model.RegistrationPage, error) {
 	spec, ok := registrationSpec(resource)
 	if !ok {
@@ -80,6 +87,7 @@ func (s *Store) ListRegistrations(ctx context.Context, resource string, projectI
 	return model.RegistrationPage{Rows: result, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// GetRegistration 读取登记，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetRegistration(ctx context.Context, resource string, projectID, registrationID int64, user model.User) (any, error) {
 	spec, ok := registrationSpec(resource)
 	if !ok {
@@ -100,12 +108,12 @@ func (s *Store) GetRegistration(ctx context.Context, resource string, projectID,
 	return item, nil
 }
 
+// CreateRegistration 创建登记，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateRegistration(ctx context.Context, resource string, user model.User, value any) (any, error) {
 	return s.CreateRegistrationAudited(ctx, resource, user, value, registrationapp.AuditEvent{})
 }
 
-// CreateRegistrationAudited atomically inserts registration base/detail rows
-// and the supplied audit event, then reads the committed DTO for the caller.
+// CreateRegistrationAudited 创建登记；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateRegistrationAudited(ctx context.Context, resource string, user model.User, value any, event registrationapp.AuditEvent) (any, error) {
 	base := registrationRecordFromValue(value)
 	if base == nil {
@@ -132,12 +140,12 @@ func (s *Store) CreateRegistrationAudited(ctx context.Context, resource string, 
 	return s.GetRegistration(ctx, resource, base.ProjectID, registrationID, user)
 }
 
+// UpdateRegistration 更新登记，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateRegistration(ctx context.Context, resource string, projectID, registrationID int64, user model.User, value any) (any, error) {
 	return s.UpdateRegistrationAudited(ctx, resource, projectID, registrationID, user, value, registrationapp.AuditEvent{})
 }
 
-// UpdateRegistrationAudited atomically applies a versioned registration
-// update, detail upsert, and audit event.
+// UpdateRegistrationAudited 更新登记；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateRegistrationAudited(ctx context.Context, resource string, projectID, registrationID int64, user model.User, value any, event registrationapp.AuditEvent) (any, error) {
 	base := registrationRecordFromValue(value)
 	if base == nil {
@@ -177,12 +185,12 @@ func (s *Store) UpdateRegistrationAudited(ctx context.Context, resource string, 
 	return s.GetRegistration(ctx, resource, projectID, registrationID, user)
 }
 
+// DeleteRegistration 删除登记，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteRegistration(ctx context.Context, resource string, projectID, registrationID int64, user model.User) error {
 	return s.DeleteRegistrationAudited(ctx, resource, projectID, registrationID, user, registrationapp.AuditEvent{})
 }
 
-// DeleteRegistrationAudited atomically deletes a visible registration and
-// writes its audit event. Detail rows rely on the existing schema cascade.
+// DeleteRegistrationAudited 删除登记；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteRegistrationAudited(ctx context.Context, resource string, projectID, registrationID int64, user model.User, event registrationapp.AuditEvent) error {
 	if err := s.requireRegistrationRow(ctx, resource, projectID, registrationID, user); err != nil {
 		return err
@@ -205,6 +213,7 @@ func (s *Store) DeleteRegistrationAudited(ctx context.Context, resource string, 
 	return tx.Commit()
 }
 
+// ListDogVaccinations 查询犬伤注射，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListDogVaccinations(ctx context.Context, projectID int64, user model.User, query model.RegistrationListQuery) (model.RegistrationPage, error) {
 	normalizeRegistrationPage(&query)
 	where := []string{"v.project_id=?", "r.registration_type=?"}
@@ -268,6 +277,7 @@ func (s *Store) ListDogVaccinations(ctx context.Context, projectID int64, user m
 	return model.RegistrationPage{Rows: result, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// GetDogVaccination 读取犬伤注射，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetDogVaccination(ctx context.Context, projectID, vaccinationID int64, user model.User) (model.DogVaccination, error) {
 	from := `dog_vaccinations v JOIN registration_records r ON r.registration_id=v.dog_injury_id AND r.project_id=v.project_id JOIN dog_injury_details d ON d.registration_id=r.registration_id`
 	item, err := scanDogVaccination(s.db.QueryRowContext(ctx, "SELECT "+dogVaccinationSelect+" FROM "+from+" WHERE v.project_id=? AND v.vaccination_id=? AND r.registration_type=?", projectID, vaccinationID, model.RegistrationDogInjury))
@@ -283,11 +293,12 @@ func (s *Store) GetDogVaccination(ctx context.Context, projectID, vaccinationID 
 	return item, nil
 }
 
+// CreateDogVaccination 创建犬伤注射，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateDogVaccination(ctx context.Context, projectID int64, user model.User, value model.DogVaccination) (model.DogVaccination, error) {
 	return s.CreateDogVaccinationAudited(ctx, projectID, user, value, registrationapp.AuditEvent{})
 }
 
-// CreateDogVaccinationAudited atomically creates one vaccination and its audit event.
+// CreateDogVaccinationAudited 创建犬伤注射；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateDogVaccinationAudited(ctx context.Context, projectID int64, user model.User, value model.DogVaccination, event registrationapp.AuditEvent) (model.DogVaccination, error) {
 	created, err := s.CreateDogVaccinationsAudited(ctx, projectID, user, []model.DogVaccination{value}, event)
 	if err != nil {
@@ -296,15 +307,12 @@ func (s *Store) CreateDogVaccinationAudited(ctx context.Context, projectID int64
 	return created[0], nil
 }
 
-// CreateDogVaccinations atomically creates one to three vaccination records for
-// the same dog-injury registration. It validates project and row scope before
-// opening the transaction and returns only records visible to the caller.
+// CreateDogVaccinations 创建犬伤注射，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateDogVaccinations(ctx context.Context, projectID int64, user model.User, values []model.DogVaccination) ([]model.DogVaccination, error) {
 	return s.CreateDogVaccinationsAudited(ctx, projectID, user, values, registrationapp.AuditEvent{})
 }
 
-// CreateDogVaccinationsAudited atomically creates one to three vaccination
-// records and one audit event for the batch.
+// CreateDogVaccinationsAudited 创建犬伤注射；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateDogVaccinationsAudited(ctx context.Context, projectID int64, user model.User, values []model.DogVaccination, event registrationapp.AuditEvent) ([]model.DogVaccination, error) {
 	if len(values) == 0 || len(values) > 3 {
 		return nil, fmt.Errorf("vaccination batch size must be between 1 and 3")
@@ -362,12 +370,12 @@ func (s *Store) CreateDogVaccinationsAudited(ctx context.Context, projectID int6
 	return created, nil
 }
 
+// UpdateDogVaccination 更新犬伤注射，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateDogVaccination(ctx context.Context, projectID, vaccinationID int64, user model.User, value model.DogVaccination) (model.DogVaccination, error) {
 	return s.UpdateDogVaccinationAudited(ctx, projectID, vaccinationID, user, value, registrationapp.AuditEvent{})
 }
 
-// UpdateDogVaccinationAudited atomically applies a versioned vaccination
-// update and writes its audit event.
+// UpdateDogVaccinationAudited 更新犬伤注射；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateDogVaccinationAudited(ctx context.Context, projectID, vaccinationID int64, user model.User, value model.DogVaccination, event registrationapp.AuditEvent) (model.DogVaccination, error) {
 	current, err := s.GetDogVaccination(ctx, projectID, vaccinationID, user)
 	if err != nil {
@@ -405,12 +413,12 @@ func (s *Store) UpdateDogVaccinationAudited(ctx context.Context, projectID, vacc
 	return s.GetDogVaccination(ctx, projectID, vaccinationID, user)
 }
 
+// DeleteDogVaccination 删除犬伤注射，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteDogVaccination(ctx context.Context, projectID, vaccinationID int64, user model.User) error {
 	return s.DeleteDogVaccinationAudited(ctx, projectID, vaccinationID, user, registrationapp.AuditEvent{})
 }
 
-// DeleteDogVaccinationAudited atomically removes one visible vaccination and
-// writes its audit event.
+// DeleteDogVaccinationAudited 删除犬伤注射；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteDogVaccinationAudited(ctx context.Context, projectID, vaccinationID int64, user model.User, event registrationapp.AuditEvent) error {
 	if _, err := s.GetDogVaccination(ctx, projectID, vaccinationID, user); err != nil {
 		return err
@@ -433,6 +441,7 @@ func (s *Store) DeleteDogVaccinationAudited(ctx context.Context, projectID, vacc
 	return tx.Commit()
 }
 
+// GetEpidemiologySurvey 先校验发热登记的数据访问权，再读取并拆分关联的流行病学调查症状编码。
 func (s *Store) GetEpidemiologySurvey(ctx context.Context, projectID, feverID int64, user model.User) (model.EpidemiologySurvey, error) {
 	if err := s.requireRegistrationRow(ctx, model.RegistrationFever, projectID, feverID, user); err != nil {
 		return model.EpidemiologySurvey{}, err
@@ -455,12 +464,12 @@ func (s *Store) GetEpidemiologySurvey(ctx context.Context, projectID, feverID in
 	return value, err
 }
 
+// PutEpidemiologySurvey 使用空审计事件保存流行病学调查，供不需要审计元数据的内部调用复用。
 func (s *Store) PutEpidemiologySurvey(ctx context.Context, projectID, feverID int64, user model.User, value model.EpidemiologySurvey) (model.EpidemiologySurvey, error) {
 	return s.PutEpidemiologySurveyAudited(ctx, projectID, feverID, user, value, registrationapp.AuditEvent{})
 }
 
-// PutEpidemiologySurveyAudited atomically creates or updates a survey and
-// persists its audit event. Existing records use optimistic locking.
+// PutEpidemiologySurveyAudited 校验发热登记访问权并按版本新增或更新调查；业务写入与审计记录同事务提交，任一步失败都会回滚。
 func (s *Store) PutEpidemiologySurveyAudited(ctx context.Context, projectID, feverID int64, user model.User, value model.EpidemiologySurvey, event registrationapp.AuditEvent) (model.EpidemiologySurvey, error) {
 	if err := s.requireRegistrationRow(ctx, model.RegistrationFever, projectID, feverID, user); err != nil {
 		return model.EpidemiologySurvey{}, err
@@ -524,9 +533,7 @@ func (s *Store) PutEpidemiologySurveyAudited(ctx context.Context, projectID, fev
 	return s.GetEpidemiologySurvey(ctx, projectID, feverID, user)
 }
 
-// writeRegistrationAudit persists one registration audit event through the
-// caller's transaction executor. Empty events support internal compatibility
-// callers without creating incomplete audit rows.
+// writeRegistrationAudit 写入登记审计，并保持调用方约定的输入、输出和错误边界。
 func writeRegistrationAudit(ctx context.Context, executor sqlExecutor, user model.User, event registrationapp.AuditEvent) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
 		return nil
@@ -540,6 +547,7 @@ func writeRegistrationAudit(ctx context.Context, executor sqlExecutor, user mode
 	return err
 }
 
+// registrationSpec 执行登记，并保持调用方约定的输入、输出和错误边界。
 func registrationSpec(resource string) (registrationStoreSpec, bool) {
 	switch resource {
 	case model.RegistrationGeneral:
@@ -584,6 +592,7 @@ func registrationSpec(resource string) (registrationStoreSpec, bool) {
 	}
 }
 
+// symptomFilters 执行筛选，并保持调用方约定的输入、输出和错误边界。
 func symptomFilters(includeVisitType bool) func(model.RegistrationListQuery) ([]string, []any) {
 	return func(query model.RegistrationListQuery) ([]string, []any) {
 		where := make([]string, 0, 2)
@@ -598,6 +607,7 @@ func symptomFilters(includeVisitType bool) func(model.RegistrationListQuery) ([]
 	}
 }
 
+// registrationWhere 执行登记筛选条件，并保持调用方约定的输入、输出和错误边界。
 func registrationWhere(user model.User, projectID int64, resource string, query model.RegistrationListQuery) ([]string, []any) {
 	where := []string{"r.project_id=?", "r.registration_type=?"}
 	args := []any{projectID, resource}
@@ -626,6 +636,7 @@ func registrationWhere(user model.User, projectID int64, resource string, query 
 	return where, args
 }
 
+// registrationScope 执行登记数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func registrationScope(user model.User, projectID int64, alias string) (string, []any) {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return "", nil
@@ -664,6 +675,7 @@ func registrationScope(user model.User, projectID int64, alias string) (string, 
 	return "(" + strings.Join(clauses, " OR ") + ")", args
 }
 
+// normalizeRegistrationPage 归一化登记页面，并保持调用方约定的输入、输出和错误边界。
 func normalizeRegistrationPage(query *model.RegistrationListQuery) {
 	if query.PageNum <= 0 {
 		query.PageNum = 1
@@ -676,6 +688,7 @@ func normalizeRegistrationPage(query *model.RegistrationListQuery) {
 	}
 }
 
+// registrationBaseDestinations 执行登记基础，并保持调用方约定的输入、输出和错误边界。
 func registrationBaseDestinations(value *model.RegistrationRecord) []any {
 	return []any{
 		&value.ID, &value.ProjectID, &value.RegistrationType, &value.PatientName,
@@ -687,6 +700,7 @@ func registrationBaseDestinations(value *model.RegistrationRecord) []any {
 	}
 }
 
+// scanGeneralRegistration 扫描并转换登记，并保持调用方约定的输入、输出和错误边界。
 func scanGeneralRegistration(scanner registrationScanner) (any, error) {
 	var value model.GeneralRegistration
 	destinations := registrationBaseDestinations(&value.RegistrationRecord)
@@ -697,6 +711,7 @@ func scanGeneralRegistration(scanner registrationScanner) (any, error) {
 	return value, err
 }
 
+// scanDogInjuryRegistration 扫描并转换登记，并保持调用方约定的输入、输出和错误边界。
 func scanDogInjuryRegistration(scanner registrationScanner) (any, error) {
 	var value model.DogInjuryRegistration
 	destinations := registrationBaseDestinations(&value.RegistrationRecord)
@@ -709,6 +724,7 @@ func scanDogInjuryRegistration(scanner registrationScanner) (any, error) {
 	return value, err
 }
 
+// symptomDestinations 按查询列顺序组装症状登记扫描目标，三个多选症状先落到临时字符串供后续拆分。
 func symptomDestinations(value *model.SymptomRegistration, respiratory, gastrointestinal, other *string) []any {
 	return []any{
 		&value.Temperature, respiratory, gastrointestinal, other,
@@ -719,12 +735,14 @@ func symptomDestinations(value *model.SymptomRegistration, respiratory, gastroin
 	}
 }
 
+// setSymptomCodes 设置编码，并保持调用方约定的输入、输出和错误边界。
 func setSymptomCodes(value *model.SymptomRegistration, respiratory, gastrointestinal, other string) {
 	value.RespiratorySymptoms = splitCodes(respiratory)
 	value.GastrointestinalSymptoms = splitCodes(gastrointestinal)
 	value.OtherSymptoms = splitCodes(other)
 }
 
+// scanFeverRegistration 扫描并转换登记，并保持调用方约定的输入、输出和错误边界。
 func scanFeverRegistration(scanner registrationScanner) (any, error) {
 	var value model.FeverRegistration
 	var respiratory, gastrointestinal, other string
@@ -736,6 +754,7 @@ func scanFeverRegistration(scanner registrationScanner) (any, error) {
 	return value, err
 }
 
+// scanInfectiousRegistration 扫描并转换登记，并保持调用方约定的输入、输出和错误边界。
 func scanInfectiousRegistration(scanner registrationScanner) (any, error) {
 	var value model.InfectiousRegistration
 	var respiratory, gastrointestinal, other string
@@ -749,6 +768,7 @@ func scanInfectiousRegistration(scanner registrationScanner) (any, error) {
 
 const dogVaccinationSelect = `v.vaccination_id, v.project_id, v.dog_injury_id, DATE_FORMAT(v.vaccination_date, '%Y-%m-%d'), v.vaccine_type, r.patient_name, r.sex_code, d.profession_code, r.phone, v.vaccine_batch_number, v.nurse_name, v.department_id, v.owner_user_id, v.version, DATE_FORMAT(v.created_at, '%Y-%m-%d %H:%i:%s'), DATE_FORMAT(v.updated_at, '%Y-%m-%d %H:%i:%s')`
 
+// scanDogVaccination 扫描并转换犬伤注射，并保持调用方约定的输入、输出和错误边界。
 func scanDogVaccination(scanner registrationScanner) (model.DogVaccination, error) {
 	var value model.DogVaccination
 	err := scanner.Scan(&value.ID, &value.ProjectID, &value.DogInjuryID,
@@ -758,6 +778,7 @@ func scanDogVaccination(scanner registrationScanner) (model.DogVaccination, erro
 	return value, err
 }
 
+// registrationRecordFromValue 执行登记记录，并保持调用方约定的输入、输出和错误边界。
 func registrationRecordFromValue(value any) *model.RegistrationRecord {
 	switch typed := value.(type) {
 	case *model.GeneralRegistration:
@@ -781,6 +802,7 @@ func registrationRecordFromValue(value any) *model.RegistrationRecord {
 	}
 }
 
+// insertRegistrationBase 执行登记基础，并保持调用方约定的输入、输出和错误边界。
 func insertRegistrationBase(ctx context.Context, tx *sql.Tx, resource string, user model.User, value *model.RegistrationRecord) (int64, error) {
 	value.RegistrationType = resource
 	value.RegisteredByUserID = user.ID
@@ -812,6 +834,7 @@ func insertRegistrationBase(ctx context.Context, tx *sql.Tx, resource string, us
 	return result.LastInsertId()
 }
 
+// projectDepartmentID 执行部门标识，并保持调用方约定的输入、输出和错误边界。
 func projectDepartmentID(ctx context.Context, executor sqlExecutor, projectID, departmentID int64) (int64, error) {
 	if projectID <= 0 || departmentID <= 0 {
 		return 0, nil
@@ -824,6 +847,7 @@ func projectDepartmentID(ctx context.Context, executor sqlExecutor, projectID, d
 	return id, err
 }
 
+// writeRegistrationDetails 写入登记详情，并保持调用方约定的输入、输出和错误边界。
 func writeRegistrationDetails(ctx context.Context, tx *sql.Tx, resource string, registrationID int64, value any) error {
 	switch resource {
 	case model.RegistrationGeneral:
@@ -880,6 +904,7 @@ func writeRegistrationDetails(ctx context.Context, tx *sql.Tx, resource string, 
 	}
 }
 
+// requireRegistrationRow 校验并取得登记，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) requireRegistrationRow(ctx context.Context, resource string, projectID, registrationID int64, user model.User) error {
 	var departmentID, ownerUserID int64
 	err := s.db.QueryRowContext(ctx, `SELECT department_id, owner_user_id FROM registration_records WHERE registration_id=? AND project_id=? AND registration_type=?`, registrationID, projectID, resource).Scan(&departmentID, &ownerUserID)
@@ -895,6 +920,7 @@ func (s *Store) requireRegistrationRow(ctx context.Context, resource string, pro
 	return nil
 }
 
+// registrationStatus 执行登记状态，并保持调用方约定的输入、输出和错误边界。
 func registrationStatus(value string) string {
 	value = strings.ToUpper(strings.TrimSpace(value))
 	if value == "" {
@@ -903,6 +929,7 @@ func registrationStatus(value string) string {
 	return value
 }
 
+// nullIfBlank 把空白文本转换为数据库 NULL，非空值保持原样。
 func nullIfBlank(value string) any {
 	if strings.TrimSpace(value) == "" {
 		return nil
@@ -910,6 +937,7 @@ func nullIfBlank(value string) any {
 	return value
 }
 
+// splitCodes 执行编码，并保持调用方约定的输入、输出和错误边界。
 func splitCodes(value string) []string {
 	if strings.TrimSpace(value) == "" {
 		return []string{}
@@ -925,6 +953,7 @@ func splitCodes(value string) []string {
 	return result
 }
 
+// joinCodes 执行编码，并保持调用方约定的输入、输出和错误边界。
 func joinCodes(values []string) string {
 	clean := make([]string, 0, len(values))
 	for _, value := range values {
@@ -936,6 +965,7 @@ func joinCodes(values []string) string {
 	return strings.Join(clean, ",")
 }
 
+// expectAffected 校验写操作至少影响一行，零行时转换为记录不存在错误。
 func expectAffected(result sql.Result) error {
 	affected, err := result.RowsAffected()
 	if err != nil {

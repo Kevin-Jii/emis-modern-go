@@ -1,6 +1,11 @@
--- Pre-triage end-to-end test patient for the emergency project.
--- This file is intentionally outside migrations so production startup never
--- creates clinical test data. Change @case_no to create another isolated case.
+-- 文件名称：seed_pre_triage_test_patient.sql
+-- 功能说明：提供相关预检分诊患者相关的开发或测试数据脚本。
+-- Git 用户：Sigma <jeckwell@126.com>
+-- 记录时间：2026-07-29 03:22:48 +0800
+
+-- 为急诊项目准备预检分诊端到端流程测试患者。
+-- 本文件刻意放在迁移目录之外，确保生产启动过程不会创建临床测试数据。
+-- 修改 @case_no 可以创建另一组相互隔离的测试病例。
 
 START TRANSACTION;
 
@@ -238,8 +243,7 @@ SELECT
     ELSE 'ALREADY_EXISTS'
   END AS result;
 
--- Cleanup after the flow test. registration_edit_details and downstream rows
--- with ON DELETE CASCADE are removed with the patient row.
+-- 流程测试完成后的清理命令；删除患者行时，registration_edit_details 及其他配置级联删除的下游数据会一并移除。
 -- DELETE FROM audit_logs
 -- WHERE path='/scripts/dev-data/seed_pre_triage_test_patient.sql'
 --   AND JSON_UNQUOTE(JSON_EXTRACT(detail, '$.visitCard'))='TEST-TRIAGE-FLOW-001';

@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：personnel_maintenance_test.go
+// 功能说明：验证人员维护的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -14,6 +20,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestPersonnelMaintenancePermissionsStayWithinProjectAndModule 验证人员维护权限模块的预期行为、异常边界和回归约束。
 func TestPersonnelMaintenancePermissionsStayWithinProjectAndModule(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -33,9 +40,11 @@ func TestPersonnelMaintenancePermissionsStayWithinProjectAndModule(t *testing.T)
 	}
 }
 
+// TestPersonnelMaintenanceRegistersReviewedContractPaths 验证人员维护契约的预期行为、异常边界和回归约束。
 func TestPersonnelMaintenanceRegistersReviewedContractPaths(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerPersonnelMaintenanceRoutes)
 	paths := make([]string, 0)
 	if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
@@ -84,6 +93,7 @@ func TestPersonnelMaintenanceRegistersReviewedContractPaths(t *testing.T) {
 	}
 }
 
+// TestPersonnelMaintenanceUsesRESTMethodsAndVersions 验证人员维护REST版本的预期行为、异常边界和回归约束。
 func TestPersonnelMaintenanceUsesRESTMethodsAndVersions(t *testing.T) {
 	if personnelMethodPermission(http.MethodGet) != authz.PermQuery ||
 		personnelMethodPermission(http.MethodPost) != authz.PermCreate ||
@@ -98,6 +108,7 @@ func TestPersonnelMaintenanceUsesRESTMethodsAndVersions(t *testing.T) {
 	}
 }
 
+// TestPersonnelWeekDatesAcceptSupportedConsecutiveRanges 验证人员日期的预期行为、异常边界和回归约束。
 func TestPersonnelWeekDatesAcceptSupportedConsecutiveRanges(t *testing.T) {
 	valid := []string{"2026-07-19", "2026-07-20", "2026-07-21", "2026-07-22", "2026-07-23", "2026-07-24", "2026-07-25"}
 	if _, err := personnelWeekDates(valid); err != nil {
@@ -124,6 +135,7 @@ func TestPersonnelWeekDatesAcceptSupportedConsecutiveRanges(t *testing.T) {
 	}
 }
 
+// TestPersonnelExternalClinicalRoutesDeclareDependencyErrors 验证人员外部系统临床路由错误的预期行为、异常边界和回归约束。
 func TestPersonnelExternalClinicalRoutesDeclareDependencyErrors(t *testing.T) {
 	server := &Server{}
 	response := httptest.NewRecorder()

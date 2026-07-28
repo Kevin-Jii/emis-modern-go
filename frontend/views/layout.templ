@@ -1,5 +1,11 @@
+// 文件名称：layout.templ
+// 功能说明：定义管理页面共享的 HTML 外壳、资源引用和全局交互挂载点。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
+// layout 渲染相关组件，并根据输入数据输出对应的服务端页面结构。
 templ layout(title string, content templ.Component) {
 	<!doctype html>
 	<html lang="zh-CN">

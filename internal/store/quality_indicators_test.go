@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：quality_indicators_test.go
+// 功能说明：验证质控指标的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -9,6 +15,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestQualityIndicatorMigrationPersistsProjectRulesAndVersions 验证质控指标数据库迁移规则版本的预期行为、异常边界和回归约束。
 func TestQualityIndicatorMigrationPersistsProjectRulesAndVersions(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "045_quality_indicators.sql"))
 	if err != nil {
@@ -42,6 +49,7 @@ func TestQualityIndicatorMigrationPersistsProjectRulesAndVersions(t *testing.T) 
 	}
 }
 
+// TestQualityIndicatorRuleWhitelistRejectsPersistedSQL 验证质控指标规则SQL的预期行为、异常边界和回归约束。
 func TestQualityIndicatorRuleWhitelistRejectsPersistedSQL(t *testing.T) {
 	expression, err := qualityPatientPredicate("1=1; DROP TABLE patients", "emg_dat", nil)
 	if err == nil || expression != "" {
@@ -53,6 +61,7 @@ func TestQualityIndicatorRuleWhitelistRejectsPersistedSQL(t *testing.T) {
 	}
 }
 
+// TestQualityIndicatorUnknownOrIncompleteRulesBecomeUnconfigured 验证质控指标规则的预期行为、异常边界和回归约束。
 func TestQualityIndicatorUnknownOrIncompleteRulesBecomeUnconfigured(t *testing.T) {
 	rule := normalizedQualityIndicatorRule(model.QualityIndicatorRule{
 		SourceTable: "PATIENTS", EventField: "EMG_DAT",
@@ -76,6 +85,7 @@ func TestQualityIndicatorUnknownOrIncompleteRulesBecomeUnconfigured(t *testing.T
 	}
 }
 
+// TestQualityIndicatorValueUsesAuditableNumeratorAndDenominator 验证质控指标的预期行为、异常边界和回归约束。
 func TestQualityIndicatorValueUsesAuditableNumeratorAndDenominator(t *testing.T) {
 	count := qualityIndicatorValue(model.QualityMetricCount, 7, 7)
 	if count == nil || *count != 7 {
@@ -90,6 +100,7 @@ func TestQualityIndicatorValueUsesAuditableNumeratorAndDenominator(t *testing.T)
 	}
 }
 
+// TestQualityIndicatorStoreSourceIncludesProjectAndDataScope 验证质控指标存储数据范围的预期行为、异常边界和回归约束。
 func TestQualityIndicatorStoreSourceIncludesProjectAndDataScope(t *testing.T) {
 	content, err := os.ReadFile("quality_indicators.go")
 	if err != nil {

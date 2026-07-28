@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：emergency_coordination.go
+// 功能说明：负责急诊协同相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -23,14 +29,21 @@ var emergencyCoordinationKinds = []model.EmergencyCoordinationKind{
 	model.EmergencyKindDisposition,
 }
 
+// registerEmergencyCoordinationRoutes 注册急诊协同相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerEmergencyCoordinationRoutes(project chi.Router) {
+	// GET /emergency-coordination/summary：查询急诊协同汇总。
 	project.Get("/emergency-coordination/summary", s.apiProjectEmergencyCoordinationSummary)
+	// 路由 /emergency-coordination/{resource}：由急诊协同记录处理，并按请求方法分派查询或变更操作。
 	project.Handle("/emergency-coordination/{resource}", http.HandlerFunc(s.apiProjectEmergencyCoordinationRecords))
+	// 路由 /emergency-coordination/{resource}/{recordId}：由急诊协同记录处理，并按请求方法分派查询或变更操作。
 	project.Handle("/emergency-coordination/{resource}/{recordId}", http.HandlerFunc(s.apiProjectEmergencyCoordinationRecord))
+	// 路由 /emergency-coordination/{resource}/{recordId}/events：由急诊协同事件处理，并按请求方法分派查询或变更操作。
 	project.Handle("/emergency-coordination/{resource}/{recordId}/events", http.HandlerFunc(s.apiProjectEmergencyCoordinationEvents))
+	// 路由 /emergency-coordination/{resource}/{recordId}/transition：由急诊协同处理，并按请求方法分派查询或变更操作。
 	project.Handle("/emergency-coordination/{resource}/{recordId}/transition", http.HandlerFunc(s.apiProjectEmergencyCoordinationTransition))
 }
 
+// apiProjectEmergencyCoordinationRecords 处理急诊协同记录接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyCoordinationRecords(w http.ResponseWriter, r *http.Request) {
 	projectID, user, kind, ok := s.emergencyCoordinationRequest(w, r)
 	if !ok {
@@ -89,6 +102,7 @@ func (s *Server) apiProjectEmergencyCoordinationRecords(w http.ResponseWriter, r
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": record})
 }
 
+// apiProjectEmergencyCoordinationRecord 处理急诊协同记录接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyCoordinationRecord(w http.ResponseWriter, r *http.Request) {
 	projectID, user, kind, ok := s.emergencyCoordinationRequest(w, r)
 	if !ok {
@@ -142,6 +156,7 @@ func (s *Server) apiProjectEmergencyCoordinationRecord(w http.ResponseWriter, r 
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": record})
 }
 
+// apiProjectEmergencyCoordinationEvents 处理急诊协同事件接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyCoordinationEvents(w http.ResponseWriter, r *http.Request) {
 	projectID, user, kind, ok := s.emergencyCoordinationRequest(w, r)
 	if !ok {
@@ -195,6 +210,7 @@ func (s *Server) apiProjectEmergencyCoordinationEvents(w http.ResponseWriter, r 
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": item})
 }
 
+// apiProjectEmergencyCoordinationTransition 处理急诊协同接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyCoordinationTransition(w http.ResponseWriter, r *http.Request) {
 	projectID, user, kind, ok := s.emergencyCoordinationRequest(w, r)
 	if !ok {
@@ -233,6 +249,7 @@ func (s *Server) apiProjectEmergencyCoordinationTransition(w http.ResponseWriter
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": record})
 }
 
+// apiProjectEmergencyCoordinationSummary 处理急诊协同汇总接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyCoordinationSummary(w http.ResponseWriter, r *http.Request) {
 	projectID, ok := projectIDFromChi(w, r, s)
 	if !ok {
@@ -270,6 +287,7 @@ func (s *Server) apiProjectEmergencyCoordinationSummary(w http.ResponseWriter, r
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": items})
 }
 
+// emergencyCoordinationRequest 执行急诊协同请求，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) emergencyCoordinationRequest(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -291,6 +309,7 @@ func (s *Server) emergencyCoordinationRequest(
 	return projectID, user, kind, true
 }
 
+// requireEmergencyCoordinationPermission 校验并取得急诊协同权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireEmergencyCoordinationPermission(
 	w http.ResponseWriter,
 	user model.User,
@@ -314,6 +333,7 @@ func (s *Server) requireEmergencyCoordinationPermission(
 	return true
 }
 
+// writeEmergencyPatientPermissionDenied 写入急诊患者权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) writeEmergencyPatientPermissionDenied(w http.ResponseWriter, projectID int64) {
 	permission := authz.BusinessCode(projectID, patientModuleCode, authz.PermissionMaskCode(authz.PermQuery))
 	s.writeJSON(w, http.StatusForbidden, map[string]any{
@@ -322,6 +342,7 @@ func (s *Server) writeEmergencyPatientPermissionDenied(w http.ResponseWriter, pr
 	})
 }
 
+// writeEmergencyCoordinationError 写入急诊协同错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeEmergencyCoordinationError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -337,6 +358,7 @@ func (s *Server) writeEmergencyCoordinationError(w http.ResponseWriter, err erro
 	}
 }
 
+// parseEmergencyCoordinationQuery 解析急诊协同查询，并保持调用方约定的输入、输出和错误边界。
 func parseEmergencyCoordinationQuery(r *http.Request, kind model.EmergencyCoordinationKind) (model.EmergencyCoordinationQuery, error) {
 	values := r.URL.Query()
 	emgSeq, err := optionalPositiveInt64(values.Get("emgSeq"))
@@ -368,6 +390,7 @@ func parseEmergencyCoordinationQuery(r *http.Request, kind model.EmergencyCoordi
 	}, nil
 }
 
+// emergencyCoordinationRecordID 执行急诊协同记录标识，并保持调用方约定的输入、输出和错误边界。
 func emergencyCoordinationRecordID(r *http.Request) (int64, error) {
 	value, err := strconv.ParseInt(strings.TrimSpace(chi.URLParam(r, "recordId")), 10, 64)
 	if err != nil || value <= 0 {
@@ -376,6 +399,7 @@ func emergencyCoordinationRecordID(r *http.Request) (int64, error) {
 	return value, nil
 }
 
+// emergencyCoordinationPermissions 执行急诊协同权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func emergencyCoordinationPermissions(user model.User, projectID int64, kind model.EmergencyCoordinationKind) map[string]bool {
 	module, _ := model.EmergencyModuleForKind(kind)
 	return map[string]bool{
@@ -385,6 +409,7 @@ func emergencyCoordinationPermissions(user model.User, projectID int64, kind mod
 	}
 }
 
+// emergencyCoordinationAuditEvent 执行急诊协同审计事件，并保持调用方约定的输入、输出和错误边界。
 func emergencyCoordinationAuditEvent(
 	r *http.Request,
 	kind model.EmergencyCoordinationKind,

@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：not_menu_iframe_test.go
+// 功能说明：验证非菜单内嵌页面的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -9,6 +15,7 @@ import (
 	"testing"
 )
 
+// TestNotMenuIframeMigrationKeepsMetadataAndDoesNotInventTargetColumns 验证非菜单内嵌页面数据库迁移元数据的预期行为、异常边界和回归约束。
 func TestNotMenuIframeMigrationKeepsMetadataAndDoesNotInventTargetColumns(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "019_not_menu_iframe_contract.sql"))
 	if err != nil {
@@ -25,6 +32,7 @@ func TestNotMenuIframeMigrationKeepsMetadataAndDoesNotInventTargetColumns(t *tes
 	}
 }
 
+// TestNotMenuIframeAvailabilityIsExplicitlyUnavailable 验证非菜单内嵌页面不可用状态的预期行为、异常边界和回归约束。
 func TestNotMenuIframeAvailabilityIsExplicitlyUnavailable(t *testing.T) {
 	availability, err := (&Store{}).NotMenuIframeAvailability(context.Background(), 101)
 	if err != nil {
@@ -64,6 +72,7 @@ func TestNotMenuIframeAvailabilityIsExplicitlyUnavailable(t *testing.T) {
 	}
 }
 
+// TestUnavailableNotMenuIframeContractReturnsIndependentEvidence 验证不可用状态非菜单内嵌页面契约的预期行为、异常边界和回归约束。
 func TestUnavailableNotMenuIframeContractReturnsIndependentEvidence(t *testing.T) {
 	first := UnavailableNotMenuIframeContract(101)
 	first.MissingContracts[0] = "mutated"

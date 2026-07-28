@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：doctor_workstation_test.go
+// 功能说明：验证医生工作站的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -11,6 +17,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestDoctorWorkstationPermissionStaysInsideProject 验证医生工作站权限的预期行为、异常边界和回归约束。
 func TestDoctorWorkstationPermissionStaysInsideProject(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -24,6 +31,7 @@ func TestDoctorWorkstationPermissionStaysInsideProject(t *testing.T) {
 	}
 }
 
+// TestDoctorModulesCannotCrossClinicalActions 验证医生模块临床操作的预期行为、异常边界和回归约束。
 func TestDoctorModulesCannotCrossClinicalActions(t *testing.T) {
 	if !doctorModuleAllowsOperation(model.DoctorOrderModule, model.NurseResourceOrders, "confirm", http.MethodPatch) {
 		t.Fatal("order module must allow confirming a draft order")
@@ -42,6 +50,7 @@ func TestDoctorModulesCannotCrossClinicalActions(t *testing.T) {
 	}
 }
 
+// TestDoctorOrderEntryOnlyAcceptsDoctorOrderModule 验证医生医嘱录入医生医嘱模块的预期行为、异常边界和回归约束。
 func TestDoctorOrderEntryOnlyAcceptsDoctorOrderModule(t *testing.T) {
 	if !doctorOrderEntryModuleAllowed(model.DoctorOrderModule) {
 		t.Fatal("DOCTOR_ORDER query permission must authorize order-entry context")
@@ -52,6 +61,7 @@ func TestDoctorOrderEntryOnlyAcceptsDoctorOrderModule(t *testing.T) {
 	}
 }
 
+// TestDoctorOrderEntryPatientUsesDoctorOrderQueryPermission 验证医生医嘱录入患者医生医嘱查询权限的预期行为、异常边界和回归约束。
 func TestDoctorOrderEntryPatientUsesDoctorOrderQueryPermission(t *testing.T) {
 	server := &Server{}
 	request := httptest.NewRequest(http.MethodGet, "/doctor-workstation/order-entry/patient?moduleCode=DOCTOR_ORDER&emgSeq=1", nil)
@@ -68,6 +78,7 @@ func TestDoctorOrderEntryPatientUsesDoctorOrderQueryPermission(t *testing.T) {
 	}
 }
 
+// TestDoctorOrderEntryPatientRequiresPositiveEmgSeq 验证医生医嘱录入患者的预期行为、异常边界和回归约束。
 func TestDoctorOrderEntryPatientRequiresPositiveEmgSeq(t *testing.T) {
 	for _, query := range []string{"", "?emgSeq=0", "?emgSeq=invalid"} {
 		request := httptest.NewRequest(http.MethodGet, "/doctor-workstation/order-entry/patient"+query, nil)
@@ -81,6 +92,7 @@ func TestDoctorOrderEntryPatientRequiresPositiveEmgSeq(t *testing.T) {
 	}
 }
 
+// TestDoctorWorkstationRoutesRequireAuthentication 验证医生工作站路由认证的预期行为、异常边界和回归约束。
 func TestDoctorWorkstationRoutesRequireAuthentication(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	for _, path := range []string{
@@ -99,6 +111,7 @@ func TestDoctorWorkstationRoutesRequireAuthentication(t *testing.T) {
 	}
 }
 
+// TestDoctorOrderFieldsNormalizeModernAndLegacyNames 验证医生医嘱字段旧版兼容的预期行为、异常边界和回归约束。
 func TestDoctorOrderFieldsNormalizeModernAndLegacyNames(t *testing.T) {
 	fields := map[string]any{
 		"orderKind": "medication", "orderName": "氯化钠注射液", "itemCode": "YP001",
@@ -119,6 +132,7 @@ func TestDoctorOrderFieldsNormalizeModernAndLegacyNames(t *testing.T) {
 	}
 }
 
+// TestDoctorMedicationOrderRequiresClinicalAssociations 验证医生药品医嘱临床的预期行为、异常边界和回归约束。
 func TestDoctorMedicationOrderRequiresClinicalAssociations(t *testing.T) {
 	fields := map[string]any{
 		"orderKind": "MEDICATION", "orderName": "测试药品", "itemCode": "YP001",
@@ -134,6 +148,7 @@ func TestDoctorMedicationOrderRequiresClinicalAssociations(t *testing.T) {
 	}
 }
 
+// TestDoctorOrderCreationRequiresPatientDiagnosis 验证医生医嘱患者的预期行为、异常边界和回归约束。
 func TestDoctorOrderCreationRequiresPatientDiagnosis(t *testing.T) {
 	if doctorPatientHasDiagnosis(model.Patient{}) {
 		t.Fatal("patient without diagnosis must not be allowed to create orders")
@@ -144,6 +159,7 @@ func TestDoctorOrderCreationRequiresPatientDiagnosis(t *testing.T) {
 	}
 }
 
+// TestDoctorOrderNumberIsServerGenerated 验证医生医嘱服务的预期行为、异常边界和回归约束。
 func TestDoctorOrderNumberIsServerGenerated(t *testing.T) {
 	first, err := newDoctorOrderNumber()
 	if err != nil {

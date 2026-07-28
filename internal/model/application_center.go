@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：application_center.go
+// 功能说明：定义应用中心相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 const ApplicationCenterConfigModule = "APPLICATION_CENTER_CONFIG"
@@ -7,8 +13,7 @@ const (
 	BusinessApplicationMenuNodePage      = "PAGE"
 )
 
-// BusinessApplication is a project-owned application-center entry. Executable
-// Vue components are resolved by the frontend from the menu ComponentKey.
+// BusinessApplication 定义业务应用使用的数据结构。
 type BusinessApplication struct {
 	ID          int64                     `json:"applicationId"`
 	ProjectID   int64                     `json:"projectId"`
@@ -28,9 +33,7 @@ type BusinessApplication struct {
 	Menus       []BusinessApplicationMenu `json:"menus"`
 }
 
-// BusinessApplicationMenu is metadata for one menu inside a business
-// application. PermissionModule is optional; an empty value makes the menu
-// available to every member of the project.
+// BusinessApplicationMenu 定义业务应用菜单使用的数据结构。
 type BusinessApplicationMenu struct {
 	ID                     int64                                     `json:"menuId"`
 	ProjectID              int64                                     `json:"projectId"`
@@ -55,8 +58,7 @@ type BusinessApplicationMenu struct {
 	UpdatedAt              string                                    `json:"updatedAt"`
 }
 
-// BusinessApplicationMenuButtonPermission is an append-only custom action
-// code. Standard CRUD/import/export actions are represented by PermissionMask.
+// BusinessApplicationMenuButtonPermission 定义业务应用菜单权限使用的数据结构。
 type BusinessApplicationMenuButtonPermission struct {
 	ID        int64  `json:"buttonId"`
 	Code      string `json:"code"`
@@ -64,8 +66,7 @@ type BusinessApplicationMenuButtonPermission struct {
 	CreatedAt string `json:"createdAt"`
 }
 
-// BusinessApplicationMenuReorderItem moves one menu within the application
-// tree. Version keeps a drag operation from overwriting a concurrent edit.
+// BusinessApplicationMenuReorderItem 定义业务应用菜单使用的数据结构。
 type BusinessApplicationMenuReorderItem struct {
 	MenuID       int64  `json:"menuId"`
 	ParentMenuID *int64 `json:"parentMenuId"`

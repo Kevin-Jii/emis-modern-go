@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：mass_casualty.go
+// 功能说明：负责群伤相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -21,8 +27,7 @@ const massCasualtyEventSelect = `e.event_id, e.project_id,
 	DATE_FORMAT(e.create_time, '%Y-%m-%d %H:%i:%s'),
 	DATE_FORMAT(e.update_time, '%Y-%m-%d %H:%i:%s')`
 
-// ListMassCasualtyEvents returns a project and row-scope filtered incident page.
-// It is read-only and performs no audit or external-system side effects.
+// ListMassCasualtyEvents 查询群伤事件，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListMassCasualtyEvents(ctx context.Context, projectID int64, user model.User, query triage.MassCasualtyEventQuery) (triage.MassCasualtyEventPage, error) {
 	where := []string{"e.project_id=?", "e.status='ACTIVE'"}
 	args := []any{projectID}
@@ -63,7 +68,7 @@ func (s *Store) ListMassCasualtyEvents(ctx context.Context, projectID int64, use
 	return page, nil
 }
 
-// CreateMassCasualtyEventAudited inserts an incident and audit row in one transaction.
+// CreateMassCasualtyEventAudited 创建群伤事件；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateMassCasualtyEventAudited(ctx context.Context, projectID int64, user model.User, input triage.MassCasualtyEventInput, event triage.AuditEvent) (triage.MassCasualtyEvent, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -91,7 +96,7 @@ func (s *Store) CreateMassCasualtyEventAudited(ctx context.Context, projectID in
 	return s.getMassCasualtyEvent(ctx, projectID, eventID, user)
 }
 
-// UpdateMassCasualtyEventAudited applies a scoped optimistic update and audit atomically.
+// UpdateMassCasualtyEventAudited 更新群伤事件；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateMassCasualtyEventAudited(ctx context.Context, projectID, eventID int64, user model.User, input triage.MassCasualtyEventInput, event triage.AuditEvent) (triage.MassCasualtyEvent, error) {
 	if _, err := s.getMassCasualtyEvent(ctx, projectID, eventID, user); err != nil {
 		return triage.MassCasualtyEvent{}, err
@@ -120,8 +125,7 @@ func (s *Store) UpdateMassCasualtyEventAudited(ctx context.Context, projectID, e
 	return s.getMassCasualtyEvent(ctx, projectID, eventID, user)
 }
 
-// DeleteMassCasualtyEventAudited soft-deletes a visible versioned incident and
-// writes its audit event in the same transaction.
+// DeleteMassCasualtyEventAudited 删除群伤事件；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteMassCasualtyEventAudited(ctx context.Context, projectID, eventID, version int64, user model.User, event triage.AuditEvent) error {
 	if _, err := s.getMassCasualtyEvent(ctx, projectID, eventID, user); err != nil {
 		return err
@@ -146,6 +150,7 @@ func (s *Store) DeleteMassCasualtyEventAudited(ctx context.Context, projectID, e
 	return tx.Commit()
 }
 
+// getMassCasualtyEvent 读取群伤事件，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getMassCasualtyEvent(ctx context.Context, projectID, eventID int64, user model.User) (triage.MassCasualtyEvent, error) {
 	row := s.db.QueryRowContext(ctx, "SELECT "+massCasualtyEventSelect+" FROM mass_casualty_events e WHERE e.project_id=? AND e.event_id=? AND e.status='ACTIVE'", projectID, eventID)
 	event, err := scanMassCasualtyEvent(row)
@@ -165,6 +170,7 @@ type massCasualtyScanner interface {
 	Scan(...any) error
 }
 
+// scanMassCasualtyEvent 扫描并转换群伤事件，并保持调用方约定的输入、输出和错误边界。
 func scanMassCasualtyEvent(scanner massCasualtyScanner) (triage.MassCasualtyEvent, error) {
 	var event triage.MassCasualtyEvent
 	if err := scanner.Scan(

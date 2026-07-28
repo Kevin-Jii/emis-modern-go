@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：registration_edit_test.go
+// 功能说明：验证登记编辑的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import (
@@ -6,6 +12,7 @@ import (
 	"testing"
 )
 
+// TestValidateRegistrationEditInputRequiresVersionAndLegacyRequiredFields 验证校验登记编辑输入版本旧版兼容字段的预期行为、异常边界和回归约束。
 func TestValidateRegistrationEditInputRequiresVersionAndLegacyRequiredFields(t *testing.T) {
 	input := RegistrationEditInput{EmgSeq: 41, Version: 3, Fields: map[string]any{
 		"cstNam": "张三", "emgDat": "2026-07-21 09:30:00", "cstAge": "35",
@@ -26,6 +33,7 @@ func TestValidateRegistrationEditInputRequiresVersionAndLegacyRequiredFields(t *
 	}
 }
 
+// TestValidateRegistrationEditInputRejectsOwnershipEnvelope 验证校验登记编辑输入的预期行为、异常边界和回归约束。
 func TestValidateRegistrationEditInputRejectsOwnershipEnvelope(t *testing.T) {
 	input := RegistrationEditInput{EmgSeq: 41, Version: 1, Fields: map[string]any{
 		"cstNam": "张三", "emgDat": "2026-07-21 09:30:00", "cstAge": "35",
@@ -37,6 +45,7 @@ func TestValidateRegistrationEditInputRejectsOwnershipEnvelope(t *testing.T) {
 	}
 }
 
+// TestRegistrationEditDetailAPIDataKeepsLegacyGroupsAndVersion 验证登记编辑详情数据旧版兼容版本的预期行为、异常边界和回归约束。
 func TestRegistrationEditDetailAPIDataKeepsLegacyGroupsAndVersion(t *testing.T) {
 	detail := RegistrationEditDetail{
 		PatientID: 4, ProjectID: 12, EmgSeq: 41, Version: 6,
@@ -54,6 +63,7 @@ func TestRegistrationEditDetailAPIDataKeepsLegacyGroupsAndVersion(t *testing.T) 
 	}
 }
 
+// TestValidateRegistrationEditOutcomeInput 验证校验登记编辑去向输入的预期行为、异常边界和回归约束。
 func TestValidateRegistrationEditOutcomeInput(t *testing.T) {
 	input := RegistrationEditOutcomeInput{SQLSeq: 9, EmgSeq: 41, SQLDat: "2026-07-21T10:30:00+08:00", Version: 2}
 	if err := ValidateRegistrationEditOutcomeInput(input); err != nil {

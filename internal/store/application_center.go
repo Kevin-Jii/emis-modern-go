@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：application_center.go
+// 功能说明：负责应用中心相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -16,6 +22,7 @@ var (
 	ErrApplicationMenuNodeTypeImmutable = errors.New("application menu node type is immutable")
 )
 
+// ListBusinessApplications 查询业务应用，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListBusinessApplications(ctx context.Context, projectID int64, includeDisabled bool) ([]model.BusinessApplication, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("application center database is unavailable")
@@ -135,6 +142,7 @@ func (s *Store) ListBusinessApplications(ctx context.Context, projectID int64, i
 	return applications, nil
 }
 
+// CreateBusinessApplication 创建业务应用，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateBusinessApplication(ctx context.Context, application model.BusinessApplication) (model.BusinessApplication, error) {
 	result, err := s.db.ExecContext(ctx, `INSERT INTO project_business_applications(
 		project_id, application_key, name, short_name, description, icon_key, color,
@@ -153,6 +161,7 @@ func (s *Store) CreateBusinessApplication(ctx context.Context, application model
 	return s.businessApplicationByID(ctx, application.ProjectID, application.ID)
 }
 
+// UpdateBusinessApplication 更新业务应用，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateBusinessApplication(ctx context.Context, application model.BusinessApplication) (model.BusinessApplication, error) {
 	result, err := s.db.ExecContext(ctx, `UPDATE project_business_applications SET
 		name=?, short_name=?, description=?, icon_key=?, color=?, soft_color=?, order_num=?,
@@ -174,6 +183,7 @@ func (s *Store) UpdateBusinessApplication(ctx context.Context, application model
 	return s.businessApplicationByID(ctx, application.ProjectID, application.ID)
 }
 
+// DeleteBusinessApplication 删除业务应用，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteBusinessApplication(ctx context.Context, projectID, applicationID int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -202,6 +212,7 @@ func (s *Store) DeleteBusinessApplication(ctx context.Context, projectID, applic
 	return tx.Commit()
 }
 
+// CreateBusinessApplicationMenu 创建业务应用菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateBusinessApplicationMenu(ctx context.Context, menu model.BusinessApplicationMenu) (model.BusinessApplicationMenu, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -239,6 +250,7 @@ func (s *Store) CreateBusinessApplicationMenu(ctx context.Context, menu model.Bu
 	return s.businessApplicationMenuByID(ctx, menu.ProjectID, menu.ApplicationID, menu.ID)
 }
 
+// UpdateBusinessApplicationMenu 更新业务应用菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateBusinessApplicationMenu(ctx context.Context, menu model.BusinessApplicationMenu) (model.BusinessApplicationMenu, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -293,6 +305,7 @@ func (s *Store) UpdateBusinessApplicationMenu(ctx context.Context, menu model.Bu
 	return s.businessApplicationMenuByID(ctx, menu.ProjectID, menu.ApplicationID, menu.ID)
 }
 
+// ReorderBusinessApplicationMenus 调整顺序业务应用菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ReorderBusinessApplicationMenus(ctx context.Context, projectID, applicationID int64, items []model.BusinessApplicationMenuReorderItem) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -377,6 +390,7 @@ func (s *Store) ReorderBusinessApplicationMenus(ctx context.Context, projectID, 
 	return tx.Commit()
 }
 
+// DeleteBusinessApplicationMenu 删除业务应用菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteBusinessApplicationMenu(ctx context.Context, projectID, applicationID, menuID int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -410,6 +424,7 @@ func (s *Store) DeleteBusinessApplicationMenu(ctx context.Context, projectID, ap
 	return tx.Commit()
 }
 
+// businessApplicationByID 执行业务应用标识，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) businessApplicationByID(ctx context.Context, projectID, applicationID int64) (model.BusinessApplication, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT application_id, project_id, application_key, name,
 		short_name, description, icon_key, color, soft_color, order_num, enabled,
@@ -433,6 +448,7 @@ func (s *Store) businessApplicationByID(ctx context.Context, projectID, applicat
 	return application, nil
 }
 
+// businessApplicationMenuByID 执行业务应用菜单标识，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) businessApplicationMenuByID(ctx context.Context, projectID, applicationID, menuID int64) (model.BusinessApplicationMenu, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT menu_id, project_id, application_id, parent_menu_id,
 		node_type, menu_key, title, COALESCE(path, ''), component_key, icon_key, group_name,
@@ -468,6 +484,7 @@ func (s *Store) businessApplicationMenuByID(ctx context.Context, projectID, appl
 	return menu, nil
 }
 
+// ensureBusinessApplicationProject 确保业务应用，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ensureBusinessApplicationProject(ctx context.Context, projectID, applicationID int64) error {
 	var exists int
 	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM project_business_applications
@@ -478,6 +495,7 @@ func (s *Store) ensureBusinessApplicationProject(ctx context.Context, projectID,
 	return err
 }
 
+// ensureBusinessApplicationProjectTx 确保业务应用；该函数在调用方提供的事务中运行，由调用方统一决定提交或回滚。
 func ensureBusinessApplicationProjectTx(ctx context.Context, tx *sql.Tx, projectID, applicationID int64) error {
 	var exists int
 	err := tx.QueryRowContext(ctx, `SELECT 1 FROM project_business_applications
@@ -488,6 +506,7 @@ func ensureBusinessApplicationProjectTx(ctx context.Context, tx *sql.Tx, project
 	return err
 }
 
+// prepareBusinessApplicationMenuParent 准备业务应用菜单，并保持调用方约定的输入、输出和错误边界。
 func prepareBusinessApplicationMenuParent(ctx context.Context, tx *sql.Tx, menu *model.BusinessApplicationMenu) error {
 	if menu.NodeType == model.BusinessApplicationMenuNodeDirectory {
 		menu.ParentMenuID = nil
@@ -511,6 +530,7 @@ func prepareBusinessApplicationMenuParent(ctx context.Context, tx *sql.Tx, menu 
 	return nil
 }
 
+// appendBusinessApplicationMenuButtons 追加业务应用菜单，并保持调用方约定的输入、输出和错误边界。
 func appendBusinessApplicationMenuButtons(ctx context.Context, tx *sql.Tx, menu model.BusinessApplicationMenu, creating bool) error {
 	type storedButton struct {
 		id   int64
@@ -569,6 +589,7 @@ func appendBusinessApplicationMenuButtons(ctx context.Context, tx *sql.Tx, menu 
 	return nil
 }
 
+// businessApplicationMenuButtons 执行业务应用菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) businessApplicationMenuButtons(ctx context.Context, projectID, menuID int64) ([]model.BusinessApplicationMenuButtonPermission, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT button_id, button_code, button_name,
 		DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s')
@@ -589,6 +610,7 @@ func (s *Store) businessApplicationMenuButtons(ctx context.Context, projectID, m
 	return buttons, rows.Err()
 }
 
+// nullableInt64Pointer 把有效的 SQL 可空整数复制为独立指针，无效值返回 nil。
 func nullableInt64Pointer(value sql.NullInt64) *int64 {
 	if !value.Valid {
 		return nil
@@ -597,6 +619,7 @@ func nullableInt64Pointer(value sql.NullInt64) *int64 {
 	return &result
 }
 
+// applicationMenuPathValue 执行应用菜单，并保持调用方约定的输入、输出和错误边界。
 func applicationMenuPathValue(menu model.BusinessApplicationMenu) any {
 	if menu.NodeType == model.BusinessApplicationMenuNodeDirectory {
 		return nil
@@ -604,10 +627,12 @@ func applicationMenuPathValue(menu model.BusinessApplicationMenu) any {
 	return menu.Path
 }
 
+// applicationMenuParentValue 执行应用菜单，并保持调用方约定的输入、输出和错误边界。
 func applicationMenuParentValue(menu model.BusinessApplicationMenu) any {
 	return nullableInt64Value(menu.ParentMenuID)
 }
 
+// nullableInt64Value 把可选整数指针转换为数据库参数，空指针对应 NULL。
 func nullableInt64Value(value *int64) any {
 	if value == nil {
 		return nil

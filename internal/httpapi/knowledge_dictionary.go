@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：knowledge_dictionary.go
+// 功能说明：负责知识库字典相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -42,14 +48,17 @@ var (
 	}
 )
 
+// pageSurgeryDictionary 处理手术字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageSurgeryDictionary(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionary(w, r, surgeryDictionaryDefinition)
 }
 
+// pageDiseaseDictionary 处理疾病字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageDiseaseDictionary(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionary(w, r, diseaseDictionaryDefinition)
 }
 
+// pageKnowledgeDictionary 处理知识库字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageKnowledgeDictionary(w http.ResponseWriter, r *http.Request, definition knowledgeDictionaryDefinition) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -64,6 +73,7 @@ func (s *Server) pageKnowledgeDictionary(w http.ResponseWriter, r *http.Request,
 	writeComponent(w, http.StatusOK, views.KnowledgeDictionaryPage(data), r)
 }
 
+// knowledgeDictionaryPageData 构建知识库字典页面数据，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) knowledgeDictionaryPageData(r *http.Request, user model.User, definition knowledgeDictionaryDefinition) views.KnowledgeDictionaryPageData {
 	query := r.URL.Query()
 	data := views.KnowledgeDictionaryPageData{
@@ -148,14 +158,17 @@ func (s *Server) knowledgeDictionaryPageData(r *http.Request, user model.User, d
 	return data
 }
 
+// pageSurgeryDictionaryCreate 处理手术字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageSurgeryDictionaryCreate(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionaryCreate(w, r, surgeryDictionaryDefinition)
 }
 
+// pageDiseaseDictionaryCreate 处理疾病字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageDiseaseDictionaryCreate(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionaryCreate(w, r, diseaseDictionaryDefinition)
 }
 
+// pageKnowledgeDictionaryCreate 处理知识库字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageKnowledgeDictionaryCreate(w http.ResponseWriter, r *http.Request, definition knowledgeDictionaryDefinition) {
 	values, user, projectID, ok := s.knowledgeDictionaryMutationContext(w, r, definition, "create")
 	if !ok {
@@ -170,14 +183,17 @@ func (s *Server) pageKnowledgeDictionaryCreate(w http.ResponseWriter, r *http.Re
 	http.Redirect(w, r, redirectWithNotice(knowledgeDictionaryProjectPath(definition.Path, projectID), "字典条目新增成功"), http.StatusSeeOther)
 }
 
+// pageSurgeryDictionaryUpdate 处理手术字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageSurgeryDictionaryUpdate(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionaryUpdate(w, r, surgeryDictionaryDefinition)
 }
 
+// pageDiseaseDictionaryUpdate 处理疾病字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageDiseaseDictionaryUpdate(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionaryUpdate(w, r, diseaseDictionaryDefinition)
 }
 
+// pageKnowledgeDictionaryUpdate 处理知识库字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageKnowledgeDictionaryUpdate(w http.ResponseWriter, r *http.Request, definition knowledgeDictionaryDefinition) {
 	values, user, projectID, ok := s.knowledgeDictionaryMutationContext(w, r, definition, "update")
 	if !ok {
@@ -193,14 +209,17 @@ func (s *Server) pageKnowledgeDictionaryUpdate(w http.ResponseWriter, r *http.Re
 	http.Redirect(w, r, redirectWithNotice(knowledgeDictionaryProjectPath(definition.Path, projectID), "字典条目保存成功"), http.StatusSeeOther)
 }
 
+// pageSurgeryDictionaryDelete 处理手术字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageSurgeryDictionaryDelete(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionaryDelete(w, r, surgeryDictionaryDefinition)
 }
 
+// pageDiseaseDictionaryDelete 处理疾病字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageDiseaseDictionaryDelete(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionaryDelete(w, r, diseaseDictionaryDefinition)
 }
 
+// pageKnowledgeDictionaryDelete 处理知识库字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageKnowledgeDictionaryDelete(w http.ResponseWriter, r *http.Request, definition knowledgeDictionaryDefinition) {
 	_, user, projectID, ok := s.knowledgeDictionaryMutationContext(w, r, definition, "delete")
 	if !ok {
@@ -215,14 +234,17 @@ func (s *Server) pageKnowledgeDictionaryDelete(w http.ResponseWriter, r *http.Re
 	http.Redirect(w, r, redirectWithNotice(knowledgeDictionaryProjectPath(definition.Path, projectID), "字典条目删除成功"), http.StatusSeeOther)
 }
 
+// pageSurgeryDictionaryImport 处理手术字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageSurgeryDictionaryImport(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionaryImport(w, r, surgeryDictionaryDefinition)
 }
 
+// pageDiseaseDictionaryImport 处理疾病字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageDiseaseDictionaryImport(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionaryImport(w, r, diseaseDictionaryDefinition)
 }
 
+// pageKnowledgeDictionaryImport 处理知识库字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageKnowledgeDictionaryImport(w http.ResponseWriter, r *http.Request, definition knowledgeDictionaryDefinition) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -292,14 +314,17 @@ func (s *Server) pageKnowledgeDictionaryImport(w http.ResponseWriter, r *http.Re
 	http.Redirect(w, r, redirectWithNotice(destination, fmt.Sprintf("Excel 导入成功：%d 条记录", result.OptionCount)), http.StatusSeeOther)
 }
 
+// pageSurgeryDictionaryExport 处理手术字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageSurgeryDictionaryExport(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionaryExport(w, r, surgeryDictionaryDefinition)
 }
 
+// pageDiseaseDictionaryExport 处理疾病字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageDiseaseDictionaryExport(w http.ResponseWriter, r *http.Request) {
 	s.pageKnowledgeDictionaryExport(w, r, diseaseDictionaryDefinition)
 }
 
+// pageKnowledgeDictionaryExport 处理知识库字典页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageKnowledgeDictionaryExport(w http.ResponseWriter, r *http.Request, definition knowledgeDictionaryDefinition) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -334,6 +359,7 @@ func (s *Server) pageKnowledgeDictionaryExport(w http.ResponseWriter, r *http.Re
 	writeKnowledgeBaseExcelDownload(w, knowledgeBaseExcelFilename(definition.Title, "数据"), buffer.Bytes())
 }
 
+// knowledgeDictionaryMutationContext 执行知识库字典变更上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) knowledgeDictionaryMutationContext(w http.ResponseWriter, r *http.Request, definition knowledgeDictionaryDefinition, action string) (url.Values, model.User, int64, bool) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -357,6 +383,7 @@ func (s *Server) knowledgeDictionaryMutationContext(w http.ResponseWriter, r *ht
 	return values, user, projectID, true
 }
 
+// knowledgeDictionaryMutationFromValues 执行知识库字典变更，并保持调用方约定的输入、输出和错误边界。
 func knowledgeDictionaryMutationFromValues(values url.Values) model.KnowledgeDictionaryMutation {
 	return model.KnowledgeDictionaryMutation{
 		Code: strings.TrimSpace(values.Get("code")), Name: strings.TrimSpace(values.Get("name")),
@@ -366,6 +393,7 @@ func knowledgeDictionaryMutationFromValues(values url.Values) model.KnowledgeDic
 	}
 }
 
+// redirectKnowledgeDictionaryError 执行知识库字典错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) redirectKnowledgeDictionaryError(w http.ResponseWriter, r *http.Request, definition knowledgeDictionaryDefinition, projectID int64, err error) {
 	message := mutationFailureReason(err)
 	switch {
@@ -379,10 +407,12 @@ func (s *Server) redirectKnowledgeDictionaryError(w http.ResponseWriter, r *http
 	http.Redirect(w, r, knowledgeDictionaryProjectPath(definition.Path, projectID)+"&error="+url.QueryEscape(message), http.StatusSeeOther)
 }
 
+// knowledgeDictionaryProjectPath 生成知识库字典，并保持调用方约定的输入、输出和错误边界。
 func knowledgeDictionaryProjectPath(path string, projectID int64) string {
 	return path + "?project_id=" + strconv.FormatInt(projectID, 10)
 }
 
+// knowledgeDictionaryTotalPages 计算知识库字典页面，并保持调用方约定的输入、输出和错误边界。
 func knowledgeDictionaryTotalPages(total int64, pageSize int) int {
 	if total <= 0 || pageSize <= 0 {
 		return 1

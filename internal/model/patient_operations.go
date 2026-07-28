@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：patient_operations.go
+// 功能说明：定义患者操作相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import (
@@ -163,6 +169,7 @@ type PatientOperationAuditEvent struct {
 	Detail string
 }
 
+// ValidatePatientVersion 校验患者版本，并保持调用方约定的输入、输出和错误边界。
 func ValidatePatientVersion(version int64) error {
 	if version <= 0 {
 		return errors.New("version 必须是正整数")
@@ -170,6 +177,7 @@ func ValidatePatientVersion(version int64) error {
 	return nil
 }
 
+// ValidatePatientSignatureInput 校验患者签名输入，并保持调用方约定的输入、输出和错误边界。
 func ValidatePatientSignatureInput(input PatientSignatureInput) error {
 	if err := ValidatePatientVersion(input.Version); err != nil {
 		return err
@@ -184,10 +192,12 @@ func ValidatePatientSignatureInput(input PatientSignatureInput) error {
 	return nil
 }
 
+// ValidatePatientGreenChannelInput 校验患者绿色通道输入，并保持调用方约定的输入、输出和错误边界。
 func ValidatePatientGreenChannelInput(input PatientGreenChannelInput) error {
 	return ValidatePatientVersion(input.Version)
 }
 
+// ValidatePatientOutcomeCreateInput 校验患者去向新增输入，并保持调用方约定的输入、输出和错误边界。
 func ValidatePatientOutcomeCreateInput(input PatientOutcomeCreateInput) error {
 	if err := ValidatePatientVersion(input.Version); err != nil {
 		return err
@@ -241,6 +251,7 @@ func ValidatePatientOutcomeCreateInput(input PatientOutcomeCreateInput) error {
 	return nil
 }
 
+// PatientOutcomeBedType 执行患者去向床位，并保持调用方约定的输入、输出和错误边界。
 func PatientOutcomeBedType(statusCode string) (string, bool) {
 	switch strings.TrimSpace(statusCode) {
 	case "1":
@@ -256,6 +267,7 @@ func PatientOutcomeBedType(statusCode string) (string, bool) {
 	}
 }
 
+// ValidatePatientHealthEducationInput 校验患者健康宣教输入，并保持调用方约定的输入、输出和错误边界。
 func ValidatePatientHealthEducationInput(input PatientHealthEducationInput) error {
 	if _, err := NormalizePatientOperationTimestamp(input.EducationAt); err != nil {
 		return errors.New("eduDat 时间格式无效")
@@ -283,6 +295,7 @@ func ValidatePatientHealthEducationInput(input PatientHealthEducationInput) erro
 	return nil
 }
 
+// NormalizePatientPrintType 归一化患者打印，并保持调用方约定的输入、输出和错误边界。
 func NormalizePatientPrintType(value string) (string, error) {
 	value = strings.ToUpper(strings.TrimSpace(value))
 	switch value {
@@ -293,6 +306,7 @@ func NormalizePatientPrintType(value string) (string, error) {
 	}
 }
 
+// ValidatePatientConsultationInput 校验患者会诊输入，并保持调用方约定的输入、输出和错误边界。
 func ValidatePatientConsultationInput(input PatientConsultationInput) error {
 	if strings.TrimSpace(input.ConsultationDate) == "" {
 		return errors.New("cstDat 不能为空")
@@ -317,6 +331,7 @@ func ValidatePatientConsultationInput(input PatientConsultationInput) error {
 	return nil
 }
 
+// NormalizePatientOperationTimestamp 归一化患者操作，并保持调用方约定的输入、输出和错误边界。
 func NormalizePatientOperationTimestamp(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02T15:04:05", time.RFC3339, "2006-01-02"} {

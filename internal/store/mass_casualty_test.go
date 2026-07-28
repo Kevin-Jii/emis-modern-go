@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：mass_casualty_test.go
+// 功能说明：验证群伤的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -7,6 +13,7 @@ import (
 	"testing"
 )
 
+// TestMassCasualtyMigrationDefinesProjectRowsAndConcurrency 验证群伤数据库迁移的预期行为、异常边界和回归约束。
 func TestMassCasualtyMigrationDefinesProjectRowsAndConcurrency(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "009_mass_casualty_events.sql"))
 	if err != nil {
@@ -32,6 +39,7 @@ func TestMassCasualtyMigrationDefinesProjectRowsAndConcurrency(t *testing.T) {
 	}
 }
 
+// TestMassCasualtyMenuSeedMapsRouteAndPermissionModule 验证群伤菜单路由权限模块的预期行为、异常边界和回归约束。
 func TestMassCasualtyMenuSeedMapsRouteAndPermissionModule(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "012_seed_mass_casualty_menu.sql"))
 	if err != nil {
@@ -50,6 +58,7 @@ func TestMassCasualtyMenuSeedMapsRouteAndPermissionModule(t *testing.T) {
 	}
 }
 
+// TestMassCasualtyMemberMigrationDefinesScopedVersionedRows 验证群伤成员数据库迁移的预期行为、异常边界和回归约束。
 func TestMassCasualtyMemberMigrationDefinesScopedVersionedRows(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "013_mass_casualty_members.sql"))
 	if err != nil {
@@ -75,6 +84,7 @@ func TestMassCasualtyMemberMigrationDefinesScopedVersionedRows(t *testing.T) {
 	}
 }
 
+// TestMassCasualtyMemberMutationsKeepAuditInsideTransaction 验证群伤成员变更审计事务的预期行为、异常边界和回归约束。
 func TestMassCasualtyMemberMutationsKeepAuditInsideTransaction(t *testing.T) {
 	source, err := os.ReadFile("mass_casualty_members.go")
 	if err != nil {

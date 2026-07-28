@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：mass_casualty_members.go
+// 功能说明：负责群伤成员相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -30,14 +36,12 @@ const massCasualtyMemberJoins = ` FROM mass_casualty_members m
 	LEFT JOIN project_dictionary_items di ON di.project_id=e.project_id
 		AND di.type_code='QSSJ_TYPE' AND di.info_code=e.event_type_code AND di.status='0' `
 
-// VisibleMassCasualtyEvent returns one active parent event only when it belongs
-// to the project and current row scope. It is used before any external call.
+// VisibleMassCasualtyEvent 执行可见群伤事件，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) VisibleMassCasualtyEvent(ctx context.Context, projectID, eventID int64, user model.User) (triage.MassCasualtyEvent, error) {
 	return s.getMassCasualtyEvent(ctx, projectID, eventID, user)
 }
 
-// ListMassCasualtyMembers returns a paginated event member list. Parent access
-// and each member's row scope are both enforced; the operation is read-only.
+// ListMassCasualtyMembers 查询群伤成员，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListMassCasualtyMembers(ctx context.Context, projectID, eventID int64, user model.User, query triage.MassCasualtyMemberQuery) (triage.MassCasualtyMemberPage, error) {
 	if _, err := s.getMassCasualtyEvent(ctx, projectID, eventID, user); err != nil {
 		return triage.MassCasualtyMemberPage{}, err
@@ -51,8 +55,7 @@ func (s *Store) ListMassCasualtyMembers(ctx context.Context, projectID, eventID 
 	return s.listMassCasualtyMembers(ctx, where, args, query.PageNum, query.PageSize)
 }
 
-// ListMassCasualtyStatistics returns a project report page filtered by dates,
-// event, and row scope on both the event and member records.
+// ListMassCasualtyStatistics 查询群伤统计，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListMassCasualtyStatistics(ctx context.Context, projectID int64, user model.User, query triage.MassCasualtyStatisticsQuery) (triage.MassCasualtyMemberPage, error) {
 	where := []string{"m.project_id=?", "m.status='ACTIVE'", "e.status='ACTIVE'"}
 	args := []any{projectID}
@@ -73,9 +76,7 @@ func (s *Store) ListMassCasualtyStatistics(ctx context.Context, projectID int64,
 	return s.listMassCasualtyMembers(ctx, where, args, query.PageNum, query.PageSize)
 }
 
-// CreateMassCasualtyMemberAudited persists a trusted MPI/HIS snapshot, updates
-// the parent people count, and writes audit in one transaction. The external
-// encounter ID unique key prevents duplicate active local members.
+// CreateMassCasualtyMemberAudited 创建群伤成员；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateMassCasualtyMemberAudited(ctx context.Context, projectID, eventID int64, user model.User, draft triage.MassCasualtyMemberDraft, event triage.AuditEvent) (triage.MassCasualtyMember, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -117,8 +118,7 @@ func (s *Store) CreateMassCasualtyMemberAudited(ctx context.Context, projectID, 
 	return s.getMassCasualtyMember(ctx, projectID, eventID, memberID, user)
 }
 
-// UpdateMassCasualtyMemberPrincipalAudited applies a scoped optimistic PATCH
-// and writes its audit event in the same transaction.
+// UpdateMassCasualtyMemberPrincipalAudited 更新群伤成员主要信息；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateMassCasualtyMemberPrincipalAudited(ctx context.Context, projectID, eventID, memberID int64, user model.User, input triage.MassCasualtyMemberPrincipalInput, event triage.AuditEvent) (triage.MassCasualtyMember, error) {
 	if _, err := s.getMassCasualtyMember(ctx, projectID, eventID, memberID, user); err != nil {
 		return triage.MassCasualtyMember{}, err
@@ -150,8 +150,7 @@ func (s *Store) UpdateMassCasualtyMemberPrincipalAudited(ctx context.Context, pr
 	return s.getMassCasualtyMember(ctx, projectID, eventID, memberID, user)
 }
 
-// DeleteMassCasualtyMemberAudited soft-deletes one visible member, recomputes
-// the parent event count and version, and writes audit in one transaction.
+// DeleteMassCasualtyMemberAudited 删除群伤成员；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteMassCasualtyMemberAudited(ctx context.Context, projectID, eventID, memberID, version int64, user model.User, event triage.AuditEvent) error {
 	if _, err := s.getMassCasualtyMember(ctx, projectID, eventID, memberID, user); err != nil {
 		return err
@@ -183,12 +182,12 @@ func (s *Store) DeleteMassCasualtyMemberAudited(ctx context.Context, projectID, 
 	return tx.Commit()
 }
 
-// RecordMassCasualtyMemberAudit records an external-call outcome without
-// patient names, cards, phone numbers, or raw upstream payloads.
+// RecordMassCasualtyMemberAudit 记录群伤成员审计，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) RecordMassCasualtyMemberAudit(ctx context.Context, user model.User, event triage.AuditEvent, metadata map[string]any) error {
 	return writeTriageAudit(ctx, s.db, user, event, metadata)
 }
 
+// listMassCasualtyMembers 查询群伤成员，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) listMassCasualtyMembers(ctx context.Context, where []string, args []any, pageNum, pageSize int) (triage.MassCasualtyMemberPage, error) {
 	whereSQL := strings.Join(where, " AND ")
 	var total int
@@ -218,6 +217,7 @@ func (s *Store) listMassCasualtyMembers(ctx context.Context, where []string, arg
 	return page, nil
 }
 
+// getMassCasualtyMember 读取群伤成员，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getMassCasualtyMember(ctx context.Context, projectID, eventID, memberID int64, user model.User) (triage.MassCasualtyMember, error) {
 	row := s.db.QueryRowContext(ctx, "SELECT "+massCasualtyMemberSelect+massCasualtyMemberJoins+"WHERE m.project_id=? AND m.event_id=? AND m.member_id=? AND m.status='ACTIVE' AND e.status='ACTIVE'", projectID, eventID, memberID)
 	member, err := scanMassCasualtyMember(row)
@@ -236,6 +236,7 @@ func (s *Store) getMassCasualtyMember(ctx context.Context, projectID, eventID, m
 	return member, nil
 }
 
+// ensureMassCasualtyEventAccessTx 确保群伤事件；该函数在调用方提供的事务中运行，由调用方统一决定提交或回滚。
 func ensureMassCasualtyEventAccessTx(ctx context.Context, tx *sql.Tx, projectID, eventID int64, user model.User) error {
 	var departmentID, ownerUserID int64
 	err := tx.QueryRowContext(ctx, `SELECT department_id, owner_user_id FROM mass_casualty_events
@@ -252,6 +253,7 @@ func ensureMassCasualtyEventAccessTx(ctx context.Context, tx *sql.Tx, projectID,
 	return nil
 }
 
+// refreshMassCasualtyPeopleCount 刷新群伤数量，并保持调用方约定的输入、输出和错误边界。
 func refreshMassCasualtyPeopleCount(ctx context.Context, tx *sql.Tx, projectID, eventID int64) error {
 	result, err := tx.ExecContext(ctx, `UPDATE mass_casualty_events
 		SET people_count=(SELECT COUNT(*) FROM mass_casualty_members
@@ -270,6 +272,7 @@ type massCasualtyMemberScanner interface {
 	Scan(...any) error
 }
 
+// scanMassCasualtyMember 扫描并转换群伤成员，并保持调用方约定的输入、输出和错误边界。
 func scanMassCasualtyMember(scanner massCasualtyMemberScanner) (triage.MassCasualtyMember, error) {
 	var member triage.MassCasualtyMember
 	if err := scanner.Scan(

@@ -1,9 +1,14 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：timeline_maintenance.go
+// 功能说明：负责时间轴维护相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -11,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"go.uber.org/zap"
 
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
@@ -23,15 +29,23 @@ var (
 	timelineColorPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 )
 
+// registerTimelineMaintenanceRoutes 注册时间轴维护相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerTimelineMaintenanceRoutes(project chi.Router) {
+	// GET /timeline-maintenance/definitions：查询时间轴定义。
 	project.Get("/timeline-maintenance/definitions", s.apiProjectTimelineDefinitions)
+	// POST /timeline-maintenance/definitions：创建或提交时间轴定义。
 	project.Post("/timeline-maintenance/definitions", s.apiProjectTimelineDefinitions)
+	// GET /timeline-maintenance/definitions/{timelineId}：查询时间轴定义。
 	project.Get("/timeline-maintenance/definitions/{timelineId}", s.apiProjectTimelineDefinition)
+	// PUT /timeline-maintenance/definitions/{timelineId}：完整更新时间轴定义。
 	project.Put("/timeline-maintenance/definitions/{timelineId}", s.apiProjectTimelineDefinition)
+	// DELETE /timeline-maintenance/definitions/{timelineId}：删除时间轴定义。
 	project.Delete("/timeline-maintenance/definitions/{timelineId}", s.apiProjectTimelineDefinition)
+	// GET /timeline-maintenance/components/{timelineCode}：发布时间轴。
 	project.Get("/timeline-maintenance/components/{timelineCode}", s.apiProjectPublishedTimeline)
 }
 
+// apiProjectTimelineDefinitions 处理时间轴定义接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectTimelineDefinitions(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.timelineMaintenanceRequest(w, r, authz.PermQuery)
 	if !ok {
@@ -82,6 +96,7 @@ func (s *Server) apiProjectTimelineDefinitions(w http.ResponseWriter, r *http.Re
 	}
 }
 
+// apiProjectTimelineDefinition 处理时间轴定义接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectTimelineDefinition(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.timelineMaintenanceRequest(w, r, authz.PermQuery)
 	if !ok {
@@ -143,6 +158,7 @@ func (s *Server) apiProjectTimelineDefinition(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// apiProjectPublishedTimeline 处理时间轴接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPublishedTimeline(w http.ResponseWriter, r *http.Request) {
 	projectID, ok := projectIDFromChi(w, r, s)
 	if !ok {
@@ -177,6 +193,7 @@ func (s *Server) apiProjectPublishedTimeline(w http.ResponseWriter, r *http.Requ
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": definition})
 }
 
+// timelineMaintenanceRequest 执行时间轴维护请求，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) timelineMaintenanceRequest(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -197,6 +214,7 @@ func (s *Server) timelineMaintenanceRequest(
 	return projectID, user, true
 }
 
+// requireTimelineMaintenancePermission 校验并取得时间轴维护权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireTimelineMaintenancePermission(
 	w http.ResponseWriter,
 	user model.User,
@@ -214,6 +232,7 @@ func (s *Server) requireTimelineMaintenancePermission(
 	return false
 }
 
+// timelinePermissions 执行时间轴权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func timelinePermissions(user model.User, projectID int64) map[string]bool {
 	return map[string]bool{
 		"query":  authz.HasBusinessPermission(user, projectID, model.TimelineMaintenanceModule, authz.PermQuery),
@@ -223,6 +242,7 @@ func timelinePermissions(user model.User, projectID int64) map[string]bool {
 	}
 }
 
+// parseTimelineDefinitionQuery 解析时间轴定义查询，并保持调用方约定的输入、输出和错误边界。
 func parseTimelineDefinitionQuery(r *http.Request) (model.TimelineDefinitionQuery, error) {
 	query := model.TimelineDefinitionQuery{
 		Keyword: strings.TrimSpace(r.URL.Query().Get("keyword")),
@@ -237,6 +257,7 @@ func parseTimelineDefinitionQuery(r *http.Request) (model.TimelineDefinitionQuer
 	return query, nil
 }
 
+// normalizeTimelineDefinitionInput 归一化时间轴定义输入，并保持调用方约定的输入、输出和错误边界。
 func normalizeTimelineDefinitionInput(input *model.TimelineDefinitionInput, updating bool, timelineID int64) error {
 	input.Code = strings.ToUpper(strings.TrimSpace(input.Code))
 	input.Name = strings.TrimSpace(input.Name)
@@ -327,6 +348,7 @@ func normalizeTimelineDefinitionInput(input *model.TimelineDefinitionInput, upda
 	return nil
 }
 
+// validateTimelineStageMinutes 校验时间轴，并保持调用方约定的输入、输出和错误边界。
 func validateTimelineStageMinutes(stage model.TimelineStage) error {
 	if stage.MinMinutes != nil && (*stage.MinMinutes < 0 || *stage.MinMinutes > 1440) {
 		return errors.New("minMinutes 必须在 0 到 1440 之间")
@@ -340,16 +362,19 @@ func validateTimelineStageMinutes(stage model.TimelineStage) error {
 	return nil
 }
 
+// validTimelineStatus 执行时间轴状态，并保持调用方约定的输入、输出和错误边界。
 func validTimelineStatus(status string) bool {
 	return status == model.TimelineStatusDraft ||
 		status == model.TimelineStatusPublished ||
 		status == model.TimelineStatusDisabled
 }
 
+// timelineDefinitionETag 执行时间轴定义，并保持调用方约定的输入、输出和错误边界。
 func timelineDefinitionETag(definition model.TimelineDefinition) string {
 	return fmt.Sprintf(`W/"timeline-%d-v%d"`, definition.ID, definition.Version)
 }
 
+// timelineAuditEvent 执行时间轴审计事件，并保持调用方约定的输入、输出和错误边界。
 func timelineAuditEvent(r *http.Request, action, detail string) model.TimelineAuditEvent {
 	return model.TimelineAuditEvent{
 		Module: model.TimelineMaintenanceModule, Action: action, Method: r.Method,
@@ -357,6 +382,7 @@ func timelineAuditEvent(r *http.Request, action, detail string) model.TimelineAu
 	}
 }
 
+// writeTimelineMaintenanceError 写入时间轴维护错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeTimelineMaintenanceError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -366,7 +392,7 @@ func (s *Server) writeTimelineMaintenanceError(w http.ResponseWriter, err error,
 	case errors.Is(err, store.ErrTimelineCodeExists):
 		s.writeAPIError(w, http.StatusConflict, "TIMELINE_CODE_EXISTS", "当前项目已存在相同的时间轴编码")
 	default:
-		log.Printf("timeline maintenance: %v", err)
+		s.zapLogger().Error("timeline maintenance store operation", zap.Error(err))
 		s.writeAPIError(w, http.StatusInternalServerError, "TIMELINE_DATA_SOURCE_ERROR", fallback)
 	}
 }

@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：mass_casualty.go
+// 功能说明：负责群伤相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -16,9 +22,7 @@ import (
 
 var massCasualtyPermissionModules = []string{"PRE_TRIAGE_INJURY", "TRIAGE_ROOM_INJURY"}
 
-// apiProjectMassCasualtyEvents serves project-scoped incident list and CRUD.
-// It applies operation bits at the HTTP boundary; the repository enforces row
-// scope, optimistic versions, transactions, and audit side effects.
+// apiProjectMassCasualtyEvents 处理群伤事件接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectMassCasualtyEvents(w http.ResponseWriter, r *http.Request) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -103,6 +107,7 @@ func (s *Server) apiProjectMassCasualtyEvents(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// massCasualtyQuery 执行群伤查询，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyQuery(r *http.Request) (triage.MassCasualtyEventQuery, error) {
 	pageNum, err := positiveIntWithDefault(r.URL.Query().Get("pageNum"), 1)
 	if err != nil {
@@ -115,6 +120,7 @@ func massCasualtyQuery(r *http.Request) (triage.MassCasualtyEventQuery, error) {
 	return triage.MassCasualtyEventQuery{Condition: r.URL.Query().Get("condition"), PageNum: pageNum, PageSize: pageSize}, nil
 }
 
+// optionalPositiveInt64 解析可选正整数参数，空值返回零，非正数或格式错误返回校验错误。
 func optionalPositiveInt64(raw string) (int64, error) {
 	if raw == "" {
 		return 0, nil
@@ -126,6 +132,7 @@ func optionalPositiveInt64(raw string) (int64, error) {
 	return value, nil
 }
 
+// positiveIntWithDefault 解析正整数分页参数，空值使用默认值，非法输入返回校验错误。
 func positiveIntWithDefault(raw string, fallback int) (int, error) {
 	if raw == "" {
 		return fallback, nil
@@ -137,6 +144,7 @@ func positiveIntWithDefault(raw string, fallback int) (int, error) {
 	return value, nil
 }
 
+// massCasualtyPathAllowsMethod 执行群伤，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyPathAllowsMethod(eventID int64, method string) bool {
 	if eventID > 0 {
 		return method == http.MethodPut || method == http.MethodDelete
@@ -144,6 +152,7 @@ func massCasualtyPathAllowsMethod(eventID int64, method string) bool {
 	return method == http.MethodGet || method == http.MethodPost
 }
 
+// massCasualtyMethodNotAllowed 执行群伤，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyMethodNotAllowed(w http.ResponseWriter, detail bool, s *Server) {
 	if detail {
 		w.Header().Set("Allow", "PUT, DELETE")
@@ -153,6 +162,7 @@ func massCasualtyMethodNotAllowed(w http.ResponseWriter, detail bool, s *Server)
 	s.writeAPIError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "请求方法不允许")
 }
 
+// requireMassCasualtyPermission 校验并取得群伤权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireMassCasualtyPermission(w http.ResponseWriter, user model.User, projectID int64, method string) bool {
 	bit := registrationPermissionBit(method)
 	for _, module := range massCasualtyPermissionModules {
@@ -164,10 +174,12 @@ func (s *Server) requireMassCasualtyPermission(w http.ResponseWriter, user model
 	return false
 }
 
+// massCasualtyAuditEvent 执行群伤审计事件，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyAuditEvent(r *http.Request, action, detail string) triage.AuditEvent {
 	return triage.AuditEvent{Module: "MASS_CASUALTY_EVENTS", Action: action, Method: r.Method, Path: r.URL.Path, Detail: detail, IP: r.RemoteAddr}
 }
 
+// writeMassCasualtyError 写入群伤错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeMassCasualtyError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, triage.ErrInvalidMassCasualtyEvent), errors.Is(err, triage.ErrInvalidMassCasualtyVersion):

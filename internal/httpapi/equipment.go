@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：equipment.go
+// 功能说明：负责设备相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -20,9 +26,7 @@ const (
 	equipmentLeaseModule     = "PRE_TRIAGE_LEASE"
 )
 
-// apiProjectEquipmentDevices serves project-scoped inventory list and CRUD.
-// GET accepts inventory or lease Query permission because both pages consume
-// the same device facts; mutations require the BASIC_DEVICE operation bit.
+// apiProjectEquipmentDevices 处理设备接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEquipmentDevices(w http.ResponseWriter, r *http.Request) {
 	projectID, deviceID, user, ok := s.equipmentRequestContext(w, r, "deviceId")
 	if !ok {
@@ -91,8 +95,7 @@ func (s *Server) apiProjectEquipmentDevices(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// apiProjectEquipmentDeviceLoans starts a loan for an available device. The
-// service validates input while the repository changes state and audits atomically.
+// apiProjectEquipmentDeviceLoans 处理设备借用接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEquipmentDeviceLoans(w http.ResponseWriter, r *http.Request) {
 	projectID, deviceID, user, ok := s.equipmentRequestContext(w, r, "deviceId")
 	if !ok {
@@ -126,8 +129,7 @@ func (s *Server) apiProjectEquipmentDeviceLoans(w http.ResponseWriter, r *http.R
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": created})
 }
 
-// apiProjectEquipmentLoanReturn completes one active loan using loan and device
-// versions. PATCH expresses the partial lifecycle state change.
+// apiProjectEquipmentLoanReturn 处理设备借用接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEquipmentLoanReturn(w http.ResponseWriter, r *http.Request) {
 	projectID, deviceID, user, ok := s.equipmentRequestContext(w, r, "deviceId")
 	if !ok {
@@ -158,7 +160,7 @@ func (s *Server) apiProjectEquipmentLoanReturn(w http.ResponseWriter, r *http.Re
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": returned})
 }
 
-// apiProjectEquipmentLoans lists loan history with project and row-level scope.
+// apiProjectEquipmentLoans 处理设备借用接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEquipmentLoans(w http.ResponseWriter, r *http.Request) {
 	projectID, _, user, ok := s.equipmentRequestContext(w, r, "")
 	if !ok {
@@ -184,7 +186,7 @@ func (s *Server) apiProjectEquipmentLoans(w http.ResponseWriter, r *http.Request
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": page})
 }
 
-// apiProjectEquipmentDeviceRepairs starts a repair for an available device.
+// apiProjectEquipmentDeviceRepairs 处理设备维修接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEquipmentDeviceRepairs(w http.ResponseWriter, r *http.Request) {
 	projectID, deviceID, user, ok := s.equipmentRequestContext(w, r, "deviceId")
 	if !ok {
@@ -218,8 +220,7 @@ func (s *Server) apiProjectEquipmentDeviceRepairs(w http.ResponseWriter, r *http
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": created})
 }
 
-// apiProjectEquipmentRepairComplete completes one active repair using repair
-// and device versions. PATCH changes only lifecycle completion fields.
+// apiProjectEquipmentRepairComplete 处理设备维修接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEquipmentRepairComplete(w http.ResponseWriter, r *http.Request) {
 	projectID, deviceID, user, ok := s.equipmentRequestContext(w, r, "deviceId")
 	if !ok {
@@ -250,7 +251,7 @@ func (s *Server) apiProjectEquipmentRepairComplete(w http.ResponseWriter, r *htt
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": completed})
 }
 
-// apiProjectEquipmentRepairs lists repair history with project and row-level scope.
+// apiProjectEquipmentRepairs 处理设备维修接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEquipmentRepairs(w http.ResponseWriter, r *http.Request) {
 	projectID, _, user, ok := s.equipmentRequestContext(w, r, "")
 	if !ok {
@@ -276,8 +277,7 @@ func (s *Server) apiProjectEquipmentRepairs(w http.ResponseWriter, r *http.Reque
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": page})
 }
 
-// apiProjectEquipmentBorrowerLookup resolves one visit card through MPI. It is
-// an idempotent external read and never fabricates patient or phone data.
+// apiProjectEquipmentBorrowerLookup 处理设备借用人接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEquipmentBorrowerLookup(w http.ResponseWriter, r *http.Request) {
 	projectID, _, user, ok := s.equipmentRequestContext(w, r, "")
 	if !ok {
@@ -303,6 +303,7 @@ func (s *Server) apiProjectEquipmentBorrowerLookup(w http.ResponseWriter, r *htt
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": borrower})
 }
 
+// equipmentRequestContext 执行设备请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) equipmentRequestContext(w http.ResponseWriter, r *http.Request, idParam string) (int64, int64, model.User, bool) {
 	projectID, err := positivePathID(chi.URLParam(r, "projectId"))
 	if err != nil {
@@ -325,6 +326,7 @@ func (s *Server) equipmentRequestContext(w http.ResponseWriter, r *http.Request,
 	return projectID, resourceID, user, true
 }
 
+// requireEquipmentDevicePermission 校验并取得设备权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireEquipmentDevicePermission(w http.ResponseWriter, user model.User, projectID int64, method string) bool {
 	bit := equipmentMethodPermission(method)
 	if method == http.MethodGet {
@@ -337,6 +339,7 @@ func (s *Server) requireEquipmentDevicePermission(w http.ResponseWriter, user mo
 	return s.requireEquipmentPermission(w, user, projectID, equipmentInventoryModule, bit)
 }
 
+// requireEquipmentPermission 校验并取得设备权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireEquipmentPermission(w http.ResponseWriter, user model.User, projectID int64, module string, bit uint64) bool {
 	if bit != 0 && authz.HasBusinessPermission(user, projectID, module, bit) {
 		return true
@@ -345,6 +348,7 @@ func (s *Server) requireEquipmentPermission(w http.ResponseWriter, user model.Us
 	return false
 }
 
+// equipmentMethodPermission 执行设备权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func equipmentMethodPermission(method string) uint64 {
 	switch method {
 	case http.MethodGet:
@@ -360,6 +364,7 @@ func equipmentMethodPermission(method string) uint64 {
 	}
 }
 
+// equipmentDevicePathAllowsMethod 执行设备，并保持调用方约定的输入、输出和错误边界。
 func equipmentDevicePathAllowsMethod(deviceID int64, method string) bool {
 	if deviceID > 0 {
 		return method == http.MethodPut || method == http.MethodDelete
@@ -367,6 +372,7 @@ func equipmentDevicePathAllowsMethod(deviceID int64, method string) bool {
 	return method == http.MethodGet || method == http.MethodPost
 }
 
+// equipmentMethodNotAllowed 执行设备，并保持调用方约定的输入、输出和错误边界。
 func equipmentMethodNotAllowed(w http.ResponseWriter, s *Server, detail bool, collectionAllow, detailAllow string) {
 	allow := collectionAllow
 	if detail {
@@ -378,6 +384,7 @@ func equipmentMethodNotAllowed(w http.ResponseWriter, s *Server, detail bool, co
 	s.writeAPIError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "请求方法不允许")
 }
 
+// equipmentDeviceQuery 执行设备查询，并保持调用方约定的输入、输出和错误边界。
 func equipmentDeviceQuery(r *http.Request) (equipment.DeviceQuery, error) {
 	pageNum, pageSize, err := equipmentPageQuery(r, 20)
 	if err != nil {
@@ -391,6 +398,7 @@ func equipmentDeviceQuery(r *http.Request) (equipment.DeviceQuery, error) {
 	}, nil
 }
 
+// equipmentLoanQuery 执行设备借用查询，并保持调用方约定的输入、输出和错误边界。
 func equipmentLoanQuery(r *http.Request) (equipment.LoanQuery, error) {
 	pageNum, pageSize, err := equipmentPageQuery(r, 20)
 	if err != nil {
@@ -406,6 +414,7 @@ func equipmentLoanQuery(r *http.Request) (equipment.LoanQuery, error) {
 	}, nil
 }
 
+// equipmentRepairQuery 执行设备维修查询，并保持调用方约定的输入、输出和错误边界。
 func equipmentRepairQuery(r *http.Request) (equipment.RepairQuery, error) {
 	pageNum, pageSize, err := equipmentPageQuery(r, 20)
 	if err != nil {
@@ -419,6 +428,7 @@ func equipmentRepairQuery(r *http.Request) (equipment.RepairQuery, error) {
 	}, nil
 }
 
+// equipmentPageQuery 执行设备页面查询，并保持调用方约定的输入、输出和错误边界。
 func equipmentPageQuery(r *http.Request, defaultSize int) (int, int, error) {
 	pageNum, err := positiveIntWithDefault(r.URL.Query().Get("pageNum"), 1)
 	if err != nil {
@@ -431,6 +441,7 @@ func equipmentPageQuery(r *http.Request, defaultSize int) (int, int, error) {
 	return pageNum, pageSize, nil
 }
 
+// positivePathID 执行标识，并保持调用方约定的输入、输出和错误边界。
 func positivePathID(raw string) (int64, error) {
 	value, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || value <= 0 {
@@ -439,14 +450,17 @@ func positivePathID(raw string) (int64, error) {
 	return value, nil
 }
 
+// requiredVersion 执行版本，并保持调用方约定的输入、输出和错误边界。
 func requiredVersion(r *http.Request) (int64, error) {
 	return positivePathID(r.URL.Query().Get("version"))
 }
 
+// equipmentAuditEvent 执行设备审计事件，并保持调用方约定的输入、输出和错误边界。
 func equipmentAuditEvent(r *http.Request, module, action, detail string) equipment.AuditEvent {
 	return equipment.AuditEvent{Module: module, Action: action, Method: r.Method, Path: r.URL.Path, Detail: detail, IP: r.RemoteAddr}
 }
 
+// writeEquipmentError 写入设备错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeEquipmentError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, equipment.ErrInvalidDevice), errors.Is(err, equipment.ErrInvalidLoan), errors.Is(err, equipment.ErrInvalidRepair):

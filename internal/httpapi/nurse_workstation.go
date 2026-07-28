@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：nurse_workstation.go
+// 功能说明：负责护士工作站相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -27,6 +33,7 @@ var nurseResourceModules = map[string]map[string]bool{
 	model.NurseResourceAdviceGroups:   modules("NURSE_INFUSION_FORMULA"),
 }
 
+// apiProjectNurseWorkstationStatus 处理护士工作站状态接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNurseWorkstationStatus(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.nurseRequestContext(w, r)
 	if !ok {
@@ -45,6 +52,7 @@ func (s *Server) apiProjectNurseWorkstationStatus(w http.ResponseWriter, r *http
 	})
 }
 
+// apiProjectNurseWorkstationPatients 处理护士工作站患者接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNurseWorkstationPatients(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.nurseRequestContext(w, r)
 	if !ok {
@@ -73,6 +81,7 @@ func (s *Server) apiProjectNurseWorkstationPatients(w http.ResponseWriter, r *ht
 	})
 }
 
+// apiProjectNurseWorkstationDepartmentStatistics 处理护士工作站部门统计接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNurseWorkstationDepartmentStatistics(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.nurseRequestContext(w, r)
 	if !ok {
@@ -99,6 +108,7 @@ func (s *Server) apiProjectNurseWorkstationDepartmentStatistics(w http.ResponseW
 	})
 }
 
+// apiProjectNurseWorkstationRecords 处理护士工作站记录接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNurseWorkstationRecords(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.nurseRequestContext(w, r)
 	if !ok {
@@ -209,6 +219,7 @@ func (s *Server) apiProjectNurseWorkstationRecords(w http.ResponseWriter, r *htt
 	}
 }
 
+// nurseRequestContext 执行护士请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) nurseRequestContext(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -223,6 +234,7 @@ func (s *Server) nurseRequestContext(w http.ResponseWriter, r *http.Request) (in
 	return projectID, user, true
 }
 
+// requireNurseWorkstationQueryPermission 校验并取得护士工作站查询权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireNurseWorkstationQueryPermission(w http.ResponseWriter, user model.User, projectID int64) bool {
 	for _, module := range model.NurseWorkstationPermissionModules {
 		if authz.HasBusinessPermission(user, projectID, module, authz.PermQuery) {
@@ -233,6 +245,7 @@ func (s *Server) requireNurseWorkstationQueryPermission(w http.ResponseWriter, u
 	return false
 }
 
+// requireNurseModulePermission 校验并取得护士模块权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireNurseModulePermission(w http.ResponseWriter, r *http.Request, user model.User, projectID int64, resource string, permission uint64) (string, bool) {
 	module := authz.NormalizeBusinessCode(r.URL.Query().Get("moduleCode"))
 	if module == "" {
@@ -257,6 +270,7 @@ func (s *Server) requireNurseModulePermission(w http.ResponseWriter, r *http.Req
 	return module, true
 }
 
+// nurseRecordQuery 执行护士记录查询，并保持调用方约定的输入、输出和错误边界。
 func nurseRecordQuery(r *http.Request, resource string) (model.NurseRecordQuery, error) {
 	values := r.URL.Query()
 	query := model.NurseRecordQuery{
@@ -282,6 +296,7 @@ func nurseRecordQuery(r *http.Request, resource string) (model.NurseRecordQuery,
 	return query, nil
 }
 
+// nursePermissions 执行护士权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func nursePermissions(user model.User, projectID int64, module string) model.NursePermissionSet {
 	return model.NursePermissionSet{
 		Query:  authz.HasBusinessPermission(user, projectID, module, authz.PermQuery),
@@ -292,6 +307,7 @@ func nursePermissions(user model.User, projectID int64, module string) model.Nur
 	}
 }
 
+// nurseMethodPermission 执行护士权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func nurseMethodPermission(method string) uint64 {
 	switch method {
 	case http.MethodPost:
@@ -305,6 +321,7 @@ func nurseMethodPermission(method string) uint64 {
 	}
 }
 
+// nurseRecordMethodAllowed 执行护士记录，并保持调用方约定的输入、输出和错误边界。
 func nurseRecordMethodAllowed(recordID int64, action, method string) bool {
 	if action != "" {
 		return recordID > 0 && method == http.MethodPatch
@@ -315,6 +332,7 @@ func nurseRecordMethodAllowed(recordID int64, action, method string) bool {
 	return method == http.MethodGet || method == http.MethodPost
 }
 
+// nurseRecordAllow 执行护士记录，并保持调用方约定的输入、输出和错误边界。
 func nurseRecordAllow(recordID int64, action string) string {
 	if action != "" {
 		return http.MethodPatch
@@ -325,6 +343,7 @@ func nurseRecordAllow(recordID int64, action string) string {
 	return "GET, POST"
 }
 
+// optionalPositiveID 执行标识，并保持调用方约定的输入、输出和错误边界。
 func optionalPositiveID(value string) (int64, error) {
 	if value == "" {
 		return 0, nil
@@ -336,6 +355,7 @@ func optionalPositiveID(value string) (int64, error) {
 	return parsed, nil
 }
 
+// optionalPositiveQuery 执行查询，并保持调用方约定的输入、输出和错误边界。
 func optionalPositiveQuery(value string, fallback int) (int, error) {
 	if value == "" {
 		return fallback, nil
@@ -347,10 +367,12 @@ func optionalPositiveQuery(value string, fallback int) (int, error) {
 	return parsed, nil
 }
 
+// nurseAuditEvent 执行护士审计事件，并保持调用方约定的输入、输出和错误边界。
 func nurseAuditEvent(r *http.Request, module, action, detail string) nurseworkstation.AuditEvent {
 	return nurseworkstation.AuditEvent{Module: module, Action: action, Method: r.Method, Path: r.URL.Path, IP: r.RemoteAddr, Detail: detail}
 }
 
+// writeNurseWorkstationError 写入护士工作站错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeNurseWorkstationError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, nurseworkstation.ErrInvalid):
@@ -366,6 +388,7 @@ func (s *Server) writeNurseWorkstationError(w http.ResponseWriter, err error, fa
 	}
 }
 
+// modules 执行模块，并保持调用方约定的输入、输出和错误边界。
 func modules(values ...string) map[string]bool {
 	result := make(map[string]bool, len(values))
 	for _, value := range values {

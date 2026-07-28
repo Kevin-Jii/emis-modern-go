@@ -1,3 +1,9 @@
+// Package integration（集成）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：page_counter_visual_test.go
+// 功能说明：验证页面的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package integration
 
 import (
@@ -9,6 +15,7 @@ import (
 	"time"
 )
 
+// TestGeneratePageCounterFixture 验证页面的预期行为、异常边界和回归约束。
 func TestGeneratePageCounterFixture(t *testing.T) {
 	service, err := NewChromePrintService("", 30*time.Second)
 	if err != nil {

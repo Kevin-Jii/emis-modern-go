@@ -1,3 +1,9 @@
+// Package triage（分诊）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：service_test.go
+// 功能说明：验证服务的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package triage
 
 import (
@@ -18,11 +24,13 @@ type repositoryStub struct {
 	err       error
 }
 
+// ListTriageTimeoutRules 查询分诊超时规则，并保持调用方约定的输入、输出和错误边界。
 func (r *repositoryStub) ListTriageTimeoutRules(_ context.Context, projectID int64) ([]TimeoutRule, error) {
 	r.projectID = projectID
 	return r.result, r.err
 }
 
+// PutTriageTimeoutRulesAudited 保存分诊超时规则；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (r *repositoryStub) PutTriageTimeoutRulesAudited(_ context.Context, projectID int64, user model.User, inputs []TimeoutRuleInput, event AuditEvent) ([]TimeoutRule, error) {
 	r.projectID = projectID
 	r.user = user
@@ -31,10 +39,12 @@ func (r *repositoryStub) PutTriageTimeoutRulesAudited(_ context.Context, project
 	return r.result, r.err
 }
 
+// intPointer 为测试输入创建独立的整数指针，便于覆盖可选字段分支。
 func intPointer(value int) *int {
 	return &value
 }
 
+// TestServicePutNormalizesAndForwardsAuditedBatch 验证服务批量的预期行为、异常边界和回归约束。
 func TestServicePutNormalizesAndForwardsAuditedBatch(t *testing.T) {
 	repository := &repositoryStub{result: []TimeoutRule{{ProjectID: 12, TriageLevelCode: "0", Version: 2}}}
 	service := NewService(repository)
@@ -57,6 +67,7 @@ func TestServicePutNormalizesAndForwardsAuditedBatch(t *testing.T) {
 	}
 }
 
+// TestServicePutRejectsInvalidOrEmptyTimeouts 验证服务超时的预期行为、异常边界和回归约束。
 func TestServicePutRejectsInvalidOrEmptyTimeouts(t *testing.T) {
 	service := NewService(&repositoryStub{})
 	tests := [][]TimeoutRuleInput{
@@ -74,6 +85,7 @@ func TestServicePutRejectsInvalidOrEmptyTimeouts(t *testing.T) {
 	}
 }
 
+// TestLevelNameUsesCanonicalLegacyLabels 验证旧版兼容标签的预期行为、异常边界和回归约束。
 func TestLevelNameUsesCanonicalLegacyLabels(t *testing.T) {
 	if name, ok := LevelName("4"); !ok || name != "四级b" {
 		t.Fatalf("unexpected level name: %q %v", name, ok)

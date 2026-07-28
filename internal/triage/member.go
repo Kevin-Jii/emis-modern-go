@@ -1,3 +1,9 @@
+// Package triage（分诊）提供分诊规则、群伤事件、协同成员和提醒业务编排能力。
+//
+// 文件名称：member.go
+// 功能说明：实现成员相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package triage
 
 import (
@@ -14,18 +20,16 @@ import (
 const maxMassCasualtyMemberPageSize = 500
 
 var (
-	// ErrInvalidMassCasualtyMember indicates malformed member fields, filters, IDs, or pagination.
+	// ErrInvalidMassCasualtyMember 定义相关群伤伤员成员使用的固定值或共享状态。
 	ErrInvalidMassCasualtyMember = errors.New("群伤人员字段无效")
-	// ErrInvalidMassCasualtyMemberVersion indicates a missing optimistic-lock version.
+	// ErrInvalidMassCasualtyMemberVersion 定义相关群伤伤员成员版本使用的固定值或共享状态。
 	ErrInvalidMassCasualtyMemberVersion = errors.New("群伤人员版本无效")
-	// ErrMassCasualtyPatientMismatch prevents a visit card from being linked to a different typed identity.
+	// ErrMassCasualtyPatientMismatch 定义相关群伤伤员患者使用的固定值或共享状态。
 	ErrMassCasualtyPatientMismatch = errors.New("群伤患者身份不一致")
 	massCasualtyDecimal            = regexp.MustCompile(`^\d+(?:\.\d{1,2})?$`)
 )
 
-// MassCasualtyMember is the local, project-scoped snapshot of one emergency
-// encounter associated with a mass-casualty event. External identity and
-// encounter IDs are read-only; row ownership and audit fields are server-owned.
+// MassCasualtyMember 定义群伤伤员成员使用的数据结构。
 type MassCasualtyMember struct {
 	ID                    int64  `json:"id"`
 	ProjectID             int64  `json:"projectId"`
@@ -61,7 +65,7 @@ type MassCasualtyMember struct {
 	UpdatedAt             string `json:"updatedAt"`
 }
 
-// MassCasualtyMemberPage is the standard paginated member or statistics payload.
+// MassCasualtyMemberPage 定义群伤伤员成员页面使用的数据结构。
 type MassCasualtyMemberPage struct {
 	Rows     []MassCasualtyMember `json:"rows"`
 	Total    int                  `json:"total"`
@@ -69,14 +73,13 @@ type MassCasualtyMemberPage struct {
 	PageSize int                  `json:"pageSize"`
 }
 
-// MassCasualtyMemberQuery defines the page window used inside one event.
+// MassCasualtyMemberQuery 定义群伤伤员成员查询使用的数据结构。
 type MassCasualtyMemberQuery struct {
 	PageNum  int
 	PageSize int
 }
 
-// MassCasualtyStatisticsQuery defines report filters. Empty dates include all
-// visible active rows; when supplied, both dates are required and inclusive.
+// MassCasualtyStatisticsQuery 定义群伤伤员统计查询使用的数据结构。
 type MassCasualtyStatisticsQuery struct {
 	EventID   int64
 	StartDate string
@@ -85,16 +88,13 @@ type MassCasualtyStatisticsQuery struct {
 	PageSize  int
 }
 
-// MassCasualtyMemberPrincipalInput is the only browser-writable member field.
-// Version is required because two coordinators may edit the same member.
+// MassCasualtyMemberPrincipalInput 定义群伤伤员成员输入使用的数据结构。
 type MassCasualtyMemberPrincipalInput struct {
 	PrincipalName string `json:"principalName"`
 	Version       int64  `json:"version"`
 }
 
-// MassCasualtyEmergencyInput contains clinical registration fields accepted
-// from the legacy Vue form. Project, event, patient identity, operator, row
-// ownership, status, and audit fields are resolved on the server.
+// MassCasualtyEmergencyInput 定义群伤伤员急诊输入使用的数据结构。
 type MassCasualtyEmergencyInput struct {
 	VisitCard            string `json:"visitCard"`
 	PatientName          string `json:"patientName"`
@@ -113,8 +113,7 @@ type MassCasualtyEmergencyInput struct {
 	BloodGlucose         string `json:"bloodGlucose"`
 }
 
-// MassCasualtyMemberDraft is the trusted snapshot produced only after MPI and
-// HIS return successfully. The repository persists it with audit atomically.
+// MassCasualtyMemberDraft 定义群伤伤员成员使用的数据结构。
 type MassCasualtyMemberDraft struct {
 	ExternalPatientID   string
 	ExternalEncounterID string
@@ -131,9 +130,7 @@ type MassCasualtyMemberDraft struct {
 	TriagedAt           string
 }
 
-// MassCasualtyMemberRepository is the local persistence boundary for event
-// members. Writes must commit member state, event summaries, and audit in one
-// transaction; external calls are completed before these methods are invoked.
+// MassCasualtyMemberRepository 定义群伤伤员成员使用的接口契约。
 type MassCasualtyMemberRepository interface {
 	VisibleMassCasualtyEvent(context.Context, int64, int64, model.User) (MassCasualtyEvent, error)
 	ListMassCasualtyMembers(context.Context, int64, int64, model.User, MassCasualtyMemberQuery) (MassCasualtyMemberPage, error)
@@ -144,8 +141,7 @@ type MassCasualtyMemberRepository interface {
 	RecordMassCasualtyMemberAudit(context.Context, model.User, AuditEvent, map[string]any) error
 }
 
-// MassCasualtyExternalPolicy controls timeouts and retries. MPI reads may retry;
-// the mutating HIS registration always executes exactly once.
+// MassCasualtyExternalPolicy 定义群伤伤员外部系统使用的数据结构。
 type MassCasualtyExternalPolicy struct {
 	MPITimeout    time.Duration
 	HISTimeout    time.Duration
@@ -153,8 +149,7 @@ type MassCasualtyExternalPolicy struct {
 	MPIRetryDelay time.Duration
 }
 
-// MassCasualtyMemberService coordinates row-scoped local resources with MPI
-// and HIS. It never keeps an external HTTP call open inside a database transaction.
+// MassCasualtyMemberService 定义群伤伤员成员服务使用的数据结构。
 type MassCasualtyMemberService struct {
 	repository MassCasualtyMemberRepository
 	mpi        integration.MPIClient
@@ -162,8 +157,7 @@ type MassCasualtyMemberService struct {
 	policy     MassCasualtyExternalPolicy
 }
 
-// NewMassCasualtyMemberService creates a member service with explicit local
-// persistence, MPI, HIS, timeout, and retry dependencies.
+// NewMassCasualtyMemberService 创建群伤成员服务，并保持调用方约定的输入、输出和错误边界。
 func NewMassCasualtyMemberService(repository MassCasualtyMemberRepository, mpi integration.MPIClient, his integration.HISClient, policy MassCasualtyExternalPolicy) *MassCasualtyMemberService {
 	if policy.MPITimeout <= 0 {
 		policy.MPITimeout = 5 * time.Second
@@ -177,7 +171,7 @@ func NewMassCasualtyMemberService(repository MassCasualtyMemberRepository, mpi i
 	return &MassCasualtyMemberService{repository: repository, mpi: mpi, his: his, policy: policy}
 }
 
-// List returns one event's active members after parent and member row-scope checks.
+// List 规范化成员查询条件，并在项目和事件范围内返回用户可访问的群伤成员分页。
 func (s *MassCasualtyMemberService) List(ctx context.Context, projectID, eventID int64, user model.User, query MassCasualtyMemberQuery) (MassCasualtyMemberPage, error) {
 	if projectID <= 0 || eventID <= 0 || s == nil || s.repository == nil || !normalizeMemberPage(&query.PageNum, &query.PageSize) {
 		return MassCasualtyMemberPage{}, ErrInvalidMassCasualtyMember
@@ -185,7 +179,7 @@ func (s *MassCasualtyMemberService) List(ctx context.Context, projectID, eventID
 	return s.repository.ListMassCasualtyMembers(ctx, projectID, eventID, user, query)
 }
 
-// Statistics returns a project and row-scope filtered report page.
+// Statistics 执行统计，并保持调用方约定的输入、输出和错误边界。
 func (s *MassCasualtyMemberService) Statistics(ctx context.Context, projectID int64, user model.User, query MassCasualtyStatisticsQuery) (MassCasualtyMemberPage, error) {
 	query.StartDate = strings.TrimSpace(query.StartDate)
 	query.EndDate = strings.TrimSpace(query.EndDate)
@@ -195,7 +189,7 @@ func (s *MassCasualtyMemberService) Statistics(ctx context.Context, projectID in
 	return s.repository.ListMassCasualtyStatistics(ctx, projectID, user, query)
 }
 
-// UpdatePrincipal applies a partial, versioned member update and audit atomically.
+// UpdatePrincipal 更新主要信息，并保持调用方约定的输入、输出和错误边界。
 func (s *MassCasualtyMemberService) UpdatePrincipal(ctx context.Context, projectID, eventID, memberID int64, user model.User, input MassCasualtyMemberPrincipalInput, event AuditEvent) (MassCasualtyMember, error) {
 	input.PrincipalName = strings.TrimSpace(input.PrincipalName)
 	if projectID <= 0 || eventID <= 0 || memberID <= 0 || s == nil || s.repository == nil || input.Version <= 0 {
@@ -207,8 +201,7 @@ func (s *MassCasualtyMemberService) UpdatePrincipal(ctx context.Context, project
 	return s.repository.UpdateMassCasualtyMemberPrincipalAudited(ctx, projectID, eventID, memberID, user, input, event)
 }
 
-// Delete soft-deletes one member, recomputes the event people count, and
-// records audit in one repository transaction.
+// Delete 校验项目、事件、成员和版本后删除群伤成员，并同步记录审计信息。
 func (s *MassCasualtyMemberService) Delete(ctx context.Context, projectID, eventID, memberID, version int64, user model.User, event AuditEvent) error {
 	if projectID <= 0 || eventID <= 0 || memberID <= 0 || version <= 0 || s == nil || s.repository == nil {
 		return ErrInvalidMassCasualtyMemberVersion
@@ -216,11 +209,7 @@ func (s *MassCasualtyMemberService) Delete(ctx context.Context, projectID, event
 	return s.repository.DeleteMassCasualtyMemberAudited(ctx, projectID, eventID, memberID, version, user, event)
 }
 
-// RegisterEmergencyMember verifies the event, resolves the patient through MPI,
-// creates one HIS emergency encounter without retries, then persists the local
-// member snapshot with audit. HIS success followed by local persistence failure
-// requires reconciliation by external encounter ID; the unique index prevents a
-// duplicate active local member when the operation is retried.
+// RegisterEmergencyMember 执行急诊成员，并保持调用方约定的输入、输出和错误边界。
 func (s *MassCasualtyMemberService) RegisterEmergencyMember(ctx context.Context, projectID, eventID int64, user model.User, input MassCasualtyEmergencyInput, event AuditEvent) (MassCasualtyMember, error) {
 	if projectID <= 0 || eventID <= 0 || s == nil || s.repository == nil || s.mpi == nil || s.his == nil || !normalizeEmergencyInput(&input) {
 		return MassCasualtyMember{}, ErrInvalidMassCasualtyMember
@@ -292,12 +281,14 @@ func (s *MassCasualtyMemberService) RegisterEmergencyMember(ctx context.Context,
 	return s.repository.CreateMassCasualtyMemberAudited(ctx, projectID, eventID, user, draft, event)
 }
 
+// recordExternalFailure 记录外部系统，并保持调用方约定的输入、输出和错误边界。
 func (s *MassCasualtyMemberService) recordExternalFailure(ctx context.Context, user model.User, event AuditEvent, system, operation string) {
 	_ = s.repository.RecordMassCasualtyMemberAudit(ctx, user, event, map[string]any{
 		"outcome": "FAILED", "externalSystem": system, "externalOperation": operation,
 	})
 }
 
+// normalizeMemberPage 归一化成员页面，并保持调用方约定的输入、输出和错误边界。
 func normalizeMemberPage(pageNum, pageSize *int) bool {
 	if *pageNum <= 0 {
 		*pageNum = 1
@@ -308,6 +299,7 @@ func normalizeMemberPage(pageNum, pageSize *int) bool {
 	return *pageSize <= maxMassCasualtyMemberPageSize
 }
 
+// validMemberDateRange 执行成员日期，并保持调用方约定的输入、输出和错误边界。
 func validMemberDateRange(start, end string) bool {
 	if start == "" && end == "" {
 		return true
@@ -320,6 +312,7 @@ func validMemberDateRange(start, end string) bool {
 	return startErr == nil && endErr == nil && !endDate.Before(startDate)
 }
 
+// normalizeEmergencyInput 归一化急诊输入，并保持调用方约定的输入、输出和错误边界。
 func normalizeEmergencyInput(input *MassCasualtyEmergencyInput) bool {
 	input.VisitCard = strings.TrimSpace(input.VisitCard)
 	input.PatientName = strings.TrimSpace(input.PatientName)
@@ -348,6 +341,7 @@ func normalizeEmergencyInput(input *MassCasualtyEmergencyInput) bool {
 	return input.Temperature != ""
 }
 
+// normalizeMemberExternalError 归一化成员外部系统错误，并保持调用方约定的输入、输出和错误边界。
 func normalizeMemberExternalError(system, operation string, callCtx context.Context, err error) error {
 	var externalErr *integration.Error
 	if errors.As(err, &externalErr) {
@@ -359,6 +353,7 @@ func normalizeMemberExternalError(system, operation string, callCtx context.Cont
 	return &integration.Error{Kind: integration.ErrorUpstream, System: system, Operation: operation, Err: err}
 }
 
+// firstNonEmpty 按参数顺序返回首个去除空白后仍非空的字符串。
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if value = strings.TrimSpace(value); value != "" {

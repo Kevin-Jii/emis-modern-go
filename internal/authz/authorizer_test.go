@@ -1,3 +1,9 @@
+// Package authz（权限控制）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：authorizer_test.go
+// 功能说明：验证权限控制的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package authz
 
 import (
@@ -6,6 +12,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestAuthorizeUsesRolePermissions 验证授权角色权限的预期行为、异常边界和回归约束。
 func TestAuthorizeUsesRolePermissions(t *testing.T) {
 	user := model.User{Username: "operator", Roles: []string{"operator"}, Permissions: []string{"admin:users:read"}}
 	allowed, err := Authorize(user, "admin:users", "read")
@@ -18,6 +25,7 @@ func TestAuthorizeUsesRolePermissions(t *testing.T) {
 	}
 }
 
+// TestAuthorizeSupportsWildcardPermission 验证授权权限的预期行为、异常边界和回归约束。
 func TestAuthorizeSupportsWildcardPermission(t *testing.T) {
 	user := model.User{Username: "admin", Roles: []string{"admin"}, Permissions: []string{"*:*:*"}}
 	allowed, err := Authorize(user, "admin:configs", "update")
@@ -26,6 +34,7 @@ func TestAuthorizeSupportsWildcardPermission(t *testing.T) {
 	}
 }
 
+// TestAuthorizeForProjectDoesNotLeakPermissionsAcrossProjects 验证授权权限项目的预期行为、异常边界和回归约束。
 func TestAuthorizeForProjectDoesNotLeakPermissionsAcrossProjects(t *testing.T) {
 	user := model.User{
 		Username: "operator",
@@ -57,6 +66,7 @@ func TestAuthorizeForProjectDoesNotLeakPermissionsAcrossProjects(t *testing.T) {
 	}
 }
 
+// TestAuthorizeForProjectKeepsGlobalPermissions 验证授权权限的预期行为、异常边界和回归约束。
 func TestAuthorizeForProjectKeepsGlobalPermissions(t *testing.T) {
 	user := model.User{
 		Username:           "admin",
@@ -69,6 +79,7 @@ func TestAuthorizeForProjectKeepsGlobalPermissions(t *testing.T) {
 	}
 }
 
+// TestProjectAdministratorCannotCrossIntoSystemScope 验证系统数据范围的预期行为、异常边界和回归约束。
 func TestProjectAdministratorCannotCrossIntoSystemScope(t *testing.T) {
 	user := model.User{
 		Username:           "project-admin",
@@ -85,6 +96,7 @@ func TestProjectAdministratorCannotCrossIntoSystemScope(t *testing.T) {
 	}
 }
 
+// TestRowScopeSupportsDepartmentAndSelf 验证数据范围部门的预期行为、异常边界和回归约束。
 func TestRowScopeSupportsDepartmentAndSelf(t *testing.T) {
 	user := model.User{
 		ID: 9,
@@ -106,6 +118,7 @@ func TestRowScopeSupportsDepartmentAndSelf(t *testing.T) {
 	}
 }
 
+// TestBusinessPermissionCodeUsesCampusModuleAndCRUDMask 验证业务权限编码模块增删改查的预期行为、异常边界和回归约束。
 func TestBusinessPermissionCodeUsesCampusModuleAndCRUDMask(t *testing.T) {
 	mask := CRUDMask(true, true, true, false)
 	if mask != "0111" {
@@ -117,6 +130,7 @@ func TestBusinessPermissionCodeUsesCampusModuleAndCRUDMask(t *testing.T) {
 	}
 }
 
+// TestCRUDMaskBitAssignments 验证增删改查的预期行为、异常边界和回归约束。
 func TestCRUDMaskBitAssignments(t *testing.T) {
 	cases := []struct {
 		name string
@@ -135,6 +149,7 @@ func TestCRUDMaskBitAssignments(t *testing.T) {
 	}
 }
 
+// TestExtendedBusinessPermissionBits 验证业务权限的预期行为、异常边界和回归约束。
 func TestExtendedBusinessPermissionBits(t *testing.T) {
 	mask := PermQuery | PermExport | PermApprove
 	if got := PermissionMaskCode(mask); got != "1010001" {
@@ -145,6 +160,7 @@ func TestExtendedBusinessPermissionBits(t *testing.T) {
 	}
 }
 
+// TestHasBusinessPermissionKeepsProjectBoundary 验证业务权限的预期行为、异常边界和回归约束。
 func TestHasBusinessPermissionKeepsProjectBoundary(t *testing.T) {
 	user := model.User{
 		ProjectPermissions: map[int64][]string{
@@ -162,6 +178,7 @@ func TestHasBusinessPermissionKeepsProjectBoundary(t *testing.T) {
 	}
 }
 
+// TestHasBusinessPermissionSupportsGlobalAdmin 验证业务权限的预期行为、异常边界和回归约束。
 func TestHasBusinessPermissionSupportsGlobalAdmin(t *testing.T) {
 	user := model.User{ProjectAdmins: map[int64]bool{0: true}}
 	if !HasBusinessPermission(user, 101, "patient", PermQuery) {
@@ -169,6 +186,7 @@ func TestHasBusinessPermissionSupportsGlobalAdmin(t *testing.T) {
 	}
 }
 
+// TestHasAnyBusinessPermissionKeepsProjectBoundary 验证业务权限的预期行为、异常边界和回归约束。
 func TestHasAnyBusinessPermissionKeepsProjectBoundary(t *testing.T) {
 	user := model.User{ProjectPermissions: map[int64][]string{
 		101: {BusinessCode(101, "TRIAGE", PermissionMaskCode(PermQuery|PermUpdate))},
@@ -184,6 +202,7 @@ func TestHasAnyBusinessPermissionKeepsProjectBoundary(t *testing.T) {
 	}
 }
 
+// TestCRUDMaskValidation 验证增删改查的预期行为、异常边界和回归约束。
 func TestCRUDMaskValidation(t *testing.T) {
 	for _, value := range []string{"0000", "1111", "0101"} {
 		if !IsCRUDMask(value) {

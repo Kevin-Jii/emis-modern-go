@@ -1,3 +1,9 @@
+// Package triage（分诊）提供分诊规则、群伤事件、协同成员和提醒业务编排能力。
+//
+// 文件名称：reminders.go
+// 功能说明：实现提醒相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package triage
 
 import (
@@ -8,16 +14,14 @@ import (
 	"emis-unified-go/internal/model"
 )
 
-// TimeoutReminder is a patient who has exceeded the configured wait threshold
-// for its triage level and has not yet been given an outcome.
+// TimeoutReminder 定义超时提醒使用的数据结构。
 type TimeoutReminder struct {
 	model.Patient
 	Outtime        int `json:"outtime"`
 	TimeoutMinutes int `json:"timeoutMinutes"`
 }
 
-// BuildTimeoutReminders computes reminders from normalized patient rows and
-// project-wide rules. Invalid timestamps and unconfigured levels are skipped.
+// BuildTimeoutReminders 构建超时提醒，并保持调用方约定的输入、输出和错误边界。
 func BuildTimeoutReminders(patients []model.Patient, rules []TimeoutRule, now time.Time) []TimeoutReminder {
 	ruleByLevel := make(map[string]int, len(rules))
 	for _, rule := range rules {
@@ -59,6 +63,7 @@ func BuildTimeoutReminders(patients []model.Patient, rules []TimeoutRule, now ti
 	return reminders
 }
 
+// parsePatientTime 解析患者，并保持调用方约定的输入、输出和错误边界。
 func parsePatientTime(value string, location *time.Location) (time.Time, bool) {
 	value = strings.TrimSpace(value)
 	for _, layout := range []string{

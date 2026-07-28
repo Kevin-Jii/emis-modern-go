@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：registrations_test.go
+// 功能说明：验证登记的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -18,15 +24,18 @@ type failingAuditExecutor struct {
 	called bool
 }
 
+// ExecContext 执行上下文，并保持调用方约定的输入、输出和错误边界。
 func (e *failingAuditExecutor) ExecContext(context.Context, string, ...any) (sql.Result, error) {
 	e.called = true
 	return nil, errors.New("audit insert failed")
 }
 
+// QueryRowContext 执行查询上下文，并保持调用方约定的输入、输出和错误边界。
 func (*failingAuditExecutor) QueryRowContext(context.Context, string, ...any) *sql.Row {
 	return nil
 }
 
+// TestRegistrationScopeUsesProjectDataBoundary 验证登记数据范围数据的预期行为、异常边界和回归约束。
 func TestRegistrationScopeUsesProjectDataBoundary(t *testing.T) {
 	user := model.User{
 		ID: 9,
@@ -51,6 +60,7 @@ func TestRegistrationScopeUsesProjectDataBoundary(t *testing.T) {
 	}
 }
 
+// TestRegistrationMenuSeedKeepsParentAndChildModuleBoundaries 验证登记菜单模块的预期行为、异常边界和回归约束。
 func TestRegistrationMenuSeedKeepsParentAndChildModuleBoundaries(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "003_seed_registration_menus.sql"))
 	if err != nil {
@@ -83,6 +93,7 @@ func TestRegistrationMenuSeedKeepsParentAndChildModuleBoundaries(t *testing.T) {
 	}
 }
 
+// TestRegistrationVersionMigrationAndQueriesUseOptimisticConcurrency 验证登记版本数据库迁移查询的预期行为、异常边界和回归约束。
 func TestRegistrationVersionMigrationAndQueriesUseOptimisticConcurrency(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "005_registration_versions.sql"))
 	if err != nil {
@@ -98,6 +109,7 @@ func TestRegistrationVersionMigrationAndQueriesUseOptimisticConcurrency(t *testi
 	}
 }
 
+// TestRegistrationCodeListsRoundTrip 验证登记编码列表的预期行为、异常边界和回归约束。
 func TestRegistrationCodeListsRoundTrip(t *testing.T) {
 	values := []string{"1", " 2 ", "", "3"}
 	if joined := joinCodes(values); joined != "1,2,3" {
@@ -108,6 +120,7 @@ func TestRegistrationCodeListsRoundTrip(t *testing.T) {
 	}
 }
 
+// TestRegistrationAuditFailureIsReturnedToTransactionCaller 验证登记审计事务的预期行为、异常边界和回归约束。
 func TestRegistrationAuditFailureIsReturnedToTransactionCaller(t *testing.T) {
 	executor := &failingAuditExecutor{}
 	err := writeRegistrationAudit(context.Background(), executor, model.User{ID: 7, Username: "nurse"}, registrationapp.AuditEvent{

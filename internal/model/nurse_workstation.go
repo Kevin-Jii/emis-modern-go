@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：nurse_workstation.go
+// 功能说明：定义护士工作站相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 const (
@@ -36,8 +42,7 @@ var NurseWorkstationResources = []string{
 	NurseResourceAdviceGroups,
 }
 
-// NurseWorkstationAvailability is the project-scoped capability response used
-// by the migrated Vue module. Clinical rows are served by resource endpoints.
+// NurseWorkstationAvailability 定义护士工作站使用的数据结构。
 type NurseWorkstationAvailability struct {
 	ProjectID              int64    `json:"projectId"`
 	ModuleCode             string   `json:"moduleCode"`
@@ -126,6 +131,7 @@ type NurseDepartmentStatistic struct {
 	SumNum    int    `json:"sumNum"`
 }
 
+// NurseWorkstationReady 判断护士工作站，并保持调用方约定的输入、输出和错误边界。
 func NurseWorkstationReady(projectID int64) NurseWorkstationAvailability {
 	resources := append([]string(nil), NurseWorkstationResources...)
 	return NurseWorkstationAvailability{

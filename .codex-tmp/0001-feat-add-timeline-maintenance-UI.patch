@@ -1,0 +1,2116 @@
+From a2fc72b2f116b9dff56b7f74a62ff9c7df84ad00 Mon Sep 17 00:00:00 2001
+From: Sigma <jeckwell@126.com>
+Date: Wed, 29 Jul 2026 03:24:22 +0800
+Subject: [PATCH] feat: add timeline maintenance UI
+
+
+diff --git a/apps/vue3-web/src/application-registry.ts b/apps/vue3-web/src/application-registry.ts
+index 4c6d64b..6ba6b1c 100644
+--- a/apps/vue3-web/src/application-registry.ts
++++ b/apps/vue3-web/src/application-registry.ts
+@@ -47,6 +47,7 @@ const PersonnelShiftMaintenancePage = defineAsyncComponent(() => import('./modul
+ const ApplicationCenterConfigPage = defineAsyncComponent(() => import('./modules/application-center/ApplicationCenterConfigPage.vue'));
+ const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dynamic-form/DynamicFormWorkspacePage.vue'));
+ const NotificationMaintenancePage = defineAsyncComponent(() => import('./modules/notification-maintenance/NotificationMaintenancePage.vue'));
++const TimelineMaintenancePage = defineAsyncComponent(() => import('./modules/timeline-maintenance/TimelineMaintenancePage.vue'));
+ const PreTriageRegistrationPage = defineAsyncComponent(() => import('./modules/pre-triage/PreTriageRegistrationPage.vue'));
+ const ObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_room_observation/ObservationRoomPage.vue'));
+ const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
+@@ -134,6 +135,7 @@ const componentRegistry: Record<string, Component> = {
+   'nursing-records': NursingRecordsPage,
+   'nursing-third-link': NursingThirdLinkPage,
+   'notification-maintenance': NotificationMaintenancePage,
++  'timeline-maintenance': TimelineMaintenancePage,
+   'observation-room': ObservationRoomPage,
+   'personnel-maintenance': PersonnelMaintainPage,
+   'personnel-schedule': NurseSchedulingPage,
+@@ -183,6 +185,7 @@ export const applicationComponentOptions = [
+   {key: 'nursing-records', label: '护理记录', permissionModule: 'NURSING_CONDITION_RECORD'},
+   {key: 'nursing-third-link', label: '护理单链接', permissionModule: 'NURSING_EXTERNAL_LINK'},
+   {key: 'notification-maintenance', label: '消息通知维护', permissionModule: 'NOTIFICATION_MANAGEMENT'},
++  {key: 'timeline-maintenance', label: '时间轴维护', permissionModule: 'TIMELINE_MAINTENANCE'},
+   {key: 'observation-room', label: '床位卡', permissionModule: 'MENU_ROOM_OBSERVATION'},
+   {key: 'personnel-maintenance', label: '人员维护', permissionModule: 'PERSONNEL_BASIC_INFO'},
+   {key: 'personnel-schedule', label: '护士排班', permissionModule: 'PERSONNEL_SCHEDULE'},
+diff --git a/apps/vue3-web/src/modules/timeline-maintenance/TimelineMaintenancePage.vue b/apps/vue3-web/src/modules/timeline-maintenance/TimelineMaintenancePage.vue
+new file mode 100644
+index 0000000..791962e
+--- /dev/null
++++ b/apps/vue3-web/src/modules/timeline-maintenance/TimelineMaintenancePage.vue
+@@ -0,0 +1,954 @@
++<script setup lang="ts">
++import {
++  ArrowDown,
++  ArrowUp,
++  Check,
++  Delete,
++  EditPen,
++  Plus,
++  Refresh,
++  Search,
++  SwitchButton,
++  WarningFilled
++} from '@element-plus/icons-vue';
++import type {AuthUser} from '@emis/shared-store';
++import '@emis/ui-vue';
++import {
++  ElAlert,
++  ElButton,
++  ElColorPicker,
++  ElEmpty,
++  ElInput,
++  ElInputNumber,
++  ElMessage,
++  ElMessageBox,
++  ElOption,
++  ElScrollbar,
++  ElSelect,
++  ElTag,
++  ElTooltip
++} from 'element-plus';
++import {computed, onMounted, reactive, ref, watch} from 'vue';
++import {
++  TimelineMaintenanceApiError,
++  createTimelineDefinition,
++  deleteTimelineDefinition,
++  getTimelineDefinition,
++  listTimelineDefinitions,
++  updateTimelineDefinition,
++  type TimelineDefinition,
++  type TimelineDefinitionInput,
++  type TimelineDefinitionSummary,
++  type TimelineMaintenanceApiContext,
++  type TimelineMaintenancePermissions,
++  type TimelineStatus
++} from './timeline-maintenance-api';
++import {
++  cloneTimelineInput,
++  createDefaultTimelineDraft,
++  createTimelineKey,
++  normalizeTimelineInput,
++  timelineDefinitionToInput,
++  timelineSignature,
++  timelineStatusLabel,
++  timelineStatusOptions,
++  timelineStatusType,
++  validateTimelineInput
++} from './timeline-maintenance';
++
++defineOptions({inheritAttrs: false});
++
++const props = defineProps<{
++  projectId: string;
++  apiBaseUrl: string;
++  accessToken?: string;
++  user?: AuthUser | null;
++  embedded?: boolean;
++}>();
++
++type MoveDirection = 'up' | 'down';
++
++const emptyPermissions: TimelineMaintenancePermissions = {
++  query: false,
++  create: false,
++  update: false,
++  delete: false
++};
++const stagePalette = ['#0F5F8C', '#D92D20', '#32135F', '#6D28D9', '#0F7280', '#B54708'];
++
++const context = computed<TimelineMaintenanceApiContext>(() => ({
++  apiBaseUrl: props.apiBaseUrl,
++  projectId: props.projectId,
++  accessToken: props.accessToken
++}));
++const query = reactive<{keyword: string; status: TimelineStatus | ''}>({keyword: '', status: ''});
++const rows = ref<TimelineDefinitionSummary[]>([]);
++const total = ref(0);
++const permissions = ref<TimelineMaintenancePermissions>({...emptyPermissions});
++const selectedTimelineId = ref(0);
++const editor = ref<TimelineDefinitionInput | null>(null);
++const baselineSignature = ref('');
++const isListLoading = ref(false);
++const isDefinitionLoading = ref(false);
++const isSaving = ref(false);
++const deletingTimelineId = ref(0);
++const listError = ref('');
++const listErrorStatus = ref(0);
++const editorError = ref('');
++const conflictDetected = ref(false);
++let listRevision = 0;
++let definitionRevision = 0;
++
++const isNewDefinition = computed(() => Boolean(editor.value && !editor.value.timelineId));
++const isDirty = computed(() => timelineSignature(editor.value) !== baselineSignature.value);
++const canSave = computed(() => isNewDefinition.value ? permissions.value.create : permissions.value.update);
++const permissionDenied = computed(() => (
++  listErrorStatus.value === 403 ||
++  (!isListLoading.value && !listError.value && !permissions.value.query)
++));
++const totalNodeCount = computed(() => editor.value?.stages.reduce((sum, stage) => sum + stage.nodes.length, 0) || 0);
++const selectedSummary = computed(() => rows.value.find(row => row.timelineId === selectedTimelineId.value));
++const editorStatus = computed(() => editor.value?.status || 'DRAFT');
++
++function maintenanceErrorText(error: unknown, fallback: string) {
++  if (error instanceof TimelineMaintenanceApiError && error.status === 403) {
++    return error.message || '当前账号没有时间轴维护权限';
++  }
++  if (error instanceof TimelineMaintenanceApiError && error.status === 409) {
++    return error.errorCode === 'TIMELINE_CODE_EXISTS'
++      ? '当前项目已存在相同的时间轴编码'
++      : '时间轴已被其他用户更新，请加载最新版本后再修改';
++  }
++  if (error instanceof TimelineMaintenanceApiError && (error.status === 404 || error.status === 501)) {
++    return '当前项目尚未提供时间轴维护服务，请联系系统管理员检查后端资源配置';
++  }
++  return error instanceof Error ? error.message : fallback;
++}
++
++function formatUpdatedAt(value: string) {
++  if (!value) return '尚未保存';
++  const date = new Date(value.replace(/^([0-9]{4}-[0-9]{2}-[0-9]{2})\s+/, '$1T'));
++  if (Number.isNaN(date.getTime())) return value;
++  return date.toLocaleString('zh-CN', {hour12: false});
++}
++
++async function loadTimelineList(autoSelect = true) {
++  const revision = ++listRevision;
++  if (!props.projectId) {
++    rows.value = [];
++    total.value = 0;
++    permissions.value = {...emptyPermissions};
++    listErrorStatus.value = 400;
++    listError.value = '未获取项目上下文，页面不会发起时间轴维护请求';
++    return;
++  }
++  isListLoading.value = true;
++  listError.value = '';
++  listErrorStatus.value = 0;
++  try {
++    const result = await listTimelineDefinitions(context.value, query);
++    if (revision !== listRevision) return;
++    rows.value = result.rows;
++    total.value = result.total;
++    permissions.value = result.permissions;
++    if (selectedTimelineId.value && !result.rows.some(row => row.timelineId === selectedTimelineId.value)) {
++      selectedTimelineId.value = 0;
++      editor.value = null;
++      baselineSignature.value = '';
++    }
++    if (autoSelect && !editor.value && result.rows[0]) {
++      await loadDefinition(result.rows[0].timelineId);
++    }
++  } catch (error) {
++    if (revision !== listRevision) return;
++    rows.value = [];
++    total.value = 0;
++    permissions.value = {...emptyPermissions};
++    listErrorStatus.value = error instanceof TimelineMaintenanceApiError ? error.status : 0;
++    listError.value = maintenanceErrorText(error, '时间轴列表加载失败');
++  } finally {
++    if (revision === listRevision) isListLoading.value = false;
++  }
++}
++
++async function loadDefinition(timelineId: number) {
++  const revision = ++definitionRevision;
++  isDefinitionLoading.value = true;
++  editorError.value = '';
++  conflictDetected.value = false;
++  try {
++    const definition = await getTimelineDefinition(context.value, timelineId);
++    if (revision !== definitionRevision) return;
++    selectedTimelineId.value = timelineId;
++    editor.value = timelineDefinitionToInput(definition);
++    baselineSignature.value = timelineSignature(editor.value);
++  } catch (error) {
++    if (revision !== definitionRevision) return;
++    editorError.value = maintenanceErrorText(error, '时间轴详情加载失败');
++  } finally {
++    if (revision === definitionRevision) isDefinitionLoading.value = false;
++  }
++}
++
++async function confirmDiscardChanges() {
++  if (!isDirty.value) return true;
++  try {
++    await ElMessageBox.confirm('当前修改尚未保存，离开后将丢失这些修改。', '放弃未保存修改', {
++      type: 'warning',
++      confirmButtonText: '放弃修改',
++      cancelButtonText: '继续编辑'
++    });
++    return true;
++  } catch {
++    return false;
++  }
++}
++
++async function selectDefinition(row: TimelineDefinitionSummary) {
++  if (row.timelineId === selectedTimelineId.value && editor.value) return;
++  if (!await confirmDiscardChanges()) return;
++  await loadDefinition(row.timelineId);
++}
++
++async function createDefinitionDraft() {
++  if (!permissions.value.create) {
++    ElMessage.warning('当前账号没有新增时间轴权限');
++    return;
++  }
++  if (!await confirmDiscardChanges()) return;
++  const draft = createDefaultTimelineDraft();
++  selectedTimelineId.value = 0;
++  editor.value = draft;
++  baselineSignature.value = timelineSignature(draft);
++  editorError.value = '';
++  conflictDetected.value = false;
++}
++
++async function refreshAll() {
++  if (!await confirmDiscardChanges()) return;
++  const currentId = selectedTimelineId.value;
++  editor.value = null;
++  baselineSignature.value = '';
++  await loadTimelineList(false);
++  if (currentId && rows.value.some(row => row.timelineId === currentId)) {
++    await loadDefinition(currentId);
++  } else if (rows.value[0]) {
++    await loadDefinition(rows.value[0].timelineId);
++  }
++}
++
++function applyFilters() {
++  void (async () => {
++    if (!await confirmDiscardChanges()) return;
++    selectedTimelineId.value = 0;
++    editor.value = null;
++    baselineSignature.value = '';
++    await loadTimelineList(true);
++  })();
++}
++
++function resetFilters() {
++  query.keyword = '';
++  query.status = '';
++  applyFilters();
++}
++
++function addStage() {
++  if (!editor.value || editor.value.stages.length >= 12) return;
++  const index = editor.value.stages.length;
++  const stageId = createTimelineKey('stage');
++  editor.value.stages.push({
++    stageId,
++    stageName: `新阶段 ${index + 1}`,
++    color: stagePalette[index % stagePalette.length] || '#0F7280',
++    durationLabel: '',
++    minMinutes: undefined,
++    maxMinutes: undefined,
++    sortOrder: index + 1,
++    nodes: [{
++      nodeId: createTimelineKey('node'),
++      nodeCode: '',
++      nodeName: '新节点',
++      description: '',
++      sortOrder: 1
++    }]
++  });
++}
++
++function removeStage(stageIndex: number) {
++  if (!editor.value || editor.value.stages.length <= 1) {
++    ElMessage.warning('时间轴至少保留一个阶段');
++    return;
++  }
++  editor.value.stages.splice(stageIndex, 1);
++}
++
++function moveStage(stageIndex: number, direction: MoveDirection) {
++  if (!editor.value) return;
++  const targetIndex = direction === 'up' ? stageIndex - 1 : stageIndex + 1;
++  if (targetIndex < 0 || targetIndex >= editor.value.stages.length) return;
++  const stages = editor.value.stages;
++  [stages[stageIndex], stages[targetIndex]] = [stages[targetIndex]!, stages[stageIndex]!];
++}
++
++function addNode(stageIndex: number) {
++  const stage = editor.value?.stages[stageIndex];
++  if (!stage || stage.nodes.length >= 40) return;
++  stage.nodes.push({
++    nodeId: createTimelineKey('node'),
++    nodeCode: '',
++    nodeName: '新节点',
++    description: '',
++    sortOrder: stage.nodes.length + 1
++  });
++}
++
++function removeNode(stageIndex: number, nodeIndex: number) {
++  const stage = editor.value?.stages[stageIndex];
++  if (!stage || stage.nodes.length <= 1) {
++    ElMessage.warning('每个阶段至少保留一个节点');
++    return;
++  }
++  stage.nodes.splice(nodeIndex, 1);
++}
++
++function moveNode(stageIndex: number, nodeIndex: number, direction: MoveDirection) {
++  const stage = editor.value?.stages[stageIndex];
++  if (!stage) return;
++  const targetIndex = direction === 'up' ? nodeIndex - 1 : nodeIndex + 1;
++  if (targetIndex < 0 || targetIndex >= stage.nodes.length) return;
++  [stage.nodes[nodeIndex], stage.nodes[targetIndex]] = [stage.nodes[targetIndex]!, stage.nodes[nodeIndex]!];
++}
++
++async function persistDefinition(status: TimelineStatus) {
++  if (!editor.value || !canSave.value || isSaving.value) return;
++  const normalized = normalizeTimelineInput(editor.value, status);
++  const validationErrors = validateTimelineInput(normalized);
++  if (validationErrors.length) {
++    editorError.value = validationErrors.join('；');
++    ElMessage.warning('请先修正时间轴配置中的必填项');
++    return;
++  }
++
++  isSaving.value = true;
++  editorError.value = '';
++  conflictDetected.value = false;
++  try {
++    let saved: TimelineDefinition;
++    if (normalized.timelineId) {
++      saved = await updateTimelineDefinition(context.value, normalized.timelineId, normalized);
++    } else {
++      saved = await createTimelineDefinition(context.value, normalized);
++    }
++    selectedTimelineId.value = saved.timelineId;
++    editor.value = timelineDefinitionToInput(saved);
++    baselineSignature.value = timelineSignature(editor.value);
++    await loadTimelineList(false);
++    ElMessage.success(status === 'PUBLISHED' ? '时间轴已发布' : status === 'DISABLED' ? '时间轴已停用' : '时间轴草稿已保存');
++  } catch (error) {
++    conflictDetected.value = error instanceof TimelineMaintenanceApiError && error.status === 409 && error.errorCode === 'CONCURRENT_MODIFICATION';
++    editorError.value = maintenanceErrorText(error, '时间轴保存失败');
++  } finally {
++    isSaving.value = false;
++  }
++}
++
++async function publishDefinition() {
++  if (!editor.value) return;
++  try {
++    await ElMessageBox.confirm(
++      '发布后业务页面将读取这一版时间轴，请确认阶段、节点和时限已经审核。',
++      '发布时间轴',
++      {type: 'warning', confirmButtonText: '确认发布', cancelButtonText: '取消'}
++    );
++  } catch {
++    return;
++  }
++  await persistDefinition('PUBLISHED');
++}
++
++async function disableDefinition() {
++  if (!editor.value?.timelineId) return;
++  try {
++    await ElMessageBox.confirm(
++      '停用后展示接口将不再返回该时间轴，是否继续？',
++      '停用时间轴',
++      {type: 'warning', confirmButtonText: '停用', cancelButtonText: '取消'}
++    );
++  } catch {
++    return;
++  }
++  await persistDefinition('DISABLED');
++}
++
++async function removeDefinition() {
++  if (!editor.value?.timelineId || !permissions.value.delete || deletingTimelineId.value) return;
++  const timelineId = editor.value.timelineId;
++  try {
++    await ElMessageBox.confirm(
++      `删除“${editor.value.timelineName}”后不可恢复，是否继续？`,
++      '删除时间轴',
++      {type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消'}
++    );
++  } catch {
++    return;
++  }
++  deletingTimelineId.value = timelineId;
++  editorError.value = '';
++  try {
++    await deleteTimelineDefinition(context.value, timelineId, editor.value.version || 0);
++    selectedTimelineId.value = 0;
++    editor.value = null;
++    baselineSignature.value = '';
++    ElMessage.success('时间轴已删除');
++    await loadTimelineList(true);
++  } catch (error) {
++    conflictDetected.value = error instanceof TimelineMaintenanceApiError && error.status === 409;
++    editorError.value = maintenanceErrorText(error, '时间轴删除失败');
++  } finally {
++    deletingTimelineId.value = 0;
++  }
++}
++
++async function reloadConflictedDefinition() {
++  if (!selectedTimelineId.value) return;
++  if (!await confirmDiscardChanges()) return;
++  await loadDefinition(selectedTimelineId.value);
++}
++
++watch(() => props.projectId, () => {
++  selectedTimelineId.value = 0;
++  editor.value = null;
++  baselineSignature.value = '';
++  void loadTimelineList(true);
++});
++
++onMounted(() => {
++  void loadTimelineList(true);
++});
++</script>
++
++<template>
++  <section class="timeline-maintenance-page">
++    <header class="page-toolbar">
++      <div class="page-title">
++        <span class="title-icon"><EditPen /></span>
++        <span>
++          <strong>时间轴维护</strong>
++          <small>{{ total }} 个定义 · {{ rows.filter(row => row.status === 'PUBLISHED').length }} 个已发布</small>
++        </span>
++      </div>
++      <div class="toolbar-actions">
++        <ElTooltip content="刷新时间轴定义" placement="bottom">
++          <ElButton :icon="Refresh" circle :loading="isListLoading" aria-label="刷新" @click="refreshAll" />
++        </ElTooltip>
++        <ElButton type="primary" :icon="Plus" :disabled="!permissions.create" @click="createDefinitionDraft">
++          新建时间轴
++        </ElButton>
++      </div>
++    </header>
++
++    <div class="maintenance-workspace">
++      <aside class="definition-sidebar">
++        <div class="filter-bar">
++          <ElInput
++            v-model="query.keyword"
++            :prefix-icon="Search"
++            clearable
++            placeholder="名称或编码"
++            @keyup.enter="applyFilters"
++            @clear="applyFilters"
++          />
++          <ElSelect v-model="query.status" placeholder="全部状态" @change="applyFilters">
++            <ElOption label="全部状态" value="" />
++            <ElOption v-for="option in timelineStatusOptions" :key="option.value" :label="option.label" :value="option.value" />
++          </ElSelect>
++          <ElButton :icon="Search" aria-label="查询" @click="applyFilters" />
++        </div>
++
++        <ElAlert v-if="listError" class="sidebar-alert" :title="listError" type="error" :closable="false" show-icon>
++          <template #default>
++            <ElButton link type="primary" @click="loadTimelineList(true)">重新加载</ElButton>
++          </template>
++        </ElAlert>
++
++        <div v-if="permissionDenied" class="sidebar-state">
++          <WarningFilled />
++          <strong>无维护权限</strong>
++          <span>请联系项目管理员开通时间轴查询权限。</span>
++        </div>
++
++        <ElScrollbar v-else class="definition-scrollbar">
++          <div v-if="isListLoading && !rows.length" class="definition-skeleton" aria-label="正在加载时间轴列表">
++            <span v-for="index in 5" :key="index"></span>
++          </div>
++          <ElEmpty v-else-if="!rows.length && !listError" :image-size="64" description="暂无时间轴定义">
++            <ElButton v-if="permissions.create" type="primary" :icon="Plus" @click="createDefinitionDraft">新建时间轴</ElButton>
++          </ElEmpty>
++          <button
++            v-for="row in rows"
++            v-else
++            :key="row.timelineId"
++            class="definition-row"
++            :class="{active: row.timelineId === selectedTimelineId}"
++            type="button"
++            @click="selectDefinition(row)"
++          >
++            <span class="definition-row-head">
++              <strong>{{ row.timelineName }}</strong>
++              <ElTag size="small" effect="plain" :type="timelineStatusType(row.status)">{{ timelineStatusLabel(row.status) }}</ElTag>
++            </span>
++            <span class="definition-code">{{ row.timelineCode }}</span>
++            <span class="definition-meta">
++              <span>{{ row.stageCount }} 阶段 / {{ row.nodeCount }} 节点</span>
++              <time>{{ formatUpdatedAt(row.updatedAt) }}</time>
++            </span>
++          </button>
++        </ElScrollbar>
++
++        <button v-if="query.keyword || query.status" class="reset-filter" type="button" @click="resetFilters">清除筛选</button>
++      </aside>
++
++      <main class="definition-editor">
++        <div v-if="isDefinitionLoading" class="editor-state" aria-label="正在加载时间轴详情">
++          <span class="editor-loader"></span>
++          <span>正在加载时间轴详情...</span>
++        </div>
++        <div v-else-if="!editor" class="editor-state">
++          <ElEmpty :image-size="88" description="选择左侧时间轴，或新建一个定义" />
++        </div>
++        <template v-else>
++          <header class="editor-toolbar">
++            <div class="editor-identity">
++              <span class="status-mark" :data-status="editor.status"></span>
++              <span>
++                <strong>{{ editor.timelineName || '未命名时间轴' }}</strong>
++                <small>
++                  {{ isNewDefinition ? '新定义' : `版本 ${editor.version || 1}` }}
++                  <template v-if="selectedSummary"> · 更新于 {{ formatUpdatedAt(selectedSummary.updatedAt) }}</template>
++                  <template v-if="isDirty"> · 有未保存修改</template>
++                </small>
++              </span>
++              <ElTag size="small" effect="plain" :type="timelineStatusType(editorStatus)">{{ timelineStatusLabel(editorStatus) }}</ElTag>
++            </div>
++            <div class="editor-actions">
++              <ElTooltip content="保存为草稿，不提供给业务展示接口" placement="bottom">
++                <ElButton :disabled="!canSave" :loading="isSaving" @click="persistDefinition('DRAFT')">存为草稿</ElButton>
++              </ElTooltip>
++              <ElButton type="primary" :icon="Check" :disabled="!canSave" :loading="isSaving" @click="publishDefinition">发布</ElButton>
++              <ElButton
++                v-if="editor.timelineId && editor.status !== 'DISABLED'"
++                :icon="SwitchButton"
++                :disabled="!permissions.update"
++                :loading="isSaving"
++                @click="disableDefinition"
++              >停用</ElButton>
++              <ElTooltip content="删除时间轴" placement="bottom">
++                <ElButton
++                  v-if="editor.timelineId"
++                  type="danger"
++                  plain
++                  :icon="Delete"
++                  circle
++                  :disabled="!permissions.delete"
++                  :loading="deletingTimelineId === editor.timelineId"
++                  aria-label="删除时间轴"
++                  @click="removeDefinition"
++                />
++              </ElTooltip>
++            </div>
++          </header>
++
++          <ElAlert v-if="editorError" class="editor-alert" :title="editorError" type="error" :closable="false" show-icon>
++            <template v-if="conflictDetected" #default>
++              <ElButton link type="primary" @click="reloadConflictedDefinition">加载最新版本</ElButton>
++            </template>
++          </ElAlert>
++
++          <div class="editor-scroll">
++            <section class="definition-fields" aria-label="时间轴基本信息">
++              <label class="field field-name">
++                <span>时间轴名称</span>
++                <ElInput v-model="editor.timelineName" maxlength="120" show-word-limit />
++              </label>
++              <label class="field field-code">
++                <span>时间轴编码</span>
++                <ElTooltip :disabled="isNewDefinition" content="编码已被业务展示接口引用，创建后不可修改" placement="top">
++                  <ElInput v-model="editor.timelineCode" maxlength="64" :disabled="!isNewDefinition" @blur="editor.timelineCode = editor.timelineCode.trim().toUpperCase()" />
++                </ElTooltip>
++              </label>
++              <label class="field field-description">
++                <span>用途说明</span>
++                <ElInput v-model="editor.description" type="textarea" :rows="2" maxlength="500" show-word-limit resize="none" />
++              </label>
++            </section>
++
++            <section class="preview-section" aria-label="时间轴预览">
++              <div class="section-heading">
++                <span>
++                  <strong>实时预览</strong>
++                  <small>{{ editor.stages.length }} 个阶段 · {{ totalNodeCount }} 个节点</small>
++                </span>
++              </div>
++              <emis-clinical-timeline :definition.prop="editor" />
++            </section>
++
++            <section class="stage-section" aria-label="阶段和节点维护">
++              <div class="section-heading">
++                <span>
++                  <strong>阶段与节点</strong>
++                  <small>保存时按当前顺序生成阶段和节点序号</small>
++                </span>
++                <ElButton :icon="Plus" :disabled="editor.stages.length >= 12" @click="addStage">新增阶段</ElButton>
++              </div>
++
++              <article v-for="(stage, stageIndex) in editor.stages" :key="stage.stageId" class="stage-editor" :style="{'--stage-color': stage.color}">
++                <header class="stage-editor-head">
++                  <span class="stage-index">{{ stageIndex + 1 }}</span>
++                  <ElInput v-model="stage.stageName" class="stage-name-input" maxlength="80" placeholder="阶段名称" />
++                  <div class="stage-color-control">
++                    <ElColorPicker v-model="stage.color" :predefine="stagePalette" aria-label="阶段颜色" />
++                    <code>{{ stage.color }}</code>
++                  </div>
++                  <label class="compact-field duration-field">
++                    <span>时限标签</span>
++                    <ElInput v-model="stage.durationLabel" maxlength="40" placeholder="如 5-10 min" />
++                  </label>
++                  <label class="compact-field minute-field">
++                    <span>最短分钟</span>
++                    <ElInputNumber v-model="stage.minMinutes" :min="0" :max="1440" controls-position="right" />
++                  </label>
++                  <label class="compact-field minute-field">
++                    <span>最长分钟</span>
++                    <ElInputNumber v-model="stage.maxMinutes" :min="0" :max="1440" controls-position="right" />
++                  </label>
++                  <div class="order-actions">
++                    <ElTooltip content="上移阶段" placement="top"><ElButton :icon="ArrowUp" circle :disabled="stageIndex === 0" aria-label="上移阶段" @click="moveStage(stageIndex, 'up')" /></ElTooltip>
++                    <ElTooltip content="下移阶段" placement="top"><ElButton :icon="ArrowDown" circle :disabled="stageIndex === editor.stages.length - 1" aria-label="下移阶段" @click="moveStage(stageIndex, 'down')" /></ElTooltip>
++                    <ElTooltip content="删除阶段" placement="top"><ElButton :icon="Delete" circle type="danger" plain aria-label="删除阶段" @click="removeStage(stageIndex)" /></ElTooltip>
++                  </div>
++                </header>
++
++                <div class="node-table">
++                  <div class="node-table-head">
++                    <span>序号</span>
++                    <span>节点编码</span>
++                    <span>节点名称</span>
++                    <span>临床说明</span>
++                    <span>排序</span>
++                  </div>
++                  <div v-for="(node, nodeIndex) in stage.nodes" :key="node.nodeId" class="node-row">
++                    <span class="node-index">{{ nodeIndex + 1 }}</span>
++                    <ElInput v-model="node.nodeCode" maxlength="32" placeholder="如 ABCDE" @blur="node.nodeCode = node.nodeCode.trim().toUpperCase()" />
++                    <ElInput v-model="node.nodeName" maxlength="120" placeholder="节点名称" />
++                    <ElInput v-model="node.description" maxlength="300" placeholder="节点说明（可选）" />
++                    <div class="node-actions">
++                      <ElTooltip content="上移节点" placement="top"><ElButton :icon="ArrowUp" text :disabled="nodeIndex === 0" aria-label="上移节点" @click="moveNode(stageIndex, nodeIndex, 'up')" /></ElTooltip>
++                      <ElTooltip content="下移节点" placement="top"><ElButton :icon="ArrowDown" text :disabled="nodeIndex === stage.nodes.length - 1" aria-label="下移节点" @click="moveNode(stageIndex, nodeIndex, 'down')" /></ElTooltip>
++                      <ElTooltip content="删除节点" placement="top"><ElButton :icon="Delete" text type="danger" aria-label="删除节点" @click="removeNode(stageIndex, nodeIndex)" /></ElTooltip>
++                    </div>
++                  </div>
++                </div>
++                <button class="add-node-button" type="button" :disabled="stage.nodes.length >= 40" @click="addNode(stageIndex)">
++                  <Plus />
++                  <span>新增节点</span>
++                </button>
++              </article>
++            </section>
++          </div>
++        </template>
++      </main>
++    </div>
++  </section>
++</template>
++
++<style scoped>
++.timeline-maintenance-page {
++  display: grid;
++  min-width: 0;
++  min-height: 100%;
++  height: 100%;
++  grid-template-rows: 58px minmax(0, 1fr);
++  overflow: hidden;
++  color: #263844;
++  background: #f3f6f8;
++}
++
++.page-toolbar,
++.editor-toolbar,
++.page-title,
++.toolbar-actions,
++.editor-identity,
++.editor-actions,
++.section-heading,
++.stage-editor-head,
++.stage-color-control,
++.order-actions,
++.node-actions {
++  display: flex;
++  align-items: center;
++}
++
++.page-toolbar {
++  justify-content: space-between;
++  gap: 16px;
++  padding: 0 18px;
++  border-bottom: 1px solid #dce3e8;
++  background: #fff;
++}
++
++.page-title { min-width: 0; gap: 10px; }
++.title-icon {
++  display: grid;
++  width: 32px;
++  height: 32px;
++  flex: 0 0 32px;
++  place-items: center;
++  border-radius: 6px;
++  color: #0f7280;
++  background: #e9f5f6;
++}
++.title-icon svg { width: 17px; height: 17px; }
++.page-title > span:last-child,
++.editor-identity > span:nth-child(2),
++.section-heading > span { display: grid; min-width: 0; gap: 2px; }
++.page-title strong { font-size: 15px; font-weight: 720; }
++.page-title small,
++.editor-identity small,
++.section-heading small { color: #7b8a94; font-size: 11px; }
++.toolbar-actions,
++.editor-actions { gap: 8px; }
++
++.maintenance-workspace {
++  display: grid;
++  min-width: 0;
++  min-height: 0;
++  grid-template-columns: 286px minmax(0, 1fr);
++  overflow: hidden;
++}
++
++.definition-sidebar {
++  display: grid;
++  min-width: 0;
++  min-height: 0;
++  grid-template-rows: auto auto minmax(0, 1fr) auto;
++  overflow: hidden;
++  border-right: 1px solid #dce3e8;
++  background: #fff;
++}
++
++.filter-bar {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) 104px 32px;
++  gap: 6px;
++  padding: 12px 10px;
++  border-bottom: 1px solid #edf0f2;
++}
++.filter-bar :deep(.el-button) { width: 32px; padding: 0; }
++.sidebar-alert { margin: 8px 10px 0; }
++.definition-scrollbar { min-height: 0; }
++.definition-scrollbar :deep(.el-scrollbar__view) { padding: 7px; }
++
++.definition-row {
++  display: grid;
++  width: 100%;
++  gap: 6px;
++  padding: 11px 10px;
++  border: 1px solid transparent;
++  border-radius: 5px;
++  color: inherit;
++  background: transparent;
++  cursor: pointer;
++  font: inherit;
++  text-align: left;
++}
++.definition-row + .definition-row { margin-top: 3px; }
++.definition-row:hover { background: #f4f7f9; }
++.definition-row.active {
++  border-color: #b8d9dd;
++  background: #eaf5f6;
++  box-shadow: inset 3px 0 #0f7280;
++}
++.definition-row:focus-visible { outline: 2px solid #0f7280; outline-offset: 1px; }
++.definition-row-head { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; }
++.definition-row-head strong { overflow: hidden; color: #263844; font-size: 12px; font-weight: 680; text-overflow: ellipsis; white-space: nowrap; }
++.definition-code { color: #58707e; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; }
++.definition-meta { display: flex; justify-content: space-between; gap: 8px; color: #87949d; font-size: 10px; }
++.definition-meta time { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++
++.definition-skeleton { display: grid; gap: 7px; }
++.definition-skeleton span {
++  display: block;
++  height: 72px;
++  border-radius: 5px;
++  background: #eef2f4;
++}
++.sidebar-state,
++.editor-state {
++  display: grid;
++  min-height: 260px;
++  place-content: center;
++  justify-items: center;
++  gap: 8px;
++  padding: 24px;
++  color: #768691;
++  text-align: center;
++}
++.sidebar-state svg { width: 24px; color: #b54708; }
++.sidebar-state strong { color: #394d59; font-size: 13px; }
++.sidebar-state span { max-width: 210px; font-size: 11px; line-height: 1.6; }
++.reset-filter { padding: 9px; border: 0; border-top: 1px solid #edf0f2; color: #0f7280; background: #fff; cursor: pointer; font-size: 11px; }
++.reset-filter:hover { background: #f5f8f9; }
++
++.definition-editor {
++  display: grid;
++  min-width: 0;
++  min-height: 0;
++  grid-template-rows: auto auto minmax(0, 1fr);
++  overflow: hidden;
++}
++.editor-toolbar {
++  min-height: 58px;
++  justify-content: space-between;
++  gap: 16px;
++  padding: 8px 18px;
++  border-bottom: 1px solid #dce3e8;
++  background: #fff;
++}
++.editor-identity { min-width: 0; gap: 9px; }
++.editor-identity strong { overflow: hidden; max-width: 420px; font-size: 14px; font-weight: 710; text-overflow: ellipsis; white-space: nowrap; }
++.status-mark { width: 4px; height: 34px; flex: 0 0 4px; border-radius: 2px; background: #909399; }
++.status-mark[data-status="PUBLISHED"] { background: #26734d; }
++.status-mark[data-status="DISABLED"] { background: #b54708; }
++.editor-alert { margin: 10px 16px 0; }
++.editor-scroll { min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
++
++.definition-fields {
++  display: grid;
++  grid-template-columns: minmax(260px, 1fr) minmax(220px, .55fr);
++  gap: 12px 16px;
++  padding: 16px 18px;
++  border-bottom: 1px solid #dfe5e9;
++  background: #fff;
++}
++.field,
++.compact-field { display: grid; min-width: 0; gap: 5px; }
++.field > span,
++.compact-field > span { color: #526671; font-size: 11px; font-weight: 650; }
++.field-description { grid-column: 1 / -1; }
++
++.preview-section,
++.stage-section { padding: 16px 18px 18px; }
++.preview-section { border-bottom: 1px solid #dfe5e9; background: #f8fafb; }
++.stage-section { background: #f3f6f8; }
++.section-heading { min-height: 32px; justify-content: space-between; gap: 12px; margin-bottom: 11px; }
++.section-heading strong { color: #263844; font-size: 13px; font-weight: 710; }
++
++.stage-editor {
++  --stage-color: #0f7280;
++  overflow: hidden;
++  border: 1px solid #dce3e8;
++  border-left: 4px solid var(--stage-color);
++  border-radius: 6px;
++  background: #fff;
++}
++.stage-editor + .stage-editor { margin-top: 12px; }
++.stage-editor-head {
++  min-width: 0;
++  gap: 9px;
++  padding: 9px 10px;
++  border-bottom: 1px solid #e7ecef;
++  background: #fafbfc;
++}
++.stage-index {
++  display: grid;
++  width: 26px;
++  height: 26px;
++  flex: 0 0 26px;
++  place-items: center;
++  border: 1px solid color-mix(in srgb, var(--stage-color) 45%, #d4dce1);
++  border-radius: 50%;
++  color: var(--stage-color);
++  background: #fff;
++  font-size: 11px;
++  font-weight: 800;
++}
++.stage-name-input { min-width: 150px; max-width: 230px; }
++.stage-color-control { flex: 0 0 auto; gap: 5px; }
++.stage-color-control code { width: 60px; color: #647581; font-size: 10px; }
++.compact-field { flex: 0 0 auto; }
++.compact-field > span { font-size: 9px; }
++.duration-field { width: 128px; }
++.minute-field { width: 92px; }
++.minute-field :deep(.el-input-number) { width: 92px; }
++.order-actions { margin-left: auto; gap: 4px; }
++
++.node-table { min-width: 760px; }
++.node-table-head,
++.node-row {
++  display: grid;
++  min-width: 0;
++  grid-template-columns: 42px 112px minmax(180px, .8fr) minmax(250px, 1.4fr) 104px;
++  align-items: center;
++  gap: 8px;
++  padding: 6px 10px;
++}
++.node-table-head { min-height: 30px; color: #7a8993; background: #f6f8f9; font-size: 10px; font-weight: 680; }
++.node-row { min-height: 45px; border-top: 1px solid #edf0f2; }
++.node-row:hover { background: #fbfcfc; }
++.node-index { color: var(--stage-color); font-size: 11px; font-weight: 750; text-align: center; }
++.node-actions { justify-content: flex-end; gap: 0; }
++.node-actions :deep(.el-button) { width: 30px; height: 30px; padding: 0; }
++.add-node-button {
++  display: flex;
++  width: 100%;
++  min-height: 36px;
++  align-items: center;
++  justify-content: center;
++  gap: 5px;
++  border: 0;
++  border-top: 1px solid #e7ecef;
++  color: #0f7280;
++  background: #fff;
++  cursor: pointer;
++  font-size: 11px;
++  font-weight: 650;
++}
++.add-node-button:hover { background: #f2f8f8; }
++.add-node-button:disabled { color: #a7b0b6; cursor: not-allowed; background: #fafafa; }
++.add-node-button svg { width: 14px; height: 14px; }
++
++.editor-loader {
++  width: 26px;
++  height: 26px;
++  border: 2px solid #dce4e8;
++  border-top-color: #0f7280;
++  border-radius: 50%;
++  animation: editor-spin .8s linear infinite;
++}
++
++@media (max-width: 1180px) {
++  .maintenance-workspace { grid-template-columns: 248px minmax(0, 1fr); }
++  .stage-editor-head { flex-wrap: wrap; }
++  .order-actions { margin-left: 0; }
++}
++
++@media (max-width: 820px) {
++  .timeline-maintenance-page { height: auto; min-height: 100%; overflow: visible; }
++  .maintenance-workspace { display: block; overflow: visible; }
++  .definition-sidebar { min-height: 320px; max-height: 430px; border-right: 0; border-bottom: 1px solid #dce3e8; }
++  .definition-editor { min-height: 560px; overflow: visible; }
++  .editor-scroll { overflow: visible; }
++  .editor-toolbar { align-items: flex-start; flex-direction: column; }
++  .editor-actions { flex-wrap: wrap; }
++  .definition-fields { grid-template-columns: 1fr; }
++  .field-description { grid-column: auto; }
++  .stage-editor { overflow-x: auto; }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .editor-loader { animation: none; }
++}
++
++@keyframes editor-spin { to { transform: rotate(360deg); } }
++</style>
+diff --git a/apps/vue3-web/src/modules/timeline-maintenance/timeline-maintenance-api.ts b/apps/vue3-web/src/modules/timeline-maintenance/timeline-maintenance-api.ts
+new file mode 100644
+index 0000000..bc3fa3b
+--- /dev/null
++++ b/apps/vue3-web/src/modules/timeline-maintenance/timeline-maintenance-api.ts
+@@ -0,0 +1,194 @@
++import type {ClinicalTimelineDefinition, ClinicalTimelineStage} from '@emis/ui-vue';
++
++export type TimelineStatus = 'DRAFT' | 'PUBLISHED' | 'DISABLED';
++
++export type TimelineMaintenanceApiContext = {
++  apiBaseUrl: string;
++  projectId: string;
++  accessToken?: string;
++};
++
++export type TimelineMaintenancePermissions = {
++  query: boolean;
++  create: boolean;
++  update: boolean;
++  delete: boolean;
++};
++
++export type TimelineDefinitionSummary = {
++  timelineId: number;
++  projectId: number;
++  timelineCode: string;
++  timelineName: string;
++  description: string;
++  status: TimelineStatus;
++  stageCount: number;
++  nodeCount: number;
++  version: number;
++  updatedBy: number;
++  updatedAt: string;
++};
++
++export type TimelineDefinition = ClinicalTimelineDefinition & {
++  timelineId: number;
++  projectId: number;
++  status: TimelineStatus;
++  version: number;
++  createdBy: number;
++  updatedBy: number;
++  createdAt: string;
++  updatedAt: string;
++};
++
++export type TimelineDefinitionInput = ClinicalTimelineDefinition & {
++  timelineId?: number;
++  status: TimelineStatus;
++  version?: number;
++  stages: ClinicalTimelineStage[];
++};
++
++export type TimelineDefinitionQuery = {
++  keyword?: string;
++  status?: TimelineStatus | '';
++};
++
++export type TimelineDefinitionList = {
++  rows: TimelineDefinitionSummary[];
++  total: number;
++  permissions: TimelineMaintenancePermissions;
++};
++
++type ApiEnvelope<T> = {
++  code?: number;
++  message?: string;
++  msg?: string;
++  errorCode?: string;
++  data?: T;
++};
++
++export class TimelineMaintenanceApiError extends Error {
++  readonly status: number;
++  readonly errorCode: string;
++
++  constructor(message: string, status: number, errorCode = '') {
++    super(message);
++    this.name = 'TimelineMaintenanceApiError';
++    this.status = status;
++    this.errorCode = errorCode;
++  }
++}
++
++function timelineResourceUrl(context: TimelineMaintenanceApiContext, path: string) {
++  const projectId = context.projectId.trim();
++  if (!projectId) {
++    throw new TimelineMaintenanceApiError('缺少项目上下文，无法维护时间轴', 400, 'PROJECT_REQUIRED');
++  }
++  return `${context.apiBaseUrl.replace(/\/$/, '')}/v1/projects/${encodeURIComponent(projectId)}${path}`;
++}
++
++async function requestJson<T>(
++  context: TimelineMaintenanceApiContext,
++  path: string,
++  options: {method?: string; query?: Record<string, unknown>; body?: unknown} = {}
++) {
++  const target = new URL(timelineResourceUrl(context, path), window.location.origin);
++  Object.entries(options.query || {}).forEach(([key, value]) => {
++    if (value !== undefined && value !== null && String(value) !== '') {
++      target.searchParams.set(key, String(value));
++    }
++  });
++  const headers: Record<string, string> = {Accept: 'application/json'};
++  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
++  if (context.accessToken) headers.Authorization = `Bearer ${context.accessToken}`;
++  const response = await fetch(target, {
++    method: options.method || 'GET',
++    credentials: 'include',
++    headers,
++    body: options.body === undefined ? undefined : JSON.stringify(options.body)
++  });
++  if (response.status === 204) return undefined as T;
++
++  let payload: ApiEnvelope<T>;
++  try {
++    payload = await response.json() as ApiEnvelope<T>;
++  } catch {
++    throw new TimelineMaintenanceApiError(`时间轴接口返回了无效响应（HTTP ${response.status}）`, response.status);
++  }
++  if (!response.ok || (payload.code !== undefined && payload.code !== 200)) {
++    throw new TimelineMaintenanceApiError(
++      payload.message || payload.msg || `时间轴接口请求失败（HTTP ${response.status}）`,
++      response.status,
++      payload.errorCode || ''
++    );
++  }
++  return payload.data as T;
++}
++
++function normalizePermissions(value: Partial<TimelineMaintenancePermissions> | undefined): TimelineMaintenancePermissions {
++  return {
++    query: Boolean(value?.query),
++    create: Boolean(value?.create),
++    update: Boolean(value?.update),
++    delete: Boolean(value?.delete)
++  };
++}
++
++/** 查询项目内时间轴定义。GET /api/v1/projects/{projectId}/timeline-maintenance/definitions。 */
++export async function listTimelineDefinitions(
++  context: TimelineMaintenanceApiContext,
++  query: TimelineDefinitionQuery = {}
++) {
++  const data = await requestJson<Partial<TimelineDefinitionList>>(context, '/timeline-maintenance/definitions', {
++    query: {keyword: query.keyword?.trim(), status: query.status}
++  });
++  return {
++    rows: Array.isArray(data?.rows) ? data.rows : [],
++    total: Number(data?.total || 0),
++    permissions: normalizePermissions(data?.permissions)
++  } satisfies TimelineDefinitionList;
++}
++
++/** 查询一份可编辑的完整时间轴定义。 */
++export function getTimelineDefinition(context: TimelineMaintenanceApiContext, timelineId: number) {
++  return requestJson<TimelineDefinition>(context, `/timeline-maintenance/definitions/${timelineId}`);
++}
++
++/** 新增时间轴定义。新建时 version 和 timelineId 由服务端生成。 */
++export function createTimelineDefinition(context: TimelineMaintenanceApiContext, input: TimelineDefinitionInput) {
++  return requestJson<TimelineDefinition>(context, '/timeline-maintenance/definitions', {method: 'POST', body: input});
++}
++
++/** 按 version 乐观锁更新时间轴定义。 */
++export function updateTimelineDefinition(
++  context: TimelineMaintenanceApiContext,
++  timelineId: number,
++  input: TimelineDefinitionInput
++) {
++  return requestJson<TimelineDefinition>(context, `/timeline-maintenance/definitions/${timelineId}`, {
++    method: 'PUT',
++    body: input
++  });
++}
++
++/** 删除时间轴定义。服务端返回 204，无响应体。 */
++export async function deleteTimelineDefinition(
++  context: TimelineMaintenanceApiContext,
++  timelineId: number,
++  version: number
++) {
++  await requestJson(context, `/timeline-maintenance/definitions/${timelineId}`, {
++    method: 'DELETE',
++    query: {version}
++  });
++}
++
++/** 获取已发布的展示定义，供业务页面直接传给 emis-clinical-timeline。 */
++export function getPublishedTimelineDefinition(
++  context: TimelineMaintenanceApiContext,
++  timelineCode: string
++) {
++  return requestJson<TimelineDefinition>(
++    context,
++    `/timeline-maintenance/components/${encodeURIComponent(timelineCode.trim().toUpperCase())}`
++  );
++}
+diff --git a/apps/vue3-web/src/modules/timeline-maintenance/timeline-maintenance.ts b/apps/vue3-web/src/modules/timeline-maintenance/timeline-maintenance.ts
+new file mode 100644
+index 0000000..df20526
+--- /dev/null
++++ b/apps/vue3-web/src/modules/timeline-maintenance/timeline-maintenance.ts
+@@ -0,0 +1,205 @@
++import type {ClinicalTimelineNode, ClinicalTimelineStage} from '@emis/ui-vue';
++import type {
++  TimelineDefinition,
++  TimelineDefinitionInput,
++  TimelineStatus
++} from './timeline-maintenance-api';
++
++export const timelineStatusOptions: Array<{value: TimelineStatus; label: string}> = [
++  {value: 'DRAFT', label: '草稿'},
++  {value: 'PUBLISHED', label: '已发布'},
++  {value: 'DISABLED', label: '已停用'}
++];
++
++export function timelineStatusLabel(status: TimelineStatus) {
++  return timelineStatusOptions.find(option => option.value === status)?.label || status;
++}
++
++export function timelineStatusType(status: TimelineStatus): 'info' | 'success' | 'warning' {
++  if (status === 'PUBLISHED') return 'success';
++  if (status === 'DISABLED') return 'warning';
++  return 'info';
++}
++
++export function createTimelineKey(prefix: 'stage' | 'node', now = Date.now(), random = Math.random()) {
++  return `${prefix}_${now.toString(36)}_${Math.floor(random * 1_000_000).toString(36)}`;
++}
++
++function node(
++  nodeId: string,
++  nodeCode: string,
++  nodeName: string,
++  description: string,
++  sortOrder: number
++): ClinicalTimelineNode {
++  return {nodeId, nodeCode, nodeName, description, sortOrder};
++}
++
++function stage(
++  stageId: string,
++  stageName: string,
++  color: string,
++  durationLabel: string,
++  minMinutes: number,
++  maxMinutes: number,
++  nodes: ClinicalTimelineNode[],
++  sortOrder: number
++): ClinicalTimelineStage {
++  return {stageId, stageName, color, durationLabel, minMinutes, maxMinutes, nodes, sortOrder};
++}
++
++/** 默认草稿复刻 ATLS 创伤救治阶段，但必须由管理员审核并主动发布。 */
++export function createDefaultTimelineDraft(): TimelineDefinitionInput {
++  return {
++    timelineCode: 'ATLS_TRAUMA',
++    timelineName: '严重创伤一体化救治时间轴',
++    description: '用于院前预警、初次评估、复苏、决策转运和交接复盘的阶段化流程。',
++    status: 'DRAFT',
++    stages: [
++      stage('stage_pre_handoff', '院前与交接', '#0F5F8C', '5-10 min', 5, 10, [
++        node('node_atmist', 'ATMIST', '创伤预警 ATMIST', '伤者年龄、受伤时间、机制、部位、症状与院前处置', 1),
++        node('node_team_activation', 'TEAM', '初始创伤团队启动', '按预警等级通知创伤团队成员', 2),
++        node('node_protection', 'PPE', '标准防护准备', '完成个人防护、抢救物资与空间准备', 3)
++      ], 1),
++      stage('stage_primary_control', '初次评估与止血', '#D92D20', '0-5 min', 0, 5, [
++        node('node_handoff', 'HANDOFF', '院前院内交接', '接收院前信息并明确首要风险', 1),
++        node('node_rapid_assessment', 'RAPID', '快速评估意识、气道、脉搏与出血', '第一眼评估危及生命的问题', 2),
++        node('node_external_bleeding', 'BLEED', '控制外出血', '直接压迫、止血带或填塞控制明显出血', 3),
++        node('node_cervical', 'C-SPINE', '颈椎固定', '维持颈椎中立位并完成保护', 4),
++        node('node_pelvic', 'PELVIS', '骨盆带固定', '疑似不稳定骨盆损伤时尽早固定', 5),
++        node('node_back_exam', 'BACK', '翻身检查背部', '轴线翻身并检查背侧损伤', 6),
++        node('node_transfer_bed', 'TRANSFER', '安全过床', '保持固定与管路安全完成过床', 7)
++      ], 2),
++      stage('stage_resuscitation', '初次评估与复苏', '#32135F', '15-60 min', 15, 60, [
++        node('node_abcde', 'ABCDE', '初次评估 ABCDE', '依次完成气道、呼吸、循环、神经和暴露评估', 1),
++        node('node_airway', 'AIRWAY', '安全气道、通气与氧疗', '建立或维持气道并确保有效氧合', 2),
++        node('node_decompression', 'DECOMP', '快速穿刺或减压', '疑似张力性气胸时立即减压', 3),
++        node('node_access', 'IV/IO', '建立静脉或骨髓通路', '尽快建立可靠的复苏通路', 4),
++        node('node_transfusion', 'MTP', '输液与血制品', '按损伤控制复苏策略补充容量与血制品', 5),
++        node('node_dcr', 'DCR', '损伤控制复苏', '同步处理低温、酸中毒和凝血障碍', 6),
++        node('node_ample', 'AMPLE', '详细病史 AMPLE', '过敏、用药、既往史、末次进食和受伤环境', 7),
++        node('node_head_to_toe', 'SURVEY', '从头到脚评估', '完成系统性二次评估并记录阳性体征', 8),
++        node('node_fast', 'E-FAST', '床旁超声', '快速识别胸腹腔积液和心包积液', 9),
++        node('node_xray', 'XRAY', '胸片与骨盆片', '按病情完成床旁基础影像', 10),
++        node('node_tubes', 'TUBES', '留置导尿或胃管', '排除禁忌后完成必要管路', 11),
++        node('node_surgery_alert', 'OR ALERT', '手术预警', '对可能需要急诊手术的患者提前通知手术团队', 12)
++      ], 3),
++      stage('stage_decision', '决策与转运', '#6D28D9', '15-60 min', 15, 60, [
++        node('node_ct', 'CT', 'CT 检查', '生命体征允许时完成关键部位影像', 1),
++        node('node_mdt', 'MDT', '多学科联合决策', '创伤团队共同确定最终处置路径', 2),
++        node('node_blood_product', 'BLOOD', '输血与血制品持续评估', '依据循环、实验室与出血情况动态调整', 3),
++        node('node_consent', 'CONSENT', '知情同意', '向患者或家属说明病情和处置计划', 4),
++        node('node_or_time', 'OR ETA', '手术时间提前确认', '明确手术间、团队和预计到达时间', 5),
++        node('node_ir_time', 'IR ETA', '介入时间提前确认', '明确介入团队和预计到达时间', 6),
++        node('node_admission', 'ADMIT', '办理入院时间提前', '同步床位和住院流程，减少急诊滞留', 7)
++      ], 4),
++      stage('stage_review', '交接与复盘', '#0F5F8C', '5-10 min', 5, 10, [
++        node('node_human_care', 'CARE', '人文关怀', '持续沟通并关注患者与家属需求', 1),
++        node('node_escort', 'ESCORT', '医护同送', '由具备处置能力的医护共同转运', 2),
++        node('node_sbar', 'SBAR', 'SBAR 交接', '按现状、背景、评估和建议完成闭环交接', 3)
++      ], 5)
++    ]
++  };
++}
++
++export function timelineDefinitionToInput(definition: TimelineDefinition): TimelineDefinitionInput {
++  return {
++    timelineId: definition.timelineId,
++    timelineCode: definition.timelineCode,
++    timelineName: definition.timelineName,
++    description: definition.description,
++    status: definition.status,
++    version: definition.version,
++    stages: definition.stages.map(stageDefinition => ({
++      ...stageDefinition,
++      nodes: stageDefinition.nodes.map(nodeDefinition => ({...nodeDefinition}))
++    }))
++  };
++}
++
++export function cloneTimelineInput(input: TimelineDefinitionInput): TimelineDefinitionInput {
++  return {
++    ...input,
++    stages: input.stages.map(stageDefinition => ({
++      ...stageDefinition,
++      nodes: stageDefinition.nodes.map(nodeDefinition => ({...nodeDefinition}))
++    }))
++  };
++}
++
++export function normalizeTimelineInput(input: TimelineDefinitionInput, status = input.status): TimelineDefinitionInput {
++  const normalized = cloneTimelineInput(input);
++  normalized.timelineCode = normalized.timelineCode.trim().toUpperCase();
++  normalized.timelineName = normalized.timelineName.trim();
++  normalized.description = normalized.description.trim();
++  normalized.status = status;
++  normalized.stages = normalized.stages.map((stageDefinition, stageIndex) => ({
++    ...stageDefinition,
++    stageId: stageDefinition.stageId.trim(),
++    stageName: stageDefinition.stageName.trim(),
++    color: stageDefinition.color.trim().toUpperCase(),
++    durationLabel: stageDefinition.durationLabel.trim(),
++    sortOrder: stageIndex + 1,
++    nodes: stageDefinition.nodes.map((nodeDefinition, nodeIndex) => ({
++      ...nodeDefinition,
++      nodeId: nodeDefinition.nodeId.trim(),
++      nodeCode: nodeDefinition.nodeCode.trim().toUpperCase(),
++      nodeName: nodeDefinition.nodeName.trim(),
++      description: nodeDefinition.description.trim(),
++      sortOrder: nodeIndex + 1
++    }))
++  }));
++  return normalized;
++}
++
++export function validateTimelineInput(input: TimelineDefinitionInput) {
++  const errors: string[] = [];
++  if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(input.timelineCode.trim().toUpperCase())) {
++    errors.push('时间轴编码须以字母开头，并仅使用大写字母、数字和下划线');
++  }
++  if (!input.timelineName.trim() || [...input.timelineName.trim()].length > 120) {
++    errors.push('时间轴名称不能为空且不能超过 120 个字符');
++  }
++  if ([...input.description.trim()].length > 500) errors.push('时间轴说明不能超过 500 个字符');
++  if (!input.stages.length || input.stages.length > 12) errors.push('时间轴必须包含 1 至 12 个阶段');
++
++  const stageIds = new Set<string>();
++  const nodeIds = new Set<string>();
++  let nodeCount = 0;
++  input.stages.forEach((stageDefinition, stageIndex) => {
++    const stageLabel = `第 ${stageIndex + 1} 个阶段`;
++    if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(stageDefinition.stageId) || stageIds.has(stageDefinition.stageId)) {
++      errors.push(`${stageLabel}的标识无效或重复`);
++    }
++    stageIds.add(stageDefinition.stageId);
++    if (!stageDefinition.stageName.trim()) errors.push(`${stageLabel}名称不能为空`);
++    if (!/^#[0-9A-Fa-f]{6}$/.test(stageDefinition.color)) errors.push(`${stageLabel}颜色格式无效`);
++    if (stageDefinition.minMinutes !== undefined && (stageDefinition.minMinutes < 0 || stageDefinition.minMinutes > 1440)) {
++      errors.push(`${stageLabel}最短时限须在 0 至 1440 分钟之间`);
++    }
++    if (stageDefinition.maxMinutes !== undefined && (stageDefinition.maxMinutes < 0 || stageDefinition.maxMinutes > 1440)) {
++      errors.push(`${stageLabel}最长时限须在 0 至 1440 分钟之间`);
++    }
++    if (stageDefinition.minMinutes !== undefined && stageDefinition.maxMinutes !== undefined && stageDefinition.maxMinutes < stageDefinition.minMinutes) {
++      errors.push(`${stageLabel}最长时限不能小于最短时限`);
++    }
++    if (!stageDefinition.nodes.length || stageDefinition.nodes.length > 40) {
++      errors.push(`${stageLabel}必须包含 1 至 40 个节点`);
++    }
++    nodeCount += stageDefinition.nodes.length;
++    stageDefinition.nodes.forEach((nodeDefinition, nodeIndex) => {
++      const nodeLabel = `${stageLabel}第 ${nodeIndex + 1} 个节点`;
++      if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(nodeDefinition.nodeId) || nodeIds.has(nodeDefinition.nodeId)) {
++        errors.push(`${nodeLabel}的标识无效或重复`);
++      }
++      nodeIds.add(nodeDefinition.nodeId);
++      if (!nodeDefinition.nodeName.trim()) errors.push(`${nodeLabel}名称不能为空`);
++    });
++  });
++  if (nodeCount > 120) errors.push('单个时间轴最多包含 120 个节点');
++  return errors;
++}
++
++export function timelineSignature(input: TimelineDefinitionInput | null) {
++  return input ? JSON.stringify(normalizeTimelineInput(input)) : '';
++}
+diff --git a/apps/vue3-web/tests/index.test.ts b/apps/vue3-web/tests/index.test.ts
+index 24030c9..cbd421c 100644
+--- a/apps/vue3-web/tests/index.test.ts
++++ b/apps/vue3-web/tests/index.test.ts
+@@ -2,6 +2,7 @@ import './periodontal-chart.test.ts';
+ import './menstrual-history.test.ts';
+ import './notification-center-api.test.ts';
+ import './notification-maintenance.test.ts';
++import './timeline-maintenance.test.ts';
+ import './document-async-component.test.ts';
+ import './document-editor-extensions.test.ts';
+ import './document-rendering.test.ts';
+diff --git a/apps/vue3-web/tests/timeline-maintenance.test.ts b/apps/vue3-web/tests/timeline-maintenance.test.ts
+new file mode 100644
+index 0000000..ef0a503
+--- /dev/null
++++ b/apps/vue3-web/tests/timeline-maintenance.test.ts
+@@ -0,0 +1,149 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import {
++  createTimelineDefinition,
++  deleteTimelineDefinition,
++  getPublishedTimelineDefinition,
++  getTimelineDefinition,
++  listTimelineDefinitions,
++  updateTimelineDefinition,
++  type TimelineDefinition,
++  type TimelineMaintenanceApiContext
++} from '../src/modules/timeline-maintenance/timeline-maintenance-api';
++import {
++  createDefaultTimelineDraft,
++  createTimelineKey,
++  normalizeTimelineInput,
++  timelineDefinitionToInput,
++  validateTimelineInput
++} from '../src/modules/timeline-maintenance/timeline-maintenance';
++
++test('默认创伤时间轴包含五个阶段并保持阶段时限', () => {
++  const draft = createDefaultTimelineDraft();
++  assert.equal(draft.timelineCode, 'ATLS_TRAUMA');
++  assert.equal(draft.status, 'DRAFT');
++  assert.equal(draft.stages.length, 5);
++  assert.equal(draft.stages[0]?.durationLabel, '5-10 min');
++  assert.equal(draft.stages[1]?.durationLabel, '0-5 min');
++  assert.equal(draft.stages[2]?.durationLabel, '15-60 min');
++  assert.ok(draft.stages.flatMap(stage => stage.nodes).some(node => node.nodeCode === 'SBAR'));
++  assert.deepEqual(validateTimelineInput(draft), []);
++});
++
++test('时间轴保存前统一编码、文本和当前数组顺序', () => {
++  const draft = createDefaultTimelineDraft();
++  draft.timelineCode = ' atls_custom ';
++  draft.timelineName = ' 自定义创伤流程 ';
++  draft.stages.reverse();
++  draft.stages[0]!.nodes.reverse();
++  draft.stages[0]!.nodes[0]!.nodeCode = ' sbar ';
++  const normalized = normalizeTimelineInput(draft, 'PUBLISHED');
++
++  assert.equal(normalized.timelineCode, 'ATLS_CUSTOM');
++  assert.equal(normalized.timelineName, '自定义创伤流程');
++  assert.equal(normalized.status, 'PUBLISHED');
++  assert.deepEqual(normalized.stages.map(stage => stage.sortOrder), [1, 2, 3, 4, 5]);
++  assert.equal(normalized.stages[0]?.nodes[0]?.sortOrder, 1);
++  assert.equal(normalized.stages[0]?.nodes[0]?.nodeCode, 'SBAR');
++  assert.notEqual(normalized.stages, draft.stages);
++});
++
++test('时间轴校验拒绝重复节点标识和倒置时限', () => {
++  const draft = createDefaultTimelineDraft();
++  draft.stages[0]!.nodes[1]!.nodeId = draft.stages[0]!.nodes[0]!.nodeId;
++  draft.stages[0]!.minMinutes = 30;
++  draft.stages[0]!.maxMinutes = 10;
++  const errors = validateTimelineInput(draft);
++  assert.ok(errors.some(error => error.includes('标识无效或重复')));
++  assert.ok(errors.some(error => error.includes('最长时限不能小于最短时限')));
++  assert.equal(createTimelineKey('stage', 1234, 0.5), 'stage_ya_apsw');
++});
++
++test('时间轴 API 覆盖列表、详情、新增、更新、删除和已发布组件查询', async () => {
++  const originalFetch = globalThis.fetch;
++  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
++  const requests: Array<{url: URL; method: string; authorization: string; body?: unknown}> = [];
++  Object.defineProperty(globalThis, 'window', {
++    configurable: true,
++    value: {location: {origin: 'http://localhost'}}
++  });
++
++  const draft = createDefaultTimelineDraft();
++  const definition: TimelineDefinition = {
++    ...draft,
++    timelineId: 81,
++    projectId: 12,
++    version: 3,
++    createdBy: 7,
++    updatedBy: 7,
++    createdAt: '2026-07-29 09:00:00',
++    updatedAt: '2026-07-29 09:00:00'
++  };
++  const summary = {
++    timelineId: 81,
++    projectId: 12,
++    timelineCode: definition.timelineCode,
++    timelineName: definition.timelineName,
++    description: definition.description,
++    status: definition.status,
++    stageCount: definition.stages.length,
++    nodeCount: definition.stages.flatMap(stage => stage.nodes).length,
++    version: definition.version,
++    updatedBy: definition.updatedBy,
++    updatedAt: definition.updatedAt
++  };
++  const responses = [
++    {rows: [summary], total: 1, permissions: {query: true, create: true, update: true, delete: true}},
++    definition,
++    definition,
++    {...definition, status: 'PUBLISHED', version: 4},
++    undefined,
++    {...definition, status: 'PUBLISHED', version: 4}
++  ];
++
++  globalThis.fetch = (async (input, init) => {
++    const headers = new Headers(init?.headers);
++    requests.push({
++      url: new URL(String(input)),
++      method: init?.method || 'GET',
++      authorization: headers.get('Authorization') || '',
++      body: init?.body ? JSON.parse(String(init.body)) as unknown : undefined
++    });
++    const responseIndex = requests.length - 1;
++    if (responseIndex === 4) return new Response(null, {status: 204});
++    return new Response(JSON.stringify({code: 200, data: responses[responseIndex]}), {
++      status: responseIndex === 2 ? 201 : 200,
++      headers: {'Content-Type': 'application/json'}
++    });
++  }) as typeof fetch;
++
++  const context: TimelineMaintenanceApiContext = {apiBaseUrl: '/api', projectId: '12', accessToken: 'token-12'};
++  try {
++    const list = await listTimelineDefinitions(context, {keyword: ' 创伤 ', status: 'DRAFT'});
++    await getTimelineDefinition(context, 81);
++    await createTimelineDefinition(context, draft);
++    await updateTimelineDefinition(context, 81, {...timelineDefinitionToInput(definition), status: 'PUBLISHED'});
++    await deleteTimelineDefinition(context, 81, 4);
++    const published = await getPublishedTimelineDefinition(context, ' atls_trauma ');
++
++    assert.equal(list.rows[0]?.timelineId, 81);
++    assert.deepEqual(list.permissions, {query: true, create: true, update: true, delete: true});
++    assert.equal(published.status, 'PUBLISHED');
++    assert.deepEqual(Object.fromEntries(requests[0]!.url.searchParams), {keyword: '创伤', status: 'DRAFT'});
++    assert.deepEqual(requests.map(request => request.url.pathname), [
++      '/api/v1/projects/12/timeline-maintenance/definitions',
++      '/api/v1/projects/12/timeline-maintenance/definitions/81',
++      '/api/v1/projects/12/timeline-maintenance/definitions',
++      '/api/v1/projects/12/timeline-maintenance/definitions/81',
++      '/api/v1/projects/12/timeline-maintenance/definitions/81',
++      '/api/v1/projects/12/timeline-maintenance/components/ATLS_TRAUMA'
++    ]);
++    assert.deepEqual(requests.map(request => request.method), ['GET', 'GET', 'POST', 'PUT', 'DELETE', 'GET']);
++    assert.equal(requests[4]?.url.searchParams.get('version'), '4');
++    assert.ok(requests.every(request => request.authorization === 'Bearer token-12'));
++  } finally {
++    globalThis.fetch = originalFetch;
++    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
++    else Reflect.deleteProperty(globalThis, 'window');
++  }
++});
+diff --git a/packages/ui-wc/src/index.ts b/packages/ui-wc/src/index.ts
+index 1572452..24dbf15 100644
+--- a/packages/ui-wc/src/index.ts
++++ b/packages/ui-wc/src/index.ts
+@@ -15,6 +15,7 @@ import './components/emis-svg-icon.js';
+ import '@shoelace-style/shoelace/dist/themes/light.css';
+ import './modules/admin-shell/index.js';
+ import './modules/bed-card/index.js';
++import './modules/clinical-timeline/index.js';
+ 
+ export const emisProjectIconUrl = new URL('./assets/emis-project-icon.svg', import.meta.url).href;
+ 
+@@ -35,3 +36,4 @@ export * from './components/emis-vital-signs.js';
+ export * from './components/emis-svg-icon.js';
+ export * from './modules/admin-shell/index.js';
+ export * from './modules/bed-card/index.js';
++export * from './modules/clinical-timeline/index.js';
+diff --git a/packages/ui-wc/src/modules/clinical-timeline/clinical-timeline.ts b/packages/ui-wc/src/modules/clinical-timeline/clinical-timeline.ts
+new file mode 100644
+index 0000000..c094129
+--- /dev/null
++++ b/packages/ui-wc/src/modules/clinical-timeline/clinical-timeline.ts
+@@ -0,0 +1,472 @@
++import {LitElement, css, html, nothing} from 'lit';
++import {customElement, property} from 'lit/decorators.js';
++import type {
++  ClinicalTimelineDefinition,
++  ClinicalTimelineNode,
++  ClinicalTimelineNodeSelectedDetail,
++  ClinicalTimelineStage
++} from './clinical-timeline.types.js';
++
++const EMPTY_DEFINITION: ClinicalTimelineDefinition = {
++  timelineCode: '',
++  timelineName: '',
++  description: '',
++  stages: []
++};
++
++@customElement('emis-clinical-timeline')
++export class ClinicalTimeline extends LitElement {
++  static styles = css`
++    :host {
++      display: block;
++      min-width: 0;
++      color: #20313c;
++      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
++      -webkit-font-smoothing: antialiased;
++    }
++
++    * { box-sizing: border-box; }
++
++    .state {
++      display: grid;
++      min-height: 228px;
++      place-items: center;
++      padding: 24px;
++      border: 1px dashed #c9d2d9;
++      border-radius: 6px;
++      color: #687985;
++      background: #f8fafb;
++      font-size: 13px;
++      text-align: center;
++    }
++
++    .state-error {
++      border-color: #efc5bd;
++      color: #9f3528;
++      background: #fff8f6;
++    }
++
++    .spinner {
++      width: 24px;
++      height: 24px;
++      margin: 0 auto 10px;
++      border: 2px solid #dce3e8;
++      border-top-color: #0f7280;
++      border-radius: 50%;
++      animation: spin .8s linear infinite;
++    }
++
++    .timeline-shell {
++      min-width: 0;
++      overflow-x: auto;
++      border: 1px solid #dfe5e9;
++      border-radius: 6px;
++      background: #fff;
++      scrollbar-color: #bcc8cf transparent;
++      scrollbar-width: thin;
++    }
++
++    .timeline {
++      display: flex;
++      min-width: max(100%, var(--timeline-min-width, 920px));
++      padding: 20px 18px 16px;
++    }
++
++    .stage {
++      display: grid;
++      min-width: 0;
++      flex: var(--stage-weight) 1 0;
++      grid-template-rows: minmax(196px, auto) 32px 29px 38px;
++      align-items: stretch;
++      border-left: 1px solid color-mix(in srgb, var(--stage-color) 22%, #dfe5e9);
++    }
++
++    .stage:first-child { border-left: 0; }
++
++    .nodes {
++      display: grid;
++      min-width: 0;
++      grid-template-columns: repeat(var(--node-count), minmax(64px, 1fr));
++      align-items: end;
++      padding: 0 4px;
++    }
++
++    .node {
++      position: relative;
++      display: grid;
++      min-width: 0;
++      height: 100%;
++      grid-template-rows: minmax(0, 1fr) 66px;
++      align-items: end;
++      justify-items: center;
++      padding: 0 3px;
++      border: 0;
++      color: var(--stage-color);
++      background: transparent;
++      font: inherit;
++      text-align: center;
++    }
++
++    button.node { cursor: pointer; }
++
++    button.node:focus-visible {
++      z-index: 2;
++      outline: 3px solid color-mix(in srgb, var(--stage-color) 28%, transparent);
++      outline-offset: 2px;
++      border-radius: 4px;
++    }
++
++    button.node:hover .node-label { color: #0f1720; }
++
++    .node-label {
++      display: flex;
++      min-width: 0;
++      max-width: 100%;
++      align-self: stretch;
++      align-items: flex-start;
++      justify-content: center;
++      overflow: hidden;
++      color: color-mix(in srgb, var(--stage-color) 84%, #18232b);
++      font-size: 13px;
++      font-weight: 680;
++      line-height: 1.28;
++      text-orientation: upright;
++      writing-mode: vertical-rl;
++    }
++
++    .node-code {
++      margin-block-start: 4px;
++      color: #526570;
++      font-size: 10px;
++      font-weight: 700;
++      line-height: 1.15;
++      text-orientation: mixed;
++      writing-mode: vertical-rl;
++    }
++
++    .node-track {
++      position: relative;
++      width: 100%;
++      height: 66px;
++    }
++
++    .node-line {
++      position: absolute;
++      top: 0;
++      bottom: 13px;
++      left: 50%;
++      width: 1px;
++      background: color-mix(in srgb, var(--stage-color) 58%, #d3dce2);
++    }
++
++    .node-marker {
++      position: absolute;
++      bottom: 8px;
++      left: 50%;
++      width: 9px;
++      height: 9px;
++      border: 2px solid #fff;
++      border-radius: 50%;
++      background: var(--stage-color);
++      box-shadow: 0 0 0 1px var(--stage-color);
++      transform: translateX(-50%);
++    }
++
++    .node.completed .node-marker::after {
++      position: absolute;
++      top: -5px;
++      left: -4px;
++      display: grid;
++      width: 14px;
++      height: 14px;
++      place-items: center;
++      border-radius: 50%;
++      color: #fff;
++      background: #26734d;
++      content: "✓";
++      font-size: 9px;
++      font-weight: 800;
++    }
++
++    .node.active .node-marker {
++      width: 13px;
++      height: 13px;
++      bottom: 6px;
++      box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--stage-color);
++    }
++
++    .node.active .node-label { color: #111b22; }
++
++    .arrows {
++      display: grid;
++      min-width: 0;
++      grid-template-columns: repeat(var(--node-count), minmax(64px, 1fr));
++      gap: 3px;
++      padding: 0 1px;
++    }
++
++    .arrow {
++      height: 24px;
++      margin-top: 4px;
++      background: var(--stage-color);
++      clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 11px 50%);
++      opacity: .96;
++    }
++
++    .arrow:first-child { clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 11px 50%); }
++
++    .duration {
++      display: flex;
++      min-width: 0;
++      align-items: center;
++      justify-content: center;
++      margin: 0 4px;
++      border-top: 4px solid var(--stage-color);
++      color: #263945;
++      background: color-mix(in srgb, var(--stage-color) 10%, #f5f7f8);
++      font-size: 13px;
++      font-weight: 750;
++      line-height: 1;
++      white-space: nowrap;
++    }
++
++    .stage-title {
++      display: flex;
++      min-width: 0;
++      align-items: center;
++      justify-content: center;
++      gap: 7px;
++      padding: 7px 6px 0;
++      color: #31434f;
++      font-size: 12px;
++      font-weight: 680;
++      text-align: center;
++    }
++
++    .stage-number {
++      display: inline-grid;
++      width: 20px;
++      height: 20px;
++      flex: 0 0 auto;
++      place-items: center;
++      border: 1px solid color-mix(in srgb, var(--stage-color) 46%, #d4dce1);
++      border-radius: 50%;
++      color: var(--stage-color);
++      background: #fff;
++      font-size: 10px;
++      font-weight: 800;
++    }
++
++    @media (max-width: 700px) {
++      .timeline-shell { overflow-x: visible; }
++      .timeline {
++        display: grid;
++        min-width: 0;
++        gap: 0;
++        padding: 10px 12px 16px;
++      }
++
++      .stage {
++        display: grid;
++        grid-template-columns: 76px minmax(0, 1fr);
++        grid-template-rows: auto auto;
++        border-left: 0;
++        border-top: 1px solid #e1e7eb;
++      }
++
++      .stage:first-child { border-top: 0; }
++      .nodes {
++        display: grid;
++        grid-column: 2;
++        grid-row: 1 / span 2;
++        grid-template-columns: 1fr;
++        padding: 8px 0 12px 12px;
++      }
++
++      .node {
++        height: auto;
++        min-height: 46px;
++        grid-template-columns: 26px minmax(0, 1fr);
++        grid-template-rows: 1fr;
++        align-items: center;
++        justify-items: start;
++        padding: 3px 0;
++        text-align: left;
++      }
++
++      .node-label {
++        display: block;
++        grid-column: 2;
++        overflow: visible;
++        font-size: 13px;
++        text-align: left;
++        text-orientation: initial;
++        writing-mode: horizontal-tb;
++      }
++
++      .node-code {
++        display: inline;
++        margin: 0 0 0 5px;
++        writing-mode: horizontal-tb;
++      }
++
++      .node-track {
++        grid-column: 1;
++        grid-row: 1;
++        width: 26px;
++        height: 100%;
++      }
++
++      .node-line { top: -12px; bottom: -12px; left: 11px; }
++      .node-marker { top: 50%; bottom: auto; left: 11px; transform: translate(-50%, -50%); }
++      .node.active .node-marker { top: 50%; bottom: auto; }
++      .arrows { display: none; }
++      .duration {
++        grid-column: 1;
++        grid-row: 2;
++        min-height: 32px;
++        margin: 0 8px 12px 0;
++        border-top-width: 3px;
++        font-size: 11px;
++      }
++
++      .stage-title {
++        grid-column: 1;
++        grid-row: 1;
++        align-self: start;
++        flex-direction: column;
++        padding: 12px 8px 6px 0;
++        line-height: 1.4;
++      }
++    }
++
++    @media (prefers-reduced-motion: reduce) {
++      .spinner { animation: none; }
++    }
++
++    @keyframes spin { to { transform: rotate(360deg); } }
++  `;
++
++  @property({attribute: false})
++  definition: ClinicalTimelineDefinition | null = null;
++
++  @property({type: Boolean})
++  loading = false;
++
++  @property({type: Boolean})
++  interactive = false;
++
++  @property({attribute: 'active-node-id'})
++  activeNodeId = '';
++
++  @property({attribute: false})
++  completedNodeIds: string[] = [];
++
++  @property()
++  error = '';
++
++  private nodeState(node: ClinicalTimelineNode) {
++    return {
++      active: this.activeNodeId === node.nodeId,
++      completed: this.completedNodeIds.includes(node.nodeId)
++    };
++  }
++
++  private selectNode(
++    stage: ClinicalTimelineStage,
++    node: ClinicalTimelineNode,
++    stageIndex: number,
++    nodeIndex: number
++  ) {
++    if (!this.interactive || !this.definition) return;
++    this.dispatchEvent(new CustomEvent<ClinicalTimelineNodeSelectedDetail>('emis-timeline-node-selected', {
++      bubbles: true,
++      composed: true,
++      detail: {definition: this.definition, stage, node, stageIndex, nodeIndex}
++    }));
++  }
++
++  private renderNode(
++    stage: ClinicalTimelineStage,
++    node: ClinicalTimelineNode,
++    stageIndex: number,
++    nodeIndex: number
++  ) {
++    const state = this.nodeState(node);
++    const content = html`
++      <span class="node-label">
++        ${node.nodeName}
++        ${node.nodeCode ? html`<span class="node-code">${node.nodeCode}</span>` : nothing}
++      </span>
++      <span class="node-track" aria-hidden="true">
++        <span class="node-line"></span>
++        <span class="node-marker"></span>
++      </span>
++    `;
++    const className = `node${state.active ? ' active' : ''}${state.completed ? ' completed' : ''}`;
++    const title = node.description || `${stage.stageName}：${node.nodeName}`;
++    if (this.interactive) {
++      return html`
++        <button
++          class=${className}
++          type="button"
++          title=${title}
++          aria-current=${state.active ? 'step' : nothing}
++          aria-label=${`${stage.stageName}，${node.nodeName}${state.completed ? '，已完成' : ''}`}
++          @click=${() => this.selectNode(stage, node, stageIndex, nodeIndex)}
++        >${content}</button>
++      `;
++    }
++    return html`<div class=${className} title=${title}>${content}</div>`;
++  }
++
++  protected render() {
++    if (this.loading) {
++      return html`<div class="state" role="status"><div><div class="spinner"></div>正在加载时间轴...</div></div>`;
++    }
++    if (this.error) {
++      return html`<div class="state state-error" role="alert">${this.error}</div>`;
++    }
++    const definition = this.definition || EMPTY_DEFINITION;
++    const stages = [...definition.stages].sort((left, right) => left.sortOrder - right.sortOrder);
++    if (!stages.length) {
++      return html`<div class="state">暂无可展示的时间轴节点</div>`;
++    }
++    const totalNodes = stages.reduce((sum, stage) => sum + Math.max(stage.nodes.length, 1), 0);
++    return html`
++      <div class="timeline-shell" role="region" aria-label=${definition.timelineName || '临床时间轴'} tabindex="0">
++        <div class="timeline" style=${`--timeline-min-width:${Math.max(820, totalNodes * 68)}px`}>
++          ${stages.map((stage, stageIndex) => {
++            const nodes = [...stage.nodes].sort((left, right) => left.sortOrder - right.sortOrder);
++            const nodeCount = Math.max(nodes.length, 1);
++            return html`
++              <section
++                class="stage"
++                style=${`--stage-color:${stage.color};--stage-weight:${nodeCount};--node-count:${nodeCount}`}
++                aria-label=${`阶段 ${stageIndex + 1}：${stage.stageName}`}
++              >
++                <div class="nodes">
++                  ${nodes.map((node, nodeIndex) => this.renderNode(stage, node, stageIndex, nodeIndex))}
++                </div>
++                <div class="arrows" aria-hidden="true">
++                  ${nodes.map(() => html`<span class="arrow"></span>`)}
++                </div>
++                <div class="duration">${stage.durationLabel || '未设置时限'}</div>
++                <div class="stage-title">
++                  <span class="stage-number">${stageIndex + 1}</span>
++                  <span>${stage.stageName}</span>
++                </div>
++              </section>
++            `;
++          })}
++        </div>
++      </div>
++    `;
++  }
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'emis-clinical-timeline': ClinicalTimeline;
++  }
++}
+diff --git a/packages/ui-wc/src/modules/clinical-timeline/clinical-timeline.types.ts b/packages/ui-wc/src/modules/clinical-timeline/clinical-timeline.types.ts
+new file mode 100644
+index 0000000..d9f6ddd
+--- /dev/null
++++ b/packages/ui-wc/src/modules/clinical-timeline/clinical-timeline.types.ts
+@@ -0,0 +1,33 @@
++export type ClinicalTimelineNode = {
++  nodeId: string;
++  nodeCode: string;
++  nodeName: string;
++  description: string;
++  sortOrder: number;
++};
++
++export type ClinicalTimelineStage = {
++  stageId: string;
++  stageName: string;
++  color: string;
++  durationLabel: string;
++  minMinutes?: number;
++  maxMinutes?: number;
++  sortOrder: number;
++  nodes: ClinicalTimelineNode[];
++};
++
++export type ClinicalTimelineDefinition = {
++  timelineCode: string;
++  timelineName: string;
++  description: string;
++  stages: ClinicalTimelineStage[];
++};
++
++export type ClinicalTimelineNodeSelectedDetail = {
++  definition: ClinicalTimelineDefinition;
++  stage: ClinicalTimelineStage;
++  node: ClinicalTimelineNode;
++  stageIndex: number;
++  nodeIndex: number;
++};
+diff --git a/packages/ui-wc/src/modules/clinical-timeline/index.ts b/packages/ui-wc/src/modules/clinical-timeline/index.ts
+new file mode 100644
+index 0000000..80685c4
+--- /dev/null
++++ b/packages/ui-wc/src/modules/clinical-timeline/index.ts
+@@ -0,0 +1,4 @@
++import './clinical-timeline.js';
++
++export * from './clinical-timeline.js';
++export * from './clinical-timeline.types.js';

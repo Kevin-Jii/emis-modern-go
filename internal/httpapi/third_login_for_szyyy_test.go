@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：third_login_for_szyyy_test.go
+// 功能说明：验证第三方登录的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -16,6 +22,7 @@ import (
 	"emis-unified-go/internal/store"
 )
 
+// TestThirdLoginForSzyyyRouteRequiresAuthentication 验证第三方登录路由认证的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyRouteRequiresAuthentication(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	recorder := httptest.NewRecorder()
@@ -30,6 +37,7 @@ func TestThirdLoginForSzyyyRouteRequiresAuthentication(t *testing.T) {
 	}
 }
 
+// TestThirdLoginForSzyyyRouteReturns503WithoutAuthenticationStore 验证第三方登录路由认证存储的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyRouteReturns503WithoutAuthenticationStore(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	recorder := httptest.NewRecorder()
@@ -42,9 +50,11 @@ func TestThirdLoginForSzyyyRouteReturns503WithoutAuthenticationStore(t *testing.
 	}
 }
 
+// TestThirdLoginForSzyyyRouteRegistrationAndMethods 验证第三方登录路由登记的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyRouteRegistrationAndMethods(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerThirdLoginForSzyyyRoutes)
 
 	recorder := httptest.NewRecorder()
@@ -65,6 +75,7 @@ func TestThirdLoginForSzyyyRouteRegistrationAndMethods(t *testing.T) {
 	}
 }
 
+// TestThirdLoginForSzyyyRouteRejectsQueryContextAndInvalidProject 验证第三方登录路由查询上下文的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyRouteRejectsQueryContextAndInvalidProject(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	for name, target := range map[string]string{
@@ -83,6 +94,7 @@ func TestThirdLoginForSzyyyRouteRejectsQueryContextAndInvalidProject(t *testing.
 	}
 }
 
+// TestThirdLoginForSzyyyEntryDecoderAcceptsOnlyEmptyJSONObject 验证第三方登录条目JSON的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyEntryDecoderAcceptsOnlyEmptyJSONObject(t *testing.T) {
 	for _, body := range []string{`{}`, `{   }`} {
 		request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
@@ -115,6 +127,7 @@ func TestThirdLoginForSzyyyEntryDecoderAcceptsOnlyEmptyJSONObject(t *testing.T) 
 	}
 }
 
+// TestThirdLoginForSzyyyEntryDecoderEnforcesMediaTypeAndSize 验证第三方登录条目的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyEntryDecoderEnforcesMediaTypeAndSize(t *testing.T) {
 	form := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("employeeNo=other"))
 	form.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -129,6 +142,7 @@ func TestThirdLoginForSzyyyEntryDecoderEnforcesMediaTypeAndSize(t *testing.T) {
 	}
 }
 
+// TestThirdLoginForSzyyyAccessTokenParsing 验证第三方登录令牌的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyAccessTokenParsing(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/", nil)
 	request.Header.Set("Authorization", "Bearer opaque-token")
@@ -146,6 +160,7 @@ func TestThirdLoginForSzyyyAccessTokenParsing(t *testing.T) {
 	}
 }
 
+// TestThirdLoginForSzyyyPermissionIsProjectScoped 验证第三方登录权限的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyPermissionIsProjectScoped(t *testing.T) {
 	permission := authz.BusinessCode(101, thirdLoginForSzyyyPermissionModule, thirdLoginForSzyyyPermissionAction)
 	user := model.User{
@@ -169,6 +184,7 @@ func TestThirdLoginForSzyyyPermissionIsProjectScoped(t *testing.T) {
 	}
 }
 
+// TestThirdLoginForSzyyyUnavailableResponseContainsNoEntry 验证第三方登录不可用状态响应条目的预期行为、异常边界和回归约束。
 func TestThirdLoginForSzyyyUnavailableResponseContainsNoEntry(t *testing.T) {
 	availability, err := (&store.Store{}).ThirdLoginForSzyyyAvailability(nil, 101)
 	if err != nil {

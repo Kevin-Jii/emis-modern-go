@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：room_observation_test.go
+// 功能说明：验证抢救留观的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -13,9 +19,11 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestRoomObservationRoutesRequireAuthentication 验证抢救留观路由认证的预期行为、异常边界和回归约束。
 func TestRoomObservationRoutesRequireAuthentication(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerRoomObservationRoutes)
 	requests := []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/projects/12/room-observation/patients"},
@@ -36,6 +44,7 @@ func TestRoomObservationRoutesRequireAuthentication(t *testing.T) {
 	}
 }
 
+// TestRoomObservationPermissionsRequireModuleAndPatientAccess 验证抢救留观权限模块患者的预期行为、异常边界和回归约束。
 func TestRoomObservationPermissionsRequireModuleAndPatientAccess(t *testing.T) {
 	server := &Server{}
 	roomQuery := authz.BusinessCode(12, model.RoomObservationPermissionModule, authz.PermissionMaskCode(authz.PermQuery))
@@ -71,6 +80,7 @@ func TestRoomObservationPermissionsRequireModuleAndPatientAccess(t *testing.T) {
 	}
 }
 
+// TestRoomObservationInventoryValidationMessages 验证抢救留观库存消息的预期行为、异常边界和回归约束。
 func TestRoomObservationInventoryValidationMessages(t *testing.T) {
 	for input, expected := range map[string]string{
 		"bedNum is required":         "床位号不能为空",
@@ -83,6 +93,7 @@ func TestRoomObservationInventoryValidationMessages(t *testing.T) {
 	}
 }
 
+// TestParseRoomObservationPatientQueryValidatesPaginationAndDates 验证抢救留观患者查询校验日期的预期行为、异常边界和回归约束。
 func TestParseRoomObservationPatientQueryValidatesPaginationAndDates(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/?pageNum=2&pageSize=50&startTime=2026-07-01&endTime=2026-07-21&cstNam=%E5%BC%A0", nil)
 	query, err := parseRoomObservationPatientQuery(request)
@@ -102,6 +113,7 @@ func TestParseRoomObservationPatientQueryValidatesPaginationAndDates(t *testing.
 	}
 }
 
+// TestRoomObservationBedFilterMatchesMigratedVueContract 验证抢救留观床位筛选契约的预期行为、异常边界和回归约束。
 func TestRoomObservationBedFilterMatchesMigratedVueContract(t *testing.T) {
 	for input, expected := range map[string]bool{"": false, "2": false, "1": true} {
 		actual, err := parseRoomObservationInBed(input)

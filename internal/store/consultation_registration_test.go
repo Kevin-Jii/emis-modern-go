@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：consultation_registration_test.go
+// 功能说明：验证会诊登记的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -9,6 +15,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestConsultationRegistrationWhereCombinesProjectEmployeeAndPatientScope 验证会诊登记筛选条件员工患者数据范围的预期行为、异常边界和回归约束。
 func TestConsultationRegistrationWhereCombinesProjectEmployeeAndPatientScope(t *testing.T) {
 	user := model.User{ID: 7, ProjectDataScopes: map[int64][]model.DataScopeGrant{
 		12: {{Scope: "SELF"}, {Scope: "CUSTOM", DepartmentIDs: []int64{20, 21}}},
@@ -28,6 +35,7 @@ func TestConsultationRegistrationWhereCombinesProjectEmployeeAndPatientScope(t *
 	}
 }
 
+// TestConsultationRegistrationMigrationDefinesRealPatientBackedQueue 验证会诊登记数据库迁移患者的预期行为、异常边界和回归约束。
 func TestConsultationRegistrationMigrationDefinesRealPatientBackedQueue(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "048_consultation_registration.sql"))
 	if err != nil {
@@ -58,6 +66,7 @@ func TestConsultationRegistrationMigrationDefinesRealPatientBackedQueue(t *testi
 	}
 }
 
+// TestConsultationRegistrationMigrationSeedsPermissionBoundary 验证会诊登记数据库迁移权限的预期行为、异常边界和回归约束。
 func TestConsultationRegistrationMigrationSeedsPermissionBoundary(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "020_seed_consultation_registration_menu.sql"))
 	if err != nil {

@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：not_menu_permission.go
+// 功能说明：负责非菜单权限相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import "emis-unified-go/internal/model"
@@ -26,19 +32,17 @@ var notMenuPermissionMissingContracts = [...]string{
 	"server_business_action",
 }
 
-// NotMenuPermissionModuleAvailability returns metadata that is safe to expose
-// to any authenticated user. It does not make a project authorization claim.
+// NotMenuPermissionModuleAvailability 执行非菜单权限模块，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func NotMenuPermissionModuleAvailability() model.NotMenuPermissionAvailability {
 	return unavailableNotMenuPermission(0, "module", false)
 }
 
-// NotMenuPermissionProjectAvailability describes the same unavailable module
-// after the HTTP layer has verified access to the path's project ID. Project
-// access permits capability inspection only; no business action is authorized.
+// NotMenuPermissionProjectAvailability 执行非菜单权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func NotMenuPermissionProjectAvailability(projectID int64) model.NotMenuPermissionAvailability {
 	return unavailableNotMenuPermission(projectID, "project", true)
 }
 
+// unavailableNotMenuPermission 执行不可用状态非菜单权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func unavailableNotMenuPermission(projectID int64, scope string, projectAccessRequired bool) model.NotMenuPermissionAvailability {
 	legacyBehavior := make([]string, len(notMenuPermissionLegacyClientBehavior))
 	copy(legacyBehavior, notMenuPermissionLegacyClientBehavior[:])

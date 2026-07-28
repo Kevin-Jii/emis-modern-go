@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：notification.go
+// 功能说明：负责通知相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -30,6 +36,7 @@ n.notification_id, n.project_id, n.recipient_user_id,
 		DATE_FORMAT(n.create_time, '%Y-%m-%d %H:%i:%s'),
 		DATE_FORMAT(n.update_time, '%Y-%m-%d %H:%i:%s')`
 
+// ListNotifications 查询通知，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListNotifications(ctx context.Context, recipientUserID int64, query model.NotificationQuery) (model.NotificationPage, error) {
 	if recipientUserID <= 0 {
 		return model.NotificationPage{}, errors.New("recipient user is required")
@@ -70,6 +77,7 @@ func (s *Store) ListNotifications(ctx context.Context, recipientUserID int64, qu
 	return page, rows.Err()
 }
 
+// ListProjectNotifications 查询通知，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListProjectNotifications(ctx context.Context, projectID int64, query model.NotificationMaintenanceQuery) (model.NotificationPage, error) {
 	if projectID <= 0 {
 		return model.NotificationPage{}, ErrNotificationInvalidInput
@@ -124,6 +132,7 @@ func (s *Store) ListProjectNotifications(ctx context.Context, projectID int64, q
 	return page, rows.Err()
 }
 
+// GetProjectNotification 读取通知，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetProjectNotification(ctx context.Context, projectID, notificationID int64) (model.Notification, error) {
 	if projectID <= 0 || notificationID <= 0 {
 		return model.Notification{}, ErrNotFound
@@ -136,6 +145,7 @@ func (s *Store) GetProjectNotification(ctx context.Context, projectID, notificat
 	return value, err
 }
 
+// NotificationSummary 生成通知汇总，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) NotificationSummary(ctx context.Context, recipientUserID int64) (model.NotificationSummary, error) {
 	if recipientUserID <= 0 {
 		return model.NotificationSummary{}, errors.New("recipient user is required")
@@ -163,6 +173,7 @@ func (s *Store) NotificationSummary(ctx context.Context, recipientUserID int64) 
 	return result, rows.Err()
 }
 
+// MarkNotificationRead 标记通知，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) MarkNotificationRead(ctx context.Context, recipientUserID, notificationID int64) error {
 	if recipientUserID <= 0 || notificationID <= 0 {
 		return ErrNotFound
@@ -185,6 +196,7 @@ func (s *Store) MarkNotificationRead(ctx context.Context, recipientUserID, notif
 	}
 }
 
+// MarkAllNotificationsRead 标记全部通知，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) MarkAllNotificationsRead(ctx context.Context, recipientUserID int64) (int64, error) {
 	if recipientUserID <= 0 {
 		return 0, errors.New("recipient user is required")
@@ -197,6 +209,7 @@ func (s *Store) MarkAllNotificationsRead(ctx context.Context, recipientUserID in
 	return result.RowsAffected()
 }
 
+// CreateNotification 创建通知，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateNotification(ctx context.Context, input model.NotificationCreateInput) (model.Notification, error) {
 	if err := normalizeNotificationInput(&input); err != nil {
 		return model.Notification{}, err
@@ -221,6 +234,7 @@ func (s *Store) CreateNotification(ctx context.Context, input model.Notification
 	return s.notificationByID(ctx, input.RecipientUserID, id)
 }
 
+// CreateNotificationAudited 创建通知；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateNotificationAudited(ctx context.Context, projectID int64, user model.User, input model.NotificationCreateInput, event model.NotificationAuditEvent) (model.Notification, error) {
 	input.ProjectID = projectID
 	if projectID <= 0 {
@@ -277,6 +291,7 @@ func (s *Store) CreateNotificationAudited(ctx context.Context, projectID int64, 
 	return s.GetProjectNotification(ctx, projectID, notificationID)
 }
 
+// UpdateNotificationAudited 更新通知；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateNotificationAudited(ctx context.Context, projectID, notificationID, version int64, user model.User, input model.NotificationCreateInput, event model.NotificationAuditEvent) (model.Notification, int64, error) {
 	input.ProjectID = projectID
 	if projectID <= 0 || notificationID <= 0 || version <= 0 {
@@ -340,6 +355,7 @@ func (s *Store) UpdateNotificationAudited(ctx context.Context, projectID, notifi
 	return value, oldRecipientID, err
 }
 
+// DeleteNotificationAudited 删除通知；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteNotificationAudited(ctx context.Context, projectID, notificationID, version int64, user model.User, event model.NotificationAuditEvent) (int64, error) {
 	if projectID <= 0 || notificationID <= 0 || version <= 0 {
 		return 0, ErrNotificationInvalidInput
@@ -384,6 +400,7 @@ func (s *Store) DeleteNotificationAudited(ctx context.Context, projectID, notifi
 	return recipientUserID, nil
 }
 
+// notificationByID 执行通知标识，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) notificationByID(ctx context.Context, recipientUserID, notificationID int64) (model.Notification, error) {
 	value, err := scanNotification(s.db.QueryRowContext(ctx, "SELECT "+notificationSelect+` FROM user_notifications n
 		JOIN users u ON u.user_id=n.recipient_user_id
@@ -398,6 +415,7 @@ type notificationScanner interface {
 	Scan(...any) error
 }
 
+// scanNotification 扫描并转换通知，并保持调用方约定的输入、输出和错误边界。
 func scanNotification(scanner notificationScanner) (model.Notification, error) {
 	var value model.Notification
 	var readAt sql.NullString
@@ -410,6 +428,7 @@ func scanNotification(scanner notificationScanner) (model.Notification, error) {
 	return value, nil
 }
 
+// normalizeNotificationQuery 归一化通知查询，并保持调用方约定的输入、输出和错误边界。
 func normalizeNotificationQuery(query *model.NotificationQuery) {
 	if query.PageNum <= 0 {
 		query.PageNum = 1
@@ -422,6 +441,7 @@ func normalizeNotificationQuery(query *model.NotificationQuery) {
 	}
 }
 
+// normalizeNotificationMaintenanceQuery 归一化通知维护查询，并保持调用方约定的输入、输出和错误边界。
 func normalizeNotificationMaintenanceQuery(query *model.NotificationMaintenanceQuery) {
 	query.Category = strings.ToUpper(strings.TrimSpace(query.Category))
 	query.Severity = strings.ToUpper(strings.TrimSpace(query.Severity))
@@ -441,6 +461,7 @@ func normalizeNotificationMaintenanceQuery(query *model.NotificationMaintenanceQ
 	}
 }
 
+// normalizeNotificationInput 归一化通知输入，并保持调用方约定的输入、输出和错误边界。
 func normalizeNotificationInput(input *model.NotificationCreateInput) error {
 	input.Category = strings.ToUpper(strings.TrimSpace(input.Category))
 	input.Severity = strings.ToUpper(strings.TrimSpace(input.Severity))
@@ -464,6 +485,7 @@ func normalizeNotificationInput(input *model.NotificationCreateInput) error {
 	return nil
 }
 
+// validateNotificationRecipient 校验通知，并保持调用方约定的输入、输出和错误边界。
 func validateNotificationRecipient(ctx context.Context, executor sqlExecutor, projectID, recipientUserID int64) error {
 	var exists int
 	err := executor.QueryRowContext(ctx, `SELECT 1 FROM users u
@@ -476,6 +498,7 @@ func validateNotificationRecipient(ctx context.Context, executor sqlExecutor, pr
 	return err
 }
 
+// writeNotificationAudit 写入通知审计，并保持调用方约定的输入、输出和错误边界。
 func writeNotificationAudit(ctx context.Context, executor sqlExecutor, user model.User, event model.NotificationAuditEvent, metadata map[string]any) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
 		return nil
@@ -493,11 +516,13 @@ func writeNotificationAudit(ctx context.Context, executor sqlExecutor, user mode
 	return err
 }
 
+// notificationDuplicate 执行通知，并保持调用方约定的输入、输出和错误边界。
 func notificationDuplicate(err error) bool {
 	var mysqlErr *mysql.MySQLError
 	return errors.As(err, &mysqlErr) && mysqlErr.Number == 1062
 }
 
+// NotificationSourceID 执行通知标识，并保持调用方约定的输入、输出和错误边界。
 func NotificationSourceID(parts ...any) string {
 	values := make([]string, 0, len(parts))
 	for _, part := range parts {

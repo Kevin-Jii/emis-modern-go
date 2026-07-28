@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：notifications_test.go
+// 功能说明：验证通知的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -14,6 +20,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestNotificationQueryDefaultsToUnreadAndSupportsCategory 验证通知查询分类的预期行为、异常边界和回归约束。
 func TestNotificationQueryDefaultsToUnreadAndSupportsCategory(t *testing.T) {
 	request := httptest.NewRequest("GET", "/api/v1/notifications?category=CONSULTATION&pageSize=50", nil)
 	query, err := notificationQuery(request)
@@ -25,6 +32,7 @@ func TestNotificationQueryDefaultsToUnreadAndSupportsCategory(t *testing.T) {
 	}
 }
 
+// TestNotificationQueryRejectsUnknownStatusAndCategory 验证通知查询状态分类的预期行为、异常边界和回归约束。
 func TestNotificationQueryRejectsUnknownStatusAndCategory(t *testing.T) {
 	for _, target := range []string{
 		"/api/v1/notifications?status=archived",
@@ -37,9 +45,11 @@ func TestNotificationQueryRejectsUnknownStatusAndCategory(t *testing.T) {
 	}
 }
 
+// TestNotificationMaintenanceRegistersCRUDRoutes 验证通知维护增删改查路由的预期行为、异常边界和回归约束。
 func TestNotificationMaintenanceRegistersCRUDRoutes(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerNotificationMaintenanceRoutes)
 	paths := make([]string, 0)
 	if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
@@ -63,6 +73,7 @@ func TestNotificationMaintenanceRegistersCRUDRoutes(t *testing.T) {
 	}
 }
 
+// TestNotificationMaintenancePermissionsStayProjectScoped 验证通知维护权限的预期行为、异常边界和回归约束。
 func TestNotificationMaintenancePermissionsStayProjectScoped(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -79,6 +90,7 @@ func TestNotificationMaintenancePermissionsStayProjectScoped(t *testing.T) {
 	}
 }
 
+// TestNotificationMaintenanceQuerySupportsManagementFilters 验证通知维护查询管理筛选的预期行为、异常边界和回归约束。
 func TestNotificationMaintenanceQuerySupportsManagementFilters(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet,
 		"/api/v1/projects/12/notifications?recipientUserId=8&category=bed&severity=warning&status=all&keyword=%E5%BA%8A%E4%BD%8D&pageNum=2&pageSize=40", nil)
@@ -102,6 +114,7 @@ func TestNotificationMaintenanceQuerySupportsManagementFilters(t *testing.T) {
 	}
 }
 
+// TestNotificationMaintenanceInputParsesSupportedTimes 验证通知维护输入的预期行为、异常边界和回归约束。
 func TestNotificationMaintenanceInputParsesSupportedTimes(t *testing.T) {
 	for _, value := range []string{"2026-07-27 08:30:00", "2026-07-27 08:30", "2026-07-27T08:30:00+08:00"} {
 		parsed, err := notificationOccurredAt(value)

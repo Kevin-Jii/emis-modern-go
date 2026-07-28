@@ -1,3 +1,8 @@
+// 文件名称：knowledge-base.templ
+// 功能说明：定义知识库基础相关的服务端页面组件与交互结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
 import (
@@ -7,10 +12,12 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// KnowledgeBasePage 渲染知识库基础页面组件，并根据输入数据输出对应的服务端页面结构。
 templ KnowledgeBasePage(data KnowledgeBasePageData) {
 	@layout("知识库 · EMIS", knowledgeBaseContent(data))
 }
 
+// knowledgeBaseContent 渲染知识库基础组件，并根据输入数据输出对应的服务端页面结构。
 templ knowledgeBaseContent(data KnowledgeBasePageData) {
 	<div class="resource-page knowledge-base-page" x-data="{ sidebarOpen: false }" data-menu-context data-menu-user-id={ fmt.Sprintf("%d", data.User.ID) } data-menu-project-id={ fmt.Sprintf("%d", data.ProjectID) }>
 		<div class="resource-mobile-backdrop" x-show="sidebarOpen" x-on:click="sidebarOpen = false" x-cloak></div>
@@ -96,6 +103,7 @@ templ knowledgeBaseContent(data KnowledgeBasePageData) {
 	</div>
 }
 
+// knowledgeBaseExcelActions 渲染知识库基础表格组件，并根据输入数据输出对应的服务端页面结构。
 templ knowledgeBaseExcelActions(data KnowledgeBasePageData) {
 	<div class="knowledge-excel-actions">
 		if data.Permissions.Update {
@@ -118,6 +126,7 @@ templ knowledgeBaseExcelActions(data KnowledgeBasePageData) {
 	</div>
 }
 
+// knowledgeBaseEditor 渲染知识库基础组件，并根据输入数据输出对应的服务端页面结构。
 templ knowledgeBaseEditor(data KnowledgeBasePageData) {
 	<section class="knowledge-workspace">
 		<aside class="knowledge-tree-panel">
@@ -187,6 +196,7 @@ templ knowledgeBaseEditor(data KnowledgeBasePageData) {
 	</section>
 }
 
+// knowledgeBaseNodeTree 渲染知识库基础节点组件，并根据输入数据输出对应的服务端页面结构。
 templ knowledgeBaseNodeTree(nodes []KnowledgeBaseNodeTreeNode, data KnowledgeBasePageData) {
 	for _, treeNode := range nodes {
 		<li>
@@ -215,6 +225,7 @@ templ knowledgeBaseNodeTree(nodes []KnowledgeBaseNodeTreeNode, data KnowledgeBas
 	}
 }
 
+// knowledgeBaseLibraryForm 渲染知识库基础知识库目录表单组件，并根据输入数据输出对应的服务端页面结构。
 templ knowledgeBaseLibraryForm(data KnowledgeBasePageData) {
 	<div class="knowledge-form-heading">
 		<div><span>知识库分类</span><h2>{ knowledgeBaseLibraryFormHeading(data) }</h2></div>
@@ -234,6 +245,7 @@ templ knowledgeBaseLibraryForm(data KnowledgeBasePageData) {
 	</form>
 }
 
+// knowledgeBaseNodeForm 渲染知识库基础节点表单组件，并根据输入数据输出对应的服务端页面结构。
 templ knowledgeBaseNodeForm(data KnowledgeBasePageData) {
 	<div class="knowledge-form-heading">
 		<div><span>{ data.SelectedLibrary.Name }</span><h2>{ knowledgeBaseNodeFormHeading(data) }</h2></div>
@@ -299,6 +311,7 @@ templ knowledgeBaseNodeForm(data KnowledgeBasePageData) {
 	</form>
 }
 
+// knowledgeBaseOptionRow 渲染知识库基础选项组件，并根据输入数据输出对应的服务端页面结构。
 templ knowledgeBaseOptionRow(option model.KnowledgeBaseNodeOption) {
 	<tr data-knowledge-option-row>
 		<td><input type="number" name="optionOrder" value={ strconv.Itoa(option.OrderNum) } min="0" aria-label="选项序号" /></td>
@@ -312,6 +325,7 @@ templ knowledgeBaseOptionRow(option model.KnowledgeBaseNodeOption) {
 	</tr>
 }
 
+// knowledgeBasePermissions 渲染知识库基础组件，并根据输入数据输出对应的服务端页面结构。
 templ knowledgeBasePermissions(data KnowledgeBasePageData) {
 	<section class="knowledge-permission-workspace">
 		<aside class="knowledge-department-panel">
@@ -351,6 +365,7 @@ templ knowledgeBasePermissions(data KnowledgeBasePageData) {
 	</section>
 }
 
+// knowledgeBaseDepartmentTree 渲染知识库基础部门组件，并根据输入数据输出对应的服务端页面结构。
 templ knowledgeBaseDepartmentTree(nodes []KnowledgeBaseDepartmentTreeNode, data KnowledgeBasePageData) {
 	for _, treeNode := range nodes {
 		<li>
@@ -368,14 +383,17 @@ templ knowledgeBaseDepartmentTree(nodes []KnowledgeBaseDepartmentTreeNode, data 
 	}
 }
 
+// knowledgeBaseNodeTreeIcon 执行知识库基础节点，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseNodeTreeIcon(hasChildren bool) string {
 	if hasChildren { return "folder-tree" }
 	return "file-text"
 }
 
+// knowledgeBaseDepartmentIcon 执行知识库基础部门，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseDepartmentIcon(depth int) string {
 	if depth == 1 { return "building-2" }
 	return "corner-down-right"
 }
 
+// knowledgeBaseGrantCount 执行知识库基础数量，并保持调用方约定的输入、输出和错误边界。
 func knowledgeBaseGrantCount(grants map[int64]bool) int { return len(grants) }

@@ -1,3 +1,9 @@
+// Package views（业务模块）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：knowledge_dictionary_test.go
+// 功能说明：验证知识库字典的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package views
 
 import (
@@ -8,6 +14,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestKnowledgeDictionaryPageRendersPaginatedMaintenanceSurface 验证知识库字典页面渲染维护的预期行为、异常边界和回归约束。
 func TestKnowledgeDictionaryPageRendersPaginatedMaintenanceSurface(t *testing.T) {
 	data := KnowledgeDictionaryPageData{
 		User: model.User{ID: 1, RealName: "管理员"}, UserInitial: "管", Resource: "disease-dictionary",
@@ -32,6 +39,7 @@ func TestKnowledgeDictionaryPageRendersPaginatedMaintenanceSurface(t *testing.T)
 	}
 }
 
+// TestKnowledgeDictionaryURLPreservesFilters 验证知识库字典地址筛选的预期行为、异常边界和回归约束。
 func TestKnowledgeDictionaryURLPreservesFilters(t *testing.T) {
 	data := KnowledgeDictionaryPageData{Path: "/surgery-dictionary", ProjectID: 1, Query: "38.86", Status: "0", PageSize: 100}
 	path := knowledgeDictionaryPageURL(data, 3)

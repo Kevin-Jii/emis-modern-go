@@ -1,14 +1,20 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：application_center.go
+// 功能说明：负责应用中心相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
 	"errors"
-	"log"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"go.uber.org/zap"
 
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
@@ -19,19 +25,31 @@ var applicationCenterKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,63}$`)
 var applicationCenterCodePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,63}$`)
 var applicationCenterColorPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 
+// registerApplicationCenterRoutes 注册应用中心相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerApplicationCenterRoutes(project chi.Router) {
+	// GET /application-center：查询应用中心。
 	project.Get("/application-center", s.apiProjectApplicationCenter)
+	// GET /application-center/applications：查询业务应用。
 	project.Get("/application-center/applications", s.apiProjectBusinessApplications)
+	// POST /application-center/applications：创建或提交业务应用。
 	project.Post("/application-center/applications", s.apiProjectBusinessApplications)
+	// PUT /application-center/applications/{applicationId}：完整更新业务应用。
 	project.Put("/application-center/applications/{applicationId}", s.apiProjectBusinessApplication)
+	// DELETE /application-center/applications/{applicationId}：删除业务应用。
 	project.Delete("/application-center/applications/{applicationId}", s.apiProjectBusinessApplication)
+	// GET /application-center/applications/{applicationId}/menus：查询业务应用菜单。
 	project.Get("/application-center/applications/{applicationId}/menus", s.apiProjectBusinessApplicationMenus)
+	// POST /application-center/applications/{applicationId}/menus：创建或提交业务应用菜单。
 	project.Post("/application-center/applications/{applicationId}/menus", s.apiProjectBusinessApplicationMenus)
+	// PUT /application-center/applications/{applicationId}/menus/reorder：调整顺序业务应用菜单。
 	project.Put("/application-center/applications/{applicationId}/menus/reorder", s.apiProjectBusinessApplicationMenuReorder)
+	// PUT /application-center/applications/{applicationId}/menus/{menuId}：完整更新业务应用菜单。
 	project.Put("/application-center/applications/{applicationId}/menus/{menuId}", s.apiProjectBusinessApplicationMenu)
+	// DELETE /application-center/applications/{applicationId}/menus/{menuId}：删除业务应用菜单。
 	project.Delete("/application-center/applications/{applicationId}/menus/{menuId}", s.apiProjectBusinessApplicationMenu)
 }
 
+// apiProjectApplicationCenter 处理应用中心接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectApplicationCenter(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.applicationCenterProjectMember(w, r)
 	if !ok {
@@ -52,6 +70,7 @@ func (s *Server) apiProjectApplicationCenter(w http.ResponseWriter, r *http.Requ
 	})
 }
 
+// apiProjectBusinessApplications 处理业务应用接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectBusinessApplications(w http.ResponseWriter, r *http.Request) {
 	required := authz.PermQuery
 	if r.Method == http.MethodPost {
@@ -91,6 +110,7 @@ func (s *Server) apiProjectBusinessApplications(w http.ResponseWriter, r *http.R
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "创建成功", "data": created})
 }
 
+// apiProjectBusinessApplication 处理业务应用接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectBusinessApplication(w http.ResponseWriter, r *http.Request) {
 	required := authz.PermUpdate
 	if r.Method == http.MethodDelete {
@@ -133,6 +153,7 @@ func (s *Server) apiProjectBusinessApplication(w http.ResponseWriter, r *http.Re
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "保存成功", "data": updated})
 }
 
+// apiProjectBusinessApplicationMenus 处理业务应用菜单接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectBusinessApplicationMenus(w http.ResponseWriter, r *http.Request) {
 	required := authz.PermQuery
 	if r.Method == http.MethodPost {
@@ -184,6 +205,7 @@ func (s *Server) apiProjectBusinessApplicationMenus(w http.ResponseWriter, r *ht
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "创建成功", "data": created})
 }
 
+// apiProjectBusinessApplicationMenu 处理业务应用菜单接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectBusinessApplicationMenu(w http.ResponseWriter, r *http.Request) {
 	required := authz.PermUpdate
 	if r.Method == http.MethodDelete {
@@ -232,6 +254,7 @@ func (s *Server) apiProjectBusinessApplicationMenu(w http.ResponseWriter, r *htt
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "保存成功", "data": updated})
 }
 
+// apiProjectBusinessApplicationMenuReorder 处理业务应用菜单接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectBusinessApplicationMenuReorder(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.applicationCenterManager(w, r, authz.PermUpdate)
 	if !ok {
@@ -258,6 +281,7 @@ func (s *Server) apiProjectBusinessApplicationMenuReorder(w http.ResponseWriter,
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "移动成功"})
 }
 
+// applicationCenterProjectMember 执行应用中心成员，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) applicationCenterProjectMember(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
 	projectID, ok := projectIDFromChi(w, r, s)
 	if !ok {
@@ -275,6 +299,7 @@ func (s *Server) applicationCenterProjectMember(w http.ResponseWriter, r *http.R
 	return projectID, user, true
 }
 
+// applicationCenterManager 执行应用中心，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) applicationCenterManager(w http.ResponseWriter, r *http.Request, required uint64) (int64, model.User, bool) {
 	projectID, user, ok := s.applicationCenterProjectMember(w, r)
 	if !ok {
@@ -286,6 +311,7 @@ func (s *Server) applicationCenterManager(w http.ResponseWriter, r *http.Request
 	return projectID, user, true
 }
 
+// requireApplicationCenterPermission 校验并取得应用中心权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireApplicationCenterPermission(w http.ResponseWriter, user model.User, projectID int64, required uint64) bool {
 	if authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, required) {
 		return true
@@ -298,6 +324,7 @@ func (s *Server) requireApplicationCenterPermission(w http.ResponseWriter, user 
 	return false
 }
 
+// authorizedBusinessApplications 执行业务应用，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func authorizedBusinessApplications(user model.User, projectID int64, applications []model.BusinessApplication) []model.BusinessApplication {
 	result := make([]model.BusinessApplication, 0, len(applications))
 	for _, application := range applications {
@@ -347,6 +374,7 @@ func authorizedBusinessApplications(user model.User, projectID int64, applicatio
 	return result
 }
 
+// validateBusinessApplication 校验业务应用，并保持调用方约定的输入、输出和错误边界。
 func validateBusinessApplication(application model.BusinessApplication, creating bool) error {
 	application.Key = strings.TrimSpace(application.Key)
 	if creating && !applicationCenterKeyPattern.MatchString(application.Key) {
@@ -378,6 +406,7 @@ func validateBusinessApplication(application model.BusinessApplication, creating
 	return nil
 }
 
+// validateBusinessApplicationMenu 校验业务应用菜单，并保持调用方约定的输入、输出和错误边界。
 func validateBusinessApplicationMenu(menu model.BusinessApplicationMenu, creating bool) error {
 	if strings.TrimSpace(menu.NodeType) == "" {
 		menu.NodeType = model.BusinessApplicationMenuNodePage
@@ -445,6 +474,7 @@ func validateBusinessApplicationMenu(menu model.BusinessApplicationMenu, creatin
 	return nil
 }
 
+// validateBusinessApplicationMenuReorder 校验业务应用菜单，并保持调用方约定的输入、输出和错误边界。
 func validateBusinessApplicationMenuReorder(input model.BusinessApplicationMenuReorderInput) error {
 	if len(input.Menus) == 0 || len(input.Menus) > 500 {
 		return errors.New("menus 必须包含 1 至 500 个菜单")
@@ -471,6 +501,7 @@ func validateBusinessApplicationMenuReorder(input model.BusinessApplicationMenuR
 	return nil
 }
 
+// normalizeBusinessApplicationMenu 归一化业务应用菜单，并保持调用方约定的输入、输出和错误边界。
 func normalizeBusinessApplicationMenu(menu *model.BusinessApplicationMenu) {
 	menu.NodeType = strings.ToUpper(strings.TrimSpace(menu.NodeType))
 	if menu.NodeType == "" {
@@ -489,6 +520,7 @@ func normalizeBusinessApplicationMenu(menu *model.BusinessApplicationMenu) {
 	}
 }
 
+// validateApplicationCenterPath 校验应用中心，并保持调用方约定的输入、输出和错误边界。
 func validateApplicationCenterPath(path string) error {
 	path = strings.TrimSpace(path)
 	if len(path) < 2 || len(path) > 180 || !strings.HasPrefix(path, "/") || strings.Contains(path, "..") || strings.ContainsAny(path, "?#") || strings.Contains(path, "://") {
@@ -497,6 +529,7 @@ func validateApplicationCenterPath(path string) error {
 	return nil
 }
 
+// positiveApplicationCenterID 执行应用中心标识，并保持调用方约定的输入、输出和错误边界。
 func positiveApplicationCenterID(w http.ResponseWriter, r *http.Request, s *Server, name, message string) (int64, bool) {
 	id, err := strconv.ParseInt(chi.URLParam(r, name), 10, 64)
 	if err != nil || id <= 0 {
@@ -506,6 +539,7 @@ func positiveApplicationCenterID(w http.ResponseWriter, r *http.Request, s *Serv
 	return id, true
 }
 
+// writeApplicationCenterError 写入应用中心错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeApplicationCenterError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -523,7 +557,7 @@ func (s *Server) writeApplicationCenterError(w http.ResponseWriter, err error, f
 	case strings.Contains(strings.ToLower(err.Error()), "duplicate"):
 		s.writeAPIError(w, http.StatusConflict, "DUPLICATE_CONFIGURATION", "应用标识或菜单路径已存在")
 	default:
-		log.Printf("application center store: %v", err)
+		s.zapLogger().Error("application center store operation", zap.Error(err))
 		s.writeAPIError(w, http.StatusInternalServerError, "APPLICATION_CENTER_ERROR", fallback)
 	}
 }

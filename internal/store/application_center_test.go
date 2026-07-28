@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：application_center_test.go
+// 功能说明：验证应用中心的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -7,6 +13,7 @@ import (
 	"testing"
 )
 
+// TestApplicationCenterMigrationIsProjectScopedAndSeedsExistingApplications 验证应用中心数据库迁移应用的预期行为、异常边界和回归约束。
 func TestApplicationCenterMigrationIsProjectScopedAndSeedsExistingApplications(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "049_project_business_applications.sql"))
 	if err != nil {
@@ -33,6 +40,7 @@ func TestApplicationCenterMigrationIsProjectScopedAndSeedsExistingApplications(t
 	}
 }
 
+// TestNursingPatientContextNavigationMigrationKeepsRoutesButHidesMenus 验证护理患者上下文数据库迁移路由菜单的预期行为、异常边界和回归约束。
 func TestNursingPatientContextNavigationMigrationKeepsRoutesButHidesMenus(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "055_nursing_patient_context_navigation.sql"))
 	if err != nil {
@@ -54,6 +62,7 @@ func TestNursingPatientContextNavigationMigrationKeepsRoutesButHidesMenus(t *tes
 	}
 }
 
+// TestApplicationMenuDirectoryAndButtonMigration 验证应用菜单数据库迁移的预期行为、异常边界和回归约束。
 func TestApplicationMenuDirectoryAndButtonMigration(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "063_application_menu_directories_and_buttons.sql"))
 	if err != nil {
@@ -72,6 +81,7 @@ func TestApplicationMenuDirectoryAndButtonMigration(t *testing.T) {
 	}
 }
 
+// TestApplicationMenuReorderIsTransactionalAndUpdatesParentGroup 验证应用菜单更新的预期行为、异常边界和回归约束。
 func TestApplicationMenuReorderIsTransactionalAndUpdatesParentGroup(t *testing.T) {
 	content, err := os.ReadFile("application_center.go")
 	if err != nil {

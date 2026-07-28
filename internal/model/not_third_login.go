@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：not_third_login.go
+// 功能说明：定义第三方登录相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import (
@@ -13,8 +19,7 @@ const (
 	NotThirdLoginOutcomeRuntimeUnavailable   = "runtime_unavailable"
 )
 
-// NotThirdLoginContractStatus is evidence for the deliberately unavailable
-// entry contract. It contains no identity, credential, patient, or target URL.
+// NotThirdLoginContractStatus 定义相关第三方登录状态使用的数据结构。
 type NotThirdLoginContractStatus struct {
 	ProjectID                         int64    `json:"projectId"`
 	ModuleCode                        string   `json:"moduleCode"`
@@ -32,9 +37,7 @@ type NotThirdLoginContractStatus struct {
 	Reason                            string   `json:"reason"`
 }
 
-// ValidateNotThirdLoginClientFields rejects every client-supplied field. The
-// authenticated session is the only identity source and the project path is
-// the only target selector until a signed external assertion contract exists.
+// ValidateNotThirdLoginClientFields 校验第三方登录字段，并保持调用方约定的输入、输出和错误边界。
 func ValidateNotThirdLoginClientFields(fields []string) error {
 	if len(fields) == 0 {
 		return nil
@@ -42,7 +45,7 @@ func ValidateNotThirdLoginClientFields(fields []string) error {
 	return errors.New("请求不得包含客户端身份、凭据、患者或跳转目标")
 }
 
-// NotThirdLoginAuditEvent records security outcomes without sensitive values.
+// NotThirdLoginAuditEvent 定义相关第三方登录审计事件使用的数据结构。
 type NotThirdLoginAuditEvent struct {
 	ProjectID              int64  `json:"projectId"`
 	Outcome                string `json:"outcome"`
@@ -51,6 +54,7 @@ type NotThirdLoginAuditEvent struct {
 	TargetReturned         bool   `json:"targetReturned"`
 }
 
+// Validate 校验非第三方登录审计事件的项目、结果枚举及证据字段组合是否合法。
 func (event NotThirdLoginAuditEvent) Validate() error {
 	if event.ProjectID <= 0 {
 		return errors.New("project is required")

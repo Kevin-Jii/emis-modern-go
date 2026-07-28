@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：patient_operations_test.go
+// 功能说明：验证患者操作的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -12,9 +18,11 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestPatientOperationRoutesRequireAuthentication 验证患者操作路由认证的预期行为、异常边界和回归约束。
 func TestPatientOperationRoutesRequireAuthentication(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerPatientOperationRoutes)
 	paths := []struct {
 		method string
@@ -36,6 +44,7 @@ func TestPatientOperationRoutesRequireAuthentication(t *testing.T) {
 	}
 }
 
+// TestPatientOperationPermissionUsesRequestedBit 验证患者操作权限的预期行为、异常边界和回归约束。
 func TestPatientOperationPermissionUsesRequestedBit(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -56,6 +65,7 @@ func TestPatientOperationPermissionUsesRequestedBit(t *testing.T) {
 	}
 }
 
+// TestPatientOperationDateRange 验证患者操作日期的预期行为、异常边界和回归约束。
 func TestPatientOperationDateRange(t *testing.T) {
 	if !validPatientOperationDateRange("2026-07-01", "2026-07-23") {
 		t.Fatal("valid date range was rejected")

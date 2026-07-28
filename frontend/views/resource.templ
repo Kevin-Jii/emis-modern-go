@@ -1,11 +1,18 @@
+// 文件名称：resource.templ
+// 功能说明：定义资源相关的服务端页面组件与交互结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
 import "fmt"
 
+// ResourcePage 渲染资源页面组件，并根据输入数据输出对应的服务端页面结构。
 templ ResourcePage(data ResourcePageData) {
 	@layout(data.Title + " · EMIS", resourceContent(data))
 }
 
+// resourceContent 渲染资源组件，并根据输入数据输出对应的服务端页面结构。
 templ resourceContent(data ResourcePageData) {
 	<div class="resource-page" x-data="{ sidebarOpen: false }" data-menu-context data-menu-user-id={ fmt.Sprintf("%d", data.User.ID) } data-menu-project-id={ fmt.Sprintf("%d", data.ProjectID) }>
 		<div class="resource-mobile-backdrop" x-show="sidebarOpen" x-on:click="sidebarOpen = false" x-cloak></div>
@@ -225,10 +232,12 @@ templ resourceContent(data ResourcePageData) {
 	</div>
 }
 
+// resourceIDKey 执行资源标识，并保持调用方约定的输入、输出和错误边界。
 func resourceIDKey(resource string) string {
 	return map[string]string{"campuses": "campus_id", "projects": "project_id", "users": "user_id", "roles": "role_id", "departments": "dept_id", "dictionaries": "dict_id", "dictionary-items": "dict_code", "medications": "medication_id", "files": "file_id", "configs": "config_id", "logs": "log_id"}[resource]
 }
 
+// resourcePermissionSummary 执行资源权限汇总，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func resourcePermissionSummary(permissions ResourcePermissions) string {
 	if permissions.Create || permissions.Update || permissions.Delete {
 		return "可维护"

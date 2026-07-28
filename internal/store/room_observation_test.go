@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：room_observation_test.go
+// 功能说明：验证抢救留观的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -12,6 +18,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestRoomObservationMigrationDefinesScopedVersionedBedsWithoutClinicalSeeds 验证抢救留观数据库迁移床位临床的预期行为、异常边界和回归约束。
 func TestRoomObservationMigrationDefinesScopedVersionedBedsWithoutClinicalSeeds(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "047_room_observation.sql"))
 	if err != nil {
@@ -33,6 +40,7 @@ func TestRoomObservationMigrationDefinesScopedVersionedBedsWithoutClinicalSeeds(
 	}
 }
 
+// TestRoomObservationInventoryMigrationBackfillsOnlyPersistedPatientBeds 验证抢救留观库存数据库迁移患者床位的预期行为、异常边界和回归约束。
 func TestRoomObservationInventoryMigrationBackfillsOnlyPersistedPatientBeds(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "056_room_observation_bed_inventory.sql"))
 	if err != nil {
@@ -54,6 +62,7 @@ func TestRoomObservationInventoryMigrationBackfillsOnlyPersistedPatientBeds(t *t
 	}
 }
 
+// TestRoomObservationApplicationMigrationRegistersBedCards 验证抢救留观应用数据库迁移床位就诊卡的预期行为、异常边界和回归约束。
 func TestRoomObservationApplicationMigrationRegistersBedCards(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "061_room_observation_application.sql"))
 	if err != nil {
@@ -76,6 +85,7 @@ func TestRoomObservationApplicationMigrationRegistersBedCards(t *testing.T) {
 	}
 }
 
+// TestRoomObservationWaitingWhereAppliesPatientScopeAndExcludesAssignments 验证抢救留观筛选条件患者数据范围的预期行为、异常边界和回归约束。
 func TestRoomObservationWaitingWhereAppliesPatientScopeAndExcludesAssignments(t *testing.T) {
 	user := model.User{ID: 7, ProjectDataScopes: map[int64][]model.DataScopeGrant{
 		12: {{Scope: "SELF"}, {Scope: "DEPARTMENT", DepartmentIDs: []int64{20}}},
@@ -96,6 +106,7 @@ func TestRoomObservationWaitingWhereAppliesPatientScopeAndExcludesAssignments(t 
 	}
 }
 
+// TestRoomObservationPatientSequenceWhereDeniesUnscopedUser 验证抢救留观患者筛选条件用户的预期行为、异常边界和回归约束。
 func TestRoomObservationPatientSequenceWhereDeniesUnscopedUser(t *testing.T) {
 	where, args := roomObservationPatientSequenceWhere(model.User{}, 12, []int64{9, 10})
 	joined := strings.Join(where, " AND ")
@@ -109,15 +120,18 @@ func TestRoomObservationPatientSequenceWhereDeniesUnscopedUser(t *testing.T) {
 
 type failingRoomObservationAuditExecutor struct{ called bool }
 
+// ExecContext 执行上下文，并保持调用方约定的输入、输出和错误边界。
 func (executor *failingRoomObservationAuditExecutor) ExecContext(context.Context, string, ...any) (sql.Result, error) {
 	executor.called = true
 	return nil, errors.New("audit unavailable")
 }
 
+// QueryRowContext 执行查询上下文，并保持调用方约定的输入、输出和错误边界。
 func (*failingRoomObservationAuditExecutor) QueryRowContext(context.Context, string, ...any) *sql.Row {
 	return nil
 }
 
+// TestRoomObservationAuditFailureIsReturnedToTransactionCaller 验证抢救留观审计事务的预期行为、异常边界和回归约束。
 func TestRoomObservationAuditFailureIsReturnedToTransactionCaller(t *testing.T) {
 	executor := &failingRoomObservationAuditExecutor{}
 	err := writeRoomObservationAudit(context.Background(), executor, model.User{ID: 7, Username: "nurse"}, model.RoomObservationAuditEvent{
@@ -128,6 +142,7 @@ func TestRoomObservationAuditFailureIsReturnedToTransactionCaller(t *testing.T) 
 	}
 }
 
+// TestRoomObservationMutationsKeepAuditInsideTransaction 验证抢救留观变更审计事务的预期行为、异常边界和回归约束。
 func TestRoomObservationMutationsKeepAuditInsideTransaction(t *testing.T) {
 	content, err := os.ReadFile("room_observation.go")
 	if err != nil {

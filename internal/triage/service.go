@@ -1,4 +1,9 @@
-// Package triage implements project-scoped pre-triage configuration use cases.
+// Package triage（分诊）提供分诊规则、群伤事件、协同成员和提醒业务编排能力。
+//
+// 文件名称：service.go
+// 功能说明：实现服务相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package triage
 
 import (
@@ -13,7 +18,7 @@ import (
 const maxTimeoutMinutes = 24 * 60
 
 var (
-	// ErrInvalidTimeoutRules indicates a malformed, duplicate, or empty rule batch.
+	// ErrInvalidTimeoutRules 定义相关超时使用的固定值或共享状态。
 	ErrInvalidTimeoutRules = errors.New("分诊超时规则无效")
 	levelNames             = map[string]string{
 		"0": "一级",
@@ -24,8 +29,7 @@ var (
 	}
 )
 
-// TimeoutRule is one project-wide triage-level timeout. Department and owner
-// fields record where the rule originated but do not create per-department copies.
+// TimeoutRule 定义超时规则使用的数据结构。
 type TimeoutRule struct {
 	ID              int64  `json:"id"`
 	ProjectID       int64  `json:"projectId"`
@@ -40,15 +44,14 @@ type TimeoutRule struct {
 	UpdatedAt       string `json:"updatedAt"`
 }
 
-// TimeoutRuleInput is the writable portion of a timeout rule. Project,
-// ownership, status, timestamps, and canonical level names are server-owned.
+// TimeoutRuleInput 定义超时规则输入使用的数据结构。
 type TimeoutRuleInput struct {
 	TriageLevelCode string `json:"triageLevelCode"`
 	TimeoutMinutes  *int   `json:"timeoutMinutes"`
 	Version         int64  `json:"version"`
 }
 
-// AuditEvent contains immutable request context persisted with a rule batch.
+// AuditEvent 定义审计事件使用的数据结构。
 type AuditEvent struct {
 	Module string
 	Action string
@@ -58,25 +61,23 @@ type AuditEvent struct {
 	IP     string
 }
 
-// Repository is the MySQL boundary required by the triage service. Put must
-// commit every supplied level and the audit event in one transaction.
+// Repository 定义相关使用的接口契约。
 type Repository interface {
 	ListTriageTimeoutRules(context.Context, int64) ([]TimeoutRule, error)
 	PutTriageTimeoutRulesAudited(context.Context, int64, model.User, []TimeoutRuleInput, AuditEvent) ([]TimeoutRule, error)
 }
 
-// Service validates project-level triage rules and coordinates persistence.
-// It performs no external-system calls and does not open database transactions.
+// Service 定义服务使用的数据结构。
 type Service struct {
 	repository Repository
 }
 
-// NewService creates a triage service using the supplied repository.
+// NewService 创建服务，并保持调用方约定的输入、输出和错误边界。
 func NewService(repository Repository) *Service {
 	return &Service{repository: repository}
 }
 
-// List returns all active timeout rules for one project in triage-level order.
+// List 校验项目与仓储依赖后查询当前项目的分诊超时规则。
 func (s *Service) List(ctx context.Context, projectID int64) ([]TimeoutRule, error) {
 	if projectID <= 0 || s == nil || s.repository == nil {
 		return nil, ErrInvalidTimeoutRules
@@ -84,8 +85,7 @@ func (s *Service) List(ctx context.Context, projectID int64) ([]TimeoutRule, err
 	return s.repository.ListTriageTimeoutRules(ctx, projectID)
 }
 
-// Put validates and atomically creates or updates the supplied rule levels.
-// A version of zero creates a missing level; positive versions use optimistic locking.
+// Put 校验并规范化整组分诊超时规则，再通过带审计的仓储操作原子替换项目配置。
 func (s *Service) Put(ctx context.Context, projectID int64, user model.User, inputs []TimeoutRuleInput, event AuditEvent) ([]TimeoutRule, error) {
 	if projectID <= 0 || s == nil || s.repository == nil {
 		return nil, ErrInvalidTimeoutRules
@@ -97,6 +97,7 @@ func (s *Service) Put(ctx context.Context, projectID int64, user model.User, inp
 	return s.repository.PutTriageTimeoutRulesAudited(ctx, projectID, user, normalized, event)
 }
 
+// normalizeTimeoutRules 归一化超时规则，并保持调用方约定的输入、输出和错误边界。
 func normalizeTimeoutRules(inputs []TimeoutRuleInput) ([]TimeoutRuleInput, error) {
 	if len(inputs) == 0 || len(inputs) > len(levelNames) {
 		return nil, ErrInvalidTimeoutRules
@@ -130,7 +131,7 @@ func normalizeTimeoutRules(inputs []TimeoutRuleInput) ([]TimeoutRuleInput, error
 	return normalized, nil
 }
 
-// LevelName returns the canonical Chinese label for a supported level code.
+// LevelName 根据规范化后的分诊等级编码返回中文名称，并用布尔值标识编码是否受支持。
 func LevelName(code string) (string, bool) {
 	name, ok := levelNames[code]
 	return name, ok

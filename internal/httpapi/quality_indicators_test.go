@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：quality_indicators_test.go
+// 功能说明：验证质控指标的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -13,6 +19,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestQualityIndicatorPermissionsAreProjectScopedAndSeparateExport 验证质控指标权限导出的预期行为、异常边界和回归约束。
 func TestQualityIndicatorPermissionsAreProjectScopedAndSeparateExport(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -38,6 +45,7 @@ func TestQualityIndicatorPermissionsAreProjectScopedAndSeparateExport(t *testing
 	}
 }
 
+// TestParseQualityIndicatorQueryValidatesDatesAndRange 验证质控指标查询校验日期的预期行为、异常边界和回归约束。
 func TestParseQualityIndicatorQueryValidatesDatesAndRange(t *testing.T) {
 	clock := time.Date(2026, time.July, 21, 10, 0, 0, 0, time.FixedZone("CST", 8*60*60))
 	query, err := parseQualityIndicatorQuery(`{"BEGINTIME":"2026-07-01","ENDTIME":"2026-07-21"}`, clock)
@@ -59,6 +67,7 @@ func TestParseQualityIndicatorQueryValidatesDatesAndRange(t *testing.T) {
 	}
 }
 
+// TestQualityIndicatorExportMayRequestAllRowsWithoutPageLimit 验证质控指标导出请求全部页面的预期行为、异常边界和回归约束。
 func TestQualityIndicatorExportMayRequestAllRowsWithoutPageLimit(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/quality?isNeedPage=false&pageNum=1&pageSize=369", nil)
 	page, err := parseQualityIndicatorPage(request)
@@ -74,6 +83,7 @@ func TestQualityIndicatorExportMayRequestAllRowsWithoutPageLimit(t *testing.T) {
 	}
 }
 
+// TestQualityIndicatorReportPageExposesOnlyComputableChartSeries 验证质控指标报表页面的预期行为、异常边界和回归约束。
 func TestQualityIndicatorReportPageExposesOnlyComputableChartSeries(t *testing.T) {
 	report := model.QualityIndicatorReport{
 		ProjectID: 12, Code: model.QualityIndicatorReportCode, Name: "质量指标",
@@ -98,6 +108,7 @@ func TestQualityIndicatorReportPageExposesOnlyComputableChartSeries(t *testing.T
 	}
 }
 
+// TestQualityIndicatorUnconfiguredDetailIsAuditable 验证质控指标详情的预期行为、异常边界和回归约束。
 func TestQualityIndicatorUnconfiguredDetailIsAuditable(t *testing.T) {
 	evaluations := []model.QualityIndicatorEvaluation{{
 		Rule: model.QualityIndicatorRule{
@@ -118,9 +129,11 @@ func TestQualityIndicatorUnconfiguredDetailIsAuditable(t *testing.T) {
 	}
 }
 
+// TestQualityIndicatorRoutesReachAuthenticationBoundary 验证质控指标路由认证的预期行为、异常边界和回归约束。
 func TestQualityIndicatorRoutesReachAuthenticationBoundary(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerQualityIndicatorRoutes)
 	for _, path := range []string{
 		"/quality/init-report-page?baobiaobh=QUALITY_INDICATOR",

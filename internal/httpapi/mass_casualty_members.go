@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：mass_casualty_members.go
+// 功能说明：负责群伤成员相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -14,9 +20,7 @@ import (
 	"emis-unified-go/internal/triage"
 )
 
-// apiProjectMassCasualtyMembers serves event member list, principal PATCH, and
-// versioned DELETE. Permission is checked at the HTTP boundary; the service and
-// repository enforce validation, row scope, transactions, audit, and concurrency.
+// apiProjectMassCasualtyMembers 处理群伤成员接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectMassCasualtyMembers(w http.ResponseWriter, r *http.Request) {
 	projectID, eventID, memberID, user, ok := s.massCasualtyMemberRequestContext(w, r)
 	if !ok {
@@ -69,9 +73,7 @@ func (s *Server) apiProjectMassCasualtyMembers(w http.ResponseWriter, r *http.Re
 	}
 }
 
-// apiProjectMassCasualtyEmergencyRegistration creates an emergency encounter
-// through MPI and HIS, then stores its local event member snapshot. The mutating
-// external call is never retried and never runs inside a database transaction.
+// apiProjectMassCasualtyEmergencyRegistration 处理群伤急诊登记接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectMassCasualtyEmergencyRegistration(w http.ResponseWriter, r *http.Request) {
 	projectID, eventID, _, user, ok := s.massCasualtyMemberRequestContext(w, r)
 	if !ok {
@@ -102,8 +104,7 @@ func (s *Server) apiProjectMassCasualtyEmergencyRegistration(w http.ResponseWrit
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": created})
 }
 
-// apiProjectMassCasualtyStatistics serves the project-wide member report. It
-// is read-only and applies event plus member row scope before pagination.
+// apiProjectMassCasualtyStatistics 处理群伤统计接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectMassCasualtyStatistics(w http.ResponseWriter, r *http.Request) {
 	projectID, _, _, user, ok := s.massCasualtyMemberRequestContext(w, r)
 	if !ok {
@@ -130,6 +131,7 @@ func (s *Server) apiProjectMassCasualtyStatistics(w http.ResponseWriter, r *http
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": page})
 }
 
+// massCasualtyMemberRequestContext 执行群伤成员请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) massCasualtyMemberRequestContext(w http.ResponseWriter, r *http.Request) (int64, int64, int64, model.User, bool) {
 	projectID, projectErr := positivePathID(chi.URLParam(r, "projectId"))
 	eventID, eventErr := optionalPositiveInt64(chi.URLParam(r, "eventId"))
@@ -150,11 +152,13 @@ func (s *Server) massCasualtyMemberRequestContext(w http.ResponseWriter, r *http
 	return projectID, eventID, memberID, user, true
 }
 
+// massCasualtyMemberQuery 执行群伤成员查询，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyMemberQuery(r *http.Request) (triage.MassCasualtyMemberQuery, error) {
 	pageNum, pageSize, err := equipmentPageQuery(r, 100)
 	return triage.MassCasualtyMemberQuery{PageNum: pageNum, PageSize: pageSize}, err
 }
 
+// massCasualtyStatisticsQuery 执行群伤统计查询，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyStatisticsQuery(r *http.Request) (triage.MassCasualtyStatisticsQuery, error) {
 	pageNum, pageSize, err := equipmentPageQuery(r, 100)
 	if err != nil {
@@ -170,6 +174,7 @@ func massCasualtyStatisticsQuery(r *http.Request) (triage.MassCasualtyStatistics
 	}, nil
 }
 
+// massCasualtyMemberPathAllowsMethod 执行群伤成员，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyMemberPathAllowsMethod(memberID int64, method string) bool {
 	if memberID > 0 {
 		return method == http.MethodPatch || method == http.MethodDelete
@@ -177,6 +182,7 @@ func massCasualtyMemberPathAllowsMethod(memberID int64, method string) bool {
 	return method == http.MethodGet
 }
 
+// massCasualtyMemberMethodNotAllowed 执行群伤成员，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyMemberMethodNotAllowed(w http.ResponseWriter, s *Server, detail bool) {
 	if detail {
 		w.Header().Set("Allow", "PATCH, DELETE")
@@ -186,6 +192,7 @@ func massCasualtyMemberMethodNotAllowed(w http.ResponseWriter, s *Server, detail
 	s.writeAPIError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "请求方法不允许")
 }
 
+// massCasualtyMemberAuditEvent 执行群伤成员审计事件，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyMemberAuditEvent(r *http.Request, action string, eventID, memberID int64) triage.AuditEvent {
 	detail := fmt.Sprintf("%s 群伤事件 %d 的人员", action, eventID)
 	if memberID > 0 {
@@ -194,6 +201,7 @@ func massCasualtyMemberAuditEvent(r *http.Request, action string, eventID, membe
 	return triage.AuditEvent{Module: "MASS_CASUALTY_MEMBERS", Action: action, Method: r.Method, Path: r.URL.Path, Detail: detail, IP: r.RemoteAddr}
 }
 
+// writeMassCasualtyMemberError 写入群伤成员错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeMassCasualtyMemberError(w http.ResponseWriter, err error, fallback string) {
 	var externalErr *integration.Error
 	switch {

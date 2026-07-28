@@ -1,3 +1,9 @@
+// Package integration（集成）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：integration_test.go
+// 功能说明：验证集成的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package integration
 
 import (
@@ -8,6 +14,7 @@ import (
 	"time"
 )
 
+// TestDisabledAdaptersReturnStructuredUnavailableError 验证禁用状态适配器不可用状态错误的预期行为、异常边界和回归约束。
 func TestDisabledAdaptersReturnStructuredUnavailableError(t *testing.T) {
 	adapters := NewDisabledAdapters()
 	_, err := adapters.MPI.GetPatientByCard(context.Background(), "CARD-1")
@@ -19,6 +26,7 @@ func TestDisabledAdaptersReturnStructuredUnavailableError(t *testing.T) {
 	}
 }
 
+// TestDisabledHISInfusionLabelOperationsNeverReturnSyntheticData 验证禁用状态院内系统输液标签操作数据的预期行为、异常边界和回归约束。
 func TestDisabledHISInfusionLabelOperationsNeverReturnSyntheticData(t *testing.T) {
 	his := NewDisabledAdapters().HIS
 	page, err := his.ListInfusionLabels(context.Background(), InfusionLabelQuery{ProjectID: 12, PageNumber: 1, PageSize: 15})
@@ -33,6 +41,7 @@ func TestDisabledHISInfusionLabelOperationsNeverReturnSyntheticData(t *testing.T
 	}
 }
 
+// TestDoRetriesOnlyIdempotentOperations 验证重试操作的预期行为、异常边界和回归约束。
 func TestDoRetriesOnlyIdempotentOperations(t *testing.T) {
 	attempts := 0
 	err := Do(context.Background(), RetryPolicy{MaxRetries: 2}, true, func(context.Context) error {
@@ -53,6 +62,7 @@ func TestDoRetriesOnlyIdempotentOperations(t *testing.T) {
 	}
 }
 
+// TestDoStopsWhenContextIsCancelled 验证上下文的预期行为、异常边界和回归约束。
 func TestDoStopsWhenContextIsCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

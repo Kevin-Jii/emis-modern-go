@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：doctor_order_entry.go
+// 功能说明：负责医生医嘱录入相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -20,6 +26,7 @@ const doctorOrderOptionTypeCodes = "JLDW,YFXTXH,YIZHU_GYFS,YIZHU_LYPC,YIZHU_PL,Y
 var errDoctorOrderInput = errors.New("doctor order input is invalid")
 var errDoctorDiagnosisRequired = errors.New("patient diagnosis is required")
 
+// apiProjectDoctorOrderEntryPatient 处理医生医嘱录入患者接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectDoctorOrderEntryPatient(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.doctorOrderEntryContext(w, r)
 	if !ok {
@@ -46,6 +53,7 @@ func (s *Server) apiProjectDoctorOrderEntryPatient(w http.ResponseWriter, r *htt
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": patient})
 }
 
+// apiProjectDoctorOrderEntryOptions 处理医生医嘱录入选项接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectDoctorOrderEntryOptions(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.doctorOrderEntryContext(w, r)
 	if !ok {
@@ -71,6 +79,7 @@ func (s *Server) apiProjectDoctorOrderEntryOptions(w http.ResponseWriter, r *htt
 	_ = user
 }
 
+// apiProjectDoctorOrderEntryItems 处理医生医嘱录入接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectDoctorOrderEntryItems(w http.ResponseWriter, r *http.Request) {
 	projectID, _, ok := s.doctorOrderEntryContext(w, r)
 	if !ok {
@@ -101,6 +110,7 @@ func (s *Server) apiProjectDoctorOrderEntryItems(w http.ResponseWriter, r *http.
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": page})
 }
 
+// apiProjectDoctorParentOrders 处理医生医嘱接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectDoctorParentOrders(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.doctorOrderEntryContext(w, r)
 	if !ok {
@@ -130,6 +140,7 @@ func (s *Server) apiProjectDoctorParentOrders(w http.ResponseWriter, r *http.Req
 	})
 }
 
+// doctorOrderEntryContext 执行医生医嘱录入上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) doctorOrderEntryContext(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
 	projectID, user, ok := s.doctorRequestContext(w, r)
 	if !ok {
@@ -146,10 +157,12 @@ func (s *Server) doctorOrderEntryContext(w http.ResponseWriter, r *http.Request)
 	return projectID, user, true
 }
 
+// doctorOrderEntryModuleAllowed 执行医生医嘱录入模块，并保持调用方约定的输入、输出和错误边界。
 func doctorOrderEntryModuleAllowed(module string) bool {
 	return module == model.DoctorOrderModule
 }
 
+// doctorOrderEmgSeq 执行医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func doctorOrderEmgSeq(r *http.Request) (int64, error) {
 	emgSeq, err := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("emgSeq")), 10, 64)
 	if err != nil || emgSeq <= 0 {
@@ -158,6 +171,7 @@ func doctorOrderEmgSeq(r *http.Request) (int64, error) {
 	return emgSeq, nil
 }
 
+// doctorOrderEntryOptions 构建医生医嘱录入选项，并保持调用方约定的输入、输出和错误边界。
 func doctorOrderEntryOptions(result dictionary.Result, medicationSystems []model.DoctorOrderOption) model.DoctorOrderEntryOptions {
 	frequencies := doctorOrderDictionaryOptions(result.ItemsByType["YIZHU_PL"])
 	pickupFrequencies := doctorOrderDictionaryOptions(result.ItemsByType["YIZHU_LYPC"])
@@ -179,6 +193,7 @@ func doctorOrderEntryOptions(result dictionary.Result, medicationSystems []model
 	}
 }
 
+// doctorOrderDictionaryOptions 构建医生医嘱字典选项，并保持调用方约定的输入、输出和错误边界。
 func doctorOrderDictionaryOptions(items []dictionary.Item) []model.DoctorOrderOption {
 	result := make([]model.DoctorOrderOption, 0, len(items))
 	for _, item := range items {
@@ -187,6 +202,7 @@ func doctorOrderDictionaryOptions(items []dictionary.Item) []model.DoctorOrderOp
 	return result
 }
 
+// mergeDoctorOrderOptions 合并医生医嘱选项，并保持调用方约定的输入、输出和错误边界。
 func mergeDoctorOrderOptions(groups ...[]model.DoctorOrderOption) []model.DoctorOrderOption {
 	seen := make(map[string]bool)
 	result := make([]model.DoctorOrderOption, 0)
@@ -203,6 +219,7 @@ func mergeDoctorOrderOptions(groups ...[]model.DoctorOrderOption) []model.Doctor
 	return result
 }
 
+// prepareDoctorOrderCreateInput 准备医生医嘱新增输入，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) prepareDoctorOrderCreateInput(ctx context.Context, projectID int64, user model.User, input *model.NurseRecordInput) error {
 	if s.store == nil || input == nil || input.EmgSeq <= 0 {
 		return fmt.Errorf("%w: emgSeq 不能为空", errDoctorOrderInput)
@@ -226,6 +243,7 @@ func (s *Server) prepareDoctorOrderCreateInput(ctx context.Context, projectID in
 	return nil
 }
 
+// prepareDoctorOrderFields 准备医生医嘱字段，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) prepareDoctorOrderFields(ctx context.Context, projectID int64, user model.User, recordID, emgSeq int64, fields map[string]any) error {
 	if fields == nil {
 		return fmt.Errorf("%w: fields 不能为空", errDoctorOrderInput)
@@ -266,6 +284,7 @@ func (s *Server) prepareDoctorOrderFields(ctx context.Context, projectID int64, 
 	return validateDoctorOrderFields(fields)
 }
 
+// normalizeDoctorOrderFields 归一化医生医嘱字段，并保持调用方约定的输入、输出和错误边界。
 func normalizeDoctorOrderFields(fields map[string]any) error {
 	kind := strings.ToUpper(doctorOrderFirstString(fields, "orderKind", "kind"))
 	if kind == "" {
@@ -304,6 +323,7 @@ func normalizeDoctorOrderFields(fields map[string]any) error {
 	return nil
 }
 
+// validateDoctorOrderFields 校验医生医嘱字段，并保持调用方约定的输入、输出和错误边界。
 func validateDoctorOrderFields(fields map[string]any) error {
 	kind := doctorOrderFieldString(fields, "orderKind")
 	name := doctorOrderFieldString(fields, "orderName")
@@ -339,6 +359,7 @@ func validateDoctorOrderFields(fields map[string]any) error {
 	return nil
 }
 
+// applyDoctorOrderCatalogItem 应用医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func applyDoctorOrderCatalogItem(fields map[string]any, item model.DoctorOrderCatalogItem) {
 	fields["orderKind"] = item.Kind
 	fields["itemCode"] = item.ItemCode
@@ -376,6 +397,7 @@ func applyDoctorOrderCatalogItem(fields map[string]any, item model.DoctorOrderCa
 	fields["warnFlag"] = float64(item.WarningFlag)
 }
 
+// copyDoctorOrderAlias 复制医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func copyDoctorOrderAlias(fields map[string]any, keys ...string) {
 	var value any
 	for _, key := range keys {
@@ -392,6 +414,7 @@ func copyDoctorOrderAlias(fields map[string]any, keys ...string) {
 	}
 }
 
+// normalizedDoctorOrderType 执行医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func normalizedDoctorOrderType(value string) (string, string) {
 	switch strings.ToUpper(strings.TrimSpace(value)) {
 	case "", "0", "2", "TEMP", "TEMPORARY":
@@ -403,6 +426,7 @@ func normalizedDoctorOrderType(value string) (string, string) {
 	}
 }
 
+// doctorOrderKindAllowed 执行医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func doctorOrderKindAllowed(kind string) bool {
 	switch strings.ToUpper(strings.TrimSpace(kind)) {
 	case model.DoctorOrderKindMedication, model.DoctorOrderKindService, model.DoctorOrderKindText:
@@ -412,10 +436,12 @@ func doctorOrderKindAllowed(kind string) bool {
 	}
 }
 
+// doctorPatientHasDiagnosis 执行医生患者，并保持调用方约定的输入、输出和错误边界。
 func doctorPatientHasDiagnosis(patient model.Patient) bool {
 	return strings.TrimSpace(patient.HisYsZd) != "" || strings.TrimSpace(patient.PreDgnCod) != ""
 }
 
+// doctorOrderFirstString 执行医生医嘱院前急救，并保持调用方约定的输入、输出和错误边界。
 func doctorOrderFirstString(fields map[string]any, keys ...string) string {
 	for _, key := range keys {
 		if value := doctorOrderFieldString(fields, key); value != "" {
@@ -425,6 +451,7 @@ func doctorOrderFirstString(fields map[string]any, keys ...string) string {
 	return ""
 }
 
+// doctorOrderFieldString 执行医生医嘱字段，并保持调用方约定的输入、输出和错误边界。
 func doctorOrderFieldString(fields map[string]any, key string) string {
 	if fields == nil {
 		return ""
@@ -436,6 +463,7 @@ func doctorOrderFieldString(fields map[string]any, key string) string {
 	return strings.TrimSpace(fmt.Sprint(value))
 }
 
+// doctorOrderInt64 执行医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func doctorOrderInt64(value any) int64 {
 	switch typed := value.(type) {
 	case float64:
@@ -452,6 +480,7 @@ func doctorOrderInt64(value any) int64 {
 	}
 }
 
+// writeDoctorOrderPreparationError 写入医生医嘱错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeDoctorOrderPreparationError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errDoctorDiagnosisRequired):

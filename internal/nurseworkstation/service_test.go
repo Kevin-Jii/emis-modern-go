@@ -1,3 +1,9 @@
+// Package nurseworkstation（护士工作站）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：service_test.go
+// 功能说明：验证服务的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package nurseworkstation
 
 import (
@@ -13,31 +19,45 @@ type fakeRepository struct {
 	transitionSource []string
 }
 
+// ListNurseRecords 查询护士记录，并保持调用方约定的输入、输出和错误边界。
 func (f *fakeRepository) ListNurseRecords(context.Context, int64, model.User, model.NurseRecordQuery) (model.NurseRecordPage, error) {
 	return model.NurseRecordPage{}, nil
 }
+
+// GetNurseRecord 读取护士记录，并保持调用方约定的输入、输出和错误边界。
 func (f *fakeRepository) GetNurseRecord(context.Context, int64, string, int64, model.User) (model.NurseRecord, error) {
 	return model.NurseRecord{}, nil
 }
+
+// CreateNurseRecordAudited 创建护士记录；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (f *fakeRepository) CreateNurseRecordAudited(_ context.Context, _ int64, resource string, _ model.User, input model.NurseRecordInput, state string, _ AuditEvent) (model.NurseRecord, error) {
 	f.createdState = state
 	return model.NurseRecord{Resource: resource, Fields: input.Fields, State: state}, nil
 }
+
+// UpdateNurseRecordAudited 更新护士记录；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (f *fakeRepository) UpdateNurseRecordAudited(context.Context, int64, string, int64, model.User, model.NurseRecordInput, AuditEvent) (model.NurseRecord, error) {
 	return model.NurseRecord{}, nil
 }
+
+// DeleteNurseRecordAudited 删除护士记录；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (f *fakeRepository) DeleteNurseRecordAudited(context.Context, int64, string, int64, int64, model.User, AuditEvent) error {
 	return nil
 }
+
+// TransitionNurseRecordAudited 流转护士记录；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (f *fakeRepository) TransitionNurseRecordAudited(_ context.Context, _ int64, _ string, _ int64, _ int64, _ model.User, state string, from []string, _ map[string]any, _ AuditEvent) (model.NurseRecord, error) {
 	f.transitionState = state
 	f.transitionSource = from
 	return model.NurseRecord{State: state}, nil
 }
+
+// ListNurseDepartmentStatistics 查询护士部门统计，并保持调用方约定的输入、输出和错误边界。
 func (f *fakeRepository) ListNurseDepartmentStatistics(context.Context, int64, model.User, string, string) ([]model.NurseDepartmentStatistic, error) {
 	return nil, nil
 }
 
+// TestCreateShiftValidatesLegacyRequiredFields 验证新增班次校验旧版兼容字段的预期行为、异常边界和回归约束。
 func TestCreateShiftValidatesLegacyRequiredFields(t *testing.T) {
 	repository := &fakeRepository{}
 	service := NewService(repository)
@@ -57,6 +77,7 @@ func TestCreateShiftValidatesLegacyRequiredFields(t *testing.T) {
 	}
 }
 
+// TestChargeRejectsUnknownLegacyFieldAndInvalidQuantity 验证旧版兼容字段的预期行为、异常边界和回归约束。
 func TestChargeRejectsUnknownLegacyFieldAndInvalidQuantity(t *testing.T) {
 	service := NewService(&fakeRepository{})
 	base := model.NurseRecordInput{EmgSeq: 1, Fields: map[string]any{"fymc": "护理费", "sl": float64(1)}}
@@ -74,6 +95,7 @@ func TestChargeRejectsUnknownLegacyFieldAndInvalidQuantity(t *testing.T) {
 	}
 }
 
+// TestOrderTransitionUsesVersionedStateMachine 验证医嘱状态的预期行为、异常边界和回归约束。
 func TestOrderTransitionUsesVersionedStateMachine(t *testing.T) {
 	repository := &fakeRepository{}
 	service := NewService(repository)
@@ -89,6 +111,7 @@ func TestOrderTransitionUsesVersionedStateMachine(t *testing.T) {
 	}
 }
 
+// TestDoctorCanStopPendingOrder 验证医生医嘱的预期行为、异常边界和回归约束。
 func TestDoctorCanStopPendingOrder(t *testing.T) {
 	repository := &fakeRepository{}
 	service := NewService(repository)
@@ -104,6 +127,7 @@ func TestDoctorCanStopPendingOrder(t *testing.T) {
 	}
 }
 
+// TestDoctorCanConfirmDraftOrder 验证医生医嘱的预期行为、异常边界和回归约束。
 func TestDoctorCanConfirmDraftOrder(t *testing.T) {
 	repository := &fakeRepository{}
 	service := NewService(repository)

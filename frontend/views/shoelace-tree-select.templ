@@ -1,3 +1,8 @@
+// 文件名称：shoelace-tree-select.templ
+// 功能说明：定义基于 Shoelace 的项目菜单与用户部门树形选择组件。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
 import (
@@ -5,6 +10,7 @@ import (
 	"strconv"
 )
 
+// ProjectMenuParentTreeSelect 渲染菜单组件，并根据输入数据输出对应的服务端页面结构。
 templ ProjectMenuParentTreeSelect(data ProjectMenusPageData) {
 	<div class="shoelace-tree-select" data-tree-select>
 		<span class="shoelace-tree-select-label">父级菜单</span>
@@ -29,6 +35,7 @@ templ ProjectMenuParentTreeSelect(data ProjectMenusPageData) {
 	</div>
 }
 
+// projectMenuParentTreeNode 渲染菜单节点组件，并根据输入数据输出对应的服务端页面结构。
 templ projectMenuParentTreeNode(node MenuSelectNode, selected string) {
 	<sl-tree-item data-tree-value={ strconv.FormatInt(node.Menu.ID, 10) } data-tree-label={ node.Menu.Name } selected?={ selected == strconv.FormatInt(node.Menu.ID, 10) } expanded?={ len(node.Children) > 0 }>
 		<i slot="prefix" data-lucide={ projectMenuTreeNodeIcon(node.Menu.MenuType) } width="14" height="14"></i>
@@ -40,6 +47,7 @@ templ projectMenuParentTreeNode(node MenuSelectNode, selected string) {
 	</sl-tree-item>
 }
 
+// UserDepartmentTreeSelect 渲染用户部门组件，并根据输入数据输出对应的服务端页面结构。
 templ UserDepartmentTreeSelect(data ResourcePageData) {
 	<div class="shoelace-tree-select" data-tree-select data-tree-required data-tree-required-message="请选择部门">
 		<span class="shoelace-tree-select-label">部门 <b aria-hidden="true">*</b></span>
@@ -65,6 +73,7 @@ templ UserDepartmentTreeSelect(data ResourcePageData) {
 	</div>
 }
 
+// userDepartmentTreeNode 渲染用户部门节点组件，并根据输入数据输出对应的服务端页面结构。
 templ userDepartmentTreeNode(node DepartmentSelectNode, selected string) {
 	<sl-tree-item data-tree-value={ strconv.FormatInt(node.Department.ID, 10) } data-tree-label={ node.Department.Name } selected?={ selected == strconv.FormatInt(node.Department.ID, 10) } expanded?={ len(node.Children) > 0 }>
 		<i slot="prefix" data-lucide={ departmentTreeNodeIcon(node.Depth) } width="14" height="14"></i>
@@ -76,6 +85,7 @@ templ userDepartmentTreeNode(node DepartmentSelectNode, selected string) {
 	</sl-tree-item>
 }
 
+// projectMenuSelectedParentLabel 执行菜单标签，并保持调用方约定的输入、输出和错误边界。
 func projectMenuSelectedParentLabel(data ProjectMenusPageData) string {
 	selected := data.FormValues["parentId"]
 	if selected == "" || selected == "0" {
@@ -89,6 +99,7 @@ func projectMenuSelectedParentLabel(data ProjectMenusPageData) string {
 	return "请选择父级菜单"
 }
 
+// userSelectedDepartmentLabel 执行用户部门标签，并保持调用方约定的输入、输出和错误边界。
 func userSelectedDepartmentLabel(data ResourcePageData) string {
 	selected := data.FormValues["deptId"]
 	for _, department := range data.DepartmentOptions {
@@ -99,6 +110,7 @@ func userSelectedDepartmentLabel(data ResourcePageData) string {
 	return "请选择部门"
 }
 
+// projectMenuTreeNodeIcon 执行菜单节点，并保持调用方约定的输入、输出和错误边界。
 func projectMenuTreeNodeIcon(menuType string) string {
 	switch menuType {
 	case "M":

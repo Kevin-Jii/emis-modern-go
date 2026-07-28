@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：nursing_management_test.go
+// 功能说明：验证护理管理的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -7,6 +13,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestNursingManagementWhereAppliesProjectEncounterAndDataScope 验证护理管理筛选条件数据范围的预期行为、异常边界和回归约束。
 func TestNursingManagementWhereAppliesProjectEncounterAndDataScope(t *testing.T) {
 	user := model.User{ID: 7, ProjectDataScopes: map[int64][]model.DataScopeGrant{
 		12: {{Scope: "SELF"}, {Scope: "CUSTOM", DepartmentIDs: []int64{20, 21}}},
@@ -26,6 +33,7 @@ func TestNursingManagementWhereAppliesProjectEncounterAndDataScope(t *testing.T)
 	}
 }
 
+// TestNursingManagementReusesOnlyExplicitlyMarkedWorkstationData 验证护理管理工作站数据的预期行为、异常边界和回归约束。
 func TestNursingManagementReusesOnlyExplicitlyMarkedWorkstationData(t *testing.T) {
 	predicate, args, err := nursingManagementResourcePredicate(model.NursingKindDrugRegistration)
 	if err != nil {
@@ -47,6 +55,7 @@ func TestNursingManagementReusesOnlyExplicitlyMarkedWorkstationData(t *testing.T
 	}
 }
 
+// TestNursingManagementResponseUsesStoredClinicalValues 验证护理管理响应临床的预期行为、异常边界和回归约束。
 func TestNursingManagementResponseUsesStoredClinicalValues(t *testing.T) {
 	record := nursingManagementRecord{
 		RecordID: 8, ProjectID: 12, EmgSeq: 99, OccurredAt: "2026-07-21 08:00:00",
@@ -68,6 +77,7 @@ func TestNursingManagementResponseUsesStoredClinicalValues(t *testing.T) {
 	}
 }
 
+// TestNursingManagementDeleteAcceptsLegacyContractKeys 验证护理管理旧版兼容契约的预期行为、异常边界和回归约束。
 func TestNursingManagementDeleteAcceptsLegacyContractKeys(t *testing.T) {
 	tests := []struct {
 		kind model.NursingManagementRecordKind
@@ -89,6 +99,7 @@ func TestNursingManagementDeleteAcceptsLegacyContractKeys(t *testing.T) {
 	}
 }
 
+// TestAdmissionAssessmentReturnsPersistedFieldsAndRecordMetadata 验证入院评估字段记录元数据的预期行为、异常边界和回归约束。
 func TestAdmissionAssessmentReturnsPersistedFieldsAndRecordMetadata(t *testing.T) {
 	result := nursingManagementResponse(model.NursingKindAdmissionAssessment, nursingManagementRecord{
 		RecordID: 8, ProjectID: 12, EmgSeq: 99, OccurredAt: "2026-07-21 08:00:00", Version: 2,
@@ -102,6 +113,7 @@ func TestAdmissionAssessmentReturnsPersistedFieldsAndRecordMetadata(t *testing.T
 	}
 }
 
+// TestNormalizeNursingAssessmentTime 验证护理评估的预期行为、异常边界和回归约束。
 func TestNormalizeNursingAssessmentTime(t *testing.T) {
 	value, err := normalizeNursingAssessmentTime("2026-07-21 08:30")
 	if err != nil || value != "2026-07-21 08:30:00" {

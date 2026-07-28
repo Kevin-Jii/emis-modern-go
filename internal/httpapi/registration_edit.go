@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：registration_edit.go
+// 功能说明：负责登记编辑相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -17,20 +23,29 @@ import (
 	"emis-unified-go/internal/store"
 )
 
-// registerRegistrationEditRoutes is intentionally not called from the shared
-// router. The integration session owns the single shared registration point.
+// registerRegistrationEditRoutes 注册登记编辑相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerRegistrationEditRoutes(project chi.Router) {
+	// GET /pre-triage/empbyempseq：查询登记编辑详情。
 	project.Get("/pre-triage/empbyempseq", s.apiRegistrationEditDetail)
+	// GET /pre-triage/yyfz-dictionary-info-list：查询登记编辑字典。
 	project.Get("/pre-triage/yyfz-dictionary-info-list", s.apiRegistrationEditDictionaries)
+	// GET /rescue-observation/emis-bed-inf-by-type-code：查询登记编辑床位。
 	project.Get("/rescue-observation/emis-bed-inf-by-type-code", s.apiRegistrationEditBeds)
+	// PUT /registrations/emg-info：更新登记编辑。
 	project.Put("/registrations/emg-info", s.apiRegistrationEditUpdate)
+	// GET /registrations/base-org-depart-list-by-page：查询登记编辑部门。
 	project.Get("/registrations/base-org-depart-list-by-page", s.apiRegistrationEditDepartments)
+	// GET /registrations/sql-info-by-emg-seq：查询登记编辑去向。
 	project.Get("/registrations/sql-info-by-emg-seq", s.apiRegistrationEditOutcomes)
+	// PUT /registrations/sql-info-by-emg-seq：完整更新登记编辑去向。
 	project.Put("/registrations/sql-info-by-emg-seq", s.apiRegistrationEditOutcomes)
+	// DELETE /registrations/sql-info-by-emg-seq：删除登记编辑去向。
 	project.Delete("/registrations/sql-info-by-emg-seq", s.apiRegistrationEditOutcomes)
+	// DELETE /registrations/del-by-id：删除登记编辑去向。
 	project.Delete("/registrations/del-by-id", s.apiRegistrationEditOutcomes)
 }
 
+// apiRegistrationEditDetail 处理登记编辑详情接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRegistrationEditDetail(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.registrationEditRequestContext(w, r, authz.PermQuery)
 	if !ok {
@@ -51,6 +66,7 @@ func (s *Server) apiRegistrationEditDetail(w http.ResponseWriter, r *http.Reques
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": data})
 }
 
+// apiRegistrationEditDictionaries 处理登记编辑字典接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRegistrationEditDictionaries(w http.ResponseWriter, r *http.Request) {
 	projectID, _, ok := s.registrationEditRequestContext(w, r, authz.PermQuery)
 	if !ok {
@@ -68,6 +84,7 @@ func (s *Server) apiRegistrationEditDictionaries(w http.ResponseWriter, r *http.
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": result})
 }
 
+// apiRegistrationEditBeds 处理登记编辑床位接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRegistrationEditBeds(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.registrationEditRequestContext(w, r, authz.PermQuery)
 	if !ok {
@@ -87,6 +104,7 @@ func (s *Server) apiRegistrationEditBeds(w http.ResponseWriter, r *http.Request)
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": beds})
 }
 
+// apiRegistrationEditUpdate 处理登记编辑接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRegistrationEditUpdate(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.registrationEditRequestContext(w, r, authz.PermUpdate)
 	if !ok {
@@ -112,6 +130,7 @@ func (s *Server) apiRegistrationEditUpdate(w http.ResponseWriter, r *http.Reques
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": data})
 }
 
+// apiRegistrationEditDepartments 处理登记编辑部门接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRegistrationEditDepartments(w http.ResponseWriter, r *http.Request) {
 	projectID, _, ok := s.registrationEditRequestContext(w, r, authz.PermQuery)
 	if !ok {
@@ -143,6 +162,7 @@ func (s *Server) apiRegistrationEditDepartments(w http.ResponseWriter, r *http.R
 	})
 }
 
+// apiRegistrationEditOutcomes 处理登记编辑去向接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRegistrationEditOutcomes(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -157,6 +177,7 @@ func (s *Server) apiRegistrationEditOutcomes(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+// apiRegistrationEditOutcomeList 处理登记编辑去向接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRegistrationEditOutcomeList(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.registrationEditRequestContext(w, r, authz.PermQuery)
 	if !ok {
@@ -175,6 +196,7 @@ func (s *Server) apiRegistrationEditOutcomeList(w http.ResponseWriter, r *http.R
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": outcomes})
 }
 
+// apiRegistrationEditOutcomeUpdate 处理登记编辑去向接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRegistrationEditOutcomeUpdate(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.registrationEditRequestContext(w, r, authz.PermUpdate)
 	if !ok {
@@ -198,6 +220,7 @@ func (s *Server) apiRegistrationEditOutcomeUpdate(w http.ResponseWriter, r *http
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": outcome})
 }
 
+// apiRegistrationEditOutcomeDelete 处理登记编辑去向接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiRegistrationEditOutcomeDelete(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.registrationEditRequestContext(w, r, authz.PermDelete)
 	if !ok {
@@ -221,6 +244,7 @@ func (s *Server) apiRegistrationEditOutcomeDelete(w http.ResponseWriter, r *http
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// registrationEditRequestContext 执行登记编辑请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) registrationEditRequestContext(w http.ResponseWriter, r *http.Request, permission uint64) (int64, model.User, bool) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -242,6 +266,7 @@ func (s *Server) registrationEditRequestContext(w http.ResponseWriter, r *http.R
 	return projectID, user, true
 }
 
+// requireRegistrationEditPermission 校验并取得登记编辑权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireRegistrationEditPermission(w http.ResponseWriter, user model.User, projectID int64, permission uint64) bool {
 	if authz.HasBusinessPermission(user, projectID, model.RegistrationEditPermissionModule, permission) {
 		return true
@@ -254,6 +279,7 @@ func (s *Server) requireRegistrationEditPermission(w http.ResponseWriter, user m
 	return false
 }
 
+// registrationEditPermissions 执行登记编辑权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func registrationEditPermissions(user model.User, projectID int64) model.RegistrationEditPermissionSet {
 	return model.RegistrationEditPermissionSet{
 		Query:  authz.HasBusinessPermission(user, projectID, model.RegistrationEditPermissionModule, authz.PermQuery),
@@ -262,6 +288,7 @@ func registrationEditPermissions(user model.User, projectID int64) model.Registr
 	}
 }
 
+// registrationEditAuditEvent 执行登记编辑审计事件，并保持调用方约定的输入、输出和错误边界。
 func registrationEditAuditEvent(r *http.Request, action, detail string) model.RegistrationEditAuditEvent {
 	return model.RegistrationEditAuditEvent{
 		Module: model.RegistrationEditPermissionModule, Action: action, Method: r.Method,
@@ -269,6 +296,7 @@ func registrationEditAuditEvent(r *http.Request, action, detail string) model.Re
 	}
 }
 
+// writeRegistrationEditError 写入登记编辑错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeRegistrationEditError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -286,6 +314,7 @@ func (s *Server) writeRegistrationEditError(w http.ResponseWriter, err error, fa
 	}
 }
 
+// decodeRegistrationEditInput 解码登记编辑输入，并保持调用方约定的输入、输出和错误边界。
 func decodeRegistrationEditInput(r *http.Request) (model.RegistrationEditInput, error) {
 	raw, err := decodeRegistrationEditRawObject(r)
 	if err != nil {
@@ -327,6 +356,7 @@ func decodeRegistrationEditInput(r *http.Request) (model.RegistrationEditInput, 
 	return input, nil
 }
 
+// decodeRegistrationEditOutcomeInput 解码登记编辑去向输入，并保持调用方约定的输入、输出和错误边界。
 func decodeRegistrationEditOutcomeInput(r *http.Request) (model.RegistrationEditOutcomeInput, error) {
 	raw, err := decodeRegistrationEditRawObject(r)
 	if err != nil {
@@ -352,6 +382,7 @@ func decodeRegistrationEditOutcomeInput(r *http.Request) (model.RegistrationEdit
 	return input, nil
 }
 
+// decodeRegistrationEditRawObject 解码登记编辑，并保持调用方约定的输入、输出和错误边界。
 func decodeRegistrationEditRawObject(r *http.Request) (map[string]json.RawMessage, error) {
 	decoder := json.NewDecoder(io.LimitReader(r.Body, (512<<10)+1))
 	decoder.UseNumber()
@@ -369,6 +400,7 @@ func decodeRegistrationEditRawObject(r *http.Request) (map[string]json.RawMessag
 	return raw, nil
 }
 
+// registrationEditRawValue 执行登记编辑，并保持调用方约定的输入、输出和错误边界。
 func registrationEditRawValue(raw json.RawMessage) (any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
@@ -379,6 +411,7 @@ func registrationEditRawValue(raw json.RawMessage) (any, error) {
 	return value, nil
 }
 
+// registrationEditRawMap 执行登记编辑，并保持调用方约定的输入、输出和错误边界。
 func registrationEditRawMap(raw json.RawMessage) (map[string]any, error) {
 	value, err := registrationEditRawValue(raw)
 	if err != nil {
@@ -391,6 +424,7 @@ func registrationEditRawMap(raw json.RawMessage) (map[string]any, error) {
 	return result, nil
 }
 
+// registrationEditRawInt64 执行登记编辑，并保持调用方约定的输入、输出和错误边界。
 func registrationEditRawInt64(raw json.RawMessage) (int64, error) {
 	value, err := registrationEditRawValue(raw)
 	if err != nil {
@@ -406,6 +440,7 @@ func registrationEditRawInt64(raw json.RawMessage) (int64, error) {
 	}
 }
 
+// registrationEditPositiveInt64 执行登记编辑，并保持调用方约定的输入、输出和错误边界。
 func registrationEditPositiveInt64(value string) (int64, error) {
 	parsed, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	if err != nil || parsed <= 0 {
@@ -414,6 +449,7 @@ func registrationEditPositiveInt64(value string) (int64, error) {
 	return parsed, nil
 }
 
+// registrationEditPositiveQuery 执行登记编辑查询，并保持调用方约定的输入、输出和错误边界。
 func registrationEditPositiveQuery(value string, fallback int) (int, error) {
 	if strings.TrimSpace(value) == "" {
 		return fallback, nil

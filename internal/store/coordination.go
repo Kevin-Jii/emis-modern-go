@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：coordination.go
+// 功能说明：负责协同相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -19,8 +25,7 @@ const coordinationSelect = `c.coordination_id, c.project_id, c.event_id,
 	DATE_FORMAT(c.create_time, '%Y-%m-%d %H:%i:%s'),
 	DATE_FORMAT(c.update_time, '%Y-%m-%d %H:%i:%s')`
 
-// ListMassCasualtyCoordinations verifies parent-event row access and returns
-// active nested records. It is read-only and has no audit side effect.
+// ListMassCasualtyCoordinations 查询群伤协同，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListMassCasualtyCoordinations(ctx context.Context, projectID, eventID int64, user model.User) ([]triage.MassCasualtyCoordination, error) {
 	if _, err := s.getMassCasualtyEvent(ctx, projectID, eventID, user); err != nil {
 		return nil, err
@@ -44,7 +49,7 @@ func (s *Store) ListMassCasualtyCoordinations(ctx context.Context, projectID, ev
 	return values, nil
 }
 
-// CreateMassCasualtyCoordinationAudited inserts one nested record and audit atomically.
+// CreateMassCasualtyCoordinationAudited 创建群伤协同；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateMassCasualtyCoordinationAudited(ctx context.Context, projectID, eventID int64, user model.User, input triage.MassCasualtyCoordinationInput, event triage.AuditEvent) (triage.MassCasualtyCoordination, error) {
 	if _, err := s.getMassCasualtyEvent(ctx, projectID, eventID, user); err != nil {
 		return triage.MassCasualtyCoordination{}, err
@@ -77,7 +82,7 @@ func (s *Store) CreateMassCasualtyCoordinationAudited(ctx context.Context, proje
 	return s.getMassCasualtyCoordination(ctx, projectID, eventID, coordinationID)
 }
 
-// UpdateMassCasualtyCoordinationAudited applies a versioned nested update and audit atomically.
+// UpdateMassCasualtyCoordinationAudited 更新群伤协同；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateMassCasualtyCoordinationAudited(ctx context.Context, projectID, eventID, coordinationID int64, user model.User, input triage.MassCasualtyCoordinationInput, event triage.AuditEvent) (triage.MassCasualtyCoordination, error) {
 	if _, err := s.getMassCasualtyEvent(ctx, projectID, eventID, user); err != nil {
 		return triage.MassCasualtyCoordination{}, err
@@ -111,7 +116,7 @@ func (s *Store) UpdateMassCasualtyCoordinationAudited(ctx context.Context, proje
 	return s.getMassCasualtyCoordination(ctx, projectID, eventID, coordinationID)
 }
 
-// DeleteMassCasualtyCoordinationAudited soft-deletes one versioned nested row and audit atomically.
+// DeleteMassCasualtyCoordinationAudited 删除群伤协同；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteMassCasualtyCoordinationAudited(ctx context.Context, projectID, eventID, coordinationID, version int64, user model.User, event triage.AuditEvent) error {
 	if _, err := s.getMassCasualtyEvent(ctx, projectID, eventID, user); err != nil {
 		return err
@@ -138,6 +143,7 @@ func (s *Store) DeleteMassCasualtyCoordinationAudited(ctx context.Context, proje
 	return tx.Commit()
 }
 
+// getMassCasualtyCoordination 读取群伤协同，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getMassCasualtyCoordination(ctx context.Context, projectID, eventID, coordinationID int64) (triage.MassCasualtyCoordination, error) {
 	row := s.db.QueryRowContext(ctx, "SELECT "+coordinationSelect+" FROM mass_casualty_coordinations c WHERE c.project_id=? AND c.event_id=? AND c.coordination_id=? AND c.status='ACTIVE'", projectID, eventID, coordinationID)
 	value, err := scanCoordination(row)
@@ -151,6 +157,7 @@ type coordinationScanner interface {
 	Scan(...any) error
 }
 
+// scanCoordination 扫描并转换协同，并保持调用方约定的输入、输出和错误边界。
 func scanCoordination(scanner coordinationScanner) (triage.MassCasualtyCoordination, error) {
 	var value triage.MassCasualtyCoordination
 	var participantCodes string

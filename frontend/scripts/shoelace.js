@@ -1,3 +1,9 @@
+/**
+ * 文件名称：shoelace.js
+ * 功能说明：集中导入项目实际使用的 Shoelace 主题与组件，供前端构建生成浏览器资源。
+ * Git 用户：Sigma <jeckwell@126.com>
+ * 记录时间：2026-07-29 03:22:48 +0800
+ */
 import "@shoelace-style/shoelace/dist/themes/dark.css";
 import "@shoelace-style/shoelace/dist/components/button/button.js";
 import "@shoelace-style/shoelace/dist/components/dialog/dialog.js";

@@ -1,30 +1,39 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：quality_indicators.go
+// 功能说明：负责质控指标相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"go.uber.org/zap"
 
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/store"
 )
 
-// registerQualityIndicatorRoutes is intentionally not called from router.go.
-// The shared router is integrated by the coordinating migration session.
+// registerQualityIndicatorRoutes 注册质控指标相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerQualityIndicatorRoutes(project chi.Router) {
+	// GET /quality/init-report-page：查询质控报表页面。
 	project.Get("/quality/init-report-page", s.apiProjectQualityInitReportPage)
+	// GET /quality/report-data：查询质控报表数据。
 	project.Get("/quality/report-data", s.apiProjectQualityReportData)
+	// GET /quality/report-table-data：查询质控报表表格数据。
 	project.Get("/quality/report-table-data", s.apiProjectQualityReportTableData)
 }
 
+// apiProjectQualityInitReportPage 处理质控报表页面接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectQualityInitReportPage(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.qualityIndicatorRequestUser(w, r, authz.PermQuery)
 	if !ok {
@@ -48,6 +57,7 @@ func (s *Server) apiProjectQualityInitReportPage(w http.ResponseWriter, r *http.
 	})
 }
 
+// apiProjectQualityReportData 处理质控报表数据接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectQualityReportData(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.qualityIndicatorRequestUser(w, r, authz.PermQuery)
 	if !ok {
@@ -87,6 +97,7 @@ func (s *Server) apiProjectQualityReportData(w http.ResponseWriter, r *http.Requ
 	})
 }
 
+// apiProjectQualityReportTableData 处理质控报表表格数据接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectQualityReportTableData(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.qualityIndicatorRequestUser(w, r, authz.PermQuery)
 	if !ok {
@@ -145,6 +156,7 @@ func (s *Server) apiProjectQualityReportTableData(w http.ResponseWriter, r *http
 	})
 }
 
+// qualityIndicatorRequestUser 执行质控指标请求用户，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) qualityIndicatorRequestUser(w http.ResponseWriter, r *http.Request, requiredBit uint64) (int64, model.User, bool) {
 	projectID, ok := projectIDFromChi(w, r, s)
 	if !ok {
@@ -161,6 +173,7 @@ func (s *Server) qualityIndicatorRequestUser(w http.ResponseWriter, r *http.Requ
 	return projectID, user, true
 }
 
+// requireQualityIndicatorPermission 校验并取得质控指标权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireQualityIndicatorPermission(w http.ResponseWriter, user model.User, projectID int64, requiredBit uint64) bool {
 	if projectID > 0 && authz.HasBusinessPermission(user, projectID, model.QualityIndicatorModuleCode, requiredBit) {
 		return true
@@ -180,6 +193,7 @@ func (s *Server) requireQualityIndicatorPermission(w http.ResponseWriter, user m
 	return false
 }
 
+// qualityIndicatorReportCode 生成质控指标报表编码，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) qualityIndicatorReportCode(w http.ResponseWriter, r *http.Request) (string, bool) {
 	reportCode := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("baobiaobh")))
 	if reportCode == "" {
@@ -193,12 +207,13 @@ func (s *Server) qualityIndicatorReportCode(w http.ResponseWriter, r *http.Reque
 	return reportCode, true
 }
 
+// writeQualityIndicatorStoreError 写入质控指标存储错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeQualityIndicatorStoreError(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrQualityIndicatorReportNotConfigured) {
 		s.writeAPIError(w, http.StatusServiceUnavailable, "QUALITY_CONFIGURATION_UNAVAILABLE", "当前项目尚未持久化急诊质量指标配置")
 		return
 	}
-	log.Printf("quality indicator database query: %v", err)
+	s.zapLogger().Error("quality indicator database query", zap.Error(err))
 	s.writeAPIError(w, http.StatusInternalServerError, "QUALITY_DATA_SOURCE_ERROR", "急诊质量指标真实数据库查询失败")
 }
 
@@ -207,6 +222,7 @@ type qualityIndicatorQuery struct {
 	IndicatorCode string
 }
 
+// parseQualityIndicatorQuery 解析质控指标查询，并保持调用方约定的输入、输出和错误边界。
 func parseQualityIndicatorQuery(raw string, clock time.Time) (qualityIndicatorQuery, error) {
 	values := make(map[string]any)
 	if strings.TrimSpace(raw) != "" {
@@ -244,6 +260,7 @@ func parseQualityIndicatorQuery(raw string, clock time.Time) (qualityIndicatorQu
 	}, nil
 }
 
+// firstQualityQueryValue 按兼容键名顺序返回首个有效质控查询参数，并忽略字符串形式的空值。
 func firstQualityQueryValue(values map[string]string, keys ...string) string {
 	for _, key := range keys {
 		if value := values[key]; value != "" && value != "<nil>" {
@@ -259,6 +276,7 @@ type qualityIndicatorPageQuery struct {
 	PageSize   int
 }
 
+// parseQualityIndicatorPage 解析质控指标页面，并保持调用方约定的输入、输出和错误边界。
 func parseQualityIndicatorPage(r *http.Request) (qualityIndicatorPageQuery, error) {
 	page := qualityIndicatorPageQuery{IsNeedPage: true, PageNum: 1, PageSize: 15}
 	if value := strings.TrimSpace(r.URL.Query().Get("isNeedPage")); value != "" {
@@ -285,6 +303,7 @@ func parseQualityIndicatorPage(r *http.Request) (qualityIndicatorPageQuery, erro
 	return page, nil
 }
 
+// qualityIndicatorReportPage 执行质控指标报表页面，并保持调用方约定的输入、输出和错误边界。
 func qualityIndicatorReportPage(report model.QualityIndicatorReport, canExport bool) map[string]any {
 	parameters := []map[string]any{{"xszType": "X", "xszKey": "日期", "xszShowname": "日期"}}
 	configuredCount := 0
@@ -322,6 +341,7 @@ func qualityIndicatorReportPage(report model.QualityIndicatorReport, canExport b
 	}
 }
 
+// filterQualityIndicatorReport 执行筛选质控指标报表，并保持调用方约定的输入、输出和错误边界。
 func filterQualityIndicatorReport(report model.QualityIndicatorReport, indicatorCode string) model.QualityIndicatorReport {
 	if indicatorCode == "" {
 		return report
@@ -336,6 +356,7 @@ func filterQualityIndicatorReport(report model.QualityIndicatorReport, indicator
 	return report
 }
 
+// qualityIndicatorTrend 执行质控指标，并保持调用方约定的输入、输出和错误边界。
 func qualityIndicatorTrend(evaluations []model.QualityIndicatorEvaluation, dateRange model.QualityIndicatorDateRange) []map[string]any {
 	rows := make([]map[string]any, 0)
 	for _, date := range qualityIndicatorDates(dateRange) {
@@ -360,6 +381,7 @@ func qualityIndicatorTrend(evaluations []model.QualityIndicatorEvaluation, dateR
 	return rows
 }
 
+// qualityIndicatorSummary 生成质控指标汇总，并保持调用方约定的输入、输出和错误边界。
 func qualityIndicatorSummary(evaluations []model.QualityIndicatorEvaluation) []map[string]any {
 	rows := make([]map[string]any, 0, len(evaluations))
 	for _, evaluation := range evaluations {
@@ -382,6 +404,7 @@ func qualityIndicatorSummary(evaluations []model.QualityIndicatorEvaluation) []m
 	return rows
 }
 
+// qualityIndicatorDetails 执行质控指标详情，并保持调用方约定的输入、输出和错误边界。
 func qualityIndicatorDetails(evaluations []model.QualityIndicatorEvaluation, dateRange model.QualityIndicatorDateRange) []map[string]any {
 	rows := make([]map[string]any, 0)
 	for _, evaluation := range evaluations {
@@ -408,6 +431,7 @@ func qualityIndicatorDetails(evaluations []model.QualityIndicatorEvaluation, dat
 	return rows
 }
 
+// qualityIndicatorDetailRow 执行质控指标详情，并保持调用方约定的输入、输出和错误边界。
 func qualityIndicatorDetailRow(evaluation model.QualityIndicatorEvaluation, date string, numerator, denominator, value any) map[string]any {
 	reason := evaluation.Reason
 	if reason == "" && evaluation.Status != model.QualityConfigurationConfigured {
@@ -425,6 +449,7 @@ func qualityIndicatorDetailRow(evaluation model.QualityIndicatorEvaluation, date
 	}
 }
 
+// qualityIndicatorDates 执行质控指标日期，并保持调用方约定的输入、输出和错误边界。
 func qualityIndicatorDates(dateRange model.QualityIndicatorDateRange) []string {
 	begin, beginErr := time.Parse("2006-01-02", dateRange.BeginDate)
 	end, endErr := time.Parse("2006-01-02", dateRange.EndDate)
@@ -438,6 +463,7 @@ func qualityIndicatorDates(dateRange model.QualityIndicatorDateRange) []string {
 	return dates
 }
 
+// qualityIndicatorPointOn 执行质控指标，并保持调用方约定的输入、输出和错误边界。
 func qualityIndicatorPointOn(points []model.QualityIndicatorPoint, date string) (model.QualityIndicatorPoint, bool) {
 	for _, point := range points {
 		if point.Date == date {
@@ -447,6 +473,7 @@ func qualityIndicatorPointOn(points []model.QualityIndicatorPoint, date string) 
 	return model.QualityIndicatorPoint{}, false
 }
 
+// qualityIndicatorPageSlice 执行质控指标页面，并保持调用方约定的输入、输出和错误边界。
 func qualityIndicatorPageSlice(rows []map[string]any, pageNum, pageSize int) []map[string]any {
 	start := (pageNum - 1) * pageSize
 	if start >= len(rows) {
@@ -459,10 +486,12 @@ func qualityIndicatorPageSlice(rows []map[string]any, pageNum, pageSize int) []m
 	return rows[start:end]
 }
 
+// qualityIndicatorETag 执行质控指标，并保持调用方约定的输入、输出和错误边界。
 func qualityIndicatorETag(report model.QualityIndicatorReport) string {
 	return fmt.Sprintf(`W/"quality-%d-%s-%d"`, report.ProjectID, report.Code, report.Version)
 }
 
+// boolFlag 把布尔值转换为接口和存储层使用的 1 或 0。
 func boolFlag(value bool) int {
 	if value {
 		return 1

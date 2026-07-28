@@ -1,14 +1,20 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：pre_triage.go
+// 功能说明：负责预检分诊相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"go.uber.org/zap"
 
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
@@ -18,13 +24,21 @@ import (
 
 // registerPreTriageRoutes 注册迁移后预检登记页使用的全部项目级接口。
 func (s *Server) registerPreTriageRoutes(project chi.Router) {
+	// GET /pre-triage/dictionaries：查询预检分诊字典。
 	project.Get("/pre-triage/dictionaries", s.apiPreTriageDictionaries)
+	// GET /pre-triage/base-parm-code：查询预检分诊表单参数。
 	project.Get("/pre-triage/base-parm-code", s.apiPreTriageFormParameters)
+	// GET /pre-triage/impressions：查询预检分诊。
 	project.Get("/pre-triage/impressions", s.apiPreTriageImpressions)
+	// POST /pre-triage/impressions：创建预检分诊。
 	project.Post("/pre-triage/impressions", s.apiPreTriageImpressionCreate)
+	// GET /pre-triage/mass-casualty-events：查询预检分诊群伤事件。
 	project.Get("/pre-triage/mass-casualty-events", s.apiPreTriageMassCasualtyEvents)
+	// GET /pre-triage/patients/lookup：查询预检分诊患者。
 	project.Get("/pre-triage/patients/lookup", s.apiPreTriagePatientLookup)
+	// GET /pre-triage/registrations：查询预检分诊登记。
 	project.Get("/pre-triage/registrations", s.apiPreTriageRegistrationList)
+	// POST /pre-triage/registrations：创建预检分诊登记。
 	project.Post("/pre-triage/registrations", s.apiPreTriageRegistrationCreate)
 }
 
@@ -304,7 +318,7 @@ func (s *Server) writePreTriageError(w http.ResponseWriter, err error, fallback 
 	case errors.Is(err, store.ErrRoomObservationBedOccupied):
 		s.writeAPIError(w, http.StatusConflict, "BED_OCCUPIED", "所选床位已被其他患者占用，请刷新床位列表后重试")
 	default:
-		log.Printf("pre-triage request failed: %v", err)
+		s.zapLogger().Error("pre-triage store operation", zap.Error(err))
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", fallback)
 	}
 }

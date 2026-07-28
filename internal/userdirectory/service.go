@@ -1,4 +1,9 @@
-// Package userdirectory provides project-scoped staff reference data.
+// Package userdirectory（用户目录）提供项目人员检索和人员角色查询能力。
+//
+// 文件名称：service.go
+// 功能说明：实现服务相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package userdirectory
 
 import (
@@ -8,11 +13,11 @@ import (
 )
 
 var (
-	// ErrInvalidQuery indicates an invalid project, search text, or employee number.
+	// ErrInvalidQuery 定义相关查询使用的固定值或共享状态。
 	ErrInvalidQuery = errors.New("人员目录查询参数无效")
 )
 
-// User is a non-sensitive staff summary exposed to business selectors.
+// User 定义用户使用的数据结构。
 type User struct {
 	UserID         int64  `json:"userId"`
 	EmployeeNo     string `json:"employeeNo"`
@@ -22,25 +27,23 @@ type User struct {
 	DepartmentName string `json:"departmentName"`
 }
 
-// Repository is the project-scoped persistence contract used by Service.
+// Repository 定义相关使用的接口契约。
 type Repository interface {
 	ListProjectUsers(ctx context.Context, projectID int64, searchText string, limit int) ([]User, error)
 	ListProjectUserRoles(ctx context.Context, projectID int64, employeeNo string) ([]string, error)
 }
 
-// Service validates user-directory requests and delegates reads to MySQL. It
-// performs no writes, external calls, transactions, or audit mutations.
+// Service 定义服务使用的数据结构。
 type Service struct {
 	repository Repository
 }
 
-// NewService creates a user-directory service using the supplied repository.
+// NewService 创建服务，并保持调用方约定的输入、输出和错误边界。
 func NewService(repository Repository) *Service {
 	return &Service{repository: repository}
 }
 
-// Search returns at most 50 active project members matching account, employee
-// number, or real name. An empty search lists the first active members.
+// Search 校验项目和检索词长度后，最多返回 50 名匹配的项目人员。
 func (s *Service) Search(ctx context.Context, projectID int64, rawSearchText string) ([]User, error) {
 	searchText := strings.TrimSpace(rawSearchText)
 	if projectID <= 0 || len([]rune(searchText)) > 100 || s == nil || s.repository == nil {
@@ -49,8 +52,7 @@ func (s *Service) Search(ctx context.Context, projectID int64, rawSearchText str
 	return s.repository.ListProjectUsers(ctx, projectID, searchText, 50)
 }
 
-// Roles returns active role keys for a project member identified by employee
-// number. Role and user time policies are enforced by the repository query.
+// Roles 执行角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) Roles(ctx context.Context, projectID int64, rawEmployeeNo string) ([]string, error) {
 	employeeNo := strings.TrimSpace(rawEmployeeNo)
 	if projectID <= 0 || employeeNo == "" || len([]rune(employeeNo)) > 64 || s == nil || s.repository == nil {

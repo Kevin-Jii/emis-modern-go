@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：patients.go
+// 功能说明：负责患者相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -15,6 +21,7 @@ import (
 
 const patientModuleCode = "PATIENT"
 
+// apiProjectPatients 处理患者接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPatients(w http.ResponseWriter, r *http.Request) {
 	projectID, action, ok := projectPatientPath(r.URL.Path)
 	if !ok {
@@ -49,10 +56,7 @@ func (s *Server) apiProjectPatients(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, patientListResponse(page))
 }
 
-// apiProjectGreenWayPatients exposes the supported read-only portion of the
-// legacy green-channel list. Editing green-channel metadata remains a
-// separate contract because the normalized patient resource does not store
-// the legacy start/end and category fields.
+// apiProjectGreenWayPatients 处理绿色通道患者接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectGreenWayPatients(w http.ResponseWriter, r *http.Request) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -82,6 +86,7 @@ func (s *Server) apiProjectGreenWayPatients(w http.ResponseWriter, r *http.Reque
 	s.writeJSON(w, http.StatusOK, patientListResponse(page))
 }
 
+// requirePatientPermission 校验并取得患者权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requirePatientPermission(w http.ResponseWriter, r *http.Request, user model.User, projectID int64) bool {
 	if projectID <= 0 {
 		s.writeMessage(w, http.StatusBadRequest, "项目 ID 无效")
@@ -93,6 +98,7 @@ func (s *Server) requirePatientPermission(w http.ResponseWriter, r *http.Request
 	return true
 }
 
+// legacyPatientList 执行旧版兼容患者列表，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func (s *Server) legacyPatientList(w http.ResponseWriter, r *http.Request, payload url.Values, path string) {
 	token := firstValue(payload, "access_token", "token")
 	if token == "" {
@@ -125,6 +131,7 @@ func (s *Server) legacyPatientList(w http.ResponseWriter, r *http.Request, paylo
 	s.writeJSON(w, http.StatusOK, patientListResponse(page))
 }
 
+// resolveLegacyProject 解析旧版兼容，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func (s *Server) resolveLegacyProject(r *http.Request, payload url.Values, user model.User) (int64, error) {
 	if projectID := int64Value(firstValue(payload, "projectId", "project_id")); projectID > 0 {
 		if !userCanAccessProject(user, projectID) {
@@ -159,9 +166,7 @@ func (s *Server) resolveLegacyProject(r *http.Request, payload url.Values, user 
 			return projectID, nil
 		}
 	}
-	// The old Vue page did not send systemid with every business request. Keep
-	// its default EMIS project usable for a single-project account and local
-	// development admin, while never bypassing project authorization.
+	// 关键逻辑：保留旧版数据或调用契约，并严格维持项目隔离和用户数据权限，并明确空值与回退行为。
 	project, err := s.store.ProjectBySystemID(r.Context(), "2001705")
 	if err == nil && userCanAccessProject(user, project.ID) {
 		return project.ID, nil
@@ -169,6 +174,7 @@ func (s *Server) resolveLegacyProject(r *http.Request, payload url.Values, user 
 	return 0, fmt.Errorf("患者接口需要 projectId 或 systemid")
 }
 
+// projectPatientPath 生成患者，并保持调用方约定的输入、输出和错误边界。
 func projectPatientPath(path string) (int64, string, bool) {
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(path, "/api/v1/projects/"), "/"), "/")
 	if len(parts) < 2 || parts[1] != "patients" {
@@ -187,11 +193,13 @@ func projectPatientPath(path string) (int64, string, bool) {
 	return 0, "", false
 }
 
+// isProjectPatientPath 判断是否为患者，并保持调用方约定的输入、输出和错误边界。
 func isProjectPatientPath(path string) bool {
 	_, _, ok := projectPatientPath(path)
 	return ok
 }
 
+// patientQueryFromValues 执行患者查询，并保持调用方约定的输入、输出和错误边界。
 func patientQueryFromValues(values url.Values) model.PatientListQuery {
 	query := model.PatientListQuery{
 		PageNum:        int(int64Value(firstValue(values, "pageNum", "page", "pageNo"))),
@@ -226,6 +234,7 @@ func patientQueryFromValues(values url.Values) model.PatientListQuery {
 	return query
 }
 
+// patientListResponse 构建患者列表响应，并保持调用方约定的输入、输出和错误边界。
 func patientListResponse(page model.PatientPage) map[string]any {
 	return map[string]any{
 		"code":    200,
@@ -236,6 +245,7 @@ func patientListResponse(page model.PatientPage) map[string]any {
 	}
 }
 
+// patientFieldDefinitions 执行患者字段定义，并保持调用方约定的输入、输出和错误边界。
 func patientFieldDefinitions() []model.PatientField {
 	return []model.PatientField{
 		{Key: "patientId", Label: "患者记录 ID", Type: "integer", Queryable: false, Description: "统一平台患者记录主键"},

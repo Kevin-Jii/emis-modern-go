@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：gradeforms.go
+// 功能说明：定义评分表相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import (
@@ -105,6 +111,7 @@ type GradeformAuditEvent struct {
 	Detail string
 }
 
+// ValidGradeformType 执行评分表，并保持调用方约定的输入、输出和错误边界。
 func ValidGradeformType(value string) bool {
 	switch strings.TrimSpace(value) {
 	case GradeformBraden, GradeformRating, GradeformSysAssess:
@@ -114,9 +121,7 @@ func ValidGradeformType(value string) bool {
 	}
 }
 
-// ValidateGradeformInput validates transport and storage invariants only. It
-// deliberately does not calculate scores, summaries, signatures, or any other
-// clinical value that must originate in the real workflow.
+// ValidateGradeformInput 校验评分表输入，并保持调用方约定的输入、输出和错误边界。
 func ValidateGradeformInput(formType string, input GradeformInput, creating bool) error {
 	if !ValidGradeformType(formType) {
 		return errors.New("评分表类型无效")
@@ -160,16 +165,19 @@ func ValidateGradeformInput(formType string, input GradeformInput, creating bool
 	return nil
 }
 
+// ValidGradeformAssessmentKind 执行评分表评估，并保持调用方约定的输入、输出和错误边界。
 func ValidGradeformAssessmentKind(value string) bool {
 	_, ok := gradeformAssessmentLegacyKeys[strings.TrimSpace(value)]
 	return ok
 }
 
+// GradeformLegacyFormKey 生成评分表旧版兼容表单，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func GradeformLegacyFormKey(assessmentKind string) (string, bool) {
 	value, ok := gradeformAssessmentLegacyKeys[strings.TrimSpace(assessmentKind)]
 	return value, ok
 }
 
+// validateGradeformValue 校验评分表，并保持调用方约定的输入、输出和错误边界。
 func validateGradeformValue(value any, depth int) error {
 	if depth > 6 {
 		return errors.New("嵌套层级超过限制")
@@ -216,6 +224,7 @@ func validateGradeformValue(value any, depth int) error {
 	}
 }
 
+// validateGradeformClinicalTime 校验评分表临床，并保持调用方约定的输入、输出和错误边界。
 func validateGradeformClinicalTime(formType string, fields map[string]any) error {
 	candidates := gradeformClinicalTimeFields[formType]
 	for _, field := range candidates {
@@ -236,6 +245,7 @@ func validateGradeformClinicalTime(formType string, fields map[string]any) error
 	return fmt.Errorf("%s 至少填写一项", strings.Join(paths, "、"))
 }
 
+// validateGradeformAssessmentDiscriminator 校验评分表评估，并保持调用方约定的输入、输出和错误边界。
 func validateGradeformAssessmentDiscriminator(formType string, fields map[string]any) error {
 	assessmentKindValue, hasAssessmentKind := fields["assessmentKind"]
 	legacyFormKeyValue, hasLegacyFormKey := fields["legacyFormKey"]
@@ -260,8 +270,7 @@ func validateGradeformAssessmentDiscriminator(formType string, fields map[string
 	return nil
 }
 
-// APIRecord keeps the project/version envelope while flattening the verified
-// legacy fields used by the three existing Vue tables.
+// APIRecord 处理记录接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (record GradeformRecord) APIRecord() map[string]any {
 	result := make(map[string]any, len(record.Fields)+12)
 	fields := make(map[string]any, len(record.Fields))

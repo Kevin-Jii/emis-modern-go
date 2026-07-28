@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：account.go
+// 功能说明：负责账户相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -31,6 +37,7 @@ type accountPasswordInput struct {
 	NewPassword     string
 }
 
+// apiAccountProfile 处理账户个人资料接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiAccountProfile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodPut {
 		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
@@ -62,6 +69,7 @@ func (s *Server) apiAccountProfile(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// apiAccountPassword 处理账户密码接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiAccountPassword(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodPut {
 		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
@@ -98,6 +106,7 @@ func (s *Server) apiAccountPassword(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "密码已修改，其他登录会话已退出"})
 }
 
+// validateAccountProfile 校验账户个人资料，并保持调用方约定的输入、输出和错误边界。
 func validateAccountProfile(payload url.Values) (accountProfileInput, error) {
 	input := accountProfileInput{
 		RealName: strings.TrimSpace(payload.Get("realName")),
@@ -119,6 +128,7 @@ func validateAccountProfile(payload url.Values) (accountProfileInput, error) {
 	return input, nil
 }
 
+// validateAccountPassword 校验账户密码，并保持调用方约定的输入、输出和错误边界。
 func validateAccountPassword(payload url.Values) (accountPasswordInput, error) {
 	input := accountPasswordInput{
 		CurrentPassword: payload.Get("currentPassword"),
@@ -142,6 +152,7 @@ func validateAccountPassword(payload url.Values) (accountPasswordInput, error) {
 	return input, nil
 }
 
+// validAccountPhone 执行账户，并保持调用方约定的输入、输出和错误边界。
 func validAccountPhone(value string) bool {
 	if value == "" {
 		return true
@@ -160,6 +171,7 @@ func validAccountPhone(value string) bool {
 	return digits > 0
 }
 
+// validAccountEmail 执行账户，并保持调用方约定的输入、输出和错误边界。
 func validAccountEmail(value string) bool {
 	if value == "" {
 		return true
@@ -168,6 +180,7 @@ func validAccountEmail(value string) bool {
 	return err == nil && address.Address == value
 }
 
+// accountProfileResponse 构建账户个人资料响应，并保持调用方约定的输入、输出和错误边界。
 func accountProfileResponse(user model.User) map[string]any {
 	return map[string]any{
 		"userId": user.ID, "employeeNo": user.EmployeeNo, "empName": user.RealName,

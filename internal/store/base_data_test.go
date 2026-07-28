@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：base_data_test.go
+// 功能说明：验证基础数据的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -12,6 +18,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestBaseDataMigrationDefinesMetadataWhitelistWithoutBusinessSeeds 验证基础数据库迁移元数据业务的预期行为、异常边界和回归约束。
 func TestBaseDataMigrationDefinesMetadataWhitelistWithoutBusinessSeeds(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "042_base_data.sql"))
 	if err != nil {
@@ -40,6 +47,7 @@ func TestBaseDataMigrationDefinesMetadataWhitelistWithoutBusinessSeeds(t *testin
 	}
 }
 
+// TestBaseDataListWhereUsesOnlyMetadataApprovedBoundJSONPaths 验证基础数据列表筛选条件元数据JSON的预期行为、异常边界和回归约束。
 func TestBaseDataListWhereUsesOnlyMetadataApprovedBoundJSONPaths(t *testing.T) {
 	metadata := model.BaseDataModel{ID: 7, Fields: []model.BaseDataField{
 		{Code: "display_name", DataType: "string", ListConditionType: "1"},
@@ -64,6 +72,7 @@ func TestBaseDataListWhereUsesOnlyMetadataApprovedBoundJSONPaths(t *testing.T) {
 	}
 }
 
+// TestNormalizeBaseDataPayloadEnforcesFieldAndTypeWhitelist 验证基础数据字段的预期行为、异常边界和回归约束。
 func TestNormalizeBaseDataPayloadEnforcesFieldAndTypeWhitelist(t *testing.T) {
 	metadata := model.BaseDataModel{Fields: []model.BaseDataField{
 		{Code: "title", DataType: "string", Required: true, Writable: true},
@@ -86,6 +95,7 @@ func TestNormalizeBaseDataPayloadEnforcesFieldAndTypeWhitelist(t *testing.T) {
 	}
 }
 
+// TestBaseDataScopeDoesNotReuseAnotherProjectsGrants 验证基础数据范围项目的预期行为、异常边界和回归约束。
 func TestBaseDataScopeDoesNotReuseAnotherProjectsGrants(t *testing.T) {
 	user := model.User{ID: 9, ProjectDataScopes: map[int64][]model.DataScopeGrant{
 		12: {{Scope: "SELF"}, {Scope: "CUSTOM", DepartmentIDs: []int64{3, 5}}},
@@ -103,6 +113,7 @@ func TestBaseDataScopeDoesNotReuseAnotherProjectsGrants(t *testing.T) {
 	}
 }
 
+// TestBaseDataMetadataRejectsReservedAndUnsafeCodes 验证基础数据元数据编码的预期行为、异常边界和回归约束。
 func TestBaseDataMetadataRejectsReservedAndUnsafeCodes(t *testing.T) {
 	for _, field := range []model.BaseDataField{
 		{Code: "ID", Name: "编号", DataType: "integer"},

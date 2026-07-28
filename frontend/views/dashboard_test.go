@@ -1,3 +1,9 @@
+// Package views（业务模块）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：dashboard_test.go
+// 功能说明：验证工作台的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package views
 
 import (
@@ -9,6 +15,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestDashboardRendersAccountSettings 验证工作台渲染账户的预期行为、异常边界和回归约束。
 func TestDashboardRendersAccountSettings(t *testing.T) {
 	data := PortalPageData{
 		User: model.User{

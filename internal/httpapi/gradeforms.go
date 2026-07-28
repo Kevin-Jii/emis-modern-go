@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：gradeforms.go
+// 功能说明：负责评分表相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -17,13 +23,15 @@ import (
 	"emis-unified-go/internal/store"
 )
 
-// registerGradeformsRoutes is intentionally not called from the shared router;
-// the integration session owns that single registration point.
+// registerGradeformsRoutes 注册评分表相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerGradeformsRoutes(project chi.Router) {
+	// 路由 /gradeforms/{formType}：由评分表处理，并按请求方法分派查询或变更操作。
 	project.Handle("/gradeforms/{formType}", http.HandlerFunc(s.apiProjectGradeforms))
+	// 路由 /gradeforms/{formType}/{recordId}：由评分表处理，并按请求方法分派查询或变更操作。
 	project.Handle("/gradeforms/{formType}/{recordId}", http.HandlerFunc(s.apiProjectGradeforms))
 }
 
+// apiProjectGradeforms 处理评分表接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectGradeforms(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.gradeformRequestContext(w, r)
 	if !ok {
@@ -154,6 +162,7 @@ func (s *Server) apiProjectGradeforms(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// gradeformRequestContext 执行评分表请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) gradeformRequestContext(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -168,6 +177,7 @@ func (s *Server) gradeformRequestContext(w http.ResponseWriter, r *http.Request)
 	return projectID, user, true
 }
 
+// requireGradeformPermission 校验并取得评分表权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireGradeformPermission(w http.ResponseWriter, user model.User, projectID int64, permission uint64) bool {
 	if authz.HasBusinessPermission(user, projectID, model.GradeformsPermissionModule, permission) {
 		return true
@@ -176,6 +186,7 @@ func (s *Server) requireGradeformPermission(w http.ResponseWriter, user model.Us
 	return false
 }
 
+// gradeformPermissions 执行评分表权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func gradeformPermissions(user model.User, projectID int64) model.GradeformPermissionSet {
 	return model.GradeformPermissionSet{
 		Query:  authz.HasBusinessPermission(user, projectID, model.GradeformsPermissionModule, authz.PermQuery),
@@ -185,6 +196,7 @@ func gradeformPermissions(user model.User, projectID int64) model.GradeformPermi
 	}
 }
 
+// gradeformMethodPermission 执行评分表权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func gradeformMethodPermission(method string) uint64 {
 	switch method {
 	case http.MethodPost:
@@ -198,6 +210,7 @@ func gradeformMethodPermission(method string) uint64 {
 	}
 }
 
+// gradeformMethodAllowed 执行评分表，并保持调用方约定的输入、输出和错误边界。
 func gradeformMethodAllowed(recordID int64, method string) bool {
 	if recordID > 0 {
 		return method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete
@@ -205,6 +218,7 @@ func gradeformMethodAllowed(recordID int64, method string) bool {
 	return method == http.MethodGet || method == http.MethodPost
 }
 
+// gradeformAuditEvent 执行评分表审计事件，并保持调用方约定的输入、输出和错误边界。
 func gradeformAuditEvent(r *http.Request, action, detail string) model.GradeformAuditEvent {
 	return model.GradeformAuditEvent{
 		Module: model.GradeformsPermissionModule, Action: action, Method: r.Method,
@@ -212,6 +226,7 @@ func gradeformAuditEvent(r *http.Request, action, detail string) model.Gradeform
 	}
 }
 
+// writeGradeformError 写入评分表错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeGradeformError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -229,6 +244,7 @@ func (s *Server) writeGradeformError(w http.ResponseWriter, err error, fallback 
 	}
 }
 
+// decodeGradeformInput 解码评分表输入，并保持调用方约定的输入、输出和错误边界。
 func decodeGradeformInput(r *http.Request, formType string, recordID int64) (model.GradeformInput, error) {
 	decoder := json.NewDecoder(io.LimitReader(r.Body, (1<<20)+1))
 	var payload map[string]json.RawMessage
@@ -299,6 +315,7 @@ func decodeGradeformInput(r *http.Request, formType string, recordID int64) (mod
 	return input, nil
 }
 
+// gradeformRawObject 执行评分表，并保持调用方约定的输入、输出和错误边界。
 func gradeformRawObject(raw json.RawMessage) (map[string]any, error) {
 	value, err := gradeformRawValue(raw)
 	if err != nil {
@@ -311,6 +328,7 @@ func gradeformRawObject(raw json.RawMessage) (map[string]any, error) {
 	return object, nil
 }
 
+// gradeformRawValue 执行评分表，并保持调用方约定的输入、输出和错误边界。
 func gradeformRawValue(raw json.RawMessage) (any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
@@ -321,6 +339,7 @@ func gradeformRawValue(raw json.RawMessage) (any, error) {
 	return value, nil
 }
 
+// gradeformRawInt64 执行评分表，并保持调用方约定的输入、输出和错误边界。
 func gradeformRawInt64(raw json.RawMessage) (int64, error) {
 	value, err := gradeformRawValue(raw)
 	if err != nil {
@@ -341,6 +360,7 @@ func gradeformRawInt64(raw json.RawMessage) (int64, error) {
 	}
 }
 
+// positiveGradeformInt64 执行评分表，并保持调用方约定的输入、输出和错误边界。
 func positiveGradeformInt64(value string) (int64, error) {
 	parsed, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	if err != nil || parsed <= 0 {
@@ -349,6 +369,7 @@ func positiveGradeformInt64(value string) (int64, error) {
 	return parsed, nil
 }
 
+// gradeformAssessmentKindQuery 执行评分表评估查询，并保持调用方约定的输入、输出和错误边界。
 func gradeformAssessmentKindQuery(formType, value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {

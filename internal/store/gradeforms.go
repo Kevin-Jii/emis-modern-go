@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：gradeforms.go
+// 功能说明：负责评分表相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -26,6 +32,7 @@ g.record_id, g.project_id, g.form_type, g.emg_seq, g.fields,
 
 type gradeformScanner interface{ Scan(...any) error }
 
+// ListGradeforms 查询评分表，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListGradeforms(ctx context.Context, projectID int64, user model.User, query model.GradeformQuery) (model.GradeformPage, error) {
 	if query.PageNum <= 0 {
 		query.PageNum = 1
@@ -63,6 +70,7 @@ func (s *Store) ListGradeforms(ctx context.Context, projectID int64, user model.
 	return model.GradeformPage{Rows: records, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// GetGradeform 读取评分表，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetGradeform(ctx context.Context, projectID int64, formType string, recordID int64, user model.User) (model.GradeformRecord, error) {
 	where := []string{"g.project_id=?", "g.form_type=?", "g.record_id=?", "g.status='ACTIVE'"}
 	args := []any{projectID, formType, recordID}
@@ -77,6 +85,7 @@ func (s *Store) GetGradeform(ctx context.Context, projectID int64, formType stri
 	return record, err
 }
 
+// CreateGradeformAudited 创建评分表；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateGradeformAudited(ctx context.Context, projectID int64, formType string, user model.User, input model.GradeformInput, event model.GradeformAuditEvent) (model.GradeformRecord, error) {
 	if err := model.ValidateGradeformInput(formType, input, true); err != nil {
 		return model.GradeformRecord{}, err
@@ -122,6 +131,7 @@ func (s *Store) CreateGradeformAudited(ctx context.Context, projectID int64, for
 	return s.GetGradeform(ctx, projectID, formType, recordID, user)
 }
 
+// UpdateGradeformAudited 更新评分表；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateGradeformAudited(ctx context.Context, projectID int64, formType string, recordID int64, user model.User, input model.GradeformInput, event model.GradeformAuditEvent) (model.GradeformRecord, error) {
 	if err := model.ValidateGradeformInput(formType, input, false); err != nil {
 		return model.GradeformRecord{}, err
@@ -167,6 +177,7 @@ func (s *Store) UpdateGradeformAudited(ctx context.Context, projectID int64, for
 	return s.GetGradeform(ctx, projectID, formType, recordID, user)
 }
 
+// DeleteGradeformAudited 删除评分表；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteGradeformAudited(ctx context.Context, projectID int64, formType string, recordID, version int64, user model.User, event model.GradeformAuditEvent) error {
 	if version <= 0 {
 		return errors.New("version must be positive")
@@ -199,6 +210,7 @@ func (s *Store) DeleteGradeformAudited(ctx context.Context, projectID int64, for
 	return tx.Commit()
 }
 
+// gradeformWhere 执行评分表筛选条件，并保持调用方约定的输入、输出和错误边界。
 func gradeformWhere(projectID int64, user model.User, query model.GradeformQuery) ([]string, []any) {
 	where := []string{"g.project_id=?", "g.form_type=?", "g.status='ACTIVE'"}
 	args := []any{projectID, query.FormType}
@@ -222,6 +234,7 @@ func gradeformWhere(projectID int64, user model.User, query model.GradeformQuery
 	return where, args
 }
 
+// scanGradeform 扫描并转换评分表，并保持调用方约定的输入、输出和错误边界。
 func scanGradeform(scanner gradeformScanner) (model.GradeformRecord, error) {
 	var record model.GradeformRecord
 	var fields []byte
@@ -241,6 +254,7 @@ func scanGradeform(scanner gradeformScanner) (model.GradeformRecord, error) {
 	return record, nil
 }
 
+// lockedGradeform 执行评分表，并保持调用方约定的输入、输出和错误边界。
 func lockedGradeform(ctx context.Context, tx *sql.Tx, projectID int64, formType string, recordID int64, user model.User) (model.GradeformRecord, error) {
 	where := []string{"g.project_id=?", "g.form_type=?", "g.record_id=?", "g.status='ACTIVE'"}
 	args := []any{projectID, formType, recordID}
@@ -255,6 +269,7 @@ func lockedGradeform(ctx context.Context, tx *sql.Tx, projectID int64, formType 
 	return record, err
 }
 
+// visibleGradeformPatientDepartment 执行可见评分表患者部门，并保持调用方约定的输入、输出和错误边界。
 func visibleGradeformPatientDepartment(ctx context.Context, executor sqlExecutor, projectID, emgSeq int64, user model.User) (int64, error) {
 	where := []string{"p.project_id=?", "p.emg_seq=?"}
 	args := []any{projectID, emgSeq}
@@ -270,6 +285,7 @@ func visibleGradeformPatientDepartment(ctx context.Context, executor sqlExecutor
 	return departmentID, err
 }
 
+// requireGradeformRowsAffected 校验并取得评分表，并保持调用方约定的输入、输出和错误边界。
 func requireGradeformRowsAffected(result sql.Result) error {
 	rows, err := result.RowsAffected()
 	if err != nil {
@@ -281,6 +297,7 @@ func requireGradeformRowsAffected(result sql.Result) error {
 	return nil
 }
 
+// gradeformAssessmentKindChanged 执行评分表评估，并保持调用方约定的输入、输出和错误边界。
 func gradeformAssessmentKindChanged(formType string, currentFields, nextFields map[string]any) bool {
 	if formType != model.GradeformSysAssess {
 		return false
@@ -293,6 +310,7 @@ func gradeformAssessmentKindChanged(formType string, currentFields, nextFields m
 	return current != next
 }
 
+// writeGradeformAudit 写入评分表审计，并保持调用方约定的输入、输出和错误边界。
 func writeGradeformAudit(ctx context.Context, executor sqlExecutor, user model.User, event model.GradeformAuditEvent, projectID int64, formType string, recordID, emgSeq, version int64) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
 		return errors.New("gradeforms audit metadata is required")

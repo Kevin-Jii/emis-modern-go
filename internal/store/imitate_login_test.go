@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：imitate_login_test.go
+// 功能说明：验证模拟登录的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -13,6 +19,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestImitateLoginAvailabilityIsExplicitAndContainsNoResultData 验证模拟登录数据的预期行为、异常边界和回归约束。
 func TestImitateLoginAvailabilityIsExplicitAndContainsNoResultData(t *testing.T) {
 	availability, err := (&Store{}).ImitateLoginAvailability(context.Background(), 101)
 	if err != nil {
@@ -41,16 +48,19 @@ type imitateLoginAuditExecutor struct {
 	err    error
 }
 
+// ExecContext 执行上下文，并保持调用方约定的输入、输出和错误边界。
 func (executor *imitateLoginAuditExecutor) ExecContext(_ context.Context, _ string, args ...any) (sql.Result, error) {
 	executor.called = true
 	executor.args = args
 	return nil, executor.err
 }
 
+// QueryRowContext 执行查询上下文，并保持调用方约定的输入、输出和错误边界。
 func (*imitateLoginAuditExecutor) QueryRowContext(context.Context, string, ...any) *sql.Row {
 	return nil
 }
 
+// TestImitateLoginAuditContainsOnlySafeOutcomeMetadata 验证模拟登录审计去向元数据的预期行为、异常边界和回归约束。
 func TestImitateLoginAuditContainsOnlySafeOutcomeMetadata(t *testing.T) {
 	executor := &imitateLoginAuditExecutor{}
 	event := ImitateLoginAuditEvent{
@@ -88,6 +98,7 @@ func TestImitateLoginAuditContainsOnlySafeOutcomeMetadata(t *testing.T) {
 	}
 }
 
+// TestImitateLoginAuditFailureIsReturned 验证模拟登录审计的预期行为、异常边界和回归约束。
 func TestImitateLoginAuditFailureIsReturned(t *testing.T) {
 	executor := &imitateLoginAuditExecutor{err: errors.New("audit insert failed")}
 	err := writeImitateLoginAudit(context.Background(), executor, model.User{}, ImitateLoginAuditEvent{
@@ -101,6 +112,7 @@ func TestImitateLoginAuditFailureIsReturned(t *testing.T) {
 	}
 }
 
+// TestImitateLoginAuditRejectsUntrustedMetadata 验证模拟登录审计元数据的预期行为、异常边界和回归约束。
 func TestImitateLoginAuditRejectsUntrustedMetadata(t *testing.T) {
 	executor := &imitateLoginAuditExecutor{}
 	err := writeImitateLoginAudit(context.Background(), executor, model.User{}, ImitateLoginAuditEvent{
@@ -113,6 +125,7 @@ func TestImitateLoginAuditRejectsUntrustedMetadata(t *testing.T) {
 	}
 }
 
+// TestImitateLoginMigrationRegistersProtectedCustomPermission 验证模拟登录数据库迁移权限的预期行为、异常边界和回归约束。
 func TestImitateLoginMigrationRegistersProtectedCustomPermission(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "019_seed_not_menu_imitate_login.sql"))
 	if err != nil {

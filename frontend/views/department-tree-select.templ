@@ -1,7 +1,13 @@
+// 文件名称：department-tree-select.templ
+// 功能说明：定义部门相关的服务端页面组件与交互结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
 import "fmt"
 
+// DepartmentTreeSelect 渲染部门组件，并根据输入数据输出对应的服务端页面结构。
 templ DepartmentTreeSelect(data ResourcePageData, field ResourceField) {
 	<div class="department-tree-select" x-data={ departmentTreeSelectData(data) } x-on:click.outside="open = false" x-on:keydown.escape.window="open = false">
 		<label id="department-parent-label" for="department-parent-trigger">{ field.Label }</label>
@@ -29,6 +35,7 @@ templ DepartmentTreeSelect(data ResourcePageData, field ResourceField) {
 	</div>
 }
 
+// departmentTreeSelectNode 渲染部门节点组件，并根据输入数据输出对应的服务端页面结构。
 templ departmentTreeSelectNode(node DepartmentSelectNode) {
 	<li role="none">
 		<button class="department-tree-option" style={ fmt.Sprintf("--department-depth: %d", node.Depth) } type="button" role="treeitem" disabled?={ node.Depth >= 3 } title={ departmentTreeNodeTitle(node) } x-on:click={ departmentSelectAction(node.Department) } x-bind:class={ fmt.Sprintf("{ 'is-selected': selected === '%d' }", node.Department.ID) }>
@@ -50,6 +57,7 @@ templ departmentTreeSelectNode(node DepartmentSelectNode) {
 	</li>
 }
 
+// departmentTreeNodeIcon 执行部门节点，并保持调用方约定的输入、输出和错误边界。
 func departmentTreeNodeIcon(depth int) string {
 	if depth == 1 {
 		return "building-2"
@@ -57,6 +65,7 @@ func departmentTreeNodeIcon(depth int) string {
 	return "folder"
 }
 
+// departmentTreeNodeMeta 执行部门节点，并保持调用方约定的输入、输出和错误边界。
 func departmentTreeNodeMeta(node DepartmentSelectNode) string {
 	if node.Depth >= 3 {
 		return "三级部门，不能继续添加下级"
@@ -64,6 +73,7 @@ func departmentTreeNodeMeta(node DepartmentSelectNode) string {
 	return fmt.Sprintf("%d 级部门 · 可添加下级", node.Depth)
 }
 
+// departmentTreeNodeTitle 执行部门节点，并保持调用方约定的输入、输出和错误边界。
 func departmentTreeNodeTitle(node DepartmentSelectNode) string {
 	if node.Depth >= 3 {
 		return "三级部门不能作为上级部门"

@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：server.go
+// 功能说明：装配 HTTP 服务依赖，并处理认证、兼容接口、请求解析、权限过滤和统一响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -7,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -15,6 +20,7 @@ import (
 	"time"
 
 	"github.com/swaggest/swgui/v5emb"
+	"go.uber.org/zap"
 
 	"emis-unified-go/docs"
 	"emis-unified-go/frontend"
@@ -24,6 +30,7 @@ import (
 	"emis-unified-go/internal/equipment"
 	"emis-unified-go/internal/infusionlabel"
 	"emis-unified-go/internal/integration"
+	"emis-unified-go/internal/logging"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/nurseworkstation"
 	"emis-unified-go/internal/registration"
@@ -35,6 +42,7 @@ import (
 type Server struct {
 	config                    config.Config
 	store                     *store.Store
+	logger                    *zap.Logger
 	swagger                   http.Handler
 	adapters                  integration.Adapters
 	dictionaryService         *dictionary.Service
@@ -50,21 +58,25 @@ type Server struct {
 	notificationBroker        *notificationBroker
 }
 
-// now is a small seam for timeout calculations and deterministic HTTP tests.
-// Production uses the local wall clock; tests can replace it in-package.
+// now 定义相关使用的固定值或共享状态。
 var now = time.Now
 
-// New constructs the EMIS HTTP handler with production-safe disabled external
-// adapters. Deployments can inject configured adapters through NewWithAdapters.
+// New 使用默认禁用外部适配器和无输出日志器创建 HTTP 服务，适合未显式注入集成能力的调用方。
 func New(cfg config.Config, dataStore *store.Store) http.Handler {
 	return NewWithAdapters(cfg, dataStore, integration.NewDisabledAdapters())
 }
 
-// NewWithAdapters constructs the EMIS HTTP handler with explicit external
-// dependencies. Tests use this boundary for fakes; production must provide
-// real adapters or retain the disabled adapters that return HTTP 503.
+// NewWithAdapters 创建适配器，并保持调用方约定的输入、输出和错误边界。
 func NewWithAdapters(cfg config.Config, dataStore *store.Store, adapters integration.Adapters) http.Handler {
+	return NewWithAdaptersAndLogger(cfg, dataStore, adapters, zap.NewNop())
+}
+
+// NewWithAdaptersAndLogger 创建适配器，并保持调用方约定的输入、输出和错误边界。
+func NewWithAdaptersAndLogger(cfg config.Config, dataStore *store.Store, adapters integration.Adapters, logger *zap.Logger) http.Handler {
 	adapters = normalizedAdapters(adapters)
+	if logger == nil {
+		logger = zap.NewNop()
+	}
 	var infusionLabelRepository infusionlabel.Repository
 	if dataStore != nil {
 		infusionLabelRepository = dataStore
@@ -72,6 +84,7 @@ func NewWithAdapters(cfg config.Config, dataStore *store.Store, adapters integra
 	server := &Server{
 		config:                  cfg,
 		store:                   dataStore,
+		logger:                  logger,
 		swagger:                 v5emb.New("EMIS Unified Identity Platform API", "/docs/openapi.yaml", "/swagger/"),
 		adapters:                adapters,
 		dictionaryService:       dictionary.NewService(dataStore),
@@ -100,6 +113,28 @@ func NewWithAdapters(cfg config.Config, dataStore *store.Store, adapters integra
 	return server.routes()
 }
 
+// zapLogger 返回服务级日志器；服务或日志器为空时返回无输出实现，避免错误路径再次触发空指针。
+func (s *Server) zapLogger() *zap.Logger {
+	if s != nil && s.logger != nil {
+		return s.logger
+	}
+	return zap.NewNop()
+}
+
+// requestLogger 优先使用请求上下文中的派生日志器，其次附加请求标识，最后回退到服务级日志器。
+func (s *Server) requestLogger(r *http.Request) *zap.Logger {
+	if r != nil {
+		if logger, ok := logging.FromContext(r.Context()); ok {
+			return logger
+		}
+		if requestID := logging.RequestID(r.Context()); requestID != "" {
+			return s.zapLogger().With(zap.String("request_id", requestID))
+		}
+	}
+	return s.zapLogger()
+}
+
+// ServeHTTP 作为旧版兼容请求入口，先处理跨域与异常恢复，再按方法和路径分派页面、静态资源及遗留接口。
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.writeCORS(w, r)
 	if r.Method == http.MethodOptions {
@@ -108,7 +143,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			log.Printf("panic handling %s %s: %v", r.Method, r.URL.Path, recovered)
+			s.requestLogger(r).Error("panic handling HTTP request",
+				zap.Any("panic", recovered),
+				zap.String("method", r.Method),
+				zap.String("path", r.URL.Path),
+				zap.Stack("stack"),
+			)
 			s.writeMessage(w, 500, "服务器内部错误")
 		}
 	}()
@@ -124,77 +164,112 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	// 兼容路由分支：匹配 r.URL.Path == "/swagger" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/swagger":
 		http.Redirect(w, r, "/swagger/", http.StatusTemporaryRedirect)
+	// 兼容路由分支：匹配 strings.HasPrefix(r.URL.Path, "/swagger/") 后交由对应处理函数，未命中时继续检查后续分支。
 	case strings.HasPrefix(r.URL.Path, "/swagger/"):
 		s.swagger.ServeHTTP(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/docs/openapi.yaml" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/docs/openapi.yaml":
 		s.openAPIDocument(w, r)
+	// 兼容路由分支：匹配 strings.HasPrefix(r.URL.Path, "/static/") 后交由对应处理函数，未命中时继续检查后续分支。
 	case strings.HasPrefix(r.URL.Path, "/static/"):
 		http.FileServer(http.FS(frontend.Assets)).ServeHTTP(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/" || r.URL.Path == "/dashboard" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/" || r.URL.Path == "/dashboard":
 		s.pageDashboard(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/dashboard/menus" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/dashboard/menus":
 		s.pagePortalMenus(w, r)
+	// 兼容路由分支：匹配 r.Method == http.MethodGet && isRegistrationPagePath(r.URL.Path) 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.Method == http.MethodGet && isRegistrationPagePath(r.URL.Path):
 		s.pageRegistration(w, r, registrationPageResource(r.URL.Path))
+	// 兼容路由分支：匹配 r.URL.Path == "/project-menus" && r.Method == http.MethodGet 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/project-menus" && r.Method == http.MethodGet:
 		s.pageProjectMenus(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/api/v1/portal/menus" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/api/v1/portal/menus":
 		s.apiPortalMenus(w, r)
+	// 兼容路由分支：匹配 r.Method == http.MethodGet && uiResourcePath(r.URL.Path) != "" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.Method == http.MethodGet && uiResourcePath(r.URL.Path) != "":
 		s.pageResource(w, r, uiResourcePath(r.URL.Path))
+	// 兼容路由分支：匹配 r.URL.Path == "/login" && r.Method == http.MethodGet 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/login" && r.Method == http.MethodGet:
 		s.pageLogin(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/login" && r.Method == http.MethodPost 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/login" && r.Method == http.MethodPost:
 		s.pageLoginPost(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/logout" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/logout":
 		s.pageLogout(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/healthz" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/healthz":
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "status": "ok", "service": "emis-auth-platform"})
+	// 兼容路由分支：匹配 r.URL.Path == "/api/v1/auth/login" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/api/v1/auth/login":
 		s.apiLogin(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/api/v1/auth/me" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/api/v1/auth/me":
 		s.apiMe(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/api/v1/auth/profile" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/api/v1/auth/profile":
 		s.apiAccountProfile(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/api/v1/auth/password" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/api/v1/auth/password":
 		s.apiAccountPassword(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/api/v1/auth/logout" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/api/v1/auth/logout":
 		s.apiLogout(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/api/v1/projects" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/api/v1/projects":
 		s.apiProjects(w, r)
+	// 兼容路由分支：匹配 isProjectPatientPath(r.URL.Path) 后交由对应处理函数，未命中时继续检查后续分支。
 	case isProjectPatientPath(r.URL.Path):
 		s.apiProjectPatients(w, r)
+	// 兼容路由分支：匹配 isProjectRegistrationPath(r.URL.Path) 后交由对应处理函数，未命中时继续检查后续分支。
 	case isProjectRegistrationPath(r.URL.Path):
 		s.apiProjectRegistrations(w, r)
+	// 兼容路由分支：匹配 strings.HasPrefix(r.URL.Path, "/api/v1/projects/") 后交由对应处理函数，未命中时继续检查后续分支。
 	case strings.HasPrefix(r.URL.Path, "/api/v1/projects/"):
 		s.apiProjectDetail(w, r)
+	// 兼容路由分支：匹配 strings.HasPrefix(r.URL.Path, "/api/v1/admin/") 后交由对应处理函数，未命中时继续检查后续分支。
 	case strings.HasPrefix(r.URL.Path, "/api/v1/admin/"):
 		s.apiAdmin(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/code" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/code":
 		s.code(w)
+	// 兼容路由分支：匹配 r.URL.Path == "/auth/login" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/auth/login":
 		s.ruoyiLogin(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/auth/refresh" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/auth/refresh":
 		s.refresh(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/auth/logout" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/auth/logout":
 		s.logout(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/system/user/getInfo" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/system/user/getInfo":
 		s.ruoyiUserInfo(w, r)
+	// 兼容路由分支：匹配 r.URL.Path == "/system/menu/getRouters" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/system/menu/getRouters":
 		s.ruoyiRouters(w, r)
+	// 兼容路由分支：匹配 strings.HasPrefix(r.URL.Path, "/cdr/emis/") || strings.HasPrefix(r.URL.Path, "/cdr/firstaid/") 后交由对应处理函数，未命中时继续检查后续分支。
 	case strings.HasPrefix(r.URL.Path, "/cdr/emis/") || strings.HasPrefix(r.URL.Path, "/cdr/firstaid/"):
 		s.legacyEMIS(w, r)
+	// 兼容路由分支：匹配 strings.HasPrefix(r.URL.Path, "/emis/") || strings.HasPrefix(r.URL.Path, "/firstaid/") 后交由对应处理函数，未命中时继续检查后续分支。
 	case strings.HasPrefix(r.URL.Path, "/emis/") || strings.HasPrefix(r.URL.Path, "/firstaid/"):
 		s.legacyEMIS(w, r)
+	// 兼容路由分支：匹配 strings.HasPrefix(r.URL.Path, "/auth/auth2/") || strings.HasPrefix(r.URL.Path, "/auth/oauth/") 后交由对应处理函数，未命中时继续检查后续分支。
 	case strings.HasPrefix(r.URL.Path, "/auth/auth2/") || strings.HasPrefix(r.URL.Path, "/auth/oauth/"):
 		s.legacyEMIS(w, r)
+	// 兼容路由分支：匹配 其他条件 后交由对应处理函数，未命中时继续检查后续分支。
 	default:
 		s.writeMessage(w, 404, "接口不存在")
 	}
 }
 
+// openAPIDocument 打开文档，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) openAPIDocument(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
@@ -207,6 +282,7 @@ func (s *Server) openAPIDocument(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// apiLogin 处理登录接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	payload, err := parsePayload(r)
 	if err != nil {
@@ -223,6 +299,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
+// apiMe 返回当前登录用户的公开资料、角色、系统权限和项目权限信息。
 func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -232,6 +309,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": publicUser(user)})
 }
 
+// apiLogout 吊销当前访问令牌并返回统一退出响应。
 func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 	if token := bearerToken(r); token != "" {
 		_ = s.store.RevokeToken(r.Context(), token)
@@ -239,6 +317,7 @@ func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success"})
 }
 
+// apiProjects 查询当前用户可访问的已绑定项目目录。
 func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -278,6 +357,7 @@ func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": projects})
 }
 
+// apiProjectDetail 处理详情接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectDetail(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -424,6 +504,7 @@ func (s *Server) apiProjectDetail(w http.ResponseWriter, r *http.Request) {
 	s.writeMessage(w, 501, "项目维护接口暂不支持该请求")
 }
 
+// apiAdmin 分派旧版管理资源接口，并统一执行资源解析、权限校验和增删改查处理。
 func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -596,6 +677,7 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// apiAdminResources 处理资源接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiAdminResources(w http.ResponseWriter, r *http.Request, user model.User) {
 	resources := make([]map[string]any, 0)
 	for _, key := range []string{"campuses", "users", "roles", "departments", "dictionaries", "dictionary-items", "medications", "files", "configs", "logs"} {
@@ -622,6 +704,7 @@ func (s *Server) apiAdminResources(w http.ResponseWriter, r *http.Request, user 
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": resources})
 }
 
+// code 生成编码，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) code(w http.ResponseWriter) {
 	captcha := s.config.Auth.DevCaptcha
 	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#eef3f8"/><text x="60" y="27" text-anchor="middle" font-size="20" fill="#34495e">%s</text></svg>`, captcha)
@@ -629,6 +712,7 @@ func (s *Server) code(w http.ResponseWriter) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "img": img, "uuid": "dev-code", "captchaEnabled": true})
 }
 
+// ruoyiLogin 执行登录，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) ruoyiLogin(w http.ResponseWriter, r *http.Request) {
 	payload, err := parsePayload(r)
 	if err != nil {
@@ -643,6 +727,7 @@ func (s *Server) ruoyiLogin(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": map[string]any{"access_token": token.Value, "expires_in": int(time.Until(token.ExpiresAt).Seconds())}})
 }
 
+// refresh 校验当前令牌仍有效，并按兼容接口契约返回配置的令牌有效期秒数。
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.currentUser(r); !ok {
 		s.writeMessage(w, 401, "登录状态已过期")
@@ -651,6 +736,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": int((time.Duration(s.config.Auth.TokenTTLHours) * time.Hour).Seconds())})
 }
 
+// logout 吊销请求携带的访问令牌；即使令牌缺失也返回兼容客户端期望的成功响应。
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if token := bearerToken(r); token != "" {
 		_ = s.store.RevokeToken(r.Context(), token)
@@ -658,6 +744,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	s.writeMessage(w, 200, "退出成功")
 }
 
+// ruoyiUserInfo 执行用户，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) ruoyiUserInfo(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -667,6 +754,7 @@ func (s *Server) ruoyiUserInfo(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "user": publicUser(user), "roles": user.Roles, "permissions": user.Permissions, "posts": []string{}})
 }
 
+// ruoyiRouters 执行路由，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) ruoyiRouters(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -691,6 +779,7 @@ func (s *Server) ruoyiRouters(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": buildRuoYiRoutes(menus), "userId": user.ID})
 }
 
+// legacyEMIS 执行旧版兼容急诊系统，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func (s *Server) legacyEMIS(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/cdr")
 	path = strings.TrimPrefix(path, "/")
@@ -762,6 +851,7 @@ func (s *Server) legacyEMIS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// legacyLogin 执行旧版兼容登录，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func (s *Server) legacyLogin(ctx context.Context, w http.ResponseWriter, payload url.Values, path string) {
 	if strings.HasSuffix(path, "freeLogin") || path == "auth2/login" {
 		s.writeAPIError(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "免密登录未接入正式身份提供方")
@@ -775,6 +865,7 @@ func (s *Server) legacyLogin(ctx context.Context, w http.ResponseWriter, payload
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "access_token": token.Value, "userName": user.Username, "empname": user.RealName, "deptid": user.DeptID, "deptName": user.DeptName, "hosrdn": user.HospitalRDN, "hospitalName": user.HospitalName, "hospitalCode": user.HospitalCode, "expires_in": int(time.Until(token.ExpiresAt).Seconds())})
 }
 
+// legacyMenus 执行旧版兼容菜单，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func (s *Server) legacyMenus(ctx context.Context, w http.ResponseWriter, payload url.Values) {
 	token := firstValue(payload, "access_token", "token")
 	user, ok := s.currentUserFromToken(ctx, token)
@@ -805,6 +896,7 @@ func (s *Server) legacyMenus(ctx context.Context, w http.ResponseWriter, payload
 	}})
 }
 
+// authenticate 兼容多种用户名字段，校验凭据后创建按配置时长过期的访问令牌，并同时返回用户信息。
 func (s *Server) authenticate(ctx context.Context, payload url.Values) (model.User, model.Token, error) {
 	username := firstValue(payload, "username", "userName", "empid", "ygid")
 	password := firstValue(payload, "password")
@@ -819,10 +911,12 @@ func (s *Server) authenticate(ctx context.Context, payload url.Values) (model.Us
 	return user, token, err
 }
 
+// currentUser 执行当前用户，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) currentUser(r *http.Request) (model.User, bool) {
 	return s.currentUserFromToken(r.Context(), bearerToken(r))
 }
 
+// currentUserFromToken 执行当前用户令牌，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) currentUserFromToken(ctx context.Context, token string) (model.User, bool) {
 	if token == "" {
 		return model.User{}, false
@@ -831,10 +925,12 @@ func (s *Server) currentUserFromToken(ctx context.Context, token string) (model.
 	return user, err == nil
 }
 
+// publicUser 执行用户，并保持调用方约定的输入、输出和错误边界。
 func publicUser(user model.User) map[string]any {
 	return map[string]any{"userId": user.ID, "userName": user.Username, "employeeNo": user.EmployeeNo, "empName": user.RealName, "nickName": user.NickName, "deptId": user.DeptID, "deptName": user.DeptName, "phonenumber": user.Phone, "email": user.Email, "avatar": user.Avatar, "sex": user.Sex, "status": user.Status, "hospitalCode": user.HospitalCode, "hospitalRdn": user.HospitalRDN, "hospitalName": user.HospitalName, "projectRoles": user.ProjectRoles, "projectDataScopes": user.ProjectDataScopes}
 }
 
+// buildLegacyMenus 构建旧版兼容菜单，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func buildLegacyMenus(menus []model.Menu) []map[string]any {
 	byParent := make(map[int64][]model.Menu)
 	for _, menu := range menus {
@@ -861,11 +957,13 @@ func buildLegacyMenus(menus []model.Menu) []map[string]any {
 	return build(0)
 }
 
+// buildRuoYiRoutes 构建路由，并保持调用方约定的输入、输出和错误边界。
 func buildRuoYiRoutes(menus []model.Menu) []map[string]any {
 	legacy := buildLegacyMenus(menus)
 	return legacy
 }
 
+// userCanAccessProject 执行用户，并保持调用方约定的输入、输出和错误边界。
 func userCanAccessProject(user model.User, projectID int64) bool {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return true
@@ -873,10 +971,12 @@ func userCanAccessProject(user model.User, projectID int64) bool {
 	return len(user.ProjectRoles[projectID]) > 0 || len(user.ProjectMenuGrants[projectID]) > 0
 }
 
+// authorizedProjectMenus 执行菜单，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func authorizedProjectMenus(user model.User, projectID int64, menus []model.Menu) []model.Menu {
 	return menusAssignableByUser(user, projectID, menus)
 }
 
+// projectPermissionCodes 执行权限编码，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func projectPermissionCodes(user model.User, projectID int64, menus []model.Menu) []string {
 	administrator := user.ProjectAdmins[0] || user.ProjectAdmins[projectID]
 	grants := user.ProjectMenuGrants[projectID]
@@ -902,6 +1002,7 @@ func projectPermissionCodes(user model.User, projectID int64, menus []model.Menu
 	return codes
 }
 
+// parsePayload 合并 URL 查询参数与最多 4 MiB 的 JSON 或表单请求体，并把数组值保留为多值参数。
 func parsePayload(r *http.Request) (url.Values, error) {
 	values := r.URL.Query()
 	body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
@@ -938,6 +1039,7 @@ func parsePayload(r *http.Request) (url.Values, error) {
 	return values, nil
 }
 
+// firstValue 按候选键顺序返回首个去除空白后仍非空的参数值。
 func firstValue(values url.Values, keys ...string) string {
 	for _, key := range keys {
 		if value := strings.TrimSpace(values.Get(key)); value != "" {
@@ -947,6 +1049,7 @@ func firstValue(values url.Values, keys ...string) string {
 	return ""
 }
 
+// projectFromPayload 从兼容字段名构建项目输入，并忽略应由服务端生成的项目编码和系统标识。
 func projectFromPayload(payload url.Values) model.Project {
 	enabled, err := strconv.ParseBool(firstValue(payload, "enabled"))
 	if err != nil {
@@ -958,6 +1061,7 @@ func projectFromPayload(payload url.Values) model.Project {
 	return model.Project{Code: firstValue(payload, "code"), Name: firstValue(payload, "name"), Description: firstValue(payload, "description"), BaseURL: firstValue(payload, "baseUrl", "base_url"), SystemID: firstValue(payload, "systemId", "system_id"), Enabled: enabled}
 }
 
+// menuFromPayload 构建菜单，并保持调用方约定的输入、输出和错误边界。
 func menuFromPayload(payload url.Values) model.Menu {
 	return model.Menu{
 		ParentID:     int64Value(firstValue(payload, "parentId", "parent_id")),
@@ -974,11 +1078,13 @@ func menuFromPayload(payload url.Values) model.Menu {
 	}
 }
 
+// int64Value 把去除空白后的十进制文本转换为 int64，格式无效时按零值处理。
 func int64Value(value string) int64 {
 	parsed, _ := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	return parsed
 }
 
+// defaultString 在输入为空白时返回默认值，否则保留原始输入。
 func defaultString(value, fallback string) string {
 	if strings.TrimSpace(value) == "" {
 		return fallback
@@ -986,6 +1092,7 @@ func defaultString(value, fallback string) string {
 	return value
 }
 
+// payloadValues 解析查询串、表单或 JSON 请求体，并把同名多值以逗号连接为存储层使用的单值映射。
 func payloadValues(r *http.Request) (map[string]string, error) {
 	payload, err := parsePayload(r)
 	if err != nil {
@@ -998,6 +1105,7 @@ func payloadValues(r *http.Request) (map[string]string, error) {
 	return values, nil
 }
 
+// resourceTable 执行资源表格，并保持调用方约定的输入、输出和错误边界。
 func resourceTable(resource string) string {
 	return map[string]string{
 		"campuses": "campuses", "projects": "projects", "users": "users", "roles": "roles", "departments": "departments", "dictionaries": "dict_types",
@@ -1005,6 +1113,7 @@ func resourceTable(resource string) string {
 	}[resource]
 }
 
+// resourceIDField 执行资源标识字段，并保持调用方约定的输入、输出和错误边界。
 func resourceIDField(resource string) string {
 	return map[string]string{
 		"campuses": "campus_id", "projects": "project_id", "users": "user_id", "roles": "role_id", "departments": "dept_id", "dictionaries": "dict_id",
@@ -1012,6 +1121,7 @@ func resourceIDField(resource string) string {
 	}[resource]
 }
 
+// actionForMethod 执行操作，并保持调用方约定的输入、输出和错误边界。
 func actionForMethod(method string) string {
 	switch method {
 	case http.MethodGet:
@@ -1027,6 +1137,7 @@ func actionForMethod(method string) string {
 	}
 }
 
+// requirePermission 校验并取得权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requirePermission(w http.ResponseWriter, r *http.Request, user model.User, resource, action string) bool {
 	if action == "" {
 		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
@@ -1042,7 +1153,11 @@ func (s *Server) requirePermission(w http.ResponseWriter, r *http.Request, user 
 	}
 	allowed, err := authz.Authorize(user, object, action)
 	if err != nil {
-		log.Printf("authorize %s %s: %v", resource, action, err)
+		s.requestLogger(r).Error("authorize request",
+			zap.Error(err),
+			zap.String("resource", resource),
+			zap.String("action", action),
+		)
 		s.writeMessage(w, http.StatusInternalServerError, "权限检查失败")
 		return false
 	}
@@ -1053,6 +1168,7 @@ func (s *Server) requirePermission(w http.ResponseWriter, r *http.Request, user 
 	return true
 }
 
+// requirePermissionForProject 校验并取得权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requirePermissionForProject(w http.ResponseWriter, r *http.Request, user model.User, resource, action string, projectID int64) bool {
 	if action == "" {
 		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
@@ -1061,7 +1177,12 @@ func (s *Server) requirePermissionForProject(w http.ResponseWriter, r *http.Requ
 	object := authorizationObject(resource, projectID)
 	allowed, err := authz.AuthorizeForProject(user, projectID, object, action)
 	if err != nil {
-		log.Printf("authorize project %d %s %s: %v", projectID, resource, action, err)
+		s.requestLogger(r).Error("authorize project request",
+			zap.Error(err),
+			zap.Int64("project_id", projectID),
+			zap.String("resource", resource),
+			zap.String("action", action),
+		)
 		s.writeMessage(w, http.StatusInternalServerError, "权限检查失败")
 		return false
 	}
@@ -1073,12 +1194,18 @@ func (s *Server) requirePermissionForProject(w http.ResponseWriter, r *http.Requ
 	return true
 }
 
+// audit 执行审计，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) audit(r *http.Request, user model.User, module, action, detail string) {
 	if err := s.store.WriteAuditLog(r.Context(), user, module, action, r.Method, r.URL.Path, detail, r.RemoteAddr); err != nil {
-		log.Printf("write audit log: %v", err)
+		s.requestLogger(r).Error("write audit log",
+			zap.Error(err),
+			zap.String("module", module),
+			zap.String("action", action),
+		)
 	}
 }
 
+// bearerToken 执行令牌，并保持调用方约定的输入、输出和错误边界。
 func bearerToken(r *http.Request) string {
 	if token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")); token != "" {
 		return token
@@ -1092,6 +1219,7 @@ func bearerToken(r *http.Request) string {
 	return ""
 }
 
+// writeCORS 写入跨域访问，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeCORS(w http.ResponseWriter, r *http.Request) {
 	origin := r.Header.Get("Origin")
 	for _, allowed := range s.config.CORS.AllowedOrigins {
@@ -1105,6 +1233,7 @@ func (s *Server) writeCORS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 }
 
+// writeMessage 写入消息，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeMessage(w http.ResponseWriter, code int, message string) {
 	status := http.StatusOK
 	payload := map[string]any{"code": code, "message": message, "msg": message}
@@ -1115,17 +1244,20 @@ func (s *Server) writeMessage(w http.ResponseWriter, code int, message string) {
 	s.writeJSON(w, status, payload)
 }
 
+// writeAPIError 写入错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeAPIError(w http.ResponseWriter, status int, errorCode, message string) {
 	s.writeJSON(w, status, map[string]any{
 		"code": status, "message": message, "msg": message, "errorCode": errorCode,
 	})
 }
 
+// writeExternalError 写入外部系统错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeExternalError(w http.ResponseWriter, err error) {
 	status := integration.HTTPStatus(err)
 	s.writeAPIError(w, status, integration.PublicErrorCode(err), "外部系统暂时不可用")
 }
 
+// normalizedAdapters 执行适配器，并保持调用方约定的输入、输出和错误边界。
 func normalizedAdapters(adapters integration.Adapters) integration.Adapters {
 	disabled := integration.NewDisabledAdapters()
 	if adapters.MPI == nil {
@@ -1149,6 +1281,7 @@ func normalizedAdapters(adapters integration.Adapters) integration.Adapters {
 	return adapters
 }
 
+// defaultErrorCode 生成错误编码，并保持调用方约定的输入、输出和错误边界。
 func defaultErrorCode(status int) string {
 	return map[int]string{
 		http.StatusBadRequest:          "VALIDATION_ERROR",
@@ -1163,10 +1296,11 @@ func defaultErrorCode(status int) string {
 	}[status]
 }
 
+// writeJSON 写入JSON，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(value); err != nil {
-		log.Printf("write response: %v", err)
+		s.zapLogger().Error("write HTTP response", zap.Error(err), zap.Int("status", status))
 	}
 }

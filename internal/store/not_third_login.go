@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：not_third_login.go
+// 功能说明：负责第三方登录相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -26,13 +32,12 @@ var (
 	}
 )
 
-// NotThirdLoginAvailability reports the verified migration boundary. The
-// catalog table name is metadata and is not evidence of an allowlisted target.
+// NotThirdLoginAvailability 执行第三方登录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) NotThirdLoginAvailability(_ context.Context, projectID int64) (model.NotThirdLoginContractStatus, error) {
 	return UnavailableNotThirdLoginContract(projectID), nil
 }
 
-// UnavailableNotThirdLoginContract returns fresh evidence for each caller.
+// UnavailableNotThirdLoginContract 执行不可用状态第三方登录契约，并保持调用方约定的输入、输出和错误边界。
 func UnavailableNotThirdLoginContract(projectID int64) model.NotThirdLoginContractStatus {
 	missing := make([]string, len(notThirdLoginMissingContracts))
 	copy(missing, notThirdLoginMissingContracts[:])
@@ -54,8 +59,7 @@ func UnavailableNotThirdLoginContract(projectID int64) model.NotThirdLoginContra
 	}
 }
 
-// WriteNotThirdLoginAudit persists only bounded security evidence. It never
-// accepts legacy parameters, external assertions, credentials, or target URLs.
+// WriteNotThirdLoginAudit 写入第三方登录审计，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) WriteNotThirdLoginAudit(ctx context.Context, user model.User, event model.NotThirdLoginAuditEvent, method, path, ip string) error {
 	if err := event.Validate(); err != nil {
 		return err

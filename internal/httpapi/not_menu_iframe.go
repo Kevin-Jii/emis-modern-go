@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：not_menu_iframe.go
+// 功能说明：负责非菜单内嵌页面相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -14,16 +20,13 @@ import (
 
 const notMenuIframePermissionModule = store.NotMenuIframeModuleCode
 
-// registerNotMenuIframeRoutes keeps this module independently mountable. The
-// shared router already mounts the same placeholder route, so integration does
-// not require changing router.go.
+// registerNotMenuIframeRoutes 注册非菜单内嵌页面相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerNotMenuIframeRoutes(project chi.Router) {
+	// GET /not-menu-iframe：查询非菜单内嵌页面。
 	project.Get("/not-menu-iframe", s.apiProjectNotMenuIframe)
 }
 
-// apiProjectNotMenuIframe is an explicit boundary for the legacy embedded
-// page. Authentication and project permission are real; the 501 response is
-// intentional until the legacy dynamic-menu target is given a stable schema.
+// apiProjectNotMenuIframe 处理非菜单内嵌页面接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNotMenuIframe(w http.ResponseWriter, r *http.Request) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -68,11 +71,13 @@ func (s *Server) apiProjectNotMenuIframe(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// canQueryNotMenuIframe 判断是否可以查询非菜单内嵌页面，并保持调用方约定的输入、输出和错误边界。
 func canQueryNotMenuIframe(user model.User, projectID int64) bool {
 	return userCanAccessProject(user, projectID) &&
 		authz.HasBusinessPermission(user, projectID, notMenuIframePermissionModule, authz.PermQuery)
 }
 
+// auditNotMenuIframe 执行审计非菜单内嵌页面，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) auditNotMenuIframe(r *http.Request, user model.User, projectID int64, outcome string) {
 	if s.store == nil {
 		return

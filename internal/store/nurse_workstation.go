@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：nurse_workstation.go
+// 功能说明：负责护士工作站相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -23,6 +29,7 @@ r.record_id, r.project_id, r.record_type, r.emg_seq, r.patient_id,
 
 type nurseRecordScanner interface{ Scan(...any) error }
 
+// ListNurseRecords 查询护士记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListNurseRecords(ctx context.Context, projectID int64, user model.User, query model.NurseRecordQuery) (model.NurseRecordPage, error) {
 	where, args := nurseRecordWhere(projectID, user, query)
 	whereSQL := strings.Join(where, " AND ")
@@ -51,6 +58,7 @@ func (s *Store) ListNurseRecords(ctx context.Context, projectID int64, user mode
 	return model.NurseRecordPage{Rows: result, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
+// GetNurseRecord 读取护士记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetNurseRecord(ctx context.Context, projectID int64, resource string, recordID int64, user model.User) (model.NurseRecord, error) {
 	where := []string{"r.project_id=?", "r.record_type=?", "r.record_id=?", "r.status='ACTIVE'"}
 	args := []any{projectID, resource, recordID}
@@ -65,6 +73,7 @@ func (s *Store) GetNurseRecord(ctx context.Context, projectID int64, resource st
 	return record, err
 }
 
+// CreateNurseRecordAudited 创建护士记录；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateNurseRecordAudited(ctx context.Context, projectID int64, resource string, user model.User, input model.NurseRecordInput, state string, event nurseworkstation.AuditEvent) (model.NurseRecord, error) {
 	fields, err := json.Marshal(input.Fields)
 	if err != nil {
@@ -96,6 +105,7 @@ func (s *Store) CreateNurseRecordAudited(ctx context.Context, projectID int64, r
 	return s.GetNurseRecord(ctx, projectID, resource, recordID, user)
 }
 
+// UpdateNurseRecordAudited 更新护士记录；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateNurseRecordAudited(ctx context.Context, projectID int64, resource string, recordID int64, user model.User, input model.NurseRecordInput, event nurseworkstation.AuditEvent) (model.NurseRecord, error) {
 	fields, err := json.Marshal(input.Fields)
 	if err != nil {
@@ -133,6 +143,7 @@ func (s *Store) UpdateNurseRecordAudited(ctx context.Context, projectID int64, r
 	return s.GetNurseRecord(ctx, projectID, resource, recordID, user)
 }
 
+// DeleteNurseRecordAudited 删除护士记录；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) DeleteNurseRecordAudited(ctx context.Context, projectID int64, resource string, recordID, version int64, user model.User, event nurseworkstation.AuditEvent) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -160,6 +171,7 @@ func (s *Store) DeleteNurseRecordAudited(ctx context.Context, projectID int64, r
 	return tx.Commit()
 }
 
+// TransitionNurseRecordAudited 流转护士记录；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) TransitionNurseRecordAudited(ctx context.Context, projectID int64, resource string, recordID, version int64, user model.User, nextState string, allowedCurrent []string, patch map[string]any, event nurseworkstation.AuditEvent) (model.NurseRecord, error) {
 	encodedPatch, err := json.Marshal(patch)
 	if err != nil {
@@ -214,6 +226,7 @@ func (s *Store) TransitionNurseRecordAudited(ctx context.Context, projectID int6
 	return s.GetNurseRecord(ctx, projectID, resource, recordID, user)
 }
 
+// nurseExecutionFields 构建护士字段，并保持调用方约定的输入、输出和错误边界。
 func nurseExecutionFields(orderFields map[string]any, user model.User, executedAt time.Time) map[string]any {
 	result := make(map[string]any)
 	for _, key := range []string{"orderNo", "orderName", "drugQuan", "zxdw", "frequName", "supplyName", "startTime", "bzxx", "typeRoot", "yzlx"} {
@@ -227,6 +240,7 @@ func nurseExecutionFields(orderFields map[string]any, user model.User, executedA
 	return result
 }
 
+// ListNurseDepartmentStatistics 查询护士部门统计，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListNurseDepartmentStatistics(ctx context.Context, projectID int64, user model.User, startDate, endDate string) ([]model.NurseDepartmentStatistic, error) {
 	where := []string{"project_id=?"}
 	args := []any{projectID}
@@ -279,6 +293,7 @@ func (s *Store) ListNurseDepartmentStatistics(ctx context.Context, projectID int
 	return result, nil
 }
 
+// nurseRecordWhere 执行护士记录筛选条件，并保持调用方约定的输入、输出和错误边界。
 func nurseRecordWhere(projectID int64, user model.User, query model.NurseRecordQuery) ([]string, []any) {
 	where := []string{"r.project_id=?", "r.record_type=?", "r.status='ACTIVE'"}
 	args := []any{projectID, query.Resource}
@@ -332,6 +347,7 @@ func nurseRecordWhere(projectID int64, user model.User, query model.NurseRecordQ
 	return where, args
 }
 
+// scanNurseRecord 扫描并转换护士记录，并保持调用方约定的输入、输出和错误边界。
 func scanNurseRecord(scanner nurseRecordScanner) (model.NurseRecord, error) {
 	var record model.NurseRecord
 	var fields []byte
@@ -349,6 +365,7 @@ func scanNurseRecord(scanner nurseRecordScanner) (model.NurseRecord, error) {
 	return record, nil
 }
 
+// lockedNurseRecord 执行护士记录，并保持调用方约定的输入、输出和错误边界。
 func lockedNurseRecord(ctx context.Context, tx *sql.Tx, projectID int64, resource string, recordID int64, user model.User) (model.NurseRecord, error) {
 	where := []string{"r.project_id=?", "r.record_type=?", "r.record_id=?", "r.status='ACTIVE'"}
 	args := []any{projectID, resource, recordID}
@@ -363,6 +380,7 @@ func lockedNurseRecord(ctx context.Context, tx *sql.Tx, projectID int64, resourc
 	return record, err
 }
 
+// requireNurseRowsAffected 校验并取得护士，并保持调用方约定的输入、输出和错误边界。
 func requireNurseRowsAffected(result sql.Result) error {
 	rows, err := result.RowsAffected()
 	if err != nil {
@@ -374,6 +392,7 @@ func requireNurseRowsAffected(result sql.Result) error {
 	return nil
 }
 
+// containsNurseState 执行护士状态，并保持调用方约定的输入、输出和错误边界。
 func containsNurseState(states []string, value string) bool {
 	for _, state := range states {
 		if state == value {
@@ -383,6 +402,7 @@ func containsNurseState(states []string, value string) bool {
 	return false
 }
 
+// writeNurseAudit 写入护士审计，并保持调用方约定的输入、输出和错误边界。
 func writeNurseAudit(ctx context.Context, executor sqlExecutor, user model.User, event nurseworkstation.AuditEvent, resource string, recordID, version int64, state string) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
 		return errors.New("nurse workstation audit metadata is required")

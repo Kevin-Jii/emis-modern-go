@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：gradeforms_test.go
+// 功能说明：验证评分表的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -13,9 +19,11 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestGradeformsRouteRegistrationRequiresAuthentication 验证评分表路由登记认证的预期行为、异常边界和回归约束。
 func TestGradeformsRouteRegistrationRequiresAuthentication(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerGradeformsRoutes)
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/projects/12/gradeforms/braden?emgSeq=1", nil))
@@ -24,6 +32,7 @@ func TestGradeformsRouteRegistrationRequiresAuthentication(t *testing.T) {
 	}
 }
 
+// TestDecodeGradeformInputAcceptsNestedAndLegacyTopLevelFields 验证评分表输入旧版兼容字段的预期行为、异常边界和回归约束。
 func TestDecodeGradeformInputAcceptsNestedAndLegacyTopLevelFields(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{
 		"recordId": 7,
@@ -42,6 +51,7 @@ func TestDecodeGradeformInputAcceptsNestedAndLegacyTopLevelFields(t *testing.T) 
 	}
 }
 
+// TestDecodeGradeformInputPreservesStructuredFieldsAndLargeNumbers 验证评分表输入字段的预期行为、异常边界和回归约束。
 func TestDecodeGradeformInputPreservesStructuredFieldsAndLargeNumbers(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{
 		"emgSeqStr":"11",
@@ -63,6 +73,7 @@ func TestDecodeGradeformInputPreservesStructuredFieldsAndLargeNumbers(t *testing
 	}
 }
 
+// TestDecodeGradeformInputRejectsControlledAndConflictingLegacyFields 验证评分表输入旧版兼容字段的预期行为、异常边界和回归约束。
 func TestDecodeGradeformInputRejectsControlledAndConflictingLegacyFields(t *testing.T) {
 	for name, body := range map[string]string{
 		"controlled owner":       `{"emgSeq":11,"ownerUserId":9,"crtDat":"2026-07-21 10:00:00"}`,
@@ -79,6 +90,7 @@ func TestDecodeGradeformInputRejectsControlledAndConflictingLegacyFields(t *test
 	}
 }
 
+// TestGradeformsPermissionIsProjectScopedAndUsesCRUDMask 验证评分表权限增删改查的预期行为、异常边界和回归约束。
 func TestGradeformsPermissionIsProjectScopedAndUsesCRUDMask(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -95,6 +107,7 @@ func TestGradeformsPermissionIsProjectScopedAndUsesCRUDMask(t *testing.T) {
 	}
 }
 
+// TestGradeformMethodBoundarySeparatesCollectionAndDetail 验证评分表详情的预期行为、异常边界和回归约束。
 func TestGradeformMethodBoundarySeparatesCollectionAndDetail(t *testing.T) {
 	if gradeformMethodAllowed(0, http.MethodDelete) || gradeformMethodAllowed(4, http.MethodPost) {
 		t.Fatal("gradeforms collection/detail method boundary is incorrect")
@@ -104,6 +117,7 @@ func TestGradeformMethodBoundarySeparatesCollectionAndDetail(t *testing.T) {
 	}
 }
 
+// TestGradeformAssessmentKindQueryIsWhitelistedAndSysAssessOnly 验证评分表评估查询的预期行为、异常边界和回归约束。
 func TestGradeformAssessmentKindQueryIsWhitelistedAndSysAssessOnly(t *testing.T) {
 	if value, err := gradeformAssessmentKindQuery(model.GradeformSysAssess, "fall-bed-yw"); err != nil || value != "fall-bed-yw" {
 		t.Fatalf("known system assessment kind should pass: value=%q err=%v", value, err)

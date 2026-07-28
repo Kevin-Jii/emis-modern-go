@@ -1,3 +1,9 @@
+// Package knowledgebaseexcel（知识库表格处理）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：workbook_test.go
+// 功能说明：验证知识库表格处理的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package knowledgebaseexcel
 
 import (
@@ -9,6 +15,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestParseFlatOptionWorkbookKeepsSearchCodes 验证选项检索编码的预期行为、异常边界和回归约束。
 func TestParseFlatOptionWorkbookKeepsSearchCodes(t *testing.T) {
 	book := excelize.NewFile()
 	defer book.Close()
@@ -37,6 +44,7 @@ func TestParseFlatOptionWorkbookKeepsSearchCodes(t *testing.T) {
 	}
 }
 
+// TestExportOptionsRoundTrips 验证导出选项的预期行为、异常边界和回归约束。
 func TestExportOptionsRoundTrips(t *testing.T) {
 	options := []model.KnowledgeBaseNodeOption{{Value: "S86.902", Text: "小腿开放性外伤累及肌腱", PinyinCode: "XTKFXWSLJJ", WubiCode: "1", OrderNum: 1, Status: "0"}}
 	buffer := new(bytes.Buffer)
@@ -52,6 +60,7 @@ func TestExportOptionsRoundTrips(t *testing.T) {
 	}
 }
 
+// TestParseFilesJoinsLegacyKnowledgeBasePair 验证文件旧版兼容知识库的预期行为、异常边界和回归约束。
 func TestParseFilesJoinsLegacyKnowledgeBasePair(t *testing.T) {
 	nodes := excelize.NewFile()
 	defer nodes.Close()
@@ -92,6 +101,7 @@ func TestParseFilesJoinsLegacyKnowledgeBasePair(t *testing.T) {
 	}
 }
 
+// writeTestRows 把测试表头和数据行写入指定工作表，供导入解析用例构造工作簿。
 func writeTestRows(t *testing.T, book *excelize.File, sheet string, rows [][]any) {
 	t.Helper()
 	for rowIndex, row := range rows {

@@ -1,7 +1,14 @@
+// Package model（业务模块）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：patient_operations_test.go
+// 功能说明：验证患者操作的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import "testing"
 
+// TestValidatePatientSignatureInputRequiresSelectedProjectUser 验证校验患者签名输入用户的预期行为、异常边界和回归约束。
 func TestValidatePatientSignatureInputRequiresSelectedProjectUser(t *testing.T) {
 	input := PatientSignatureInput{Version: 1, SignerEmployeeNo: " D001 "}
 	if err := ValidatePatientSignatureInput(input); err != nil {
@@ -13,6 +20,7 @@ func TestValidatePatientSignatureInputRequiresSelectedProjectUser(t *testing.T) 
 	}
 }
 
+// TestValidatePatientGreenChannelInputRequiresVersion 验证校验患者绿色通道输入版本的预期行为、异常边界和回归约束。
 func TestValidatePatientGreenChannelInputRequiresVersion(t *testing.T) {
 	if err := ValidatePatientGreenChannelInput(PatientGreenChannelInput{Version: 1, Enabled: true}); err != nil {
 		t.Fatalf("valid green-channel input was rejected: %v", err)
@@ -22,6 +30,7 @@ func TestValidatePatientGreenChannelInputRequiresVersion(t *testing.T) {
 	}
 }
 
+// TestValidatePatientOutcomeCreateInputKeepsLegacyConditionalFields 验证校验患者去向新增输入旧版兼容字段的预期行为、异常边界和回归约束。
 func TestValidatePatientOutcomeCreateInputKeepsLegacyConditionalFields(t *testing.T) {
 	valid := PatientOutcomeCreateInput{Version: 1, OutcomeAt: "2026-07-23 10:30:00", StatusCode: "13", TransferredHospital: "市人民医院"}
 	if err := ValidatePatientOutcomeCreateInput(valid); err != nil {
@@ -37,6 +46,7 @@ func TestValidatePatientOutcomeCreateInputKeepsLegacyConditionalFields(t *testin
 	}
 }
 
+// TestValidatePatientOutcomeCreateInputKeepsClinicalOutcomeFields 验证校验患者去向新增输入临床去向字段的预期行为、异常边界和回归约束。
 func TestValidatePatientOutcomeCreateInputKeepsClinicalOutcomeFields(t *testing.T) {
 	input := PatientOutcomeCreateInput{
 		Version: 1, OutcomeAt: "2026-07-23 10:30:00", StatusCode: "2", DepartmentCode: "ER",
@@ -51,6 +61,7 @@ func TestValidatePatientOutcomeCreateInputKeepsClinicalOutcomeFields(t *testing.
 	}
 }
 
+// TestValidatePatientOutcomeCreateInputRequiresMatchingBedDestination 验证校验患者去向新增输入床位的预期行为、异常边界和回归约束。
 func TestValidatePatientOutcomeCreateInputRequiresMatchingBedDestination(t *testing.T) {
 	for status, bedType := range map[string]string{
 		"1":  RoomObservationBedTypeResuscitation,
@@ -83,6 +94,7 @@ func TestValidatePatientOutcomeCreateInputRequiresMatchingBedDestination(t *test
 	}
 }
 
+// TestValidatePatientHealthEducationInputRequiresLegacyFields 验证校验患者健康宣教输入旧版兼容字段的预期行为、异常边界和回归约束。
 func TestValidatePatientHealthEducationInputRequiresLegacyFields(t *testing.T) {
 	input := PatientHealthEducationInput{
 		EducationAt: "2026-07-23 11:00:00", EducationContent: "用药指导",
@@ -97,6 +109,7 @@ func TestValidatePatientHealthEducationInputRequiresLegacyFields(t *testing.T) {
 	}
 }
 
+// TestNormalizePatientPrintTypeRejectsUnknownTemplate 验证患者打印模板的预期行为、异常边界和回归约束。
 func TestNormalizePatientPrintTypeRejectsUnknownTemplate(t *testing.T) {
 	if value, err := NormalizePatientPrintType("wristband"); err != nil || value != PatientPrintTypeWristband {
 		t.Fatalf("wristband type was not normalized: %q %v", value, err)

@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：knowledge_dictionary.go
+// 功能说明：负责知识库字典相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -10,6 +16,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// ResolveKnowledgeDictionary 解析知识库字典，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ResolveKnowledgeDictionary(ctx context.Context, projectID int64, baseCode, nodeCode string) (model.KnowledgeBase, model.KnowledgeBaseNode, error) {
 	var library model.KnowledgeBase
 	var node model.KnowledgeBaseNode
@@ -32,6 +39,7 @@ func (s *Store) ResolveKnowledgeDictionary(ctx context.Context, projectID int64,
 	return library, node, err
 }
 
+// ListKnowledgeDictionaryEntries 查询知识库字典条目，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListKnowledgeDictionaryEntries(ctx context.Context, projectID int64, baseCode, nodeCode string, query model.KnowledgeDictionaryQuery) (model.KnowledgeDictionaryPage, error) {
 	library, node, err := s.ResolveKnowledgeDictionary(ctx, projectID, baseCode, nodeCode)
 	if err != nil {
@@ -75,6 +83,7 @@ func (s *Store) ListKnowledgeDictionaryEntries(ctx context.Context, projectID in
 	return result, rows.Err()
 }
 
+// GetKnowledgeDictionaryEntry 读取知识库字典条目，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetKnowledgeDictionaryEntry(ctx context.Context, projectID int64, baseCode, nodeCode string, entryID int64) (model.KnowledgeDictionaryEntry, error) {
 	library, node, err := s.ResolveKnowledgeDictionary(ctx, projectID, baseCode, nodeCode)
 	if err != nil {
@@ -93,6 +102,7 @@ func (s *Store) GetKnowledgeDictionaryEntry(ctx context.Context, projectID int64
 	return entry, err
 }
 
+// CreateKnowledgeDictionaryEntry 创建知识库字典条目，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateKnowledgeDictionaryEntry(ctx context.Context, projectID int64, baseCode, nodeCode string, input model.KnowledgeDictionaryMutation) (model.KnowledgeDictionaryEntry, error) {
 	if err := normalizeKnowledgeDictionaryMutation(&input, false); err != nil {
 		return model.KnowledgeDictionaryEntry{}, err
@@ -115,6 +125,7 @@ func (s *Store) CreateKnowledgeDictionaryEntry(ctx context.Context, projectID in
 	return s.GetKnowledgeDictionaryEntry(ctx, projectID, baseCode, nodeCode, entryID)
 }
 
+// UpdateKnowledgeDictionaryEntry 更新知识库字典条目，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateKnowledgeDictionaryEntry(ctx context.Context, projectID int64, baseCode, nodeCode string, entryID int64, input model.KnowledgeDictionaryMutation) (model.KnowledgeDictionaryEntry, error) {
 	if err := normalizeKnowledgeDictionaryMutation(&input, true); err != nil {
 		return model.KnowledgeDictionaryEntry{}, err
@@ -137,6 +148,7 @@ func (s *Store) UpdateKnowledgeDictionaryEntry(ctx context.Context, projectID in
 	return s.GetKnowledgeDictionaryEntry(ctx, projectID, baseCode, nodeCode, entryID)
 }
 
+// DeleteKnowledgeDictionaryEntry 删除知识库字典条目，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteKnowledgeDictionaryEntry(ctx context.Context, projectID int64, baseCode, nodeCode string, entryID int64) error {
 	library, node, err := s.ResolveKnowledgeDictionary(ctx, projectID, baseCode, nodeCode)
 	if err != nil {
@@ -157,6 +169,7 @@ func (s *Store) DeleteKnowledgeDictionaryEntry(ctx context.Context, projectID in
 	return nil
 }
 
+// normalizeKnowledgeDictionaryQuery 归一化知识库字典查询，并保持调用方约定的输入、输出和错误边界。
 func normalizeKnowledgeDictionaryQuery(query model.KnowledgeDictionaryQuery) model.KnowledgeDictionaryQuery {
 	query.Keyword = strings.TrimSpace(query.Keyword)
 	query.Status = strings.TrimSpace(query.Status)
@@ -172,6 +185,7 @@ func normalizeKnowledgeDictionaryQuery(query model.KnowledgeDictionaryQuery) mod
 	return query
 }
 
+// knowledgeDictionaryWhere 执行知识库字典筛选条件，并保持调用方约定的输入、输出和错误边界。
 func knowledgeDictionaryWhere(projectID, knowledgeBaseID, nodeID int64, query model.KnowledgeDictionaryQuery) (string, []any) {
 	where := `WHERE project_id=? AND knowledge_base_id=? AND node_id=?`
 	args := []any{projectID, knowledgeBaseID, nodeID}
@@ -187,6 +201,7 @@ func knowledgeDictionaryWhere(projectID, knowledgeBaseID, nodeID int64, query mo
 	return where, args
 }
 
+// knowledgeDictionaryTotalPages 计算知识库字典页面，并保持调用方约定的输入、输出和错误边界。
 func knowledgeDictionaryTotalPages(total int64, pageSize int) int {
 	if total <= 0 || pageSize <= 0 {
 		return 1
@@ -194,6 +209,7 @@ func knowledgeDictionaryTotalPages(total int64, pageSize int) int {
 	return int((total + int64(pageSize) - 1) / int64(pageSize))
 }
 
+// normalizeKnowledgeDictionaryMutation 归一化知识库字典变更，并保持调用方约定的输入、输出和错误边界。
 func normalizeKnowledgeDictionaryMutation(input *model.KnowledgeDictionaryMutation, requireVersion bool) error {
 	input.Code = strings.TrimSpace(input.Code)
 	input.Name = strings.TrimSpace(input.Name)

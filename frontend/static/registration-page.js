@@ -1,3 +1,9 @@
+/**
+ * 文件名称：registration-page.js
+ * 功能说明：实现登记页面相关的浏览器交互、状态管理与请求处理。
+ * Git 用户：Sigma <jeckwell@126.com>
+ * 记录时间：2026-07-29 03:22:48 +0800
+ */
 (() => {
   "use strict";
 
@@ -136,8 +142,10 @@
     { section: "注射信息", key: "nurseName", label: "注射护士", required: true },
   ];
 
+  // field 执行字段，并保持调用方约定的输入、输出和错误边界。
   const field = (key, label, extra = {}) => ({ section: "业务信息", key, label, ...extra });
 
+  // formFields 执行表单，并保持调用方约定的输入、输出和错误边界。
   function formFields(resource, kind) {
     if (kind === "vaccination") return vaccinationFields;
     if (kind === "epidemiology") return epidemiologyFields;
@@ -187,19 +195,23 @@
     ]);
   }
 
+  // esc 执行相关，并保持调用方约定的输入、输出和错误边界。
   function esc(value) {
     return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   }
 
+  // boolValue 执行相关，并保持调用方约定的输入、输出和错误边界。
   function boolValue(value) {
     return value === true || value === 1 || value === "1" || value === "true";
   }
 
+  // display 执行相关，并保持调用方约定的输入、输出和错误边界。
   function display(value) {
     return value === null || value === undefined || String(value).trim() === "" ? "—" : String(value);
   }
 
   class EmisRegistrationPage extends HTMLElement {
+    // connectedCallback 执行相关，并保持调用方约定的输入、输出和错误边界。
     connectedCallback() {
       if (this.initialized) return;
       this.initialized = true;
@@ -216,6 +228,7 @@
       this.load();
     }
 
+    // render 根据登记资源配置和当前项目选择构建完整页面结构。
     render() {
       const projectSelect = this.projectSelect;
       this.innerHTML = `
@@ -258,6 +271,7 @@
       window.lucide?.createIcons();
     }
 
+    // renderFilterExtras 渲染筛选，并保持调用方约定的输入、输出和错误边界。
     renderFilterExtras() {
       const target = this.querySelector("[data-filter-extra]");
       const filters = this.config.filters || [];
@@ -278,6 +292,7 @@
       }
     }
 
+    // renderTableHead 渲染表格，并保持调用方约定的输入、输出和错误边界。
     renderTableHead() {
       const head = this.querySelector("[data-table-head]");
       head.innerHTML = "";
@@ -294,6 +309,7 @@
       }
     }
 
+    // bindEvents 绑定相关，并保持调用方约定的输入、输出和错误边界。
     bindEvents() {
       this.projectSelect.addEventListener("change", () => {
         this.page = 1;
@@ -332,6 +348,7 @@
       });
     }
 
+    // syncProjectState 同步状态，并保持调用方约定的输入、输出和错误边界。
     syncProjectState() {
       const option = this.projectSelect.selectedOptions[0];
       const permissions = {
@@ -350,6 +367,7 @@
       }
     }
 
+    // resetFilters 重置相关，并保持调用方约定的输入、输出和错误边界。
     resetFilters() {
       this.querySelectorAll("[data-registration-filter] input").forEach((input) => { input.value = ""; });
       this.querySelectorAll("[data-registration-filter] select").forEach((select) => { select.value = ""; });
@@ -357,8 +375,10 @@
       this.load();
     }
 
+    // queryParams 执行查询，并保持调用方约定的输入、输出和错误边界。
     queryParams() {
       const params = new URLSearchParams({ pageNum: String(this.page), pageSize: String(this.pageSize) });
+      // value 执行相关，并保持调用方约定的输入、输出和错误边界。
       const value = (selector) => this.querySelector(selector)?.value.trim() || "";
       const start = value("[data-filter-start]");
       const end = value("[data-filter-end]");
@@ -378,6 +398,7 @@
       return params;
     }
 
+    // apiURL 使用当前项目和资源类型生成登记接口地址，所有动态路径段都先进行 URL 编码。
     apiURL(id = "", subresource = "") {
       let path = `/api/v1/projects/${encodeURIComponent(this.projectSelect.value)}/registrations/${this.resource}`;
       if (id) path += `/${encodeURIComponent(id)}`;
@@ -385,6 +406,7 @@
       return path;
     }
 
+    // request 统一发送同源 JSON 请求；登录失效时跳转登录页，并把非成功响应转换为可展示错误。
     async request(url, options = {}, allowNotFound = false) {
       const headers = { Accept: "application/json", ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) };
       const response = await fetch(url, { credentials: "same-origin", ...options, headers });
@@ -403,6 +425,7 @@
       return body;
     }
 
+    // load 请求当前筛选条件下的登记列表，更新分页数据并在结束时恢复忙碌状态。
     async load() {
       if (!this.projectSelect.value) {
         this.rows = [];
@@ -426,12 +449,14 @@
       }
     }
 
+    // setBusy 设置相关，并保持调用方约定的输入、输出和错误边界。
     setBusy(busy) {
       this.classList.toggle("is-loading", busy);
       const refresh = this.querySelector('[data-action="refresh"]');
       if (refresh) refresh.disabled = busy;
     }
 
+    // renderRows 渲染相关，并保持调用方约定的输入、输出和错误边界。
     renderRows() {
       const body = this.querySelector("[data-table-body]");
       body.innerHTML = "";
@@ -459,6 +484,7 @@
       window.lucide?.createIcons();
     }
 
+    // actionCell 执行操作，并保持调用方约定的输入、输出和错误边界。
     actionCell(row) {
       const td = document.createElement("td");
       td.className = "resource-actions-cell";
@@ -483,6 +509,7 @@
       return td;
     }
 
+    // formatCell 格式化相关，并保持调用方约定的输入、输出和错误边界。
     formatCell(row, key) {
       if (key === "bloodPressure") return `${display(row.systolicPressure)}/${display(row.diastolicPressure)}`;
       if (["bodyPain", "similarSymptomExposure", "similarCaseContact", "recentTravelAbroad", "poultryContact", "suspectedInfectious", "fromRiskArea", "vectorBiteExposure", "maskWorn"].includes(key)) return boolValue(row[key]) ? "是" : "否";
@@ -499,16 +526,20 @@
       return display(row[key]);
     }
 
+    // maskSensitive 脱敏相关，并保持调用方约定的输入、输出和错误边界。
     maskSensitive(value) {
       const text = String(value);
       if (text.length <= 4) return text;
       return `${text.slice(0, 3)}${"•".repeat(Math.min(6, text.length - 4))}${text.slice(-2)}`;
     }
 
+    // pageCount 处理数量页面请求，并组织渲染或表单操作所需的数据。
     pageCount() { return Math.max(1, Math.ceil(this.total / this.pageSize)); }
 
+    // findRow 查找相关，并保持调用方约定的输入、输出和错误边界。
     findRow(id) { return this.rows.find((row) => String(row.id) === String(id)); }
 
+    // openEditor 打开相关，并保持调用方约定的输入、输出和错误边界。
     openEditor(row = null) {
       this.currentKind = "registration";
       this.currentRow = row;
@@ -518,6 +549,7 @@
       this.openDrawer(row ? `编辑${this.config.title}` : `新增${this.config.title}`);
     }
 
+    // openVaccination 打开犬伤注射，并保持调用方约定的输入、输出和错误边界。
     openVaccination(row) {
       if (!row) return;
       this.currentKind = "vaccination";
@@ -528,6 +560,7 @@
       this.openDrawer("登记犬伤注射");
     }
 
+    // openEpidemiology 打开相关，并保持调用方约定的输入、输出和错误边界。
     async openEpidemiology(row) {
       if (!row) return;
       this.currentKind = "epidemiology";
@@ -545,6 +578,7 @@
       }
     }
 
+    // openDrawer 打开相关，并保持调用方约定的输入、输出和错误边界。
     openDrawer(title) {
       this.querySelector("[data-drawer-title]").textContent = title;
       this.querySelector("[data-drawer-backdrop]").hidden = false;
@@ -554,6 +588,7 @@
       this.querySelector("[data-drawer-backdrop]").classList.add("is-open");
     }
 
+    // renderFormFields 渲染表单，并保持调用方约定的输入、输出和错误边界。
     renderFormFields() {
       const target = this.querySelector("[data-form-fields]");
       target.innerHTML = "";
@@ -585,6 +620,7 @@
       window.lucide?.createIcons();
     }
 
+    // fieldHTML 执行字段页面内容，并保持调用方约定的输入、输出和错误边界。
     fieldHTML(definition) {
       const required = definition.required ? " required" : "";
       const full = definition.full ? " is-full" : "";
@@ -602,6 +638,7 @@
       return `<label class="registration-field${full}"><span>${esc(definition.label)}${definition.required ? " *" : ""}</span><span class="registration-field-control">${control}${definition.suffix ? `<em>${esc(definition.suffix)}</em>` : ""}</span></label>`;
     }
 
+    // inputValue 执行输入，并保持调用方约定的输入、输出和错误边界。
     inputValue(value, type) {
       if (Array.isArray(value)) return value.join(",");
       if (!value) return "";
@@ -609,6 +646,7 @@
       return String(value);
     }
 
+    // collectForm 收集表单，并保持调用方约定的输入、输出和错误边界。
     collectForm() {
       const values = {};
       for (const definition of this.currentFields) {
@@ -621,6 +659,7 @@
       return values;
     }
 
+    // saveForm 先校验动态必填字段，再锁定表单并调用当前资源提交器；成功后关闭抽屉并刷新列表。
     async saveForm() {
       const values = this.collectForm();
       const missing = this.currentFields.find((definition) => definition.required && (Array.isArray(values[definition.key]) ? values[definition.key].length === 0 : !String(values[definition.key] || "").trim()));
@@ -641,22 +680,26 @@
       }
     }
 
+    // submitRegistration 提交登记，并保持调用方约定的输入、输出和错误边界。
     async submitRegistration(values) {
       const id = this.currentRow?.id;
       const url = this.apiURL(id);
       await this.request(url, { method: id ? "PUT" : "POST", body: JSON.stringify(values) });
     }
 
+    // submitVaccination 提交犬伤注射，并保持调用方约定的输入、输出和错误边界。
     async submitVaccination(values, injuryID) {
       delete values.dogInjuryId;
       await this.request(this.apiURL(injuryID, "vaccinations"), { method: "POST", body: JSON.stringify(values) });
     }
 
+    // submitEpidemiology 更新发热登记关联的流行病学调查，关联标识由路径提供，不重复写入请求体。
     async submitEpidemiology(values, feverID) {
       delete values.feverRegistrationId;
       await this.request(this.apiURL(feverID, "epidemiology"), { method: "PUT", body: JSON.stringify(values) });
     }
 
+    // deleteRow 删除相关，并保持调用方约定的输入、输出和错误边界。
     async deleteRow(id) {
       if (!id || !window.confirm("确认删除这条登记记录吗？")) return;
       try {
@@ -669,12 +712,14 @@
       }
     }
 
+    // setFormBusy 设置表单，并保持调用方约定的输入、输出和错误边界。
     setFormBusy(busy) {
       const form = this.querySelector("[data-registration-form]");
       form.setAttribute("aria-busy", String(busy));
       form.querySelectorAll("button, input, select, textarea").forEach((control) => { control.disabled = busy; });
     }
 
+    // closeDrawer 关闭相关，并保持调用方约定的输入、输出和错误边界。
     closeDrawer() {
       const backdrop = this.querySelector("[data-drawer-backdrop]");
       if (!backdrop) return;
@@ -682,17 +727,20 @@
       backdrop.hidden = true;
     }
 
+    // showFormError 显示表单错误，并保持调用方约定的输入、输出和错误边界。
     showFormError(message) {
       const error = this.querySelector("[data-form-error]");
       error.textContent = message;
       error.hidden = false;
     }
 
+    // showToast 显示相关，并保持调用方约定的输入、输出和错误边界。
     showToast(message, tone = "success") {
       if (window.EMISUI?.showToast) window.EMISUI.showToast(message, tone);
       else window.alert(message);
     }
 
+    // showError 显示错误，并保持调用方约定的输入、输出和错误边界。
     showError(message) {
       this.showToast(message, "error");
     }

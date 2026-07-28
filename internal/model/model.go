@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：model.go
+// 功能说明：定义业务模块相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import "time"
@@ -97,8 +103,7 @@ type Menu struct {
 	Status       string `json:"status"`
 }
 
-// IframePrintCapability describes the intentionally narrow server boundary
-// for the legacy hidden print route. The payload is owned by the parent DOM.
+// IframePrintCapability 定义内嵌页面打印能力状态使用的数据结构。
 type IframePrintCapability struct {
 	ModuleCode         string `json:"moduleCode"`
 	SourcePrefix       string `json:"sourcePrefix"`
@@ -109,10 +114,7 @@ type IframePrintCapability struct {
 	Message            string `json:"message"`
 }
 
-// NotMenuIframeAvailability describes the migration boundary for the legacy
-// not-menu-iframe route. The old application carries the target URL inside a
-// dynamic menu component string, but no independently verifiable resource
-// contract exists for that value yet.
+// NotMenuIframeAvailability 定义相关菜单内嵌页面使用的数据结构。
 type NotMenuIframeAvailability struct {
 	ProjectID    int64  `json:"projectId"`
 	ModuleCode   string `json:"moduleCode"`
@@ -146,10 +148,7 @@ type Page struct {
 	Total int `json:"total"`
 }
 
-// Patient is the normalized patient-list row shared by the new API and the
-// legacy EMIS compatibility endpoints. The JSON names intentionally follow
-// the existing Vue views so the business page can migrate without remapping
-// every column at once.
+// Patient 定义患者使用的数据结构。
 type Patient struct {
 	PatientID          int64  `json:"patientId"`
 	ProjectID          int64  `json:"projectId"`

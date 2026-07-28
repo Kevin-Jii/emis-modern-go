@@ -1,7 +1,9 @@
-// Package infusionlabel implements the project-scoped infusion-label workflow.
-// Clinical label rows remain owned by HIS; this package validates filters,
-// authorization scope, sorting, printing, and audit effects without fabricating
-// medical data when an external adapter is unavailable.
+// Package infusionlabel（输液标签）定义标签查询、排序、打印和审计使用的领域契约。
+//
+// 文件名称：model.go
+// 功能说明：实现业务模块相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package infusionlabel
 
 import (
@@ -13,34 +15,34 @@ import (
 )
 
 const (
-	// ModuleCode is the project permission module protecting infusion labels.
+	// ModuleCode 定义模块编码使用的固定值或共享状态。
 	ModuleCode = "NURSE_INFUSION_LABEL"
-	// PrintTemplateCode is the deployment-level PrintService template identifier.
+	// PrintTemplateCode 定义打印模板编码使用的固定值或共享状态。
 	PrintTemplateCode = "EMIS_INFUSION_LABEL"
-	// PrintStatusUnprinted filters labels that have not been printed.
+	// PrintStatusUnprinted 定义打印状态使用的固定值或共享状态。
 	PrintStatusUnprinted = "UNPRINTED"
-	// PrintStatusPrinted filters labels already submitted to printing.
+	// PrintStatusPrinted 定义打印状态使用的固定值或共享状态。
 	PrintStatusPrinted = "PRINTED"
-	// PrintModePreview renders a PDF without changing the HIS print state.
+	// PrintModePreview 定义打印使用的固定值或共享状态。
 	PrintModePreview = "PREVIEW"
-	// PrintModePrint submits a printer job and then marks the labels in HIS.
+	// PrintModePrint 定义打印打印使用的固定值或共享状态。
 	PrintModePrint = "PRINT"
 )
 
 var (
-	// ErrInvalidQuery indicates invalid patient, date, status, or pagination filters.
+	// ErrInvalidQuery 定义相关查询使用的固定值或共享状态。
 	ErrInvalidQuery = errors.New("输液贴查询条件无效")
-	// ErrInvalidSort indicates an invalid prescription number or target order.
+	// ErrInvalidSort 定义相关排序使用的固定值或共享状态。
 	ErrInvalidSort = errors.New("输液贴排序参数无效")
-	// ErrInvalidPrint indicates an empty, duplicate-only, or oversized print request.
+	// ErrInvalidPrint 定义相关打印使用的固定值或共享状态。
 	ErrInvalidPrint = errors.New("输液贴打印参数无效")
-	// ErrDataScopeDenied hides whether an out-of-scope prescription exists.
+	// ErrDataScopeDenied 定义相关数据数据范围使用的固定值或共享状态。
 	ErrDataScopeDenied = errors.New("输液贴不在当前数据权限范围内")
-	// ErrAuditUnavailable prevents external mutations when their attempt cannot be audited.
+	// ErrAuditUnavailable 定义相关审计不可用状态使用的固定值或共享状态。
 	ErrAuditUnavailable = errors.New("输液贴审计存储不可用")
 )
 
-// Medication is one medication line displayed on an infusion label.
+// Medication 定义药品使用的数据结构。
 type Medication struct {
 	AdministrationRoute string `json:"administrationRoute"`
 	OrderName           string `json:"orderName"`
@@ -48,8 +50,7 @@ type Medication struct {
 	Warning             bool   `json:"warning"`
 }
 
-// Label is one prescription group returned by HIS. DepartmentID and OwnerUserID
-// are retained only for server-side row authorization and are not exposed or printed.
+// Label 定义标签使用的数据结构。
 type Label struct {
 	PrescriptionNumber  string       `json:"prescriptionNumber"`
 	SortOrder           int          `json:"sortOrder"`
@@ -75,7 +76,7 @@ type Label struct {
 	OwnerUserID         int64        `json:"-"`
 }
 
-// Query defines the supported infusion-label filters and standard page window.
+// Query 定义查询使用的数据结构。
 type Query struct {
 	EncounterSequence int64
 	ExecutionDate     string
@@ -84,7 +85,7 @@ type Query struct {
 	PageSize          int
 }
 
-// Page is the row-scoped infusion-label list response.
+// Page 定义页面使用的数据结构。
 type Page struct {
 	Rows       []Label `json:"rows"`
 	Total      int     `json:"total"`
@@ -92,19 +93,18 @@ type Page struct {
 	PageSize   int     `json:"pageSize"`
 }
 
-// SortInput moves one prescription group to a target sort position.
+// SortInput 定义排序输入使用的数据结构。
 type SortInput struct {
 	SortOrder int `json:"sortOrder"`
 }
 
-// PrintInput requests a preview or printer job for selected prescription groups.
+// PrintInput 定义打印输入使用的数据结构。
 type PrintInput struct {
 	PrescriptionNumbers []string `json:"prescriptionNumbers"`
 	Mode                string   `json:"mode"`
 }
 
-// PrintResult returns either preview content or the accepted printer job.
-// PreviewContent is base64-encoded and is omitted for physical printing.
+// PrintResult 定义打印使用的数据结构。
 type PrintResult struct {
 	Mode           string `json:"mode"`
 	TemplateCode   string `json:"templateCode"`
@@ -116,7 +116,7 @@ type PrintResult struct {
 	PreviewContent string `json:"previewContent,omitempty"`
 }
 
-// AuditEvent contains immutable HTTP context stored with external operations.
+// AuditEvent 定义审计事件使用的数据结构。
 type AuditEvent struct {
 	Module string
 	Action string
@@ -126,14 +126,12 @@ type AuditEvent struct {
 	IP     string
 }
 
-// Repository persists audit events for external infusion-label operations.
-// Metadata must contain only operation status, counts, and non-clinical flags.
+// Repository 定义相关使用的接口契约。
 type Repository interface {
 	RecordInfusionLabelAudit(context.Context, model.User, AuditEvent, map[string]any) error
 }
 
-// ExternalPolicy controls HIS read retries and HIS/PrintService deadlines.
-// Only ListInfusionLabels reads use HISMaxRetries; all mutations run once.
+// ExternalPolicy 定义外部系统使用的数据结构。
 type ExternalPolicy struct {
 	HISTimeout    time.Duration
 	PrintTimeout  time.Duration

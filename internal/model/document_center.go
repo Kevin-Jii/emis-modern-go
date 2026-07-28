@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：document_center.go
+// 功能说明：定义文档中心相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 const DocumentCenterModuleCode = "DOCUMENT_CENTER"
@@ -49,8 +55,7 @@ type DocumentTemplateInput struct {
 	Version         int64                             `json:"version"`
 }
 
-// DocumentTemplateProtectedField intentionally keeps extension metadata open.
-// The editor stores a stable field id plus lock/remark rules on each entry.
+// DocumentTemplateProtectedField 定义文档模板字段使用的类型约束。
 type DocumentTemplateProtectedField map[string]any
 
 type DocumentTemplateQuery struct {

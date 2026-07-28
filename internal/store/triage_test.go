@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：triage_test.go
+// 功能说明：验证分诊的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -13,6 +19,7 @@ import (
 	"emis-unified-go/internal/triage"
 )
 
+// TestTriageTimeoutMigrationDefinesProjectIsolationAndVersions 验证分诊超时数据库迁移版本的预期行为、异常边界和回归约束。
 func TestTriageTimeoutMigrationDefinesProjectIsolationAndVersions(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "008_triage_timeout_rules.sql"))
 	if err != nil {
@@ -33,6 +40,7 @@ func TestTriageTimeoutMigrationDefinesProjectIsolationAndVersions(t *testing.T) 
 	}
 }
 
+// TestTriageGradeMenuSeedMapsSharedReminderPermission 验证分诊评分菜单提醒权限的预期行为、异常边界和回归约束。
 func TestTriageGradeMenuSeedMapsSharedReminderPermission(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "014_seed_triage_grade_menu.sql"))
 	if err != nil {
@@ -55,15 +63,18 @@ type triageAuditFailingExecutor struct {
 	called bool
 }
 
+// ExecContext 执行上下文，并保持调用方约定的输入、输出和错误边界。
 func (e *triageAuditFailingExecutor) ExecContext(context.Context, string, ...any) (sql.Result, error) {
 	e.called = true
 	return nil, errors.New("audit insert failed")
 }
 
+// QueryRowContext 执行查询上下文，并保持调用方约定的输入、输出和错误边界。
 func (*triageAuditFailingExecutor) QueryRowContext(context.Context, string, ...any) *sql.Row {
 	return nil
 }
 
+// TestTriageAuditFailureReturnsToTransactionCaller 验证分诊审计事务的预期行为、异常边界和回归约束。
 func TestTriageAuditFailureReturnsToTransactionCaller(t *testing.T) {
 	executor := &triageAuditFailingExecutor{}
 	err := writeTriageAudit(context.Background(), executor, model.User{ID: 8, Username: "nurse"}, triage.AuditEvent{

@@ -1,3 +1,9 @@
+// Package infusionlabel（输液标签）提供标签查询、排序、预览、打印和外部系统协同能力。
+//
+// 文件名称：service.go
+// 功能说明：实现服务相关的核心逻辑与边界处理。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package infusionlabel
 
 import (
@@ -15,8 +21,7 @@ import (
 
 const maxPrintLabels = 100
 
-// Service coordinates row-scoped HIS labels, sorting, PrintService calls, and audit.
-// External calls never execute inside a database transaction.
+// Service 定义服务使用的数据结构。
 type Service struct {
 	repository Repository
 	his        integration.HISClient
@@ -25,8 +30,7 @@ type Service struct {
 	now        func() time.Time
 }
 
-// NewService creates an infusion-label service with explicit external dependencies.
-// Disabled adapters are valid dependencies and return structured 503 errors.
+// NewService 创建服务，并保持调用方约定的输入、输出和错误边界。
 func NewService(repository Repository, his integration.HISClient, printer integration.PrintService, policy ExternalPolicy) *Service {
 	if policy.HISTimeout <= 0 {
 		policy.HISTimeout = 5 * time.Second
@@ -40,8 +44,7 @@ func NewService(repository Repository, his integration.HISClient, printer integr
 	return &Service{repository: repository, his: his, printer: printer, policy: policy, now: time.Now}
 }
 
-// List returns one HIS page filtered by the authenticated row scope. It retries
-// only the idempotent HIS read and audits the result without patient identifiers.
+// List 校验查询并记录尝试审计，调用 HIS 获取输液标签后按用户数据范围过滤并记录结果审计。
 func (s *Service) List(ctx context.Context, projectID int64, user model.User, query Query, event AuditEvent) (Page, error) {
 	if s == nil || s.his == nil || s.repository == nil || projectID <= 0 || !normalizeQuery(&query) {
 		return Page{}, ErrInvalidQuery
@@ -73,8 +76,7 @@ func (s *Service) List(ctx context.Context, projectID int64, user model.User, qu
 	return page, nil
 }
 
-// UpdateSort validates row access before attempting the HIS mutation exactly once.
-// The attempt audit is persisted before the external side effect.
+// UpdateSort 更新排序，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) UpdateSort(ctx context.Context, projectID int64, prescriptionNumber string, user model.User, input SortInput, event AuditEvent) error {
 	prescriptionNumber = strings.TrimSpace(prescriptionNumber)
 	if s == nil || s.his == nil || s.repository == nil || projectID <= 0 || prescriptionNumber == "" || len(prescriptionNumber) > 120 || input.SortOrder < 0 {
@@ -105,8 +107,7 @@ func (s *Service) UpdateSort(ctx context.Context, projectID int64, prescriptionN
 	return nil
 }
 
-// CreatePrintJob validates every selected label against the caller's row scope.
-// Preview renders a PDF only; PRINT submits once and then marks HIS labels printed once.
+// CreatePrintJob 创建打印任务，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) CreatePrintJob(ctx context.Context, projectID int64, user model.User, input PrintInput, event AuditEvent) (PrintResult, error) {
 	if s == nil || s.his == nil || s.printer == nil || s.repository == nil || projectID <= 0 {
 		return PrintResult{}, ErrInvalidPrint
@@ -136,6 +137,7 @@ func (s *Service) CreatePrintJob(ctx context.Context, projectID int64, user mode
 	return s.print(ctx, projectID, user, event, labels, request)
 }
 
+// preview 在打印超时范围内渲染预览，拒绝空内容或缺失类型的上游响应，并以 Base64 返回文件同时记录审计结果。
 func (s *Service) preview(ctx context.Context, user model.User, event AuditEvent, labels []Label, request integration.PrintRequest) (PrintResult, error) {
 	callCtx, cancel := context.WithTimeout(ctx, s.policy.PrintTimeout)
 	rendered, err := s.printer.Render(callCtx, request)
@@ -159,6 +161,7 @@ func (s *Service) preview(ctx context.Context, user model.User, event AuditEvent
 	return result, nil
 }
 
+// print 执行打印，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) print(ctx context.Context, projectID int64, user model.User, event AuditEvent, labels []Label, request integration.PrintRequest) (PrintResult, error) {
 	callCtx, cancel := context.WithTimeout(ctx, s.policy.PrintTimeout)
 	job, err := s.printer.Submit(callCtx, request)
@@ -195,6 +198,7 @@ func (s *Service) print(ctx context.Context, projectID int64, user model.User, e
 	}, nil
 }
 
+// authorizedLabels 执行标签，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Service) authorizedLabels(ctx context.Context, projectID int64, user model.User, prescriptionNumbers []string) ([]Label, error) {
 	query := integration.InfusionLabelQuery{
 		ProjectID: projectID, PrescriptionNumbers: prescriptionNumbers,
@@ -225,6 +229,7 @@ func (s *Service) authorizedLabels(ctx context.Context, projectID int64, user mo
 	return labels, nil
 }
 
+// listFromHIS 查询院内系统，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) listFromHIS(ctx context.Context, query integration.InfusionLabelQuery) (integration.InfusionLabelPage, error) {
 	callCtx, cancel := context.WithTimeout(ctx, s.policy.HISTimeout)
 	var page integration.InfusionLabelPage
@@ -242,6 +247,7 @@ func (s *Service) listFromHIS(ctx context.Context, query integration.InfusionLab
 	return page, nil
 }
 
+// recordAudit 记录审计，并保持调用方约定的输入、输出和错误边界。
 func (s *Service) recordAudit(ctx context.Context, user model.User, event AuditEvent, metadata map[string]any) error {
 	if s.repository == nil {
 		return ErrAuditUnavailable
@@ -249,12 +255,14 @@ func (s *Service) recordAudit(ctx context.Context, user model.User, event AuditE
 	return s.repository.RecordInfusionLabelAudit(ctx, user, event, metadata)
 }
 
+// recordFailure 以失败结果记录外部系统和操作名称；审计失败不覆盖原始业务错误。
 func (s *Service) recordFailure(ctx context.Context, user model.User, event AuditEvent, system, operation string) {
 	_ = s.recordAudit(ctx, user, event, map[string]any{
 		"outcome": "FAILED", "externalSystem": system, "externalOperation": operation,
 	})
 }
 
+// mapAuthorizedPage 执行页面，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func mapAuthorizedPage(projectID int64, user model.User, query Query, page integration.InfusionLabelPage) (Page, error) {
 	rows := make([]Label, 0, len(page.Rows))
 	for _, externalLabel := range page.Rows {
@@ -268,8 +276,7 @@ func mapAuthorizedPage(projectID int64, user model.User, query Query, page integ
 	}
 	total := page.Total
 	if len(rows) != len(page.Rows) {
-		// Do not expose the number of rows an upstream adapter returned outside
-		// the authenticated scope. Correct adapters apply Scope before paging.
+		// 关键逻辑：严格维持项目隔离和用户数据权限。
 		total = len(rows)
 	}
 	if total < len(rows) {
@@ -278,6 +285,7 @@ func mapAuthorizedPage(projectID int64, user model.User, query Query, page integ
 	return Page{Rows: rows, Total: total, PageNumber: query.PageNumber, PageSize: query.PageSize}, nil
 }
 
+// mapLabel 生成标签，并保持调用方约定的输入、输出和错误边界。
 func mapLabel(source integration.InfusionLabel) (Label, error) {
 	prescriptionNumber := strings.TrimSpace(source.PrescriptionNumber)
 	if prescriptionNumber == "" || len(prescriptionNumber) > 120 || source.DepartmentID < 0 || source.OwnerUserID < 0 {
@@ -304,6 +312,7 @@ func mapLabel(source integration.InfusionLabel) (Label, error) {
 	}, nil
 }
 
+// normalizeQuery 归一化查询，并保持调用方约定的输入、输出和错误边界。
 func normalizeQuery(query *Query) bool {
 	query.ExecutionDate = strings.TrimSpace(query.ExecutionDate)
 	query.PrintStatus = normalizePrintStatus(query.PrintStatus)
@@ -319,6 +328,7 @@ func normalizeQuery(query *Query) bool {
 	return query.PrintStatus == "" || query.PrintStatus == PrintStatusUnprinted || query.PrintStatus == PrintStatusPrinted
 }
 
+// normalizePrintStatus 归一化打印状态，并保持调用方约定的输入、输出和错误边界。
 func normalizePrintStatus(value string) string {
 	switch strings.ToUpper(strings.TrimSpace(value)) {
 	case "", "ALL":
@@ -332,6 +342,7 @@ func normalizePrintStatus(value string) string {
 	}
 }
 
+// validDate 执行日期，并保持调用方约定的输入、输出和错误边界。
 func validDate(value string) bool {
 	if value == "" {
 		return true
@@ -340,6 +351,7 @@ func validDate(value string) bool {
 	return err == nil
 }
 
+// uniquePrescriptionNumbers 执行处方，并保持调用方约定的输入、输出和错误边界。
 func uniquePrescriptionNumbers(values []string) []string {
 	seen := make(map[string]struct{}, len(values))
 	result := make([]string, 0, len(values))
@@ -357,6 +369,7 @@ func uniquePrescriptionNumbers(values []string) []string {
 	return result
 }
 
+// infusionDataScope 执行输液数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func infusionDataScope(user model.User, projectID int64) integration.InfusionLabelDataScope {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return integration.InfusionLabelDataScope{All: true}
@@ -386,6 +399,7 @@ func infusionDataScope(user model.User, projectID int64) integration.InfusionLab
 	return scope
 }
 
+// normalizeExternalError 归一化外部系统错误，并保持调用方约定的输入、输出和错误边界。
 func normalizeExternalError(system, operation string, callCtx context.Context, err error) error {
 	var externalErr *integration.Error
 	if errors.As(err, &externalErr) {
@@ -397,6 +411,7 @@ func normalizeExternalError(system, operation string, callCtx context.Context, e
 	return &integration.Error{Kind: integration.ErrorUpstream, System: system, Operation: operation, Err: err}
 }
 
+// firstNonEmpty 按参数顺序返回首个去除空白后仍非空的字符串。
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if value = strings.TrimSpace(value); value != "" {

@@ -1,3 +1,9 @@
+/**
+ * 文件名称：notification-center.js
+ * 功能说明：实现通知中心相关的浏览器交互、状态管理与请求处理。
+ * Git 用户：Sigma <jeckwell@126.com>
+ * 记录时间：2026-07-29 03:22:48 +0800
+ */
 (() => {
   const categoryMeta = {
     CRITICAL_VALUE: { label: "危急值提醒", icon: "activity", tone: "critical" },
@@ -7,6 +13,7 @@
     PENDING_REVIEW: { label: "待审核", icon: "clipboard-check", tone: "review" },
   };
 
+  // createElement 创建相关，并保持调用方约定的输入、输出和错误边界。
   const createElement = (tag, className, text) => {
     const element = document.createElement(tag);
     if (className) element.className = className;
@@ -14,6 +21,7 @@
     return element;
   };
 
+  // formatTime 把通知时间转换为中文相对时间，超过一天时回退到固定月日时分格式。
   const formatTime = (value) => {
     const parsed = new Date(String(value || "").replace(" ", "T"));
     if (Number.isNaN(parsed.getTime())) return value || "";
@@ -24,6 +32,7 @@
     return new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(parsed);
   };
 
+  // initNotificationCenter 初始化单个通知中心实例，统一管理筛选、未读状态、网络降级和事件流刷新。
   const initNotificationCenter = (root) => {
     if (root.dataset.notificationReady === "true") return;
     root.dataset.notificationReady = "true";
@@ -39,6 +48,7 @@
     const statusButtons = [...root.querySelectorAll("[data-notification-status]")];
     const state = { status: "unread", category: "", open: false, loading: false };
 
+    // setOpen 设置打开，并保持调用方约定的输入、输出和错误边界。
     const setOpen = (open) => {
       state.open = open;
       panel.hidden = !open;
@@ -49,6 +59,7 @@
       }
     };
 
+    // renderSummary 渲染汇总，并保持调用方约定的输入、输出和错误边界。
     const renderSummary = (data = {}) => {
       const unread = Number(data.unreadTotal || 0);
       const critical = Number(data.criticalUnread || 0);
@@ -61,6 +72,7 @@
       readAll.disabled = unread === 0;
     };
 
+    // renderEmpty 渲染相关，并保持调用方约定的输入、输出和错误边界。
     const renderEmpty = (message, detail, icon = "inbox") => {
       list.replaceChildren();
       const empty = createElement("div", "notification-empty");
@@ -72,6 +84,7 @@
       window.lucide?.createIcons();
     };
 
+    // renderRows 渲染相关，并保持调用方约定的输入、输出和错误边界。
     const renderRows = (rows) => {
       list.replaceChildren();
       if (!rows.length) {
@@ -114,6 +127,7 @@
       window.lucide?.createIcons();
     };
 
+    // refresh 串行刷新通知摘要与列表；请求失败时保留当前页面功能，只把通知区域标记为离线。
     const refresh = async () => {
       if (state.loading) return;
       state.loading = true;

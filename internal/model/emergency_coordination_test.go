@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：emergency_coordination_test.go
+// 功能说明：验证急诊协同的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import (
@@ -5,6 +11,7 @@ import (
 	"testing"
 )
 
+// TestEmergencyCoordinationResourcesKeepIndependentPermissionModules 验证急诊协同资源权限模块的预期行为、异常边界和回归约束。
 func TestEmergencyCoordinationResourcesKeepIndependentPermissionModules(t *testing.T) {
 	expected := map[string]string{
 		"patient-flows": EmergencyFlowModule, "triage-queue": EmergencyTriageQueueModule,
@@ -25,6 +32,7 @@ func TestEmergencyCoordinationResourcesKeepIndependentPermissionModules(t *testi
 	}
 }
 
+// TestEmergencyCoordinationStateMachinesRejectCrossWorkflowJumps 验证急诊协同状态的预期行为、异常边界和回归约束。
 func TestEmergencyCoordinationStateMachinesRejectCrossWorkflowJumps(t *testing.T) {
 	if !EmergencyStatusTransitionAllowed(EmergencyKindTriageQueue, "WAITING", "CALLED") {
 		t.Fatal("triage queue must support calling a waiting patient")
@@ -49,6 +57,7 @@ func TestEmergencyCoordinationStateMachinesRejectCrossWorkflowJumps(t *testing.T
 	}
 }
 
+// TestEmergencyCoordinationInputsNormalizeAndRequireVersions 验证急诊协同输入版本的预期行为、异常边界和回归约束。
 func TestEmergencyCoordinationInputsNormalizeAndRequireVersions(t *testing.T) {
 	input := EmergencyCoordinationRecordInput{
 		EmgSeq: 17, Title: "  胸痛绿色通道  ", OccurredAt: "2026-07-28T09:30:00",

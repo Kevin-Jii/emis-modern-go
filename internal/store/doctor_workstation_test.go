@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：doctor_workstation_test.go
+// 功能说明：验证医生工作站的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -7,6 +13,7 @@ import (
 	"testing"
 )
 
+// TestDoctorWorkstationMigrationSharesOrdersAndSeedsThreePermissions 验证医生工作站数据库迁移医嘱权限的预期行为、异常边界和回归约束。
 func TestDoctorWorkstationMigrationSharesOrdersAndSeedsThreePermissions(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "026_doctor_workstation_resources.sql"))
 	if err != nil {
@@ -24,6 +31,7 @@ func TestDoctorWorkstationMigrationSharesOrdersAndSeedsThreePermissions(t *testi
 	}
 }
 
+// TestDoctorOrderEntryMigrationDefinesCatalogOptionsAndHiddenRoute 验证医生医嘱录入数据库迁移选项路由的预期行为、异常边界和回归约束。
 func TestDoctorOrderEntryMigrationDefinesCatalogOptionsAndHiddenRoute(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "070_doctor_order_entry.sql"))
 	if err != nil {
@@ -42,6 +50,7 @@ func TestDoctorOrderEntryMigrationDefinesCatalogOptionsAndHiddenRoute(t *testing
 	}
 }
 
+// TestDoctorOrderEntryMigrationExtendsMedicationManagementSchema 验证医生医嘱录入数据库迁移药品管理数据库结构的预期行为、异常边界和回归约束。
 func TestDoctorOrderEntryMigrationExtendsMedicationManagementSchema(t *testing.T) {
 	medicationSQL, err := os.ReadFile(filepath.Join("..", "..", "migrations", "069_medication_management.sql"))
 	if err != nil {

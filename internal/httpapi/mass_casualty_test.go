@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：mass_casualty_test.go
+// 功能说明：验证群伤的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -9,6 +15,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestMassCasualtyPermissionAcceptsEitherInjuryModule 验证群伤权限模块的预期行为、异常边界和回归约束。
 func TestMassCasualtyPermissionAcceptsEitherInjuryModule(t *testing.T) {
 	server := &Server{}
 	for _, module := range massCasualtyPermissionModules {
@@ -23,6 +30,7 @@ func TestMassCasualtyPermissionAcceptsEitherInjuryModule(t *testing.T) {
 	}
 }
 
+// TestMassCasualtyPermissionSeparatesProjectsAndBits 验证群伤权限项目的预期行为、异常边界和回归约束。
 func TestMassCasualtyPermissionSeparatesProjectsAndBits(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -45,6 +53,7 @@ func TestMassCasualtyPermissionSeparatesProjectsAndBits(t *testing.T) {
 	}
 }
 
+// TestMassCasualtyPathMethodsUseRESTSemantics 验证群伤REST的预期行为、异常边界和回归约束。
 func TestMassCasualtyPathMethodsUseRESTSemantics(t *testing.T) {
 	if !massCasualtyPathAllowsMethod(0, http.MethodGet) || !massCasualtyPathAllowsMethod(0, http.MethodPost) {
 		t.Fatal("collection must support GET and POST")
@@ -57,6 +66,7 @@ func TestMassCasualtyPathMethodsUseRESTSemantics(t *testing.T) {
 	}
 }
 
+// TestMassCasualtyMemberPathMethodsUsePartialUpdateSemantics 验证群伤成员更新的预期行为、异常边界和回归约束。
 func TestMassCasualtyMemberPathMethodsUsePartialUpdateSemantics(t *testing.T) {
 	if !massCasualtyMemberPathAllowsMethod(0, http.MethodGet) {
 		t.Fatal("member collection must support GET")

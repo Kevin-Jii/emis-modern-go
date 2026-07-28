@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：emergency_coordination.go
+// 功能说明：负责急诊协同相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -50,6 +56,7 @@ type emergencyPatientScope struct {
 	VisitCard    string
 }
 
+// ListEmergencyCoordinationRecords 查询急诊协同记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListEmergencyCoordinationRecords(
 	ctx context.Context,
 	projectID int64,
@@ -96,6 +103,7 @@ func (s *Store) ListEmergencyCoordinationRecords(
 	return result, rows.Err()
 }
 
+// GetEmergencyCoordinationRecord 读取急诊协同记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetEmergencyCoordinationRecord(
 	ctx context.Context,
 	projectID, recordID int64,
@@ -114,6 +122,7 @@ func (s *Store) GetEmergencyCoordinationRecord(
 	return record, err
 }
 
+// ListEmergencyCoordinationEvents 查询急诊协同事件，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListEmergencyCoordinationEvents(
 	ctx context.Context,
 	projectID, recordID int64,
@@ -150,6 +159,7 @@ func (s *Store) ListEmergencyCoordinationEvents(
 	return items, rows.Err()
 }
 
+// CreateEmergencyCoordinationRecordAudited 创建急诊协同记录；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) CreateEmergencyCoordinationRecordAudited(
 	ctx context.Context,
 	projectID int64,
@@ -230,6 +240,7 @@ func (s *Store) CreateEmergencyCoordinationRecordAudited(
 	return s.GetEmergencyCoordinationRecord(ctx, projectID, recordID, kind, user)
 }
 
+// UpdateEmergencyCoordinationRecordAudited 更新急诊协同记录；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) UpdateEmergencyCoordinationRecordAudited(
 	ctx context.Context,
 	projectID, recordID int64,
@@ -295,6 +306,7 @@ func (s *Store) UpdateEmergencyCoordinationRecordAudited(
 	return s.GetEmergencyCoordinationRecord(ctx, projectID, recordID, kind, user)
 }
 
+// TransitionEmergencyCoordinationRecordAudited 流转急诊协同记录；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) TransitionEmergencyCoordinationRecordAudited(
 	ctx context.Context,
 	projectID, recordID int64,
@@ -362,6 +374,7 @@ func (s *Store) TransitionEmergencyCoordinationRecordAudited(
 	return s.GetEmergencyCoordinationRecord(ctx, projectID, recordID, kind, user)
 }
 
+// AppendEmergencyCoordinationEventAudited 追加急诊协同事件；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) AppendEmergencyCoordinationEventAudited(
 	ctx context.Context,
 	projectID, recordID int64,
@@ -424,6 +437,7 @@ func (s *Store) AppendEmergencyCoordinationEventAudited(
 	return model.EmergencyCoordinationEvent{}, ErrNotFound
 }
 
+// EmergencyCoordinationSummary 生成急诊协同汇总，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) EmergencyCoordinationSummary(
 	ctx context.Context,
 	projectID int64,
@@ -463,6 +477,7 @@ func (s *Store) EmergencyCoordinationSummary(
 	return items, rows.Err()
 }
 
+// emergencyCoordinationWhere 执行急诊协同筛选条件，并保持调用方约定的输入、输出和错误边界。
 func emergencyCoordinationWhere(
 	user model.User,
 	projectID int64,
@@ -492,6 +507,7 @@ func emergencyCoordinationWhere(
 	return where, args
 }
 
+// appendEmergencyRecordScope 追加急诊记录数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func appendEmergencyRecordScope(where *[]string, args *[]any, user model.User, projectID int64) {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return
@@ -528,6 +544,7 @@ func appendEmergencyRecordScope(where *[]string, args *[]any, user model.User, p
 	*where = append(*where, "("+strings.Join(clauses, " OR ")+")")
 }
 
+// normalizeEmergencyQuery 归一化急诊查询，并保持调用方约定的输入、输出和错误边界。
 func normalizeEmergencyQuery(query model.EmergencyCoordinationQuery) model.EmergencyCoordinationQuery {
 	query.Status = strings.ToUpper(strings.TrimSpace(query.Status))
 	query.Keyword = strings.TrimSpace(query.Keyword)
@@ -543,6 +560,7 @@ func normalizeEmergencyQuery(query model.EmergencyCoordinationQuery) model.Emerg
 	return query
 }
 
+// scanEmergencyCoordinationRecord 扫描并转换急诊协同记录，并保持调用方约定的输入、输出和错误边界。
 func scanEmergencyCoordinationRecord(scanner interface{ Scan(...any) error }) (model.EmergencyCoordinationRecord, error) {
 	var record model.EmergencyCoordinationRecord
 	var details []byte
@@ -560,6 +578,7 @@ func scanEmergencyCoordinationRecord(scanner interface{ Scan(...any) error }) (m
 	return record, nil
 }
 
+// lockVisibleEmergencyPatient 锁定可见急诊患者，并保持调用方约定的输入、输出和错误边界。
 func lockVisibleEmergencyPatient(ctx context.Context, tx *sql.Tx, projectID, emgSeq int64, user model.User) (emergencyPatientScope, error) {
 	where := []string{"project_id=?", "emg_seq=?", "deleted_at IS NULL"}
 	args := []any{projectID, emgSeq}
@@ -578,6 +597,7 @@ func lockVisibleEmergencyPatient(ctx context.Context, tx *sql.Tx, projectID, emg
 	return patient, err
 }
 
+// lockEmergencyCoordinationRecord 锁定急诊协同记录，并保持调用方约定的输入、输出和错误边界。
 func lockEmergencyCoordinationRecord(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -602,6 +622,7 @@ func lockEmergencyCoordinationRecord(
 	return current, err
 }
 
+// validateEmergencyAssignee 校验急诊，并保持调用方约定的输入、输出和错误边界。
 func validateEmergencyAssignee(ctx context.Context, executor sqlExecutor, projectID, userID int64) error {
 	if userID == 0 {
 		return nil
@@ -620,6 +641,7 @@ func validateEmergencyAssignee(ctx context.Context, executor sqlExecutor, projec
 	return err
 }
 
+// insertEmergencyCoordinationEvent 执行急诊协同事件，并保持调用方约定的输入、输出和错误边界。
 func insertEmergencyCoordinationEvent(
 	ctx context.Context,
 	executor sqlExecutor,
@@ -652,6 +674,7 @@ func insertEmergencyCoordinationEvent(
 	return result.LastInsertId()
 }
 
+// insertEmergencyCriticalNotification 执行急诊通知，并保持调用方约定的输入、输出和错误边界。
 func insertEmergencyCriticalNotification(
 	ctx context.Context,
 	executor sqlExecutor,
@@ -668,6 +691,7 @@ func insertEmergencyCriticalNotification(
 	return err
 }
 
+// writeEmergencyCoordinationAudit 写入急诊协同审计，并保持调用方约定的输入、输出和错误边界。
 func writeEmergencyCoordinationAudit(
 	ctx context.Context,
 	executor sqlExecutor,
@@ -694,6 +718,7 @@ func writeEmergencyCoordinationAudit(
 	return err
 }
 
+// encodeEmergencyDetails 编码急诊详情，并保持调用方约定的输入、输出和错误边界。
 func encodeEmergencyDetails(details map[string]any) ([]byte, error) {
 	if details == nil {
 		details = map[string]any{}
@@ -708,6 +733,7 @@ func encodeEmergencyDetails(details map[string]any) ([]byte, error) {
 	return encoded, nil
 }
 
+// decodeEmergencyDetails 解码急诊详情，并保持调用方约定的输入、输出和错误边界。
 func decodeEmergencyDetails(encoded []byte) map[string]any {
 	result := make(map[string]any)
 	if len(encoded) == 0 || json.Unmarshal(encoded, &result) != nil {
@@ -716,6 +742,7 @@ func decodeEmergencyDetails(encoded []byte) map[string]any {
 	return result
 }
 
+// newEmergencyRecordCode 创建急诊记录编码，并保持调用方约定的输入、输出和错误边界。
 func newEmergencyRecordCode(kind model.EmergencyCoordinationKind) (string, error) {
 	bytes := make([]byte, 6)
 	if _, err := rand.Read(bytes); err != nil {
@@ -729,6 +756,7 @@ func newEmergencyRecordCode(kind model.EmergencyCoordinationKind) (string, error
 	return fmt.Sprintf("%s-%s-%s", prefix, time.Now().Format("20060102150405"), strings.ToUpper(hex.EncodeToString(bytes))), nil
 }
 
+// requireEmergencyCoordinationRow 校验并取得急诊协同，并保持调用方约定的输入、输出和错误边界。
 func requireEmergencyCoordinationRow(result sql.Result) error {
 	rows, err := result.RowsAffected()
 	if err != nil {
@@ -740,6 +768,7 @@ func requireEmergencyCoordinationRow(result sql.Result) error {
 	return nil
 }
 
+// nullableEmergencyID 执行急诊标识，并保持调用方约定的输入、输出和错误边界。
 func nullableEmergencyID(value int64) any {
 	if value <= 0 {
 		return nil
@@ -747,6 +776,7 @@ func nullableEmergencyID(value int64) any {
 	return value
 }
 
+// nullableEmergencyTime 执行急诊，并保持调用方约定的输入、输出和错误边界。
 func nullableEmergencyTime(value string) any {
 	if strings.TrimSpace(value) == "" {
 		return nil

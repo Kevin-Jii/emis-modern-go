@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：quality_indicators.go
+// 功能说明：负责质控指标相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -14,9 +20,7 @@ import (
 
 var ErrQualityIndicatorReportNotConfigured = errors.New("quality indicator report is not configured")
 
-// QualityIndicatorReport loads only project-owned persisted configuration. It
-// deliberately has no in-memory fallback, so a missing migration or project
-// configuration is visible to callers instead of producing synthetic metrics.
+// QualityIndicatorReport 执行质控指标报表，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) QualityIndicatorReport(ctx context.Context, projectID int64, reportCode string) (model.QualityIndicatorReport, error) {
 	if s == nil || s.db == nil {
 		return model.QualityIndicatorReport{}, errors.New("quality indicator database is unavailable")
@@ -87,8 +91,7 @@ func (s *Store) QualityIndicatorReport(ctx context.Context, projectID int64, rep
 	return report, nil
 }
 
-// EvaluateQualityIndicators computes configured rules against real project
-// patient rows and preserves unconfigured rules as explicit audit results.
+// EvaluateQualityIndicators 评估质控指标，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) EvaluateQualityIndicators(
 	ctx context.Context,
 	projectID int64,
@@ -133,6 +136,7 @@ func (s *Store) EvaluateQualityIndicators(
 	return evaluations, nil
 }
 
+// evaluatePatientQualityRule 评估患者质控规则，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) evaluatePatientQualityRule(
 	ctx context.Context,
 	projectID int64,
@@ -198,6 +202,7 @@ var qualityPatientEventColumns = map[string]string{
 	"RCSJ":     "rcsj",
 }
 
+// qualityPatientPredicate 执行质控患者查询条件，并保持调用方约定的输入、输出和错误边界。
 func qualityPatientPredicate(ruleCode, eventColumn string, thresholdMinutes *int) (string, error) {
 	switch strings.ToUpper(strings.TrimSpace(ruleCode)) {
 	case "HAS_EVENT_TIME":
@@ -229,6 +234,7 @@ func qualityPatientPredicate(ruleCode, eventColumn string, thresholdMinutes *int
 	}
 }
 
+// normalizedQualityIndicatorRule 执行质控指标规则，并保持调用方约定的输入、输出和错误边界。
 func normalizedQualityIndicatorRule(rule model.QualityIndicatorRule) model.QualityIndicatorRule {
 	rule.SourceTable = strings.ToUpper(strings.TrimSpace(rule.SourceTable))
 	rule.EventField = strings.ToUpper(strings.TrimSpace(rule.EventField))
@@ -269,6 +275,7 @@ func normalizedQualityIndicatorRule(rule model.QualityIndicatorRule) model.Quali
 	return rule
 }
 
+// qualityIndicatorValue 执行质控指标，并保持调用方约定的输入、输出和错误边界。
 func qualityIndicatorValue(metricType string, numerator, denominator int64) *float64 {
 	var value float64
 	switch strings.ToUpper(metricType) {

@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：document_center_test.go
+// 功能说明：验证文档中心的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -23,12 +29,14 @@ type documentTemplateReaderStub struct {
 	templateID int64
 }
 
+// GetDocumentTemplate 读取文档模板，并保持调用方约定的输入、输出和错误边界。
 func (stub *documentTemplateReaderStub) GetDocumentTemplate(_ context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
 	stub.projectID = projectID
 	stub.templateID = templateID
 	return stub.item, stub.err
 }
 
+// TestDocumentCenterPermissionStaysInsideProject 验证文档中心权限的预期行为、异常边界和回归约束。
 func TestDocumentCenterPermissionStaysInsideProject(t *testing.T) {
 	server := &Server{}
 	user := model.User{
@@ -48,6 +56,7 @@ func TestDocumentCenterPermissionStaysInsideProject(t *testing.T) {
 	}
 }
 
+// TestDocumentCenterCustomActionsAreProjectScoped 验证文档中心操作的预期行为、异常边界和回归约束。
 func TestDocumentCenterCustomActionsAreProjectScoped(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -61,6 +70,7 @@ func TestDocumentCenterCustomActionsAreProjectScoped(t *testing.T) {
 	}
 }
 
+// TestDocumentCenterRoutesRequireAuthentication 验证文档中心路由认证的预期行为、异常边界和回归约束。
 func TestDocumentCenterRoutesRequireAuthentication(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	paths := []string{
@@ -84,6 +94,7 @@ func TestDocumentCenterRoutesRequireAuthentication(t *testing.T) {
 	}
 }
 
+// TestDocumentTemplateDetailOpenAPIContract 验证文档模板详情OpenAPI契约的预期行为、异常边界和回归约束。
 func TestDocumentTemplateDetailOpenAPIContract(t *testing.T) {
 	contract := string(docs.OpenAPI)
 	path := "  /v1/projects/{projectId}/document-center/templates/{templateId}:"
@@ -111,6 +122,7 @@ func TestDocumentTemplateDetailOpenAPIContract(t *testing.T) {
 	}
 }
 
+// TestAPIDocumentTemplateReturnsFullTemplate 验证文档模板的预期行为、异常边界和回归约束。
 func TestAPIDocumentTemplateReturnsFullTemplate(t *testing.T) {
 	reader := &documentTemplateReaderStub{item: model.DocumentTemplate{
 		ID: 41, ProjectID: 12, Code: "ER-NOTE", Name: "急诊病历",
@@ -140,6 +152,7 @@ func TestAPIDocumentTemplateReturnsFullTemplate(t *testing.T) {
 	}
 }
 
+// TestAPIDocumentTemplateReturnsNotFound 验证文档模板的预期行为、异常边界和回归约束。
 func TestAPIDocumentTemplateReturnsNotFound(t *testing.T) {
 	reader := &documentTemplateReaderStub{err: store.ErrNotFound}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -154,6 +167,7 @@ func TestAPIDocumentTemplateReturnsNotFound(t *testing.T) {
 	}
 }
 
+// TestRenderJobQueryValidatesPagination 验证渲染任务查询校验的预期行为、异常边界和回归约束。
 func TestRenderJobQueryValidatesPagination(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/render-jobs?pageNum=2&pageSize=50", nil)
 	query, err := renderJobQuery(request)
@@ -166,6 +180,7 @@ func TestRenderJobQueryValidatesPagination(t *testing.T) {
 	}
 }
 
+// TestDocumentTemplateQueryKeepsLegacyListAndParsesMaintenanceFilters 验证文档模板查询旧版兼容列表维护筛选的预期行为、异常边界和回归约束。
 func TestDocumentTemplateQueryKeepsLegacyListAndParsesMaintenanceFilters(t *testing.T) {
 	legacy, paginated, err := documentTemplateQuery(httptest.NewRequest(http.MethodGet, "/templates", nil))
 	if err != nil || paginated || legacy.PageNum != 1 || legacy.PageSize != 20 {
@@ -182,6 +197,7 @@ func TestDocumentTemplateQueryKeepsLegacyListAndParsesMaintenanceFilters(t *test
 	}
 }
 
+// TestDocumentTemplateQueryMapsDisplayStatusAndRejectsConflicts 验证文档模板查询状态的预期行为、异常边界和回归约束。
 func TestDocumentTemplateQueryMapsDisplayStatusAndRejectsConflicts(t *testing.T) {
 	query, paginated, err := documentTemplateQuery(httptest.NewRequest(http.MethodGet, "/templates?status=disabled", nil))
 	if err != nil || !paginated || query.Enabled == nil || *query.Enabled || query.Status != "" {
@@ -199,6 +215,7 @@ func TestDocumentTemplateQueryMapsDisplayStatusAndRejectsConflicts(t *testing.T)
 	}
 }
 
+// TestDocumentCenterRenderDependencyNeverReturnsSyntheticPDF 验证文档中心渲染PDF的预期行为、异常边界和回归约束。
 func TestDocumentCenterRenderDependencyNeverReturnsSyntheticPDF(t *testing.T) {
 	_, err := integration.NewDisabledAdapters().Print.Render(nil, integration.PrintRequest{ProjectID: 12, TemplateCode: "T-1", DocumentID: "1"})
 	if err == nil || integration.PublicErrorCode(err) != string(integration.ErrorUnavailable) || integration.HTTPStatus(err) != http.StatusServiceUnavailable {
@@ -210,6 +227,7 @@ func TestDocumentCenterRenderDependencyNeverReturnsSyntheticPDF(t *testing.T) {
 	}
 }
 
+// TestDocumentPrintParametersIncludeTemplateRegionsAndHospital 验证文档打印参数模板的预期行为、异常边界和回归约束。
 func TestDocumentPrintParametersIncludeTemplateRegionsAndHospital(t *testing.T) {
 	parameters := documentPrintParameters(
 		model.Document{
@@ -245,6 +263,7 @@ func TestDocumentPrintParametersIncludeTemplateRegionsAndHospital(t *testing.T) 
 	}
 }
 
+// TestDocumentCenterRequestAllowsEmbeddedImagePayloads 验证文档中心请求的预期行为、异常边界和回归约束。
 func TestDocumentCenterRequestAllowsEmbeddedImagePayloads(t *testing.T) {
 	server := &Server{}
 	recorder := httptest.NewRecorder()
@@ -260,6 +279,7 @@ func TestDocumentCenterRequestAllowsEmbeddedImagePayloads(t *testing.T) {
 	}
 }
 
+// TestDocumentCenterRequestRejectsOversizedPayloads 验证文档中心请求的预期行为、异常边界和回归约束。
 func TestDocumentCenterRequestRejectsOversizedPayloads(t *testing.T) {
 	server := &Server{}
 	recorder := httptest.NewRecorder()

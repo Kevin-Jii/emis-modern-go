@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：room_observation_test.go
+// 功能说明：验证抢救留观的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 import (
@@ -6,6 +12,7 @@ import (
 	"testing"
 )
 
+// TestRoomObservationBedJSONFlattensPersistedPatient 验证抢救留观床位JSON患者的预期行为、异常边界和回归约束。
 func TestRoomObservationBedJSONFlattensPersistedPatient(t *testing.T) {
 	encoded, err := json.Marshal(RoomObservationBed{
 		Patient:        &Patient{EmgSeq: 91, CstNam: "真实患者", VstCad: "V-1", Version: 8},
@@ -23,6 +30,7 @@ func TestRoomObservationBedJSONFlattensPersistedPatient(t *testing.T) {
 	}
 }
 
+// TestRoomObservationMutationValidationRequiresVersions 验证抢救留观变更版本的预期行为、异常边界和回归约束。
 func TestRoomObservationMutationValidationRequiresVersions(t *testing.T) {
 	valid := RoomObservationMoveInput{OldBedID: 1, NewBedID: 2, EmgSeq: 9, OldVersion: 3, NewVersion: 4}
 	if err := ValidateRoomObservationMove(valid); err != nil {
@@ -37,6 +45,7 @@ func TestRoomObservationMutationValidationRequiresVersions(t *testing.T) {
 	}
 }
 
+// TestRoomObservationBedTypeMapsToPersistedPatientColumn 验证抢救留观床位患者的预期行为、异常边界和回归约束。
 func TestRoomObservationBedTypeMapsToPersistedPatientColumn(t *testing.T) {
 	for bedType, expected := range map[string]string{
 		RoomObservationBedTypeObservation:   "lg_bed_nam",
@@ -51,6 +60,7 @@ func TestRoomObservationBedTypeMapsToPersistedPatientColumn(t *testing.T) {
 	}
 }
 
+// TestRoomObservationBedInventoryInputNormalizesAndValidates 验证抢救留观床位库存输入校验的预期行为、异常边界和回归约束。
 func TestRoomObservationBedInventoryInputNormalizesAndValidates(t *testing.T) {
 	input := RoomObservationBedInput{BedNum: " L-01 ", BedPlace: " 留观室 ", Type: " 290 ", OrderNum: 1}
 	input.Normalize()

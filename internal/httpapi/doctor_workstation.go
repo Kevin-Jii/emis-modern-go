@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：doctor_workstation.go
+// 功能说明：负责医生工作站相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -20,6 +26,7 @@ var doctorResourceModules = map[string]map[string]bool{
 	model.NurseResourceCharges: modules(model.DoctorFeeCancellationModule),
 }
 
+// apiProjectDoctorWorkstationStatus 处理医生工作站状态接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectDoctorWorkstationStatus(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.doctorRequestContext(w, r)
 	if !ok {
@@ -33,6 +40,7 @@ func (s *Server) apiProjectDoctorWorkstationStatus(w http.ResponseWriter, r *htt
 	})
 }
 
+// apiProjectDoctorWorkstationPatients 处理医生工作站患者接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectDoctorWorkstationPatients(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.doctorRequestContext(w, r)
 	if !ok {
@@ -61,6 +69,7 @@ func (s *Server) apiProjectDoctorWorkstationPatients(w http.ResponseWriter, r *h
 	})
 }
 
+// apiProjectDoctorWorkstationRecords 处理医生工作站记录接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectDoctorWorkstationRecords(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.doctorRequestContext(w, r)
 	if !ok {
@@ -111,6 +120,7 @@ func (s *Server) apiProjectDoctorWorkstationRecords(w http.ResponseWriter, r *ht
 	}
 }
 
+// doctorListRecords 执行医生列表记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) doctorListRecords(w http.ResponseWriter, r *http.Request, projectID int64, user model.User, module, resource string) {
 	query, err := nurseRecordQuery(r, resource)
 	if err != nil {
@@ -130,6 +140,7 @@ func (s *Server) doctorListRecords(w http.ResponseWriter, r *http.Request, proje
 	})
 }
 
+// doctorCreateOrder 执行医生新增医嘱，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) doctorCreateOrder(w http.ResponseWriter, r *http.Request, projectID int64, user model.User, module string) {
 	if !authz.CanAccessRow(user, projectID, user.DeptID, user.ID) {
 		s.writeAPIError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "当前角色没有可写入的部门或本人数据范围")
@@ -165,6 +176,7 @@ func (s *Server) doctorCreateOrder(w http.ResponseWriter, r *http.Request, proje
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "医嘱开立成功", "data": created})
 }
 
+// doctorUpdateOrder 执行医生更新医嘱，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) doctorUpdateOrder(w http.ResponseWriter, r *http.Request, projectID, recordID int64, user model.User, module string) {
 	current, err := s.nurseWorkstationService.Get(r.Context(), projectID, model.NurseResourceOrders, recordID, user)
 	if err != nil {
@@ -193,6 +205,7 @@ func (s *Server) doctorUpdateOrder(w http.ResponseWriter, r *http.Request, proje
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "医嘱保存成功", "data": updated})
 }
 
+// doctorDeleteOrder 执行医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) doctorDeleteOrder(w http.ResponseWriter, r *http.Request, projectID, recordID int64, user model.User, module string) {
 	current, err := s.nurseWorkstationService.Get(r.Context(), projectID, model.NurseResourceOrders, recordID, user)
 	if err != nil {
@@ -215,6 +228,7 @@ func (s *Server) doctorDeleteOrder(w http.ResponseWriter, r *http.Request, proje
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// doctorTransitionRecord 执行医生记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) doctorTransitionRecord(w http.ResponseWriter, r *http.Request, projectID, recordID int64, user model.User, module, resource, action string) {
 	var input model.NurseTransitionInput
 	if err := decodeStrictJSON(r, &input); err != nil {
@@ -262,6 +276,7 @@ func (s *Server) doctorTransitionRecord(w http.ResponseWriter, r *http.Request, 
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": doctorActionSuccess(action), "data": updated})
 }
 
+// doctorRequestContext 执行医生请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) doctorRequestContext(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -276,6 +291,7 @@ func (s *Server) doctorRequestContext(w http.ResponseWriter, r *http.Request) (i
 	return projectID, user, true
 }
 
+// requireDoctorWorkstationQueryPermission 校验并取得医生工作站查询权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireDoctorWorkstationQueryPermission(w http.ResponseWriter, user model.User, projectID int64) bool {
 	for _, module := range model.DoctorWorkstationPermissionModules {
 		if authz.HasBusinessPermission(user, projectID, module, authz.PermQuery) {
@@ -286,6 +302,7 @@ func (s *Server) requireDoctorWorkstationQueryPermission(w http.ResponseWriter, 
 	return false
 }
 
+// requireDoctorModulePermission 校验并取得医生模块权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireDoctorModulePermission(w http.ResponseWriter, r *http.Request, user model.User, projectID int64, resource string, permission uint64) (string, bool) {
 	module := authz.NormalizeBusinessCode(r.URL.Query().Get("moduleCode"))
 	if module == "" {
@@ -310,6 +327,7 @@ func (s *Server) requireDoctorModulePermission(w http.ResponseWriter, r *http.Re
 	return module, true
 }
 
+// doctorModuleAllowsOperation 执行医生模块操作，并保持调用方约定的输入、输出和错误边界。
 func doctorModuleAllowsOperation(module, resource, action, method string) bool {
 	switch module {
 	case model.DoctorOrderModule:
@@ -323,6 +341,7 @@ func doctorModuleAllowsOperation(module, resource, action, method string) bool {
 	}
 }
 
+// doctorRecordMethodAllowed 执行医生记录，并保持调用方约定的输入、输出和错误边界。
 func doctorRecordMethodAllowed(resource string, recordID int64, action, method string) bool {
 	if action != "" {
 		if recordID <= 0 || method != http.MethodPatch {
@@ -343,6 +362,7 @@ func doctorRecordMethodAllowed(resource string, recordID int64, action, method s
 	return method == http.MethodGet || method == http.MethodPost
 }
 
+// doctorRecordAllow 执行医生记录，并保持调用方约定的输入、输出和错误边界。
 func doctorRecordAllow(resource string, recordID int64, action string) string {
 	if action != "" {
 		return http.MethodPatch
@@ -356,6 +376,7 @@ func doctorRecordAllow(resource string, recordID int64, action string) string {
 	return "GET, POST"
 }
 
+// doctorPermissions 执行医生权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func doctorPermissions(user model.User, projectID int64, module string) model.DoctorPermissionSet {
 	return model.DoctorPermissionSet{
 		Query:  authz.HasBusinessPermission(user, projectID, module, authz.PermQuery),
@@ -366,6 +387,7 @@ func doctorPermissions(user model.User, projectID int64, module string) model.Do
 	}
 }
 
+// newDoctorOrderNumber 创建医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func newDoctorOrderNumber() (string, error) {
 	random := make([]byte, 4)
 	if _, err := rand.Read(random); err != nil {
@@ -374,6 +396,7 @@ func newDoctorOrderNumber() (string, error) {
 	return "YZ" + time.Now().Format("20060102150405") + strings.ToUpper(hex.EncodeToString(random)), nil
 }
 
+// mergeDoctorOrderInput 合并医生医嘱输入，并保持调用方约定的输入、输出和错误边界。
 func mergeDoctorOrderInput(current model.NurseRecord, input model.NurseRecordInput, user model.User) model.NurseRecordInput {
 	fields := make(map[string]any, len(current.Fields)+len(input.Fields))
 	for key, value := range current.Fields {
@@ -397,6 +420,7 @@ func mergeDoctorOrderInput(current model.NurseRecord, input model.NurseRecordInp
 	return input
 }
 
+// doctorDisplayName 生成医生，并保持调用方约定的输入、输出和错误边界。
 func doctorDisplayName(user model.User) string {
 	if strings.TrimSpace(user.RealName) != "" {
 		return strings.TrimSpace(user.RealName)
@@ -407,6 +431,7 @@ func doctorDisplayName(user model.User) string {
 	return strings.TrimSpace(user.Username)
 }
 
+// doctorNumber 执行医生，并保持调用方约定的输入、输出和错误边界。
 func doctorNumber(value any) float64 {
 	switch typed := value.(type) {
 	case float64:
@@ -419,6 +444,7 @@ func doctorNumber(value any) float64 {
 	}
 }
 
+// valueOr 在值为 nil 或空白文本时返回默认值，否则保留原始类型和值。
 func valueOr(value any, fallback string) any {
 	if value == nil || strings.TrimSpace(fmt.Sprint(value)) == "" {
 		return fallback
@@ -426,6 +452,7 @@ func valueOr(value any, fallback string) any {
 	return value
 }
 
+// doctorActionSuccess 执行医生操作，并保持调用方约定的输入、输出和错误边界。
 func doctorActionSuccess(action string) string {
 	switch action {
 	case "confirm":

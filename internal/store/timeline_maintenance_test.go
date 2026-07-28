@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：timeline_maintenance_test.go
+// 功能说明：验证时间轴维护的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -12,6 +18,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestTimelineMaintenanceMigrationDefinesStorageAndMenu 验证时间轴维护数据库迁移菜单的预期行为、异常边界和回归约束。
 func TestTimelineMaintenanceMigrationDefinesStorageAndMenu(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "078_timeline_maintenance.sql"))
 	if err != nil {
@@ -37,14 +44,17 @@ func TestTimelineMaintenanceMigrationDefinesStorageAndMenu(t *testing.T) {
 
 type timelineAuditFailingExecutor struct{}
 
+// ExecContext 执行上下文，并保持调用方约定的输入、输出和错误边界。
 func (timelineAuditFailingExecutor) ExecContext(context.Context, string, ...any) (sql.Result, error) {
 	return nil, errors.New("audit unavailable")
 }
 
+// QueryRowContext 执行查询上下文，并保持调用方约定的输入、输出和错误边界。
 func (timelineAuditFailingExecutor) QueryRowContext(context.Context, string, ...any) *sql.Row {
 	return &sql.Row{}
 }
 
+// TestTimelineMaintenanceAuditFailureIsReturned 验证时间轴维护审计的预期行为、异常边界和回归约束。
 func TestTimelineMaintenanceAuditFailureIsReturned(t *testing.T) {
 	err := writeTimelineAudit(context.Background(), timelineAuditFailingExecutor{},
 		model.User{ID: 7, Username: "operator"}, model.TimelineAuditEvent{

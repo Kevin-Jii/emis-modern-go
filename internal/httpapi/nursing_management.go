@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：nursing_management.go
+// 功能说明：负责护理管理相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -40,44 +46,57 @@ var (
 	}
 )
 
-// registerNursingManagementRoutes is called by the shared project router in
-// the integration session. Keeping registration here preserves module ownership.
+// registerNursingManagementRoutes 注册护理管理相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerNursingManagementRoutes(project chi.Router) {
+	// GET /nursing-management/admission-assessment：查询护理入院评估。
 	project.Get("/nursing-management/admission-assessment", s.apiProjectNursingAdmissionAssessment)
+	// GET /nursing-management/admission-assessments：查询护理管理入院评估。
 	project.Get("/nursing-management/admission-assessments", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementList(w, r, nursingAdmissionAssessmentResource)
 	})
+	// POST /nursing-management/admission-assessments：创建护理入院评估。
 	project.Post("/nursing-management/admission-assessments", s.apiProjectNursingAdmissionAssessmentCreate)
+	// DELETE /nursing-management/admission-assessments/{recordId}：删除护理管理入院评估记录标识。
 	project.Delete("/nursing-management/admission-assessments/{recordId}", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementDelete(w, r, nursingAdmissionAssessmentResource)
 	})
+	// GET /nursing-management/system-assessments：查询护理管理系统评估。
 	project.Get("/nursing-management/system-assessments", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementList(w, r, nursingSystemAssessmentResource)
 	})
+	// DELETE /nursing-management/system-assessments/{recordId}：删除护理管理系统评估记录标识。
 	project.Delete("/nursing-management/system-assessments/{recordId}", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementDelete(w, r, nursingSystemAssessmentResource)
 	})
+	// GET /nursing-management/condition-records：查询护理管理记录。
 	project.Get("/nursing-management/condition-records", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementList(w, r, nursingConditionResource)
 	})
+	// DELETE /nursing-management/condition-records/{recordId}：删除护理管理记录标识。
 	project.Delete("/nursing-management/condition-records/{recordId}", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementDelete(w, r, nursingConditionResource)
 	})
+	// GET /nursing-management/handover-records：查询护理管理交接班记录。
 	project.Get("/nursing-management/handover-records", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementList(w, r, nursingHandoverResource)
 	})
+	// DELETE /nursing-management/handover-records/{recordId}：删除护理管理交接班记录标识。
 	project.Delete("/nursing-management/handover-records/{recordId}", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementDelete(w, r, nursingHandoverResource)
 	})
+	// GET /nursing-management/drug-registrations：查询护理管理用药登记。
 	project.Get("/nursing-management/drug-registrations", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementList(w, r, nursingDrugResource)
 	})
+	// DELETE /nursing-management/drug-registrations/{recordId}：删除护理管理用药登记记录标识。
 	project.Delete("/nursing-management/drug-registrations/{recordId}", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementDelete(w, r, nursingDrugResource)
 	})
+	// GET /nursing-management/external-forms：查询护理外部系统表单。
 	project.Get("/nursing-management/external-forms", s.apiProjectNursingExternalForms)
 }
 
+// apiProjectNursingAdmissionAssessment 处理护理入院评估接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNursingAdmissionAssessment(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.nursingManagementRequestContext(w, r)
 	if !ok {
@@ -103,6 +122,7 @@ func (s *Server) apiProjectNursingAdmissionAssessment(w http.ResponseWriter, r *
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": record})
 }
 
+// apiProjectNursingAdmissionAssessmentCreate 处理护理入院评估接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNursingAdmissionAssessmentCreate(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.nursingManagementRequestContext(w, r)
 	if !ok {
@@ -137,6 +157,7 @@ func (s *Server) apiProjectNursingAdmissionAssessmentCreate(w http.ResponseWrite
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": record})
 }
 
+// apiProjectNursingManagementList 处理护理管理接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNursingManagementList(w http.ResponseWriter, r *http.Request, resource nursingManagementResource) {
 	projectID, user, ok := s.nursingManagementRequestContext(w, r)
 	if !ok {
@@ -162,6 +183,7 @@ func (s *Server) apiProjectNursingManagementList(w http.ResponseWriter, r *http.
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": page})
 }
 
+// apiProjectNursingManagementDelete 处理护理管理接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNursingManagementDelete(w http.ResponseWriter, r *http.Request, resource nursingManagementResource) {
 	projectID, user, ok := s.nursingManagementRequestContext(w, r)
 	if !ok {
@@ -194,6 +216,7 @@ func (s *Server) apiProjectNursingManagementDelete(w http.ResponseWriter, r *htt
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success"})
 }
 
+// apiProjectNursingExternalForms 处理护理外部系统表单接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNursingExternalForms(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.nursingManagementRequestContext(w, r)
 	if !ok {
@@ -209,6 +232,7 @@ func (s *Server) apiProjectNursingExternalForms(w http.ResponseWriter, r *http.R
 	})
 }
 
+// nursingManagementRequestContext 执行护理管理请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) nursingManagementRequestContext(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -223,6 +247,7 @@ func (s *Server) nursingManagementRequestContext(w http.ResponseWriter, r *http.
 	return projectID, user, true
 }
 
+// requireNursingManagementPermission 校验并取得护理管理权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireNursingManagementPermission(w http.ResponseWriter, user model.User, projectID int64, moduleCode string, requiredBit uint64) bool {
 	if authz.HasBusinessPermission(user, projectID, moduleCode, requiredBit) {
 		return true
@@ -234,6 +259,7 @@ func (s *Server) requireNursingManagementPermission(w http.ResponseWriter, user 
 	return false
 }
 
+// nursingManagementQuery 执行护理管理查询，并保持调用方约定的输入、输出和错误边界。
 func nursingManagementQuery(r *http.Request) (model.NursingManagementQuery, error) {
 	values := r.URL.Query()
 	emgSeq, err := requiredNursingEmgSeq(r)
@@ -261,6 +287,7 @@ func nursingManagementQuery(r *http.Request) (model.NursingManagementQuery, erro
 	}, nil
 }
 
+// requiredNursingEmgSeq 执行护理，并保持调用方约定的输入、输出和错误边界。
 func requiredNursingEmgSeq(r *http.Request) (int64, error) {
 	emgSeq, err := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("emgSeq")), 10, 64)
 	if err != nil || emgSeq <= 0 {
@@ -269,6 +296,7 @@ func requiredNursingEmgSeq(r *http.Request) (int64, error) {
 	return emgSeq, nil
 }
 
+// nursingPositiveQuery 执行护理查询，并保持调用方约定的输入、输出和错误边界。
 func nursingPositiveQuery(value string, fallback int) (int, error) {
 	if strings.TrimSpace(value) == "" {
 		return fallback, nil
@@ -280,6 +308,7 @@ func nursingPositiveQuery(value string, fallback int) (int, error) {
 	return parsed, nil
 }
 
+// validateNursingDateRange 校验护理日期，并保持调用方约定的输入、输出和错误边界。
 func validateNursingDateRange(start, end string) error {
 	var startDate, endDate time.Time
 	var err error

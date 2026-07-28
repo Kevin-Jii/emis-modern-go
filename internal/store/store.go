@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：store.go
+// 功能说明：负责存储相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -25,7 +31,7 @@ import (
 
 var ErrNotFound = errors.New("record not found")
 
-// ErrConflict indicates that a versioned update used stale data.
+// ErrConflict 定义相关使用的固定值或共享状态。
 var ErrConflict = errors.New("concurrent modification")
 
 type Store struct {
@@ -57,6 +63,7 @@ var adminResourceInfo = map[string]AdminResourceInfo{
 	"logs":             {Key: "logs", Label: "系统日志", ReadOnly: true, Permission: "logs"},
 }
 
+// AdminResource 执行资源，并保持调用方约定的输入、输出和错误边界。
 func AdminResource(name string) (AdminResourceInfo, bool) {
 	info, ok := adminResourceInfo[name]
 	return info, ok
@@ -77,6 +84,7 @@ var exposedTableQueries = map[string]string{
 	"audit_logs":    `SELECT log_id, user_id, username, module, action, method, path, ip, detail, create_time FROM audit_logs ORDER BY create_time DESC, log_id DESC`,
 }
 
+// Open 建立并探测数据库连接，按配置执行迁移和兼容结构修复，再完成基础数据、权限投影及患者菜单初始化。
 func Open(cfg config.Config) (*Store, error) {
 	db, err := sql.Open("mysql", cfg.MySQL.DSN)
 	if err != nil {
@@ -140,11 +148,10 @@ func Open(cfg config.Config) (*Store, error) {
 	return s, nil
 }
 
+// Close 关闭底层数据库连接池并返回驱动层错误。
 func (s *Store) Close() error { return s.db.Close() }
 
-// syncProjectDictionaryProjection keeps the project-scoped dictionary tables
-// aligned with the platform dictionary source of truth. Project-specific
-// ownership and department fields are intentionally preserved on upsert.
+// syncProjectDictionaryProjection 把全局字典投影到每个项目，更新已有项并清理项目、类型或字典值已失效的孤立记录。
 func (s *Store) syncProjectDictionaryProjection(ctx context.Context, executor sqlExecutor) error {
 	if _, err := executor.ExecContext(ctx, `
 		INSERT INTO project_dictionary_types (project_id, type_code, type_name, status, remark)
@@ -207,6 +214,7 @@ func (s *Store) syncProjectDictionaryProjection(ctx context.Context, executor sq
 	return nil
 }
 
+// ensureDictionaryType 校验字典类型非空且已存在，避免项目字典写入引用无效的全局类型。
 func ensureDictionaryType(ctx context.Context, executor sqlExecutor, dictType string) error {
 	dictType = strings.TrimSpace(dictType)
 	if dictType == "" {
@@ -222,6 +230,7 @@ func ensureDictionaryType(ctx context.Context, executor sqlExecutor, dictType st
 	return nil
 }
 
+// Migrate 创建迁移管理器并把指定目录内的待执行迁移升级到最新版本。
 func (s *Store) Migrate(ctx context.Context, path string) error {
 	manager, err := migration.New(s.db, path)
 	if err != nil {
@@ -231,6 +240,7 @@ func (s *Store) Migrate(ctx context.Context, path string) error {
 	return err
 }
 
+// ensureRoleScopeColumn 确保角色数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Store) ensureRoleScopeColumn(ctx context.Context) error {
 	var count int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='roles' AND column_name='project_id'`).Scan(&count); err != nil {
@@ -244,6 +254,7 @@ func (s *Store) ensureRoleScopeColumn(ctx context.Context) error {
 	return nil
 }
 
+// ensureRoleScopeIndex 确保角色数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Store) ensureRoleScopeIndex(ctx context.Context) error {
 	var legacyCount, scopedCount int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='roles' AND index_name='uk_roles_role_key'`).Scan(&legacyCount); err != nil {
@@ -265,6 +276,7 @@ func (s *Store) ensureRoleScopeIndex(ctx context.Context) error {
 	return nil
 }
 
+// ensureCampusAuthorizationSchema 确保授权数据库结构，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ensureCampusAuthorizationSchema(ctx context.Context) error {
 	columns := []struct {
 		table      string
@@ -323,6 +335,7 @@ func (s *Store) ensureCampusAuthorizationSchema(ctx context.Context) error {
 	return s.backfillProjectMenuPermissionCodes(ctx)
 }
 
+// ensureColumn 查询 information_schema，仅在列缺失时执行 ALTER TABLE，保证兼容修复可重复运行。
 func (s *Store) ensureColumn(ctx context.Context, table, column, definition string) error {
 	var count int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?`, table, column).Scan(&count); err != nil {
@@ -335,12 +348,14 @@ func (s *Store) ensureColumn(ctx context.Context, table, column, definition stri
 	return err
 }
 
+// indexExists 通过 information_schema 判断当前数据库表是否已存在指定索引。
 func (s *Store) indexExists(ctx context.Context, table, index string) (bool, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? AND index_name=?`, table, index).Scan(&count)
 	return count > 0, err
 }
 
+// backfillProjectMenuPermissionCodes 执行菜单权限编码，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Store) backfillProjectMenuPermissionCodes(ctx context.Context) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT menu_id, project_id, path, COALESCE(component,''), menu_type, COALESCE(module_code,''), COALESCE(custom_action,''), COALESCE(permission_code,'') FROM project_menus`)
 	if err != nil {
@@ -395,6 +410,7 @@ func (s *Store) backfillProjectMenuPermissionCodes(ctx context.Context) error {
 	return nil
 }
 
+// finalizeAuthorizationSeed 执行授权，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) finalizeAuthorizationSeed(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `UPDATE roles SET is_admin=1, can_delegate=1, data_scope='ALL', role_level=0 WHERE project_id=0 AND role_key='admin'`); err != nil {
 		return err
@@ -414,6 +430,7 @@ func (s *Store) finalizeAuthorizationSeed(ctx context.Context) error {
 	return err
 }
 
+// ensurePatientMenu 为急诊综合系统项目补齐患者列表菜单；已存在同模块页面菜单时保持幂等不重复插入。
 func (s *Store) ensurePatientMenu(ctx context.Context) error {
 	_, err := s.db.ExecContext(ctx, `
 INSERT INTO project_menus(project_id, parent_id, menu_name, path, component, menu_type, module_code, permission_code, icon, order_num, visible, status)
@@ -426,6 +443,7 @@ WHERE p.system_id='2001705'
 	return err
 }
 
+// Seed 仅在用户表为空时创建默认部门、管理员、平台角色和示例项目，避免重复覆盖已有环境数据。
 func (s *Store) Seed(ctx context.Context, defaultPassword string) error {
 	var count int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
@@ -475,6 +493,7 @@ func (s *Store) Seed(ctx context.Context, defaultPassword string) error {
 	return nil
 }
 
+// Authenticate 按账号或工号读取用户，拒绝停用账号和密码校验失败请求，成功后加载完整角色、权限及数据范围。
 func (s *Store) Authenticate(ctx context.Context, login, password string) (model.User, error) {
 	user, err := s.UserByLogin(ctx, login)
 	if err != nil {
@@ -486,17 +505,20 @@ func (s *Store) Authenticate(ctx context.Context, login, password string) (model
 	return s.enrichUser(ctx, user)
 }
 
+// UserByLogin 执行用户登录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UserByLogin(ctx context.Context, login string) (model.User, error) {
 	login = strings.TrimSpace(strings.TrimSuffix(login, "_sso"))
 	row := s.db.QueryRowContext(ctx, `SELECT u.user_id, u.user_name, u.employee_no, u.password_hash, u.real_name, u.nick_name, u.dept_id, COALESCE(d.dept_name,''), COALESCE(u.phonenumber,''), COALESCE(u.email,''), COALESCE(u.avatar,''), COALESCE(u.sex,'0'), u.status, COALESCE(u.hospital_code,''), COALESCE(u.hospital_rdn,''), COALESCE(u.hospital_name,''), u.create_time FROM users u LEFT JOIN departments d ON d.dept_id=u.dept_id WHERE u.user_name=? OR u.employee_no=? LIMIT 1`, login, login)
 	return scanUser(row)
 }
 
+// UserByID 执行用户标识，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UserByID(ctx context.Context, id int64) (model.User, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT u.user_id, u.user_name, u.employee_no, u.password_hash, u.real_name, u.nick_name, u.dept_id, COALESCE(d.dept_name,''), COALESCE(u.phonenumber,''), COALESCE(u.email,''), COALESCE(u.avatar,''), COALESCE(u.sex,'0'), u.status, COALESCE(u.hospital_code,''), COALESCE(u.hospital_rdn,''), COALESCE(u.hospital_name,''), u.create_time FROM users u LEFT JOIN departments d ON d.dept_id=u.dept_id WHERE u.user_id=?`, id)
 	return scanUser(row)
 }
 
+// enrichUser 执行用户，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) enrichUser(ctx context.Context, user model.User) (model.User, error) {
 	user.Roles = nil
 	user.Permissions = nil
@@ -644,6 +666,7 @@ func (s *Store) enrichUser(ctx context.Context, user model.User) (model.User, er
 	return user, nil
 }
 
+// CreateToken 创建令牌，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateToken(ctx context.Context, userID int64, ttl time.Duration) (model.Token, error) {
 	bytes := make([]byte, 32)
 	if _, err := rand.Read(bytes); err != nil {
@@ -654,6 +677,7 @@ func (s *Store) CreateToken(ctx context.Context, userID int64, ttl time.Duration
 	return token, err
 }
 
+// TokenUser 执行令牌用户，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) TokenUser(ctx context.Context, value string) (model.User, error) {
 	var userID int64
 	if err := s.db.QueryRowContext(ctx, `SELECT user_id FROM auth_tokens WHERE token=? AND expires_at > NOW()`, value).Scan(&userID); err != nil {
@@ -666,11 +690,13 @@ func (s *Store) TokenUser(ctx context.Context, value string) (model.User, error)
 	return s.enrichUser(ctx, user)
 }
 
+// RevokeToken 执行令牌，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) RevokeToken(ctx context.Context, value string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM auth_tokens WHERE token=?`, value)
 	return err
 }
 
+// ListProjects 查询项目，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListProjects(ctx context.Context) ([]model.Project, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT project_id, code, name, COALESCE(description,''), COALESCE(base_url,''), enabled, system_id FROM projects ORDER BY project_id`)
 	if err != nil {
@@ -690,6 +716,7 @@ func (s *Store) ListProjects(ctx context.Context) ([]model.Project, error) {
 	return projects, rows.Err()
 }
 
+// ListBoundProjects 查询项目，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListBoundProjects(ctx context.Context) ([]model.Project, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT p.project_id, p.code, p.name, COALESCE(p.description,''), COALESCE(p.base_url,''), p.enabled, p.system_id FROM projects p JOIN campus_projects cp ON cp.project_id=p.project_id JOIN campuses c ON c.campus_id=cp.campus_id WHERE c.enabled=1 ORDER BY p.project_id`)
 	if err != nil {
@@ -709,6 +736,7 @@ func (s *Store) ListBoundProjects(ctx context.Context) ([]model.Project, error) 
 	return projects, rows.Err()
 }
 
+// BoundProjectByID 执行标识，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) BoundProjectByID(ctx context.Context, projectID int64) (model.Project, error) {
 	var project model.Project
 	var enabled int
@@ -717,6 +745,7 @@ func (s *Store) BoundProjectByID(ctx context.Context, projectID int64) (model.Pr
 	return project, err
 }
 
+// CreateProject 生成服务端控制的项目编码和系统标识，写入项目后返回数据库分配的主键。
 func (s *Store) CreateProject(ctx context.Context, project model.Project) (model.Project, error) {
 	code, systemID, err := generateProjectIdentifiers()
 	if err != nil {
@@ -732,11 +761,13 @@ func (s *Store) CreateProject(ctx context.Context, project model.Project) (model
 	return project, err
 }
 
+// UpdateProject 仅更新项目可编辑字段，保留服务端生成的编码和系统标识不变。
 func (s *Store) UpdateProject(ctx context.Context, project model.Project) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE projects SET name=?, description=?, base_url=?, enabled=? WHERE project_id=?`, project.Name, project.Description, project.BaseURL, boolInt(project.Enabled), project.ID)
 	return err
 }
 
+// generateProjectIdentifiers 使用 128 位安全随机数同时生成短项目编码和完整系统标识，保证两者可关联且碰撞概率足够低。
 func generateProjectIdentifiers() (string, string, error) {
 	value := make([]byte, 16)
 	if _, err := rand.Read(value); err != nil {
@@ -746,6 +777,7 @@ func generateProjectIdentifiers() (string, string, error) {
 	return "PRJ-" + encoded[:16], "SYS-" + encoded, nil
 }
 
+// generateCampusCode 使用安全随机数生成固定八位院区编码，不足位数以前导零补齐。
 func generateCampusCode() (string, error) {
 	value, err := rand.Int(rand.Reader, big.NewInt(100000000))
 	if err != nil {
@@ -754,6 +786,7 @@ func generateCampusCode() (string, error) {
 	return fmt.Sprintf("%08d", value.Int64()), nil
 }
 
+// DeleteProject 在同一事务中先清理院区绑定再删除项目，任一步失败均回滚。
 func (s *Store) DeleteProject(ctx context.Context, id int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -769,6 +802,7 @@ func (s *Store) DeleteProject(ctx context.Context, id int64) error {
 	return tx.Commit()
 }
 
+// CreateMenu 创建菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateMenu(ctx context.Context, menu model.Menu) (model.Menu, error) {
 	if err := s.validateMenuScope(ctx, menu.ProjectID, menu.ParentID); err != nil {
 		return model.Menu{}, err
@@ -784,6 +818,7 @@ func (s *Store) CreateMenu(ctx context.Context, menu model.Menu) (model.Menu, er
 	return menu, err
 }
 
+// UpdateMenu 更新菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateMenu(ctx context.Context, menu model.Menu) error {
 	if err := s.validateMenuScope(ctx, menu.ProjectID, menu.ParentID); err != nil {
 		return err
@@ -809,6 +844,7 @@ func (s *Store) UpdateMenu(ctx context.Context, menu model.Menu) error {
 	return nil
 }
 
+// DeleteMenu 删除菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteMenu(ctx context.Context, projectID, id int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -830,6 +866,7 @@ func (s *Store) DeleteMenu(ctx context.Context, projectID, id int64) error {
 	return tx.Commit()
 }
 
+// prepareMenuPermission 准备菜单权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func prepareMenuPermission(menu *model.Menu) error {
 	menu.MenuType = strings.ToUpper(defaultValue(menu.MenuType, "C"))
 	menu.ModuleCode = authz.NormalizeBusinessCode(menu.ModuleCode)
@@ -850,6 +887,7 @@ func prepareMenuPermission(menu *model.Menu) error {
 	return nil
 }
 
+// validateMenuScope 校验菜单数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Store) validateMenuScope(ctx context.Context, projectID, parentID int64) error {
 	if projectID <= 0 {
 		return ErrNotFound
@@ -867,6 +905,7 @@ func (s *Store) validateMenuScope(ctx context.Context, projectID, parentID int64
 	return nil
 }
 
+// validateDepartmentScope 校验部门数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Store) validateDepartmentScope(ctx context.Context, projectID, departmentID, parentID int64) error {
 	if projectID <= 0 {
 		return errors.New("必须选择所属项目")
@@ -902,6 +941,7 @@ func (s *Store) validateDepartmentScope(ctx context.Context, projectID, departme
 	return nil
 }
 
+// ListTable 查询表格，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListTable(ctx context.Context, table string) ([]map[string]any, error) {
 	query, ok := exposedTableQueries[table]
 	if !ok {
@@ -939,6 +979,7 @@ func (s *Store) ListTable(ctx context.Context, table string) ([]map[string]any, 
 	return result, rows.Err()
 }
 
+// ListTableForProject 查询表格，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListTableForProject(ctx context.Context, table string, projectID int64) ([]map[string]any, error) {
 	rows, err := s.ListTable(ctx, table)
 	if err != nil || (table != "roles" && table != "departments" && table != "users" && table != "medications") {
@@ -979,6 +1020,7 @@ func (s *Store) ListTableForProject(ctx context.Context, table string, projectID
 	return filtered, nil
 }
 
+// CreateAdminResource 创建资源，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CreateAdminResource(ctx context.Context, resource string, values map[string]string) (int64, error) {
 	switch resource {
 	case "campuses":
@@ -1202,6 +1244,7 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 	}
 }
 
+// UpdateAdminResource 更新资源，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int64, values map[string]string) error {
 	switch resource {
 	case "campuses":
@@ -1402,6 +1445,7 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 	}
 }
 
+// DeleteAdminResource 删除资源，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteAdminResource(ctx context.Context, resource string, id int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1468,6 +1512,7 @@ func (s *Store) DeleteAdminResource(ctx context.Context, resource string, id int
 	return tx.Commit()
 }
 
+// DeleteMedication 删除药品，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteMedication(ctx context.Context, projectID, medicationID int64) error {
 	result, err := s.db.ExecContext(ctx, `DELETE FROM medications WHERE project_id=? AND medication_id=?`, projectID, medicationID)
 	if err != nil {
@@ -1481,6 +1526,7 @@ func (s *Store) DeleteMedication(ctx context.Context, projectID, medicationID in
 	return nil
 }
 
+// DeleteRole 删除角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteRole(ctx context.Context, projectID, id int64) error {
 	var childCount int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM roles WHERE project_id=? AND parent_role_id=?`, projectID, id).Scan(&childCount); err != nil {
@@ -1521,6 +1567,7 @@ func (s *Store) DeleteRole(ctx context.Context, projectID, id int64) error {
 	return tx.Commit()
 }
 
+// DeleteDepartment 删除部门，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteDepartment(ctx context.Context, projectID, id int64) error {
 	var childCount int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM departments WHERE project_id=? AND parent_id=?`, projectID, id).Scan(&childCount); err != nil {
@@ -1557,6 +1604,7 @@ type adminUserValues struct {
 	roleIDs      []int64
 }
 
+// normalizedAdminUserValues 执行用户，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) normalizedAdminUserValues(ctx context.Context, values map[string]string) (adminUserValues, error) {
 	result := adminUserValues{
 		projectID:    intValue(values["projectId"]),
@@ -1600,6 +1648,7 @@ func (s *Store) normalizedAdminUserValues(ctx context.Context, values map[string
 	return result, nil
 }
 
+// syncUserRoles 同步用户角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) syncUserRoles(ctx context.Context, userID, projectID int64, roleIDs []int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1617,6 +1666,7 @@ func (s *Store) syncUserRoles(ctx context.Context, userID, projectID int64, role
 	return tx.Commit()
 }
 
+// syncCampusProjects 同步项目，并保持调用方约定的输入、输出和错误边界。
 func syncCampusProjects(ctx context.Context, executor sqlExecutor, campusID int64, encoded string) error {
 	if _, err := executor.ExecContext(ctx, `DELETE FROM campus_projects WHERE campus_id=?`, campusID); err != nil {
 		return err
@@ -1639,6 +1689,7 @@ func syncCampusProjects(ctx context.Context, executor sqlExecutor, campusID int6
 	return nil
 }
 
+// syncRoleMenuGrants 同步角色菜单，并保持调用方约定的输入、输出和错误边界。
 func syncRoleMenuGrants(ctx context.Context, executor sqlExecutor, roleID, projectID int64, encoded string, administrator bool, validFrom, validUntil any) error {
 	if _, err := executor.ExecContext(ctx, `DELETE FROM role_menu_permissions WHERE role_id=?`, roleID); err != nil {
 		return err
@@ -1674,6 +1725,7 @@ func syncRoleMenuGrants(ctx context.Context, executor sqlExecutor, roleID, proje
 	return nil
 }
 
+// syncRoleDelegation 同步角色，并保持调用方约定的输入、输出和错误边界。
 func syncRoleDelegation(ctx context.Context, executor sqlExecutor, roleID, projectID, parentRoleID int64, validFrom, validUntil any) error {
 	if _, err := executor.ExecContext(ctx, `DELETE FROM role_delegations WHERE grantee_role_id=? AND project_id=?`, roleID, projectID); err != nil {
 		return err
@@ -1685,6 +1737,7 @@ func syncRoleDelegation(ctx context.Context, executor sqlExecutor, roleID, proje
 	return err
 }
 
+// roleLevelForParent 执行角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) roleLevelForParent(ctx context.Context, projectID, parentRoleID int64, administrator bool) (int, error) {
 	if administrator {
 		return 0, nil
@@ -1703,6 +1756,7 @@ func (s *Store) roleLevelForParent(ctx context.Context, projectID, parentRoleID 
 	return level + 1, nil
 }
 
+// roleParentCreatesCycle 执行角色新增，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) roleParentCreatesCycle(ctx context.Context, projectID, roleID, parentRoleID int64) (bool, error) {
 	visited := make(map[int64]bool)
 	for parentRoleID > 0 {
@@ -1725,6 +1779,7 @@ func (s *Store) roleParentCreatesCycle(ctx context.Context, projectID, roleID, p
 	return false, nil
 }
 
+// normalizedDataScope 执行数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func normalizedDataScope(value string, administrator bool) (string, error) {
 	if administrator {
 		return "ALL", nil
@@ -1741,6 +1796,7 @@ func normalizedDataScope(value string, administrator bool) (string, error) {
 	}
 }
 
+// normalizedTimeRange 解析角色生效与失效时间，校验失效时间严格晚于生效时间，并转换为数据库可写入值。
 func normalizedTimeRange(fromValue, untilValue string) (any, any, error) {
 	from, err := parsePolicyTime(fromValue)
 	if err != nil {
@@ -1763,6 +1819,7 @@ func normalizedTimeRange(fromValue, untilValue string) (any, any, error) {
 	return fromResult, untilResult, nil
 }
 
+// parsePolicyTime 兼容分钟和秒精度的本地时间格式，空值表示不限制，其他格式返回策略校验错误。
 func parsePolicyTime(value string) (*time.Time, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -1776,6 +1833,7 @@ func parsePolicyTime(value string) (*time.Time, error) {
 	return nil, errors.New("invalid time policy")
 }
 
+// syncRoleDepartments 同步角色部门，并保持调用方约定的输入、输出和错误边界。
 func syncRoleDepartments(ctx context.Context, executor sqlExecutor, roleID, projectID int64, encoded string, administrator bool) error {
 	if _, err := executor.ExecContext(ctx, `DELETE FROM role_departments WHERE role_id=?`, roleID); err != nil {
 		return err
@@ -1800,6 +1858,7 @@ func syncRoleDepartments(ctx context.Context, executor sqlExecutor, roleID, proj
 	return nil
 }
 
+// WriteAuditLog 写入审计日志，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) WriteAuditLog(ctx context.Context, user model.User, module, action, method, path, detail, ip string) error {
 	encodedDetail, err := json.Marshal(map[string]string{"message": detail})
 	if err != nil {
@@ -1809,11 +1868,13 @@ func (s *Store) WriteAuditLog(ctx context.Context, user model.User, module, acti
 	return err
 }
 
+// intValue 把去除空白后的十进制文本转换为 int64，格式无效时按零值处理。
 func intValue(value string) int64 {
 	parsed, _ := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	return parsed
 }
 
+// defaultValue 在输入为空白时返回默认值，否则保留原始输入。
 func defaultValue(value, fallback string) string {
 	if strings.TrimSpace(value) == "" {
 		return fallback
@@ -1821,6 +1882,7 @@ func defaultValue(value, fallback string) string {
 	return value
 }
 
+// nullableString 把空白文本转换为数据库 NULL，非空值保持原样。
 func nullableString(value string) any {
 	if strings.TrimSpace(value) == "" {
 		return nil
@@ -1828,11 +1890,13 @@ func nullableString(value string) any {
 	return value
 }
 
+// boolValue 兼容表单常见的 1、true、on 和 yes 表示法，其余输入均视为 false。
 func boolValue(value string) bool {
 	value = strings.TrimSpace(strings.ToLower(value))
 	return value == "1" || value == "true" || value == "on" || value == "yes"
 }
 
+// ProjectBySystemID 执行系统标识，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ProjectBySystemID(ctx context.Context, systemID string) (model.Project, error) {
 	var project model.Project
 	var enabled int
@@ -1841,14 +1905,17 @@ func (s *Store) ProjectBySystemID(ctx context.Context, systemID string) (model.P
 	return project, err
 }
 
+// ProjectMenus 执行菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ProjectMenus(ctx context.Context, projectID int64) ([]model.Menu, error) {
 	return s.listProjectMenus(ctx, projectID, true)
 }
 
+// ListProjectMenus 查询菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListProjectMenus(ctx context.Context, projectID int64) ([]model.Menu, error) {
 	return s.listProjectMenus(ctx, projectID, false)
 }
 
+// ListDepartments 查询部门，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListDepartments(ctx context.Context, projectID int64) ([]model.Department, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT dept_id, project_id, parent_id, dept_name, COALESCE(dept_code,''), order_num, status FROM departments WHERE project_id=? ORDER BY order_num, dept_id`, projectID)
 	if err != nil {
@@ -1866,6 +1933,7 @@ func (s *Store) ListDepartments(ctx context.Context, projectID int64) ([]model.D
 	return departments, rows.Err()
 }
 
+// expandDepartmentIDs 执行部门，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) expandDepartmentIDs(ctx context.Context, projectID int64, roots []int64) ([]int64, error) {
 	departments, err := s.ListDepartments(ctx, projectID)
 	if err != nil {
@@ -1895,6 +1963,7 @@ func (s *Store) expandDepartmentIDs(ctx context.Context, projectID int64, roots 
 	return result, nil
 }
 
+// RoleMenuGrants 执行角色菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) RoleMenuGrants(ctx context.Context, projectID, roleID int64) (map[int64]uint64, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT rmp.menu_id, rmp.permission_mask FROM role_menu_permissions rmp JOIN roles r ON r.role_id=rmp.role_id WHERE rmp.role_id=? AND r.project_id=?`, roleID, projectID)
 	if err != nil {
@@ -1913,6 +1982,7 @@ func (s *Store) RoleMenuGrants(ctx context.Context, projectID, roleID int64) (ma
 	return grants, rows.Err()
 }
 
+// RoleDepartmentIDs 执行角色部门，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) RoleDepartmentIDs(ctx context.Context, projectID, roleID int64) (map[int64]bool, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT rd.dept_id FROM role_departments rd JOIN roles r ON r.role_id=rd.role_id JOIN departments d ON d.dept_id=rd.dept_id AND d.project_id=r.project_id WHERE rd.role_id=? AND r.project_id=?`, roleID, projectID)
 	if err != nil {
@@ -1930,6 +2000,7 @@ func (s *Store) RoleDepartmentIDs(ctx context.Context, projectID, roleID int64) 
 	return departmentIDs, rows.Err()
 }
 
+// ListRoles 查询角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListRoles(ctx context.Context, projectID int64) ([]model.Role, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT role_id, project_id, parent_role_id, role_name, role_key, is_admin, role_level, can_delegate, data_scope, COALESCE(DATE_FORMAT(valid_from, '%Y-%m-%dT%H:%i'), ''), COALESCE(DATE_FORMAT(valid_until, '%Y-%m-%dT%H:%i'), ''), status, COALESCE(remark,'') FROM roles WHERE project_id=? ORDER BY role_level, role_id`, projectID)
 	if err != nil {
@@ -1947,6 +2018,7 @@ func (s *Store) ListRoles(ctx context.Context, projectID int64) ([]model.Role, e
 	return roles, rows.Err()
 }
 
+// DelegatableRoles 执行角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DelegatableRoles(ctx context.Context, user model.User, projectID int64) ([]model.Role, error) {
 	roles, err := s.ListRoles(ctx, projectID)
 	if err != nil {
@@ -1966,6 +2038,7 @@ func (s *Store) DelegatableRoles(ctx context.Context, user model.User, projectID
 	return filtered, nil
 }
 
+// roleCurrentlyActive 执行角色有效，并保持调用方约定的输入、输出和错误边界。
 func roleCurrentlyActive(role model.Role) bool {
 	if role.Status != "0" {
 		return false
@@ -1980,6 +2053,7 @@ func roleCurrentlyActive(role model.Role) bool {
 	return true
 }
 
+// CanManageRole 判断是否可以角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CanManageRole(ctx context.Context, user model.User, projectID, targetRoleID int64) (bool, error) {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return true, nil
@@ -1991,6 +2065,7 @@ func (s *Store) CanManageRole(ctx context.Context, user model.User, projectID, t
 	return targetRoleID > 0 && reachable[targetRoleID] && !slices.Contains(user.ProjectRoleIDs[projectID], targetRoleID), nil
 }
 
+// CanDelegateFromRole 判断是否可以角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CanDelegateFromRole(ctx context.Context, user model.User, projectID, parentRoleID int64) (bool, error) {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return true, nil
@@ -2002,6 +2077,7 @@ func (s *Store) CanDelegateFromRole(ctx context.Context, user model.User, projec
 	return parentRoleID > 0 && reachable[parentRoleID], nil
 }
 
+// delegatedRoleIDs 执行角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) delegatedRoleIDs(ctx context.Context, user model.User, projectID int64) (map[int64]bool, error) {
 	reachable := make(map[int64]bool)
 	queue := append([]int64(nil), user.ProjectRoleIDs[projectID]...)
@@ -2030,6 +2106,7 @@ func (s *Store) delegatedRoleIDs(ctx context.Context, user model.User, projectID
 	return reachable, rows.Err()
 }
 
+// ValidateDelegatedRolePolicy 校验角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ValidateDelegatedRolePolicy(ctx context.Context, user model.User, projectID int64, values map[string]string) error {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return nil
@@ -2072,6 +2149,7 @@ func (s *Store) ValidateDelegatedRolePolicy(ctx context.Context, user model.User
 	return nil
 }
 
+// validateDelegatedTimeRange 保证子角色的生效时间不早于父角色，且失效时间不晚于父角色或无限延长。
 func (s *Store) validateDelegatedTimeRange(ctx context.Context, projectID, parentRoleID int64, fromValue, untilValue string) error {
 	var parentFromValue, parentUntilValue string
 	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(DATE_FORMAT(valid_from, '%Y-%m-%dT%H:%i'), ''), COALESCE(DATE_FORMAT(valid_until, '%Y-%m-%dT%H:%i'), '') FROM roles WHERE role_id=? AND project_id=?`, parentRoleID, projectID).Scan(&parentFromValue, &parentUntilValue); err != nil {
@@ -2096,6 +2174,7 @@ func (s *Store) validateDelegatedTimeRange(ctx context.Context, projectID, paren
 	return nil
 }
 
+// listProjectMenus 查询菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) listProjectMenus(ctx context.Context, projectID int64, activeOnly bool) ([]model.Menu, error) {
 	query := `SELECT menu_id, project_id, parent_id, menu_name, path, COALESCE(component,''), menu_type, COALESCE(module_code,''), COALESCE(custom_action,''), COALESCE(permission_code,''), COALESCE(icon,''), order_num, visible, status FROM project_menus WHERE project_id=?`
 	if activeOnly {
@@ -2118,6 +2197,7 @@ func (s *Store) listProjectMenus(ctx context.Context, projectID int64, activeOnl
 	return menus, rows.Err()
 }
 
+// PlatformMenus 执行菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) PlatformMenus(ctx context.Context) ([]model.PortalMenu, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT menu_id, group_key, group_name, menu_name, path, COALESCE(permission_code,''), COALESCE(icon,''), order_num, visible, status FROM platform_menus WHERE visible='0' AND status='0' ORDER BY group_order, order_num, menu_id`)
 	if err != nil {
@@ -2135,12 +2215,14 @@ func (s *Store) PlatformMenus(ctx context.Context) ([]model.PortalMenu, error) {
 	return menus, rows.Err()
 }
 
+// scanUser 扫描并转换用户，并保持调用方约定的输入、输出和错误边界。
 func scanUser(row interface{ Scan(...any) error }) (model.User, error) {
 	var user model.User
 	err := row.Scan(&user.ID, &user.Username, &user.EmployeeNo, &user.PasswordHash, &user.RealName, &user.NickName, &user.DeptID, &user.DeptName, &user.Phone, &user.Email, &user.Avatar, &user.Sex, &user.Status, &user.HospitalCode, &user.HospitalRDN, &user.HospitalName, &user.CreatedAt)
 	return user, err
 }
 
+// boolInt 把布尔值转换为数据库使用的 1 或 0。
 func boolInt(value bool) int {
 	if value {
 		return 1

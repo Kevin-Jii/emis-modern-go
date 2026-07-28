@@ -1,0 +1,534 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/go-sql-driver/mysql"
+
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
+)
+
+var ErrFirstAidPatientIdentityConflict = errors.New("first aid patient identity conflict")
+var ErrFirstAidInvalidTransition = errors.New("invalid first aid encounter transition")
+
+const firstAidPatientRecordSelect = `
+SELECT
+  p.patient_id, p.project_id, COALESCE(p.mpi_patient_id, ''), p.medical_record_no,
+  p.patient_name, p.gender, COALESCE(DATE_FORMAT(p.birth_date, '%Y-%m-%d'), ''),
+  p.identity_number, p.phone, p.address, p.version,
+  DATE_FORMAT(p.create_time, '%Y-%m-%dT%H:%i:%s'),
+  DATE_FORMAT(p.update_time, '%Y-%m-%dT%H:%i:%s'),
+  e.encounter_id, e.project_id, e.patient_id, e.center_type,
+  COALESCE(e.legacy_emg_seq, ''), e.visit_no,
+  DATE_FORMAT(e.arrived_at, '%Y-%m-%dT%H:%i:%s'), e.diagnosis,
+  e.status, e.remark, e.department_id, e.owner_user_id, e.version,
+  DATE_FORMAT(e.create_time, '%Y-%m-%dT%H:%i:%s'),
+  DATE_FORMAT(e.update_time, '%Y-%m-%dT%H:%i:%s')
+FROM first_aid_patients p
+JOIN first_aid_encounters e
+  ON e.project_id=p.project_id AND e.patient_id=p.patient_id`
+
+type firstAidPatientRecordScanner interface {
+	Scan(dest ...any) error
+}
+
+func (s *Store) ListFirstAidPatients(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	query model.FirstAidPatientQuery,
+) (model.FirstAidPatientPage, error) {
+	where := []string{"p.project_id=?", "p.deleted_at IS NULL", "e.deleted_at IS NULL"}
+	args := []any{projectID}
+	appendFirstAidPatientScope(&where, &args, user, projectID, "e")
+	if query.CenterType != "" {
+		where = append(where, "e.center_type=?")
+		args = append(args, query.CenterType)
+	}
+	if query.Keyword != "" {
+		value := "%" + query.Keyword + "%"
+		where = append(where, `(p.patient_name LIKE ? OR p.medical_record_no LIKE ? OR
+			COALESCE(p.mpi_patient_id, '') LIKE ? OR e.visit_no LIKE ? OR e.diagnosis LIKE ?)`)
+		args = append(args, value, value, value, value, value)
+	}
+	if query.Status != "" {
+		where = append(where, "e.status=?")
+		args = append(args, query.Status)
+	}
+	if query.StartTime != "" {
+		where = append(where, "e.arrived_at>=?")
+		args = append(args, query.StartTime)
+	}
+	if query.EndTime != "" {
+		where = append(where, "e.arrived_at<=?")
+		args = append(args, query.EndTime)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int64
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM first_aid_patients p
+		JOIN first_aid_encounters e ON e.project_id=p.project_id AND e.patient_id=p.patient_id
+		WHERE `+whereSQL, args...).Scan(&total); err != nil {
+		return model.FirstAidPatientPage{}, err
+	}
+
+	listArgs := append([]any{}, args...)
+	listArgs = append(listArgs, query.PageSize, (query.PageNum-1)*query.PageSize)
+	rows, err := s.db.QueryContext(ctx, firstAidPatientRecordSelect+` WHERE `+whereSQL+`
+		ORDER BY e.arrived_at DESC, e.encounter_id DESC LIMIT ? OFFSET ?`, listArgs...)
+	if err != nil {
+		return model.FirstAidPatientPage{}, err
+	}
+	defer rows.Close()
+	records := make([]model.FirstAidPatientRecord, 0)
+	for rows.Next() {
+		record, scanErr := scanFirstAidPatientRecord(rows)
+		if scanErr != nil {
+			return model.FirstAidPatientPage{}, scanErr
+		}
+		records = append(records, record)
+	}
+	if err := rows.Err(); err != nil {
+		return model.FirstAidPatientPage{}, err
+	}
+	return model.FirstAidPatientPage{
+		Rows: records, Total: total, PageNum: query.PageNum, PageSize: query.PageSize,
+	}, nil
+}
+
+func (s *Store) GetFirstAidPatient(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	patientID int64,
+	centerType string,
+) (model.FirstAidPatientDetail, error) {
+	where := []string{"p.project_id=?", "p.patient_id=?", "p.deleted_at IS NULL", "e.deleted_at IS NULL"}
+	args := []any{projectID, patientID}
+	appendFirstAidPatientScope(&where, &args, user, projectID, "e")
+	if centerType != "" {
+		where = append(where, "e.center_type=?")
+		args = append(args, centerType)
+	}
+	rows, err := s.db.QueryContext(ctx, firstAidPatientRecordSelect+` WHERE `+strings.Join(where, " AND ")+`
+		ORDER BY e.arrived_at DESC, e.encounter_id DESC`, args...)
+	if err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	defer rows.Close()
+	detail := model.FirstAidPatientDetail{Encounters: make([]model.FirstAidEncounter, 0), Events: make([]model.FirstAidEncounterEvent, 0)}
+	encounterIDs := make([]int64, 0)
+	for rows.Next() {
+		record, scanErr := scanFirstAidPatientRecord(rows)
+		if scanErr != nil {
+			return model.FirstAidPatientDetail{}, scanErr
+		}
+		if detail.Patient.ID == 0 {
+			detail.Patient = record.Patient
+		}
+		detail.Encounters = append(detail.Encounters, record.Encounter)
+		encounterIDs = append(encounterIDs, record.Encounter.ID)
+	}
+	if err := rows.Err(); err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	if detail.Patient.ID == 0 {
+		return model.FirstAidPatientDetail{}, ErrNotFound
+	}
+	events, err := s.listFirstAidEncounterEvents(ctx, projectID, encounterIDs)
+	if err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	detail.Events = events
+	return detail, nil
+}
+
+func (s *Store) CreateFirstAidPatient(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	input model.FirstAidPatientCreateInput,
+) (model.FirstAidPatientDetail, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	defer tx.Rollback()
+	departmentID, err := projectDepartmentID(ctx, tx, projectID, user.DeptID)
+	if err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	if !authz.CanAccessRow(user, projectID, departmentID, user.ID) {
+		return model.FirstAidPatientDetail{}, ErrAccessDenied
+	}
+	patientResult, err := tx.ExecContext(ctx, `INSERT INTO first_aid_patients(
+		project_id, mpi_patient_id, medical_record_no, patient_name, gender, birth_date,
+		identity_number, phone, address, created_by, updated_by
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		projectID, nullableString(input.MPIPatientID), input.MedicalRecordNo, input.PatientName,
+		input.Gender, nullableString(input.BirthDate), input.IdentityNumber, input.Phone,
+		input.Address, user.ID, user.ID,
+	)
+	if err != nil {
+		return model.FirstAidPatientDetail{}, firstAidPatientWriteError(err)
+	}
+	patientID, err := patientResult.LastInsertId()
+	if err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	encounterID, err := insertFirstAidEncounter(ctx, tx, projectID, patientID, departmentID, user.ID, model.FirstAidEncounterCreateInput{
+		CenterType: input.CenterType, LegacyEmgSeq: input.LegacyEmgSeq, VisitNo: input.VisitNo,
+		ArrivedAt: input.ArrivedAt, Diagnosis: input.Diagnosis, Remark: input.Remark,
+	})
+	if err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	if err := insertFirstAidEncounterEvent(ctx, tx, encounterID, "CREATED", "", model.FirstAidEncounterRegistered, "", user); err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	return s.GetFirstAidPatient(ctx, projectID, user, patientID, input.CenterType)
+}
+
+func (s *Store) UpdateFirstAidPatient(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	patientID int64,
+	input model.FirstAidPatientUpdateInput,
+) (model.FirstAidPatientDetail, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	defer tx.Rollback()
+	encounter, err := lockedFirstAidEncounter(ctx, tx, projectID, input.EncounterID)
+	if err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	if encounter.PatientID != patientID {
+		return model.FirstAidPatientDetail{}, ErrNotFound
+	}
+	if !authz.CanAccessRow(user, projectID, encounter.DepartmentID, encounter.OwnerUserID) {
+		return model.FirstAidPatientDetail{}, ErrAccessDenied
+	}
+	patientResult, err := tx.ExecContext(ctx, `UPDATE first_aid_patients SET
+		mpi_patient_id=?, medical_record_no=?, patient_name=?, gender=?, birth_date=?,
+		identity_number=?, phone=?, address=?, version=version+1, updated_by=?
+		WHERE project_id=? AND patient_id=? AND version=? AND deleted_at IS NULL`,
+		nullableString(input.MPIPatientID), input.MedicalRecordNo, input.PatientName, input.Gender,
+		nullableString(input.BirthDate), input.IdentityNumber, input.Phone, input.Address,
+		user.ID, projectID, patientID, input.PatientVersion,
+	)
+	if err != nil {
+		return model.FirstAidPatientDetail{}, firstAidPatientWriteError(err)
+	}
+	if err := requireFirstAidRowsAffected(patientResult); err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	encounterResult, err := tx.ExecContext(ctx, `UPDATE first_aid_encounters SET
+		visit_no=?, arrived_at=?, diagnosis=?, remark=?, version=version+1, updated_by=?
+		WHERE project_id=? AND encounter_id=? AND version=? AND deleted_at IS NULL`,
+		input.VisitNo, input.ArrivedAt, input.Diagnosis, input.Remark, user.ID,
+		projectID, input.EncounterID, input.EncounterVersion,
+	)
+	if err != nil {
+		return model.FirstAidPatientDetail{}, firstAidPatientWriteError(err)
+	}
+	if err := requireFirstAidRowsAffected(encounterResult); err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	if err := insertFirstAidEncounterEvent(ctx, tx, input.EncounterID, "UPDATED", encounter.Status, encounter.Status, "", user); err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return model.FirstAidPatientDetail{}, err
+	}
+	return s.GetFirstAidPatient(ctx, projectID, user, patientID, encounter.CenterType)
+}
+
+func (s *Store) ListFirstAidPatientEncounters(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	patientID int64,
+	centerType string,
+) ([]model.FirstAidEncounter, error) {
+	detail, err := s.GetFirstAidPatient(ctx, projectID, user, patientID, centerType)
+	if err != nil {
+		return nil, err
+	}
+	return detail.Encounters, nil
+}
+
+func (s *Store) CreateFirstAidPatientEncounter(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	patientID int64,
+	input model.FirstAidEncounterCreateInput,
+) (model.FirstAidEncounter, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	defer tx.Rollback()
+	where := []string{"p.project_id=?", "p.patient_id=?", "p.deleted_at IS NULL", "e.deleted_at IS NULL"}
+	args := []any{projectID, patientID}
+	appendFirstAidPatientScope(&where, &args, user, projectID, "e")
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM first_aid_patients p
+		JOIN first_aid_encounters e ON e.project_id=p.project_id AND e.patient_id=p.patient_id
+		WHERE `+strings.Join(where, " AND ")+` LIMIT 1 FOR UPDATE`, args...).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+		return model.FirstAidEncounter{}, ErrNotFound
+	} else if err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	departmentID, err := projectDepartmentID(ctx, tx, projectID, user.DeptID)
+	if err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	if !authz.CanAccessRow(user, projectID, departmentID, user.ID) {
+		return model.FirstAidEncounter{}, ErrAccessDenied
+	}
+	encounterID, err := insertFirstAidEncounter(ctx, tx, projectID, patientID, departmentID, user.ID, input)
+	if err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	if err := insertFirstAidEncounterEvent(ctx, tx, encounterID, "CREATED", "", model.FirstAidEncounterRegistered, "", user); err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	detail, err := s.GetFirstAidPatient(ctx, projectID, user, patientID, input.CenterType)
+	if err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	for _, encounter := range detail.Encounters {
+		if encounter.ID == encounterID {
+			return encounter, nil
+		}
+	}
+	return model.FirstAidEncounter{}, ErrNotFound
+}
+
+func (s *Store) TransitionFirstAidEncounter(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	encounterID int64,
+	input model.FirstAidEncounterTransitionInput,
+) (model.FirstAidEncounter, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	defer tx.Rollback()
+	encounter, err := lockedFirstAidEncounter(ctx, tx, projectID, encounterID)
+	if err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	if !authz.CanAccessRow(user, projectID, encounter.DepartmentID, encounter.OwnerUserID) {
+		return model.FirstAidEncounter{}, ErrAccessDenied
+	}
+	if encounter.Version != input.Version {
+		return model.FirstAidEncounter{}, ErrConflict
+	}
+	if err := model.ValidateFirstAidEncounterTransition(encounter.Status, &input); err != nil {
+		return model.FirstAidEncounter{}, fmt.Errorf("%w: %v", ErrFirstAidInvalidTransition, err)
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE first_aid_encounters
+		SET status=?, version=version+1, updated_by=?
+		WHERE project_id=? AND encounter_id=? AND version=? AND deleted_at IS NULL`,
+		input.TargetStatus, user.ID, projectID, encounterID, input.Version)
+	if err != nil {
+		return model.FirstAidEncounter{}, firstAidPatientWriteError(err)
+	}
+	if err := requireFirstAidRowsAffected(result); err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	if err := insertFirstAidEncounterEvent(ctx, tx, encounterID, "STATUS_CHANGED", encounter.Status, input.TargetStatus, input.Note, user); err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	detail, err := s.GetFirstAidPatient(ctx, projectID, user, encounter.PatientID, encounter.CenterType)
+	if err != nil {
+		return model.FirstAidEncounter{}, err
+	}
+	for _, updated := range detail.Encounters {
+		if updated.ID == encounterID {
+			return updated, nil
+		}
+	}
+	return model.FirstAidEncounter{}, ErrNotFound
+}
+
+func insertFirstAidEncounter(
+	ctx context.Context,
+	tx *sql.Tx,
+	projectID, patientID, departmentID, ownerUserID int64,
+	input model.FirstAidEncounterCreateInput,
+) (int64, error) {
+	result, err := tx.ExecContext(ctx, `INSERT INTO first_aid_encounters(
+		project_id, patient_id, center_type, legacy_emg_seq, visit_no, arrived_at,
+		diagnosis, status, remark, department_id, owner_user_id, created_by, updated_by
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		projectID, patientID, input.CenterType, nullableString(input.LegacyEmgSeq), input.VisitNo,
+		input.ArrivedAt, input.Diagnosis, model.FirstAidEncounterRegistered, input.Remark,
+		departmentID, ownerUserID, ownerUserID, ownerUserID,
+	)
+	if err != nil {
+		return 0, firstAidPatientWriteError(err)
+	}
+	return result.LastInsertId()
+}
+
+func lockedFirstAidEncounter(ctx context.Context, tx *sql.Tx, projectID, encounterID int64) (model.FirstAidEncounter, error) {
+	var encounter model.FirstAidEncounter
+	err := tx.QueryRowContext(ctx, `SELECT encounter_id, project_id, patient_id, center_type,
+		COALESCE(legacy_emg_seq, ''), visit_no, DATE_FORMAT(arrived_at, '%Y-%m-%dT%H:%i:%s'),
+		diagnosis, status, remark, department_id, owner_user_id, version,
+		DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
+		FROM first_aid_encounters
+		WHERE project_id=? AND encounter_id=? AND deleted_at IS NULL FOR UPDATE`, projectID, encounterID).Scan(
+		&encounter.ID, &encounter.ProjectID, &encounter.PatientID, &encounter.CenterType,
+		&encounter.LegacyEmgSeq, &encounter.VisitNo, &encounter.ArrivedAt, &encounter.Diagnosis,
+		&encounter.Status, &encounter.Remark, &encounter.DepartmentID, &encounter.OwnerUserID,
+		&encounter.Version, &encounter.CreatedAt, &encounter.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.FirstAidEncounter{}, ErrNotFound
+	}
+	return encounter, err
+}
+
+func insertFirstAidEncounterEvent(
+	ctx context.Context,
+	tx *sql.Tx,
+	encounterID int64,
+	eventType, fromStatus, toStatus, note string,
+	user model.User,
+) error {
+	actorName := strings.TrimSpace(user.RealName)
+	if actorName == "" {
+		actorName = user.Username
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO first_aid_encounter_events(
+		encounter_id, event_type, from_status, to_status, note, actor_id, actor_name
+	) VALUES(?,?,?,?,?,?,?)`, encounterID, eventType, fromStatus, toStatus, note, user.ID, actorName)
+	return err
+}
+
+func (s *Store) listFirstAidEncounterEvents(ctx context.Context, projectID int64, encounterIDs []int64) ([]model.FirstAidEncounterEvent, error) {
+	if len(encounterIDs) == 0 {
+		return []model.FirstAidEncounterEvent{}, nil
+	}
+	placeholders := make([]string, len(encounterIDs))
+	args := make([]any, 0, len(encounterIDs)+1)
+	args = append(args, projectID)
+	for index, encounterID := range encounterIDs {
+		placeholders[index] = "?"
+		args = append(args, encounterID)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT event.event_id, event.encounter_id, event.event_type,
+		event.from_status, event.to_status, event.note, event.actor_id, event.actor_name,
+		DATE_FORMAT(event.occurred_at, '%Y-%m-%dT%H:%i:%s'),
+		DATE_FORMAT(event.create_time, '%Y-%m-%dT%H:%i:%s')
+		FROM first_aid_encounter_events event
+		JOIN first_aid_encounters encounter ON encounter.encounter_id=event.encounter_id
+		WHERE encounter.project_id=? AND event.encounter_id IN (`+strings.Join(placeholders, ",")+`)
+		ORDER BY event.occurred_at DESC, event.event_id DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	events := make([]model.FirstAidEncounterEvent, 0)
+	for rows.Next() {
+		var event model.FirstAidEncounterEvent
+		if err := rows.Scan(
+			&event.ID, &event.EncounterID, &event.EventType, &event.FromStatus, &event.ToStatus,
+			&event.Note, &event.ActorID, &event.ActorName, &event.OccurredAt, &event.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	return events, rows.Err()
+}
+
+func scanFirstAidPatientRecord(scanner firstAidPatientRecordScanner) (model.FirstAidPatientRecord, error) {
+	var record model.FirstAidPatientRecord
+	err := scanner.Scan(
+		&record.Patient.ID, &record.Patient.ProjectID, &record.Patient.MPIPatientID,
+		&record.Patient.MedicalRecordNo, &record.Patient.Name, &record.Patient.Gender,
+		&record.Patient.BirthDate, &record.Patient.IdentityNumber, &record.Patient.Phone,
+		&record.Patient.Address, &record.Patient.Version, &record.Patient.CreatedAt,
+		&record.Patient.UpdatedAt,
+		&record.Encounter.ID, &record.Encounter.ProjectID, &record.Encounter.PatientID,
+		&record.Encounter.CenterType, &record.Encounter.LegacyEmgSeq, &record.Encounter.VisitNo,
+		&record.Encounter.ArrivedAt, &record.Encounter.Diagnosis, &record.Encounter.Status,
+		&record.Encounter.Remark, &record.Encounter.DepartmentID, &record.Encounter.OwnerUserID,
+		&record.Encounter.Version, &record.Encounter.CreatedAt, &record.Encounter.UpdatedAt,
+	)
+	return record, err
+}
+
+func appendFirstAidPatientScope(where *[]string, args *[]any, user model.User, projectID int64, alias string) {
+	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+		return
+	}
+	clauses := make([]string, 0)
+	for _, grant := range user.ProjectDataScopes[projectID] {
+		switch grant.Scope {
+		case "ALL":
+			return
+		case "SELF":
+			clauses = append(clauses, alias+".owner_user_id=?")
+			*args = append(*args, user.ID)
+		case "DEPARTMENT", "DEPARTMENT_TREE", "CUSTOM":
+			if len(grant.DepartmentIDs) == 0 {
+				continue
+			}
+			placeholders := make([]string, len(grant.DepartmentIDs))
+			for index, departmentID := range grant.DepartmentIDs {
+				placeholders[index] = "?"
+				*args = append(*args, departmentID)
+			}
+			clauses = append(clauses, alias+".department_id IN ("+strings.Join(placeholders, ",")+")")
+		}
+	}
+	if len(clauses) == 0 {
+		*where = append(*where, "1=0")
+		return
+	}
+	*where = append(*where, "("+strings.Join(clauses, " OR ")+")")
+}
+
+func firstAidPatientWriteError(err error) error {
+	var mysqlError *mysql.MySQLError
+	if errors.As(err, &mysqlError) && mysqlError.Number == 1062 {
+		return ErrFirstAidPatientIdentityConflict
+	}
+	return err
+}
+
+func requireFirstAidRowsAffected(result sql.Result) error {
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrConflict
+	}
+	return nil
+}

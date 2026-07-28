@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：knowledge_base_test.go
+// 功能说明：验证知识库的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -22,6 +28,7 @@ type knowledgeBaseNodeSearchStoreStub struct {
 	limit        int
 }
 
+// ListKnowledgeBaseNodeSummaries 查询知识库节点汇总，并保持调用方约定的输入、输出和错误边界。
 func (stub *knowledgeBaseNodeSearchStoreStub) ListKnowledgeBaseNodeSummaries(_ context.Context, projectID, libraryID int64, activeOnly bool) ([]model.KnowledgeBaseNode, error) {
 	stub.summaryCalls++
 	stub.projectID = projectID
@@ -34,6 +41,7 @@ func (stub *knowledgeBaseNodeSearchStoreStub) ListKnowledgeBaseNodeSummaries(_ c
 	}, nil
 }
 
+// SearchKnowledgeBaseOptions 检索知识库选项，并保持调用方约定的输入、输出和错误边界。
 func (stub *knowledgeBaseNodeSearchStoreStub) SearchKnowledgeBaseOptions(_ context.Context, projectID, libraryID int64, keyword string, activeOnly bool, limit int) (map[int64][]model.KnowledgeBaseNodeOption, error) {
 	stub.searchCalls++
 	stub.projectID = projectID
@@ -48,6 +56,7 @@ func (stub *knowledgeBaseNodeSearchStoreStub) SearchKnowledgeBaseOptions(_ conte
 	}, nil
 }
 
+// TestKnowledgeBaseRoutesRequireAuthentication 验证知识库路由认证的预期行为、异常边界和回归约束。
 func TestKnowledgeBaseRoutesRequireAuthentication(t *testing.T) {
 	handler := New(config.Config{}, nil)
 	apiResponse := httptest.NewRecorder()
@@ -81,6 +90,7 @@ func TestKnowledgeBaseRoutesRequireAuthentication(t *testing.T) {
 	}
 }
 
+// TestKnowledgeBaseNodeFromValuesKeepsParallelOptionRows 验证知识库节点选项的预期行为、异常边界和回归约束。
 func TestKnowledgeBaseNodeFromValuesKeepsParallelOptionRows(t *testing.T) {
 	input := knowledgeBaseNodeFromValues(url.Values{
 		"parentId":        {"2"},
@@ -104,6 +114,7 @@ func TestKnowledgeBaseNodeFromValuesKeepsParallelOptionRows(t *testing.T) {
 	}
 }
 
+// TestKnowledgeBasePageURLSeparatesNodeAndDepartmentSelection 验证知识库页面地址节点部门的预期行为、异常边界和回归约束。
 func TestKnowledgeBasePageURLSeparatesNodeAndDepartmentSelection(t *testing.T) {
 	contentURL := knowledgeBasePageURL(101, 9, 7, "")
 	if contentURL != "/knowledge-base?knowledge_base_id=9&node_id=7&project_id=101" {
@@ -115,6 +126,7 @@ func TestKnowledgeBasePageURLSeparatesNodeAndDepartmentSelection(t *testing.T) {
 	}
 }
 
+// TestKnowledgeBaseAPIOptionQueryEnablesBoundedSearch 验证知识库选项查询检索的预期行为、异常边界和回归约束。
 func TestKnowledgeBaseAPIOptionQueryEnablesBoundedSearch(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/?keyword=appendectomy&optionLimit=80", nil)
 	keyword, limit, limited, err := knowledgeBaseAPIOptionQuery(request)
@@ -140,6 +152,7 @@ func TestKnowledgeBaseAPIOptionQueryEnablesBoundedSearch(t *testing.T) {
 	}
 }
 
+// TestLoadKnowledgeBaseNodeSearchUsesTwoQueriesAndGroupsOptions 验证知识库节点检索查询选项的预期行为、异常边界和回归约束。
 func TestLoadKnowledgeBaseNodeSearchUsesTwoQueriesAndGroupsOptions(t *testing.T) {
 	stub := &knowledgeBaseNodeSearchStoreStub{}
 	nodes, err := loadKnowledgeBaseNodeSearch(context.Background(), stub, 101, 9, " 阑尾 ", 80)

@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：registration_edit_test.go
+// 功能说明：验证登记编辑的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -12,6 +18,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestRegistrationEditMigrationDefinesScopedVersionedAggregate 验证登记编辑数据库迁移的预期行为、异常边界和回归约束。
 func TestRegistrationEditMigrationDefinesScopedVersionedAggregate(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "046_registration_edit.sql"))
 	if err != nil {
@@ -34,6 +41,7 @@ func TestRegistrationEditMigrationDefinesScopedVersionedAggregate(t *testing.T) 
 	}
 }
 
+// TestRegistrationEditDictionaryKeysMapLegacyControls 验证登记编辑字典旧版兼容的预期行为、异常边界和回归约束。
 func TestRegistrationEditDictionaryKeysMapLegacyControls(t *testing.T) {
 	tests := map[string]string{
 		"CST_DSP_COD": "brqx",
@@ -51,6 +59,7 @@ func TestRegistrationEditDictionaryKeysMapLegacyControls(t *testing.T) {
 	}
 }
 
+// TestMergeRegistrationEditPatientFieldsUsesCanonicalPatientBoundary 验证登记编辑患者字段患者的预期行为、异常边界和回归约束。
 func TestMergeRegistrationEditPatientFieldsUsesCanonicalPatientBoundary(t *testing.T) {
 	fields := map[string]any{"cstNam": "stale", "ownerUserId": int64(999), "mewsSco": 3}
 	mergeRegistrationEditPatientFields(fields, registrationEditPatient{
@@ -63,15 +72,18 @@ func TestMergeRegistrationEditPatientFieldsUsesCanonicalPatientBoundary(t *testi
 
 type registrationEditAuditFailingExecutor struct{ called bool }
 
+// ExecContext 执行上下文，并保持调用方约定的输入、输出和错误边界。
 func (executor *registrationEditAuditFailingExecutor) ExecContext(context.Context, string, ...any) (sql.Result, error) {
 	executor.called = true
 	return nil, errors.New("audit insert failed")
 }
 
+// QueryRowContext 执行查询上下文，并保持调用方约定的输入、输出和错误边界。
 func (*registrationEditAuditFailingExecutor) QueryRowContext(context.Context, string, ...any) *sql.Row {
 	return nil
 }
 
+// TestRegistrationEditAuditFailureIsReturnedToTransactionCaller 验证登记编辑审计事务的预期行为、异常边界和回归约束。
 func TestRegistrationEditAuditFailureIsReturnedToTransactionCaller(t *testing.T) {
 	executor := &registrationEditAuditFailingExecutor{}
 	err := writeRegistrationEditAudit(context.Background(), executor, model.User{ID: 8, Username: "operator"},

@@ -1,3 +1,9 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：quality_indicators.go
+// 功能说明：定义质控指标相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
 const (
@@ -12,8 +18,7 @@ const (
 	QualityMetricRate  = "RATE"
 )
 
-// QualityIndicatorReport is the project-owned display configuration consumed
-// by the migrated dynamic report page.
+// QualityIndicatorReport 定义质控指标报表使用的数据结构。
 type QualityIndicatorReport struct {
 	ID                int64                  `json:"reportId"`
 	ProjectID         int64                  `json:"projectId"`
@@ -29,9 +34,7 @@ type QualityIndicatorReport struct {
 	Indicators        []QualityIndicatorRule `json:"indicators"`
 }
 
-// QualityIndicatorRule stores symbolic, auditable calculation rules. The
-// store resolves these codes through a fixed whitelist and never executes SQL
-// persisted in configuration rows.
+// QualityIndicatorRule 定义质控指标规则使用的数据结构。
 type QualityIndicatorRule struct {
 	ID                  int64  `json:"indicatorId"`
 	ProjectID           int64  `json:"projectId"`

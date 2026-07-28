@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：triage.go
+// 功能说明：负责分诊相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -16,8 +22,7 @@ import (
 
 var _ triage.Repository = (*Store)(nil)
 
-// ListTriageTimeoutRules returns active project-wide timeout rules. The query
-// is project-scoped and has no transaction, audit, or external-system side effect.
+// ListTriageTimeoutRules 查询分诊超时规则，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListTriageTimeoutRules(ctx context.Context, projectID int64) ([]triage.TimeoutRule, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT rule_id, project_id, triage_level_code, triage_level_name,
 		timeout_minutes, department_id, owner_user_id, status, version,
@@ -52,8 +57,7 @@ func (s *Store) ListTriageTimeoutRules(ctx context.Context, projectID int64) ([]
 	return rules, nil
 }
 
-// PutTriageTimeoutRulesAudited atomically upserts the supplied levels using
-// optimistic versions and records one audit event in the same transaction.
+// PutTriageTimeoutRulesAudited 保存分诊超时规则；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) PutTriageTimeoutRulesAudited(ctx context.Context, projectID int64, user model.User, inputs []triage.TimeoutRuleInput, event triage.AuditEvent) ([]triage.TimeoutRule, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -100,6 +104,7 @@ func (s *Store) PutTriageTimeoutRulesAudited(ctx context.Context, projectID int6
 	return s.ListTriageTimeoutRules(ctx, projectID)
 }
 
+// writeTriageAudit 写入分诊审计，并保持调用方约定的输入、输出和错误边界。
 func writeTriageAudit(ctx context.Context, executor sqlExecutor, user model.User, event triage.AuditEvent, metadata map[string]any) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
 		return nil
@@ -117,6 +122,7 @@ func writeTriageAudit(ctx context.Context, executor sqlExecutor, user model.User
 	return err
 }
 
+// isDuplicateKey 判断数据库错误是否为 MySQL 唯一键冲突，用于转换为稳定的业务冲突错误。
 func isDuplicateKey(err error) bool {
 	var mysqlErr *mysql.MySQLError
 	return errors.As(err, &mysqlErr) && mysqlErr.Number == 1062

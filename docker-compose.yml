@@ -1,3 +1,8 @@
+# 文件名称：docker-compose.yml
+# 功能说明：定义本地开发使用的 MySQL 服务、端口映射和持久化数据卷。
+# Git 用户：Sigma <jeckwell@126.com>
+# 记录时间：2026-07-29 03:22:48 +0800
+
 services:
   mysql:
     image: mysql:8.0

@@ -1,3 +1,9 @@
+/*
+ * 文件名称：index.css
+ * 功能说明：定义管理后台、临床登记页和门户工作台的布局、组件状态及响应式样式。
+ * Git 用户：Sigma <jeckwell@126.com>
+ * 记录时间：2026-07-29 03:22:48 +0800
+ */
 :root {
   color-scheme: light;
   --bg: oklch(0.976 0.008 230);
@@ -1297,7 +1303,7 @@ code {
   }
 }
 
-/* Global notification center */
+/* 全局通知中心样式。 */
 .notification-center {
   position: relative;
   z-index: 45;
@@ -1730,7 +1736,7 @@ code {
     animation: none;
   }
 }
-/* Large clinical dictionaries use server-side paging and a dense maintenance table. */
+/* 大型临床字典采用服务端分页，并使用紧凑表格提升维护效率。 */
 .resource-main.knowledge-dictionary-main {
   width: min(1580px, 100%);
 }
@@ -2457,7 +2463,7 @@ code {
   }
 }
 
-/* Go-rendered administration shell. The data and navigation come from the server. */
+/* Go 服务端渲染的管理外壳，页面数据和导航均由服务端提供。 */
 [x-cloak] {
   display: none !important;
 }
@@ -4022,7 +4028,7 @@ code {
   }
 }
 
-/* Registration pages keep the legacy form workflow while using the new REST contract. */
+/* 登记页面保留旧版表单流程，同时使用新的 REST 接口契约。 */
 emis-registration-page {
   display: block;
   min-width: 0;
@@ -4425,7 +4431,7 @@ emis-registration-page {
   }
 }
 
-/* The dashboard is a focused access portal; management screens keep the dense admin shell above. */
+/* 工作台作为聚焦的访问门户，管理页面继续沿用上方紧凑的后台外壳。 */
 .portal-shell .shell-main {
   width: 100%;
 }
@@ -5354,7 +5360,7 @@ emis-registration-page {
   }
 }
 
-/* Keep portal tile overrides after the responsive portal rules. */
+/* 门户磁贴覆盖规则必须位于响应式规则之后，确保最终优先级稳定。 */
 .portal-main { padding-top: 0; }
 .project-hex,
 .project-hex:hover,
@@ -5447,7 +5453,7 @@ emis-registration-page {
   }
 }
 
-/* Knowledge base administration */
+/* 知识库管理区域。 */
 .knowledge-main {
   width: min(1600px, 100%);
   padding-top: 25px;

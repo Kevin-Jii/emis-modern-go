@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：coordination.go
+// 功能说明：负责协同相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -12,9 +18,7 @@ import (
 	"emis-unified-go/internal/triage"
 )
 
-// apiProjectMassCasualtyCoordinations serves nested coordination CRUD. Parent
-// event access establishes project and row scope; writes use optimistic locking
-// and commit the nested change with audit in one repository transaction.
+// apiProjectMassCasualtyCoordinations 处理群伤协同接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectMassCasualtyCoordinations(w http.ResponseWriter, r *http.Request) {
 	projectID, projectErr := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	eventID, eventErr := strconv.ParseInt(chi.URLParam(r, "eventId"), 10, 64)
@@ -82,6 +86,7 @@ func (s *Server) apiProjectMassCasualtyCoordinations(w http.ResponseWriter, r *h
 	}
 }
 
+// coordinationPathAllowsMethod 执行协同，并保持调用方约定的输入、输出和错误边界。
 func coordinationPathAllowsMethod(coordinationID int64, method string) bool {
 	if coordinationID > 0 {
 		return method == http.MethodPut || method == http.MethodDelete
@@ -89,6 +94,7 @@ func coordinationPathAllowsMethod(coordinationID int64, method string) bool {
 	return method == http.MethodGet || method == http.MethodPost
 }
 
+// coordinationMethodNotAllowed 执行协同，并保持调用方约定的输入、输出和错误边界。
 func coordinationMethodNotAllowed(w http.ResponseWriter, detail bool, s *Server) {
 	if detail {
 		w.Header().Set("Allow", "PUT, DELETE")
@@ -98,6 +104,7 @@ func coordinationMethodNotAllowed(w http.ResponseWriter, detail bool, s *Server)
 	s.writeAPIError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "请求方法不允许")
 }
 
+// coordinationAuditEvent 执行协同审计事件，并保持调用方约定的输入、输出和错误边界。
 func coordinationAuditEvent(r *http.Request, action string, eventID, coordinationID int64) triage.AuditEvent {
 	detail := fmt.Sprintf("%s 群伤事件 %d 的协调记录", action, eventID)
 	if coordinationID > 0 {
@@ -106,6 +113,7 @@ func coordinationAuditEvent(r *http.Request, action string, eventID, coordinatio
 	return triage.AuditEvent{Module: "MASS_CASUALTY_COORDINATIONS", Action: action, Method: r.Method, Path: r.URL.Path, Detail: detail, IP: r.RemoteAddr}
 }
 
+// writeCoordinationError 写入协同错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeCoordinationError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, triage.ErrInvalidCoordination):

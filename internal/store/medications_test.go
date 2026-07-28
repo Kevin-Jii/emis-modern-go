@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：medications_test.go
+// 功能说明：验证药品的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -7,6 +13,7 @@ import (
 	"testing"
 )
 
+// TestMedicationManagementMigrationDefinesProjectScopedResource 验证药品管理数据库迁移资源的预期行为、异常边界和回归约束。
 func TestMedicationManagementMigrationDefinesProjectScopedResource(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "069_medication_management.sql"))
 	if err != nil {
@@ -26,6 +33,7 @@ func TestMedicationManagementMigrationDefinesProjectScopedResource(t *testing.T)
 	}
 }
 
+// TestMedicationAdminResourceIsRegistered 验证药品资源的预期行为、异常边界和回归约束。
 func TestMedicationAdminResourceIsRegistered(t *testing.T) {
 	resource, ok := AdminResource("medications")
 	if !ok || resource.Permission != "medications" || resource.ReadOnly {

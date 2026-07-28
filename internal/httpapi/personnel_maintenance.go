@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：personnel_maintenance.go
+// 功能说明：负责人员维护相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -18,32 +24,53 @@ import (
 
 var personnelColorPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 
-// registerPersonnelMaintenanceRoutes is intentionally not called from the
-// shared router here. The integration owner registers this module in one place.
+// registerPersonnelMaintenanceRoutes 注册人员维护相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerPersonnelMaintenanceRoutes(project chi.Router) {
+	// 路由 /personnel/jz-emp-list：由人员处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/jz-emp-list", http.HandlerFunc(s.apiProjectPersonnelStaff))
+	// 路由 /personnel/empl-list：由人员候选人员处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/empl-list", http.HandlerFunc(s.apiProjectPersonnelCandidates))
+	// 路由 /personnel/jz-emp-info：由人员变更处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/jz-emp-info", http.HandlerFunc(s.apiProjectPersonnelStaffMutation))
+	// 路由 /personnel/jizhen-paiban-list：由人员班次处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/jizhen-paiban-list", http.HandlerFunc(s.apiProjectPersonnelShifts))
+	// 路由 /personnel/banci-sort-num：由人员班次医嘱处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/banci-sort-num", http.HandlerFunc(s.apiProjectPersonnelShiftOrder))
+	// 路由 /personnel/banci-use-flag：由人员班次状态处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/banci-use-flag", http.HandlerFunc(s.apiProjectPersonnelShiftState))
+	// 路由 /personnel/banci：由人员班次变更处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/banci", http.HandlerFunc(s.apiProjectPersonnelShiftMutation))
+	// 路由 /personnel/staff-paiban-sort-by-name-or-id：由人员医嘱处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/staff-paiban-sort-by-name-or-id", http.HandlerFunc(s.apiProjectPersonnelStaffOrder))
+	// 路由 /personnel/or-update-staff-paiban-sort：由人员医嘱变更处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/or-update-staff-paiban-sort", http.HandlerFunc(s.apiProjectPersonnelStaffOrderMutation))
+	// 路由 /personnel/pai-ban-by-date：由人员每周处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/pai-ban-by-date", http.HandlerFunc(s.apiProjectPersonnelWeeklySchedule))
+	// 路由 /personnel/update-pai-ban-by-date：由人员每周变更处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/update-pai-ban-by-date", http.HandlerFunc(s.apiProjectPersonnelWeeklyScheduleMutation))
 
+	// 路由 /personnel/emis-jj-ban-list：由人员护士交接班处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/emis-jj-ban-list", http.HandlerFunc(s.apiProjectPersonnelNurseHandovers))
+	// 路由 /personnel/emis-jj-ban：由人员护士交接班变更处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/emis-jj-ban", http.HandlerFunc(s.apiProjectPersonnelNurseHandoverMutation))
+	// 路由 /personnel/jian-jie-ban-mx-by-jjid：由人员护士交接班详情处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/jian-jie-ban-mx-by-jjid", http.HandlerFunc(s.apiProjectPersonnelNurseHandoverDetail))
+	// 路由 /personnel/jin-yun-emis-jj-ban-list：由人员医生交接班处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/jin-yun-emis-jj-ban-list", http.HandlerFunc(s.apiProjectPersonnelDoctorHandovers))
+	// 路由 /personnel/jin-yun-emis-jj-ban：由人员医生交接班变更处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/jin-yun-emis-jj-ban", http.HandlerFunc(s.apiProjectPersonnelDoctorHandoverMutation))
+	// 路由 /personnel/jin-yun-jiao-jie-ban-mx-by-jjid：由人员医生交接班详情处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/jin-yun-jiao-jie-ban-mx-by-jjid", http.HandlerFunc(s.apiProjectPersonnelDoctorHandoverDetail))
+	// 路由 /personnel/jiao-jie-search-ys：由人员医生检索处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/jiao-jie-search-ys", http.HandlerFunc(s.apiProjectPersonnelDoctorSearch))
+	// 路由 /personnel/successor-affirm-time：由人员交接班处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/successor-affirm-time", http.HandlerFunc(s.apiProjectPersonnelHandoverAffirm))
 
+	// 路由 /personnel/chjj-inf-by-time：由人员早会处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/chjj-inf-by-time", http.HandlerFunc(s.apiProjectPersonnelMorningMeetings))
+	// 路由 /personnel/save-morning-meeting-api：由人员早会处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/save-morning-meeting-api", http.HandlerFunc(s.apiProjectPersonnelMorningMeetingSave))
+	// 路由 /personnel/delete-morning-meeting-api：由人员早会处理，并按请求方法分派查询或变更操作。
 	project.Handle("/personnel/delete-morning-meeting-api", http.HandlerFunc(s.apiProjectPersonnelMorningMeetingDelete))
 
 	s.registerPersonnelExternalRoute(project, "/personnel/hzqk-list-by-bc-time-and-ys-of-ning-hai", model.PersonnelShiftDocumentModule, "HIS", "ListPatientConditionsForDocumentHandover")
@@ -55,12 +82,15 @@ func (s *Server) registerPersonnelMaintenanceRoutes(project chi.Router) {
 	s.registerPersonnelExternalRoute(project, "/personnel/import-in-bed-emg", model.PersonnelMeetingHandoverModule, "HIS", "ImportInBedPatients")
 }
 
+// registerPersonnelExternalRoute 执行人员外部系统路由，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) registerPersonnelExternalRoute(project chi.Router, path, module, system, operation string) {
+	// 动态人员外部路由：把具体路径绑定到统一依赖处理器，并携带模块、系统和操作名称用于权限与错误响应。
 	project.Handle(path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectPersonnelExternalDependency(w, r, module, system, operation)
 	}))
 }
 
+// apiProjectPersonnelStaff 处理人员接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelStaff(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodGet) ||
@@ -80,6 +110,7 @@ func (s *Server) apiProjectPersonnelStaff(w http.ResponseWriter, r *http.Request
 	s.writePersonnelPage(w, page.Rows, page.Total, page.PageNum, page.PageSize, user, projectID, model.PersonnelBasicInfoModule)
 }
 
+// apiProjectPersonnelCandidates 处理人员候选人员接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelCandidates(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodGet) ||
@@ -99,6 +130,7 @@ func (s *Server) apiProjectPersonnelCandidates(w http.ResponseWriter, r *http.Re
 	s.writePersonnelPage(w, page.Rows, page.Total, page.PageNum, page.PageSize, user, projectID, model.PersonnelBasicInfoModule)
 }
 
+// apiProjectPersonnelStaffMutation 处理人员变更接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelStaffMutation(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok {
@@ -156,6 +188,7 @@ func (s *Server) apiProjectPersonnelStaffMutation(w http.ResponseWriter, r *http
 	}
 }
 
+// apiProjectPersonnelStaffOrder 处理人员医嘱接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelStaffOrder(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodGet) ||
@@ -175,6 +208,7 @@ func (s *Server) apiProjectPersonnelStaffOrder(w http.ResponseWriter, r *http.Re
 	s.writePersonnelPage(w, page.Rows, page.Total, page.PageNum, page.PageSize, user, projectID, model.PersonnelShiftMaintenanceModule)
 }
 
+// apiProjectPersonnelStaffOrderMutation 处理人员医嘱变更接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelStaffOrderMutation(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodPut) ||
@@ -194,6 +228,7 @@ func (s *Server) apiProjectPersonnelStaffOrderMutation(w http.ResponseWriter, r 
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success"})
 }
 
+// apiProjectPersonnelShifts 处理人员班次接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelShifts(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodGet) ||
@@ -213,6 +248,7 @@ func (s *Server) apiProjectPersonnelShifts(w http.ResponseWriter, r *http.Reques
 	s.writePersonnelPage(w, page.Rows, page.Total, page.PageNum, page.PageSize, user, projectID, model.PersonnelShiftMaintenanceModule)
 }
 
+// apiProjectPersonnelShiftMutation 处理人员班次变更接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelShiftMutation(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok {
@@ -271,6 +307,7 @@ func (s *Server) apiProjectPersonnelShiftMutation(w http.ResponseWriter, r *http
 	}
 }
 
+// apiProjectPersonnelShiftState 处理人员班次状态接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelShiftState(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodPut) ||
@@ -291,6 +328,7 @@ func (s *Server) apiProjectPersonnelShiftState(w http.ResponseWriter, r *http.Re
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": value})
 }
 
+// apiProjectPersonnelShiftOrder 处理人员班次医嘱接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelShiftOrder(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodPut) ||
@@ -311,6 +349,7 @@ func (s *Server) apiProjectPersonnelShiftOrder(w http.ResponseWriter, r *http.Re
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success"})
 }
 
+// apiProjectPersonnelWeeklySchedule 处理人员每周接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelWeeklySchedule(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodGet) ||
@@ -332,6 +371,7 @@ func (s *Server) apiProjectPersonnelWeeklySchedule(w http.ResponseWriter, r *htt
 	}})
 }
 
+// apiProjectPersonnelWeeklyScheduleMutation 处理人员每周变更接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelWeeklyScheduleMutation(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodPut) ||
@@ -358,14 +398,17 @@ func (s *Server) apiProjectPersonnelWeeklyScheduleMutation(w http.ResponseWriter
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": value})
 }
 
+// apiProjectPersonnelNurseHandovers 处理人员护士交接班接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelNurseHandovers(w http.ResponseWriter, r *http.Request) {
 	s.apiProjectPersonnelHandovers(w, r, 1, model.PersonnelShiftChangeModule)
 }
 
+// apiProjectPersonnelDoctorHandovers 处理人员医生交接班接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelDoctorHandovers(w http.ResponseWriter, r *http.Request) {
 	s.apiProjectPersonnelHandovers(w, r, 0, model.PersonnelDoctorHandoverModule)
 }
 
+// apiProjectPersonnelHandovers 处理人员交接班接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelHandovers(w http.ResponseWriter, r *http.Request, jobFlag int, module string) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodGet) || !s.requirePersonnelPermission(w, user, projectID, module, authz.PermQuery) {
@@ -384,14 +427,17 @@ func (s *Server) apiProjectPersonnelHandovers(w http.ResponseWriter, r *http.Req
 	s.writePersonnelPage(w, page.Rows, page.Total, page.PageNum, page.PageSize, user, projectID, module)
 }
 
+// apiProjectPersonnelNurseHandoverMutation 处理人员护士交接班变更接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelNurseHandoverMutation(w http.ResponseWriter, r *http.Request) {
 	s.apiProjectPersonnelHandoverMutation(w, r, 1, model.PersonnelShiftChangeModule)
 }
 
+// apiProjectPersonnelDoctorHandoverMutation 处理人员医生交接班变更接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelDoctorHandoverMutation(w http.ResponseWriter, r *http.Request) {
 	s.apiProjectPersonnelHandoverMutation(w, r, 0, model.PersonnelDoctorHandoverModule)
 }
 
+// apiProjectPersonnelHandoverMutation 处理人员交接班变更接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelHandoverMutation(w http.ResponseWriter, r *http.Request, jobFlag int, module string) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok {
@@ -454,14 +500,17 @@ func (s *Server) apiProjectPersonnelHandoverMutation(w http.ResponseWriter, r *h
 	}
 }
 
+// apiProjectPersonnelNurseHandoverDetail 处理人员护士交接班详情接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelNurseHandoverDetail(w http.ResponseWriter, r *http.Request) {
 	s.apiProjectPersonnelHandoverDetail(w, r, 1, model.PersonnelShiftChangeModule)
 }
 
+// apiProjectPersonnelDoctorHandoverDetail 处理人员医生交接班详情接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelDoctorHandoverDetail(w http.ResponseWriter, r *http.Request) {
 	s.apiProjectPersonnelHandoverDetail(w, r, 0, model.PersonnelDoctorHandoverModule)
 }
 
+// apiProjectPersonnelHandoverDetail 处理人员交接班详情接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelHandoverDetail(w http.ResponseWriter, r *http.Request, jobFlag int, module string) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodGet) || !s.requirePersonnelPermission(w, user, projectID, module, authz.PermQuery) {
@@ -486,6 +535,7 @@ func (s *Server) apiProjectPersonnelHandoverDetail(w http.ResponseWriter, r *htt
 	}})
 }
 
+// apiProjectPersonnelDoctorSearch 处理人员医生检索接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelDoctorSearch(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodGet) ||
@@ -500,6 +550,7 @@ func (s *Server) apiProjectPersonnelDoctorSearch(w http.ResponseWriter, r *http.
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": values})
 }
 
+// apiProjectPersonnelHandoverAffirm 处理人员交接班接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelHandoverAffirm(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodPost) ||
@@ -523,6 +574,7 @@ func (s *Server) apiProjectPersonnelHandoverAffirm(w http.ResponseWriter, r *htt
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": value})
 }
 
+// apiProjectPersonnelMorningMeetings 处理人员早会接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelMorningMeetings(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodGet) ||
@@ -542,6 +594,7 @@ func (s *Server) apiProjectPersonnelMorningMeetings(w http.ResponseWriter, r *ht
 	s.writePersonnelPage(w, page.Rows, page.Total, page.PageNum, page.PageSize, user, projectID, model.PersonnelMeetingHandoverModule)
 }
 
+// apiProjectPersonnelMorningMeetingSave 处理人员早会接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelMorningMeetingSave(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodPost) {
@@ -572,6 +625,7 @@ func (s *Server) apiProjectPersonnelMorningMeetingSave(w http.ResponseWriter, r 
 	s.writeJSON(w, status, map[string]any{"code": 200, "message": "success", "data": value})
 }
 
+// apiProjectPersonnelMorningMeetingDelete 处理人员早会接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelMorningMeetingDelete(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodDelete) ||
@@ -591,6 +645,7 @@ func (s *Server) apiProjectPersonnelMorningMeetingDelete(w http.ResponseWriter, 
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// apiProjectPersonnelExternalDependency 处理人员外部系统接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPersonnelExternalDependency(w http.ResponseWriter, r *http.Request, module, system, operation string) {
 	projectID, user, ok := s.personnelRequestContext(w, r)
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodGet) || !s.requirePersonnelPermission(w, user, projectID, module, authz.PermQuery) {
@@ -600,6 +655,7 @@ func (s *Server) apiProjectPersonnelExternalDependency(w http.ResponseWriter, r 
 		fmt.Sprintf("%s 外部依赖未配置，无法执行 %s", system, operation))
 }
 
+// personnelRequestContext 执行人员请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) personnelRequestContext(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
 	projectID, ok := projectIDFromChi(w, r, s)
 	if !ok {
@@ -617,6 +673,7 @@ func (s *Server) personnelRequestContext(w http.ResponseWriter, r *http.Request)
 	return projectID, user, true
 }
 
+// requirePersonnelPermission 校验并取得人员权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requirePersonnelPermission(w http.ResponseWriter, user model.User, projectID int64, module string, permission uint64) bool {
 	if authz.HasBusinessPermission(user, projectID, module, permission) {
 		return true
@@ -625,6 +682,7 @@ func (s *Server) requirePersonnelPermission(w http.ResponseWriter, user model.Us
 	return false
 }
 
+// personnelRequireMethod 执行人员，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) personnelRequireMethod(w http.ResponseWriter, r *http.Request, method string) bool {
 	if r.Method == method {
 		return true
@@ -633,6 +691,7 @@ func (s *Server) personnelRequireMethod(w http.ResponseWriter, r *http.Request, 
 	return false
 }
 
+// writePersonnelPage 写入人员页面，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writePersonnelPage(w http.ResponseWriter, rows any, total, pageNum, pageSize int, user model.User, projectID int64, module string) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
 		"rows": rows, "total": total, "pageNum": pageNum, "pageSize": pageSize,
@@ -640,6 +699,7 @@ func (s *Server) writePersonnelPage(w http.ResponseWriter, rows any, total, page
 	}})
 }
 
+// writePersonnelError 写入人员错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writePersonnelError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrPersonnelInvalid):
@@ -655,6 +715,7 @@ func (s *Server) writePersonnelError(w http.ResponseWriter, err error, fallback 
 	}
 }
 
+// personnelPageQuery 执行人员页面查询，并保持调用方约定的输入、输出和错误边界。
 func personnelPageQuery(r *http.Request) (model.PersonnelPageQuery, error) {
 	pageNum, pageSize, err := equipmentPageQuery(r, 20)
 	if err != nil || pageSize > 200 {
@@ -663,6 +724,7 @@ func personnelPageQuery(r *http.Request) (model.PersonnelPageQuery, error) {
 	return model.PersonnelPageQuery{Condition: strings.TrimSpace(r.URL.Query().Get("condition")), PageNum: pageNum, PageSize: pageSize}, nil
 }
 
+// personnelShiftQuery 执行人员班次查询，并保持调用方约定的输入、输出和错误边界。
 func personnelShiftQuery(r *http.Request) (model.PersonnelShiftQuery, error) {
 	pageNum, pageSize, err := equipmentPageQuery(r, 20)
 	if err != nil || pageSize > 200 {
@@ -679,6 +741,7 @@ func personnelShiftQuery(r *http.Request) (model.PersonnelShiftQuery, error) {
 	return query, nil
 }
 
+// personnelHandoverQuery 执行人员交接班查询，并保持调用方约定的输入、输出和错误边界。
 func personnelHandoverQuery(r *http.Request, jobFlag int) (model.PersonnelHandoverQuery, error) {
 	pageNum, pageSize, err := equipmentPageQuery(r, 20)
 	if err != nil || pageSize > 200 {
@@ -691,6 +754,7 @@ func personnelHandoverQuery(r *http.Request, jobFlag int) (model.PersonnelHandov
 	return query, nil
 }
 
+// personnelMorningMeetingQuery 执行人员早会查询，并保持调用方约定的输入、输出和错误边界。
 func personnelMorningMeetingQuery(r *http.Request) (model.PersonnelMorningMeetingQuery, error) {
 	pageNum, pageSize, err := equipmentPageQuery(r, 20)
 	if err != nil || pageSize > 200 {
@@ -703,6 +767,7 @@ func personnelMorningMeetingQuery(r *http.Request) (model.PersonnelMorningMeetin
 	return query, nil
 }
 
+// personnelStaffUpdateInvalid 执行人员更新，并保持调用方约定的输入、输出和错误边界。
 func personnelStaffUpdateInvalid(input model.PersonnelStaffUpdateInput) bool {
 	return input.StaffID <= 0 || input.Version <= 0 || len(strings.TrimSpace(input.DisplayName)) > 100 ||
 		len(input.Sex) > 16 || len(input.Phone) > 32 || len(input.Position) > 100 || len(input.IdentityNo) > 100 ||
@@ -711,6 +776,7 @@ func personnelStaffUpdateInvalid(input model.PersonnelStaffUpdateInput) bool {
 		(input.EmergencyDate != "" && !personnelDateValid(input.EmergencyDate))
 }
 
+// personnelStaffOrderInvalid 执行人员医嘱，并保持调用方约定的输入、输出和错误边界。
 func personnelStaffOrderInvalid(input model.PersonnelStaffOrderBatchInput) bool {
 	if len(input.Rows) == 0 || len(input.Rows) > 500 {
 		return true
@@ -725,6 +791,7 @@ func personnelStaffOrderInvalid(input model.PersonnelStaffOrderBatchInput) bool 
 	return false
 }
 
+// personnelShiftInputInvalid 执行人员班次输入，并保持调用方约定的输入、输出和错误边界。
 func personnelShiftInputInvalid(input *model.PersonnelShiftInput, updating bool) bool {
 	input.BanciName = strings.TrimSpace(input.BanciName)
 	input.Foreground = strings.ToUpper(strings.TrimSpace(input.Foreground))
@@ -746,6 +813,7 @@ func personnelShiftInputInvalid(input *model.PersonnelShiftInput, updating bool)
 		(input.UseFlag != 0 && input.UseFlag != 1) || (updating && (input.BanciID <= 0 || input.Version <= 0))
 }
 
+// personnelScheduleInputInvalid 执行人员输入，并保持调用方约定的输入、输出和错误边界。
 func personnelScheduleInputInvalid(input model.PersonnelWeeklyScheduleInput, dates []string) bool {
 	if len(input.Rows) == 0 || len(input.Rows) > 1000 {
 		return true
@@ -767,6 +835,7 @@ func personnelScheduleInputInvalid(input model.PersonnelWeeklyScheduleInput, dat
 	return false
 }
 
+// personnelHandoverInputInvalid 执行人员交接班输入，并保持调用方约定的输入、输出和错误边界。
 func personnelHandoverInputInvalid(input model.PersonnelHandoverInput, updating bool) bool {
 	if updating && (input.JJID <= 0 || input.Version <= 0) {
 		return true
@@ -782,6 +851,7 @@ func personnelHandoverInputInvalid(input model.PersonnelHandoverInput, updating 
 	return false
 }
 
+// personnelMorningMeetingInputInvalid 执行人员早会输入，并保持调用方约定的输入、输出和错误边界。
 func personnelMorningMeetingInputInvalid(input model.PersonnelMorningMeetingInput) bool {
 	if input.ID > 0 {
 		return input.Version <= 0 || len(input.SpecialItems) > 20000 || len(input.ConditionChange) > 20000 || len(input.EmergencyMeasures) > 20000 || len(input.NursingContent) > 20000
@@ -791,6 +861,7 @@ func personnelMorningMeetingInputInvalid(input model.PersonnelMorningMeetingInpu
 		len(input.VisitCard) > 100 || len(input.BedNumber) > 64 || len(input.BedPlace) > 64
 }
 
+// personnelWeekDates 执行人员日期，并保持调用方约定的输入、输出和错误边界。
 func personnelWeekDates(values []string) ([]string, error) {
 	if len(values) != 7 && len(values) != 14 && (len(values) < 28 || len(values) > 31) {
 		return nil, errors.New("weekDate 必须包含连续一周、两周或完整自然月")
@@ -815,11 +886,13 @@ func personnelWeekDates(values []string) ([]string, error) {
 	return result, nil
 }
 
+// personnelDateValid 执行人员日期，并保持调用方约定的输入、输出和错误边界。
 func personnelDateValid(value string) bool {
 	_, err := time.Parse("2006-01-02", value)
 	return err == nil
 }
 
+// personnelDeleteIdentity 执行人员，并保持调用方约定的输入、输出和错误边界。
 func personnelDeleteIdentity(r *http.Request, key string) (int64, int64, error) {
 	id, err := positivePathID(r.URL.Query().Get(key))
 	if err != nil {
@@ -829,10 +902,12 @@ func personnelDeleteIdentity(r *http.Request, key string) (int64, int64, error) 
 	return id, version, err
 }
 
+// personnelAuditEvent 执行人员审计事件，并保持调用方约定的输入、输出和错误边界。
 func personnelAuditEvent(r *http.Request, module, action, detail string) model.PersonnelAuditEvent {
 	return model.PersonnelAuditEvent{Module: module, Action: action, Method: r.Method, Path: r.URL.Path, IP: r.RemoteAddr, Detail: detail}
 }
 
+// personnelPermissions 执行人员权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func personnelPermissions(user model.User, projectID int64, module string) map[string]bool {
 	return map[string]bool{
 		"query":  authz.HasBusinessPermission(user, projectID, module, authz.PermQuery),
@@ -842,6 +917,7 @@ func personnelPermissions(user model.User, projectID int64, module string) map[s
 	}
 }
 
+// personnelMethodPermission 执行人员权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func personnelMethodPermission(method string) uint64 {
 	switch method {
 	case http.MethodGet:
@@ -857,6 +933,7 @@ func personnelMethodPermission(method string) uint64 {
 	}
 }
 
+// personnelUniqueStrings 执行人员，并保持调用方约定的输入、输出和错误边界。
 func personnelUniqueStrings(values []string) []string {
 	result := make([]string, 0, len(values))
 	seen := make(map[string]bool, len(values))
@@ -869,6 +946,7 @@ func personnelUniqueStrings(values []string) []string {
 	return result
 }
 
+// personnelMethodNotAllowed 执行人员，并保持调用方约定的输入、输出和错误边界。
 func personnelMethodNotAllowed(w http.ResponseWriter, s *Server, allow string) {
 	w.Header().Set("Allow", allow)
 	s.writeAPIError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "请求方法不允许")

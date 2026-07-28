@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：emergency_homepage.go
+// 功能说明：负责急诊首页相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -14,8 +20,7 @@ var ErrEmergencyTimestampContract = errors.New("emergency patient timestamp cont
 
 const emergencyPatientHourExpression = "CAST(SUBSTRING(emg_dat, 12, 2) AS UNSIGNED)"
 
-// EmergencyFourHourVisits returns six fixed four-hour buckets. Zero-count
-// buckets represent the verified absence of matching rows, not sample data.
+// EmergencyFourHourVisits 执行急诊就诊，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) EmergencyFourHourVisits(ctx context.Context, projectID int64, user model.User, start, end time.Time) ([]model.EmergencyChartRow, error) {
 	where, args, err := emergencyPatientRange(user, projectID, start, end)
 	if err != nil {
@@ -60,8 +65,7 @@ FROM patients WHERE `+where+` GROUP BY hour_bucket ORDER BY hour_bucket`, args..
 	return result, nil
 }
 
-// EmergencyHourlyVisits returns all 24 hours so chart axes remain stable when
-// the database has no visits in an hour.
+// EmergencyHourlyVisits 执行急诊每小时就诊，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) EmergencyHourlyVisits(ctx context.Context, projectID int64, user model.User, start, end time.Time) ([]model.EmergencyChartRow, error) {
 	where, args, err := emergencyPatientRange(user, projectID, start, end)
 	if err != nil {
@@ -102,8 +106,7 @@ FROM patients WHERE `+where+` GROUP BY visit_hour ORDER BY visit_hour`, args...)
 	return result, nil
 }
 
-// EmergencyDailyVisits groups real patient encounters by the date prefix in
-// emg_dat, whose existing patient contract is YYYY-MM-DD[ HH:mm:ss].
+// EmergencyDailyVisits 执行急诊每日就诊，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) EmergencyDailyVisits(ctx context.Context, projectID int64, user model.User, start, end time.Time) ([]model.EmergencyChartRow, error) {
 	where, args, err := emergencyPatientRange(user, projectID, start, end)
 	if err != nil {
@@ -131,9 +134,7 @@ FROM patients WHERE `+where+` GROUP BY visit_date ORDER BY visit_date`, args...)
 	return result, nil
 }
 
-// EmergencyTriageLevels groups the classification fields stored on patient
-// encounters. Blank classifications stay visible as an explicit untriaged
-// category so the aggregation does not silently discard real rows.
+// EmergencyTriageLevels 执行急诊分诊，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) EmergencyTriageLevels(ctx context.Context, projectID int64, user model.User, start, end time.Time) ([]model.EmergencyChartRow, error) {
 	where, args, err := emergencyPatientRange(user, projectID, start, end)
 	if err != nil {
@@ -173,6 +174,7 @@ ORDER BY CASE TRIM(classification)
 	return result, nil
 }
 
+// emergencyPatientRange 执行急诊患者，并保持调用方约定的输入、输出和错误边界。
 func emergencyPatientRange(user model.User, projectID int64, start, end time.Time) (string, []any, error) {
 	if projectID <= 0 {
 		return "", nil, fmt.Errorf("project is required")
@@ -189,6 +191,7 @@ func emergencyPatientRange(user model.User, projectID int64, start, end time.Tim
 	return strings.Join(where, " AND "), args, nil
 }
 
+// requireEmergencyPatientTimes 校验并取得急诊患者，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) requireEmergencyPatientTimes(ctx context.Context, where string, args []any) error {
 	var invalid int64
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM patients WHERE `+where+`

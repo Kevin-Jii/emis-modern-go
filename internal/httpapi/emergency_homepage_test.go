@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：emergency_homepage_test.go
+// 功能说明：验证急诊首页的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -12,9 +18,11 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestEmergencyHomepageRegistersAllRoutesAndRequiresAuthentication 验证急诊首页全部路由认证的预期行为、异常边界和回归约束。
 func TestEmergencyHomepageRegistersAllRoutesAndRequiresAuthentication(t *testing.T) {
 	server := &Server{}
 	router := chi.NewRouter()
+	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerEmergencyHomepageRoutes)
 
 	for _, resource := range []string{
@@ -35,6 +43,7 @@ func TestEmergencyHomepageRegistersAllRoutesAndRequiresAuthentication(t *testing
 	}
 }
 
+// TestEmergencyHomepagePermissionIsProjectScoped 验证急诊首页权限的预期行为、异常边界和回归约束。
 func TestEmergencyHomepagePermissionIsProjectScoped(t *testing.T) {
 	permission := authz.BusinessCode(12, emergencyHomepagePermissionModule, authz.PermissionMaskCode(authz.PermQuery))
 	user := model.User{ProjectPermissions: map[int64][]string{12: {permission}}}
@@ -46,6 +55,7 @@ func TestEmergencyHomepagePermissionIsProjectScoped(t *testing.T) {
 	}
 }
 
+// TestEmergencyDateRangeUsesExclusiveEndAndEndpointLimit 验证急诊日期的预期行为、异常边界和回归约束。
 func TestEmergencyDateRangeUsesExclusiveEndAndEndpointLimit(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/?starttime=2026-07-01&endtime=2026-07-02", nil)
 	start, end, err := emergencyDateRange(request, 1)
@@ -67,6 +77,7 @@ func TestEmergencyDateRangeUsesExclusiveEndAndEndpointLimit(t *testing.T) {
 	}
 }
 
+// TestEmergencyUnavailableStatisticIsExplicit 验证急诊不可用状态的预期行为、异常边界和回归约束。
 func TestEmergencyUnavailableStatisticIsExplicit(t *testing.T) {
 	server := &Server{}
 	response := httptest.NewRecorder()

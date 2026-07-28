@@ -1,3 +1,8 @@
+%% 文件名称：permission-flow.mmd
+%% 功能说明：记录权限相关的设计说明、使用约束与维护信息。
+%% Git 用户：Sigma <jeckwell@126.com>
+%% 记录时间：2026-07-29 03:22:48 +0800
+
 flowchart TD
   request["请求进入 Go HTTP Server"] --> credential["提取凭证<br/>Authorization Bearer > access_token > HttpOnly Cookie"]
   credential --> token{"auth_tokens<br/>存在且未过期?"}

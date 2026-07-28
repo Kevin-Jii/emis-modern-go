@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+//
+// 文件名称：consultation_registration.go
+// 功能说明：负责会诊登记相关的路由注册、请求校验、权限检查和响应输出。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -14,14 +20,15 @@ import (
 	"emis-unified-go/internal/store"
 )
 
-// registerConsultationRegistrationRoutes owns the module routes. router.go
-// currently mounts the same two handlers explicitly; this function is kept in
-// the module so the shared router can delegate registration in a later change.
+// registerConsultationRegistrationRoutes 注册会诊登记相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerConsultationRegistrationRoutes(project chi.Router) {
+	// 路由 /consultation-registration/consultants：由会诊登记处理，并按请求方法分派查询或变更操作。
 	project.Handle("/consultation-registration/consultants", http.HandlerFunc(s.apiProjectConsultationRegistration))
+	// 路由 /consultation-registration/sign：由会诊登记处理，并按请求方法分派查询或变更操作。
 	project.Handle("/consultation-registration/sign", http.HandlerFunc(s.apiProjectConsultationRegistration))
 }
 
+// apiProjectConsultationRegistration 处理会诊登记接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectConsultationRegistration(w http.ResponseWriter, r *http.Request) {
 	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
 	if err != nil || projectID <= 0 {
@@ -44,6 +51,7 @@ func (s *Server) apiProjectConsultationRegistration(w http.ResponseWriter, r *ht
 	}
 }
 
+// listConsultationRegistrations 查询会诊登记，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) listConsultationRegistrations(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -66,6 +74,7 @@ func (s *Server) listConsultationRegistrations(w http.ResponseWriter, r *http.Re
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": rows})
 }
 
+// signConsultationRegistrations 签署会诊登记，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) signConsultationRegistrations(w http.ResponseWriter, r *http.Request, projectID int64, user model.User) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -102,6 +111,7 @@ func (s *Server) signConsultationRegistrations(w http.ResponseWriter, r *http.Re
 	})
 }
 
+// requireConsultationRegistrationPermission 校验并取得会诊登记权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireConsultationRegistrationPermission(w http.ResponseWriter, user model.User, projectID int64, requiredBit uint64) bool {
 	if !userCanAccessProject(user, projectID) {
 		s.writeJSON(w, http.StatusForbidden, map[string]any{
@@ -122,6 +132,7 @@ func (s *Server) requireConsultationRegistrationPermission(w http.ResponseWriter
 	return false
 }
 
+// writeConsultationRegistrationError 写入会诊登记错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeConsultationRegistrationError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, model.ErrConsultationRegistrationValidation):
@@ -140,6 +151,7 @@ func (s *Server) writeConsultationRegistrationError(w http.ResponseWriter, err e
 	}
 }
 
+// consultationRegistrationEndpoint 执行会诊登记，并保持调用方约定的输入、输出和错误边界。
 func consultationRegistrationEndpoint(path string) string {
 	path = strings.TrimSuffix(path, "/")
 	switch {

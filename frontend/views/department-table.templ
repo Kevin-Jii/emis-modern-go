@@ -1,7 +1,13 @@
+// 文件名称：department-table.templ
+// 功能说明：定义部门表格相关的服务端页面组件与交互结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
+
 package views
 
 import "fmt"
 
+// DepartmentTable 渲染部门表格组件，并根据输入数据输出对应的服务端页面结构。
 templ DepartmentTable(data ResourcePageData) {
 	<div class="resource-table-wrap">
 		<table class="resource-table department-table">
@@ -22,6 +28,7 @@ templ DepartmentTable(data ResourcePageData) {
 	</div>
 }
 
+// departmentTableNode 渲染部门表格节点组件，并根据输入数据输出对应的服务端页面结构。
 templ departmentTableNode(node DepartmentTableNode, data ResourcePageData) {
 	<tr class={ fmt.Sprintf("department-table-row department-level-%d", node.Depth) } x-show={ departmentTableVisibility(node) }>
 		for _, column := range data.Columns {
@@ -66,6 +73,7 @@ templ departmentTableNode(node DepartmentTableNode, data ResourcePageData) {
 	}
 }
 
+// departmentTableIcon 执行部门表格，并保持调用方约定的输入、输出和错误边界。
 func departmentTableIcon(depth int) string {
 	if depth == 1 {
 		return "building-2"

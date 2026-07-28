@@ -1,3 +1,8 @@
+# 文件名称：Makefile
+# 功能说明：提供数据库迁移执行、状态查询、校验、回滚和新迁移创建命令。
+# Git 用户：Sigma <jeckwell@126.com>
+# 记录时间：2026-07-29 03:22:48 +0800
+
 .PHONY: migrate-up migrate-up-one migrate-up-to migrate-status migrate-version migrate-validate migrate-down migrate-down-to migrate-redo migrate-create
 
 migrate-up:

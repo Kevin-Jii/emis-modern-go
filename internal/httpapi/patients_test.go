@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：patients_test.go
+// 功能说明：验证患者的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -10,6 +16,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestProjectPatientPath 验证患者的预期行为、异常边界和回归约束。
 func TestProjectPatientPath(t *testing.T) {
 	projectID, action, ok := projectPatientPath("/api/v1/projects/101/patients/fields")
 	if !ok || projectID != 101 || action != "fields" {
@@ -20,6 +27,7 @@ func TestProjectPatientPath(t *testing.T) {
 	}
 }
 
+// TestPatientQueryFromLegacyValues 验证患者查询旧版兼容的预期行为、异常边界和回归约束。
 func TestPatientQueryFromLegacyValues(t *testing.T) {
 	query := patientQueryFromValues(url.Values{
 		"pageNum": {"2"}, "pageSize": {"60"}, "condition": {"张"},
@@ -32,6 +40,7 @@ func TestPatientQueryFromLegacyValues(t *testing.T) {
 	}
 }
 
+// TestPatientListResponseKeepsLegacyPaginationShape 验证患者列表响应旧版兼容的预期行为、异常边界和回归约束。
 func TestPatientListResponseKeepsLegacyPaginationShape(t *testing.T) {
 	response := patientListResponse(model.PatientPage{Rows: []model.Patient{{EmgSeq: 7}}, Total: 1, PageNum: 1, PageSize: 20})
 	if response["total"] != 1 {
@@ -43,6 +52,7 @@ func TestPatientListResponseKeepsLegacyPaginationShape(t *testing.T) {
 	}
 }
 
+// TestPatientPermissionUsesQueryBitOnly 验证患者权限查询的预期行为、异常边界和回归约束。
 func TestPatientPermissionUsesQueryBitOnly(t *testing.T) {
 	server := &Server{}
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/projects/101/patients", nil)
@@ -61,6 +71,7 @@ func TestPatientPermissionUsesQueryBitOnly(t *testing.T) {
 	}
 }
 
+// TestPatientFieldDefinitionsMarkSensitiveIdentityFields 验证患者字段定义字段的预期行为、异常边界和回归约束。
 func TestPatientFieldDefinitionsMarkSensitiveIdentityFields(t *testing.T) {
 	fields := patientFieldDefinitions()
 	var foundID, foundName bool

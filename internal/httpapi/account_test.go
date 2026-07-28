@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：account_test.go
+// 功能说明：验证账户的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -6,6 +12,7 @@ import (
 	"testing"
 )
 
+// TestValidateAccountProfile 验证校验账户个人资料的预期行为、异常边界和回归约束。
 func TestValidateAccountProfile(t *testing.T) {
 	input, err := validateAccountProfile(url.Values{
 		"realName":    {"  张医生  "},
@@ -20,6 +27,7 @@ func TestValidateAccountProfile(t *testing.T) {
 	}
 }
 
+// TestValidateAccountProfileRejectsInvalidContactFields 验证校验账户个人资料字段的预期行为、异常边界和回归约束。
 func TestValidateAccountProfileRejectsInvalidContactFields(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -40,6 +48,7 @@ func TestValidateAccountProfileRejectsInvalidContactFields(t *testing.T) {
 	}
 }
 
+// TestValidateAccountPassword 验证校验账户密码的预期行为、异常边界和回归约束。
 func TestValidateAccountPassword(t *testing.T) {
 	input, err := validateAccountPassword(url.Values{
 		"currentPassword": {"old-pass-123"},
@@ -54,6 +63,7 @@ func TestValidateAccountPassword(t *testing.T) {
 	}
 }
 
+// TestValidateAccountPasswordRejectsUnsafeValues 验证校验账户密码的预期行为、异常边界和回归约束。
 func TestValidateAccountPasswordRejectsUnsafeValues(t *testing.T) {
 	tests := []struct {
 		name    string

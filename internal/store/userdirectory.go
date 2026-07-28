@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+//
+// 文件名称：userdirectory.go
+// 功能说明：负责存储相关的数据查询、事务写入、项目隔离和审计落库。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -13,8 +19,7 @@ const activeProjectUserWhere = `u.status='0' AND r.status='0'
 	AND (ur.valid_from IS NULL OR ur.valid_from<=NOW())
 	AND (ur.valid_until IS NULL OR ur.valid_until>NOW())`
 
-// ListProjectUsers implements userdirectory.Repository using active project
-// role assignments. Only non-sensitive selector fields are returned.
+// ListProjectUsers 查询用户，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListProjectUsers(ctx context.Context, projectID int64, searchText string, limit int) ([]userdirectory.User, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT
 		u.user_id, u.employee_no, u.user_name, u.real_name, u.dept_id, COALESCE(d.dept_name, '')
@@ -44,8 +49,7 @@ func (s *Store) ListProjectUsers(ctx context.Context, projectID int64, searchTex
 	return users, nil
 }
 
-// ListProjectUserRoles implements userdirectory.Repository and returns active
-// role keys only from the requested project and employee.
+// ListProjectUserRoles 查询用户角色，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListProjectUserRoles(ctx context.Context, projectID int64, employeeNo string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT r.role_key
 		FROM users u

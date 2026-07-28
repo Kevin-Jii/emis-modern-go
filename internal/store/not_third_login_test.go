@@ -1,3 +1,9 @@
+// Package store（存储）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：not_third_login_test.go
+// 功能说明：验证第三方登录的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package store
 
 import (
@@ -12,6 +18,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestNotThirdLoginMigrationRegistersProtectedCustomPermission 验证第三方登录数据库迁移权限的预期行为、异常边界和回归约束。
 func TestNotThirdLoginMigrationRegistersProtectedCustomPermission(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "022_seed_not_third_login.sql"))
 	if err != nil {
@@ -25,6 +32,7 @@ func TestNotThirdLoginMigrationRegistersProtectedCustomPermission(t *testing.T) 
 	}
 }
 
+// TestNotThirdLoginAvailabilityNamesBothBlockingContracts 验证第三方登录契约的预期行为、异常边界和回归约束。
 func TestNotThirdLoginAvailabilityNamesBothBlockingContracts(t *testing.T) {
 	availability, err := (&Store{}).NotThirdLoginAvailability(context.Background(), 101)
 	if err != nil {
@@ -61,6 +69,7 @@ func TestNotThirdLoginAvailabilityNamesBothBlockingContracts(t *testing.T) {
 	}
 }
 
+// TestUnavailableNotThirdLoginContractDoesNotShareMutableEvidence 验证不可用状态第三方登录契约的预期行为、异常边界和回归约束。
 func TestUnavailableNotThirdLoginContractDoesNotShareMutableEvidence(t *testing.T) {
 	first := UnavailableNotThirdLoginContract(101)
 	first.MissingContracts[0] = "mutated"
@@ -70,6 +79,7 @@ func TestUnavailableNotThirdLoginContractDoesNotShareMutableEvidence(t *testing.
 	}
 }
 
+// TestNotThirdLoginAuditRequiresRealStorageAndSafeEvent 验证第三方登录审计事件的预期行为、异常边界和回归约束。
 func TestNotThirdLoginAuditRequiresRealStorageAndSafeEvent(t *testing.T) {
 	event := model.NotThirdLoginAuditEvent{
 		ProjectID:      101,

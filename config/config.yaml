@@ -1,3 +1,8 @@
+# 文件名称：config.yaml
+# 功能说明：定义配置相关的配置项、默认值和运行参数。
+# Git 用户：Sigma <jeckwell@126.com>
+# 记录时间：2026-07-29 03:22:48 +0800
+
 server:
   host: 127.0.0.1
   port: 8921
@@ -21,6 +26,15 @@ cors:
     - http://127.0.0.1:9522
     - http://localhost:9527
     - http://127.0.0.1:9527
+
+logging:
+  level: info
+  encoding: json
+  development: false
+  output_paths:
+    - stdout
+  error_output_paths:
+    - stderr
 
 integrations:
   mpi: &disabled_external

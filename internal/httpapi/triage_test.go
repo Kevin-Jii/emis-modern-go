@@ -1,3 +1,9 @@
+// Package httpapi（HTTP 接口层）提供的能力包括：自动化测试与边界验证能力。
+//
+// 文件名称：triage_test.go
+// 功能说明：验证分诊的业务行为、异常边界和兼容约束。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package httpapi
 
 import (
@@ -9,6 +15,7 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+// TestTriageTimeoutPermissionAcceptsEitherReminderModule 验证分诊超时权限提醒模块的预期行为、异常边界和回归约束。
 func TestTriageTimeoutPermissionAcceptsEitherReminderModule(t *testing.T) {
 	server := &Server{}
 	preTriageUser := model.User{ProjectPermissions: map[int64][]string{
@@ -25,6 +32,7 @@ func TestTriageTimeoutPermissionAcceptsEitherReminderModule(t *testing.T) {
 	}
 }
 
+// TestTriageTimeoutPermissionDoesNotCrossProjectsOrBits 验证分诊超时权限项目的预期行为、异常边界和回归约束。
 func TestTriageTimeoutPermissionDoesNotCrossProjectsOrBits(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
@@ -47,6 +55,7 @@ func TestTriageTimeoutPermissionDoesNotCrossProjectsOrBits(t *testing.T) {
 	}
 }
 
+// TestTriageReminderQueryPermissionAcceptsEitherReminderModule 验证分诊提醒查询权限提醒模块的预期行为、异常边界和回归约束。
 func TestTriageReminderQueryPermissionAcceptsEitherReminderModule(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{

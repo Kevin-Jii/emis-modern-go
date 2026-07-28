@@ -1,7 +1,12 @@
+// Package model（业务模块）提供的能力包括：业务数据模型、请求对象与响应对象定义。
+//
+// 文件名称：base_data.go
+// 功能说明：定义基础数据相关的领域模型、输入结构和输出结构。
+// Git 用户：Sigma <jeckwell@126.com>
+// 记录时间：2026-07-29 03:22:48 +0800
 package model
 
-// BaseDataField is one metadata-approved field in a dynamic data model.
-// Field codes are data keys only; they are never used as SQL identifiers.
+// BaseDataField 定义基础数据字段使用的数据结构。
 type BaseDataField struct {
 	Code               string `json:"attributeField"`
 	Name               string `json:"attributeName"`
