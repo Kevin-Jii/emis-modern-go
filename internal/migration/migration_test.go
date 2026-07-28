@@ -115,6 +115,30 @@ func TestValidateLegacyRecordsResolvesRenamedFileByChecksum(t *testing.T) {
 	}
 }
 
+func TestValidateLegacyRecordsDeduplicatesOldAndCurrentFilenames(t *testing.T) {
+	sources := map[string]source{
+		"020_seed_consultation_registration_menu.sql": {
+			name:     "020_seed_consultation_registration_menu.sql",
+			version:  22,
+			checksum: "same-content",
+		},
+	}
+	records := []legacyRecord{
+		{name: "020_seed_consultation_registration_menu.sql", checksum: "same-content", appliedAt: "2026-07-29 10:02:00"},
+		{name: "019_seed_consultation_registration_menu.sql", checksum: "same-content", appliedAt: "2026-07-29 10:00:00"},
+	}
+	versions, err := validateLegacyRecords(records, sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(versions) != "[22]" {
+		t.Fatalf("duplicate renamed migration was not collapsed: %v", versions)
+	}
+	if records[0].appliedAt != "2026-07-29 10:00:00" {
+		t.Fatalf("expected earliest application time, got %s", records[0].appliedAt)
+	}
+}
+
 func TestBuildProjectMigrationSet(t *testing.T) {
 	_, sources, byName, _, err := buildMigrationFS(filepath.Join("..", "..", "migrations"))
 	if err != nil {

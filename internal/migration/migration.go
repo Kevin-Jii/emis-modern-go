@@ -521,16 +521,19 @@ func validateLegacyRecords(records []legacyRecord, sources map[string]source) ([
 		record  legacyRecord
 	}
 	applied := make([]appliedMigration, 0, len(records))
-	seen := make(map[int64]string, len(records))
+	seen := make(map[int64]int, len(records))
 	for _, record := range records {
 		entry, err := resolveLegacySource(record, sources)
 		if err != nil {
 			return nil, err
 		}
-		if previous, ok := seen[entry.version]; ok {
-			return nil, fmt.Errorf("legacy migration version %d is duplicated by %s and %s", entry.version, previous, record.name)
+		if index, ok := seen[entry.version]; ok {
+			if record.appliedAt < applied[index].record.appliedAt {
+				applied[index].record = record
+			}
+			continue
 		}
-		seen[entry.version] = record.name
+		seen[entry.version] = len(applied)
 		applied = append(applied, appliedMigration{version: entry.version, record: record})
 	}
 	sort.Slice(applied, func(i, j int) bool { return applied[i].version < applied[j].version })
