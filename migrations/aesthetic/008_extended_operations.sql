@@ -209,7 +209,7 @@ CREATE TABLE import_job_rows (
   import_job_row_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   project_id BIGINT NOT NULL,
   import_job_id BIGINT UNSIGNED NOT NULL,
-  row_number BIGINT UNSIGNED NOT NULL,
+  `row_number` BIGINT UNSIGNED NOT NULL,
   raw_json JSON NOT NULL,
   validation_status VARCHAR(24) NOT NULL,
   error_code VARCHAR(64) NOT NULL DEFAULT '',
@@ -218,7 +218,7 @@ CREATE TABLE import_job_rows (
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (import_job_row_id),
   UNIQUE KEY uk_import_job_rows_project_id (project_id, import_job_row_id),
-  UNIQUE KEY uk_import_job_rows_number (project_id, import_job_id, row_number),
+  UNIQUE KEY uk_import_job_rows_number (project_id, import_job_id, `row_number`),
   KEY idx_import_job_rows_status (project_id, import_job_id, validation_status),
   CONSTRAINT fk_import_job_rows_job FOREIGN KEY (project_id, import_job_id)
     REFERENCES import_jobs(project_id, import_job_id) ON DELETE CASCADE,

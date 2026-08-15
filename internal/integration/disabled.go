@@ -13,7 +13,12 @@ type disabledAdapters struct{}
 // NewDisabledAdapters 创建禁用状态适配器，并保持调用方约定的输入、输出和错误边界。
 func NewDisabledAdapters() Adapters {
 	disabled := disabledAdapters{}
-	return Adapters{MPI: disabled, HIS: disabled, LIS: disabled, PACS: disabled, CA: disabled, Print: disabled}
+	return Adapters{MPI: disabled, HIS: disabled, LIS: disabled, PACS: disabled, CA: disabled, Print: disabled, ThirdParty: disabled}
+}
+
+// AuthorizeAndExchange rejects partner exchange when no verified adapter is configured.
+func (disabledAdapters) AuthorizeAndExchange(context.Context, ThirdPartyExchangeRequest) (ThirdPartyExchangeResult, error) {
+	return ThirdPartyExchangeResult{}, unavailable("THIRD_PARTY", "AuthorizeAndExchange")
 }
 
 // SearchPatients 检索患者，并保持调用方约定的输入、输出和错误边界。

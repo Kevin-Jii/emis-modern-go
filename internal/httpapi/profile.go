@@ -104,6 +104,9 @@ func serviceForPath(path string) Profile {
 	if suffix == "/aesthetic" || strings.HasPrefix(suffix, "/aesthetic/") {
 		return ProfileAesthetic
 	}
+	if suffix == "/application-center/applications" || strings.HasPrefix(suffix, "/application-center/applications/") {
+		return ProfilePlatform
+	}
 	for _, prefix := range []string{"/first-aid", "/dynamic-forms", "/dynamic-form-records"} {
 		if suffix == prefix || strings.HasPrefix(suffix, prefix+"/") {
 			return ProfileFirstAid

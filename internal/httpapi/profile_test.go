@@ -116,6 +116,9 @@ func TestServiceForPath(t *testing.T) {
 		{path: "/api/v1/auth/me", want: ProfilePlatform},
 		{path: "/api/v1/projects/12", want: ProfilePlatform},
 		{path: "/api/v1/projects/12/users", want: ProfilePlatform},
+		{path: "/api/v1/projects/12/application-center", want: ProfileEmergency},
+		{path: "/api/v1/projects/12/application-center/applications", want: ProfilePlatform},
+		{path: "/api/v1/projects/12/application-center/applications/7/menus", want: ProfilePlatform},
 		{path: "/api/v1/projects/12/patients", want: ProfileEmergency},
 		{path: "/api/v1/projects/12/triage/mass-casualty-events/3", want: ProfileEmergency},
 		{path: "/emis/ca/sign/createAuth.json", want: ProfileEmergency},
@@ -179,6 +182,21 @@ func TestPlatformProfileProxiesBusinessRoutes(t *testing.T) {
 				t.Fatalf("route was not proxied to %s: status=%d headers=%v body=%s", test.upstreamID, response.Code, response.Header(), response.Body.String())
 			}
 		})
+	}
+}
+
+// TestPlatformProfileKeepsApplicationConfigurationLocal 防止应用配置接口被误转发到未启动的急诊服务。
+func TestPlatformProfileKeepsApplicationConfigurationLocal(t *testing.T) {
+	handler := newProfileTestHandler(config.Config{}, ProfilePlatform, nil)
+	for _, path := range []string{
+		"/api/v1/projects/12/application-center/applications",
+		"/api/v1/projects/12/application-center/applications/7/menus",
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), "AUTHENTICATION_REQUIRED") {
+			t.Fatalf("platform application configuration route was not handled locally: path=%s status=%d body=%s", path, response.Code, response.Body.String())
+		}
 	}
 }
 

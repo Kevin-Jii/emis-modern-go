@@ -281,6 +281,7 @@ func TestLoginPageUsesEmployeeNumberAndGlobalFeedback(t *testing.T) {
 	html := rendered.String()
 	for _, expected := range []string{
 		"使用工号继续", "请输入工号", "data-login-password-toggle", "aria-label=\"显示密码\"",
+		"<form method=\"post\" action=\"/login\" name=\"login\" autocomplete=\"on\"",
 		"data-login-slider", "name=\"sliderVerification\"", "向右滑动完成验证", "安全验证",
 		"data-login-remember", "记住账号密码", "data-login-error", "/static/login.js",
 		"id=\"global-loading\"", "/static/gsap.min.js", "/static/app.js", "/static/emis-logo.png",

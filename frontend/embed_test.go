@@ -46,23 +46,28 @@ func TestMenuDialogIgnoresBubbledChildHideEvents(t *testing.T) {
 	}
 }
 
-// TestLoginCredentialsUseBrowserCredentialStore 验证登录页只在认证成功后调用浏览器凭据存储，且不把密码写入本地存储。
-func TestLoginCredentialsUseBrowserCredentialStore(t *testing.T) {
+// TestLoginCredentialsUseNativeBrowserPasswordManager 验证登录页保留原生表单提交供 Chrome 识别，且不自行存储密码。
+func TestLoginCredentialsUseNativeBrowserPasswordManager(t *testing.T) {
 	script, err := Assets.ReadFile("static/login.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	content := string(script)
 	for _, expected := range []string{
-		"new window.PasswordCredential", "navigator.credentials.store", "if (shouldRemember) await storeCredential()",
 		"window.localStorage.setItem(rememberedUsernameKey", "data-login-password-toggle",
-		"sliderIsVerified", "请先完成滑动验证", "pointerup", "resetSlider",
+		"sliderIsVerified", "请先完成滑动验证", "pointerup", "resetSlider", "setPasswordVisible(false)",
+		"form.addEventListener(\"submit\", submitLogin)", "window.addEventListener(\"pageshow\"",
 	} {
 		if !strings.Contains(content, expected) {
 			t.Fatalf("login credential script is missing %q", expected)
 		}
 	}
-	if strings.Contains(content, "localStorage.setItem(password") || strings.Contains(content, "sessionStorage") {
-		t.Fatal("login password must not be written to web storage")
+	for _, forbidden := range []string{
+		"localStorage.setItem(password", "sessionStorage", "new window.PasswordCredential",
+		"navigator.credentials.store", "navigator.credentials.get", "fetch(form.action",
+	} {
+		if strings.Contains(content, forbidden) {
+			t.Fatalf("login script must not use incompatible or unsafe credential path %q", forbidden)
+		}
 	}
 }

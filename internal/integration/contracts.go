@@ -8,17 +8,69 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 )
 
 // Adapters 定义相关使用的数据结构。
 type Adapters struct {
-	MPI   MPIClient
-	HIS   HISClient
-	LIS   LISClient
-	PACS  PACSClient
-	CA    CASigner
-	Print PrintService
+	MPI        MPIClient
+	HIS        HISClient
+	LIS        LISClient
+	PACS       PACSClient
+	CA         CASigner
+	Print      PrintService
+	ThirdParty ThirdPartyExchangeClient
+}
+
+// ThirdPartySubject identifies the resource covered by a third-party grant.
+type ThirdPartySubject struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+// ThirdPartyGrant describes the least-privilege authorization requested from a partner.
+type ThirdPartyGrant struct {
+	Scopes           []string `json:"scopes"`
+	Purpose          string   `json:"purpose"`
+	ExpiresInSeconds int      `json:"expiresInSeconds"`
+}
+
+// ThirdPartyExchangeRequest is the server-to-server command passed to a partner adapter.
+// Implementations obtain and retain partner credentials internally; credentials must never
+// be placed in Payload or returned in ThirdPartyExchangeResult.
+type ThirdPartyExchangeRequest struct {
+	ProjectID      int64             `json:"projectId"`
+	PartnerCode    string            `json:"partnerCode"`
+	Subject        ThirdPartySubject `json:"subject"`
+	Grant          ThirdPartyGrant   `json:"grant"`
+	Operation      string            `json:"operation"`
+	Payload        json.RawMessage   `json:"payload"`
+	IdempotencyKey string            `json:"idempotencyKey"`
+	RequestID      string            `json:"requestId"`
+	ActorUserID    int64             `json:"actorUserId"`
+	ActorUsername  string            `json:"actorUsername"`
+	ActorEmployee  string            `json:"actorEmployeeNo"`
+}
+
+// ThirdPartyExchangeResult contains only business-safe references and exchanged data.
+// Partner access and refresh tokens are deliberately absent from this type.
+type ThirdPartyExchangeResult struct {
+	ExchangeID             string          `json:"exchangeId"`
+	AuthorizationID        string          `json:"authorizationId"`
+	PartnerCode            string          `json:"partnerCode"`
+	Operation              string          `json:"operation"`
+	Status                 string          `json:"status"`
+	AuthorizedScopes       []string        `json:"authorizedScopes"`
+	AuthorizationExpiresAt *time.Time      `json:"authorizationExpiresAt,omitempty"`
+	CompletedAt            *time.Time      `json:"completedAt,omitempty"`
+	Data                   json.RawMessage `json:"data"`
+}
+
+// ThirdPartyExchangeClient performs token acquisition, partner authorization and data
+// exchange as one server-side operation. Implementations must honor IdempotencyKey.
+type ThirdPartyExchangeClient interface {
+	AuthorizeAndExchange(context.Context, ThirdPartyExchangeRequest) (ThirdPartyExchangeResult, error)
 }
 
 // PatientSearchQuery 定义患者检索查询使用的数据结构。

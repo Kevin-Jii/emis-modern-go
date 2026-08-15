@@ -1,6 +1,6 @@
 /**
  * 文件名称：login.js
- * 功能说明：实现登录密码可见切换、滑动验证、账号偏好恢复和浏览器凭据安全保存。
+ * 功能说明：实现登录密码可见切换、滑动验证、账号偏好恢复和浏览器原生密码管理器兼容。
  */
 (() => {
   "use strict";
@@ -91,47 +91,8 @@
     submitLabel.textContent = pending ? "正在登录" : "登录平台";
   }
 
-  // supportsCredentialStore 判断当前浏览器是否支持受保护的密码凭据存储。
-  function supportsCredentialStore() {
-    return typeof window.PasswordCredential === "function" && typeof navigator.credentials?.store === "function";
-  }
-
-  // storeCredential 在服务端确认认证成功后保存凭据，避免记录错误密码。
-  async function storeCredential() {
-    if (!supportsCredentialStore()) return;
-    const credential = new window.PasswordCredential({
-      id: username.value.trim(),
-      name: username.value.trim(),
-      password: password.value,
-    });
-    try {
-      await navigator.credentials.store(credential);
-    } catch (_error) {
-      // 用户拒绝保存或浏览器策略阻止时，保留原生登录流程。
-    }
-  }
-
-  // restoreCredential 从浏览器密码管理器恢复已授权保存的账号密码。
-  async function restoreCredential() {
-    if (!remember.checked || typeof navigator.credentials?.get !== "function") return;
-    try {
-      const credential = await navigator.credentials.get({ password: true, mediation: "optional" });
-      if (!credential || credential.type !== "password") return;
-      username.value = credential.id || username.value;
-      password.value = credential.password || "";
-    } catch (_error) {
-      // 浏览器不允许静默读取时继续使用账号回填和原生自动完成。
-    }
-  }
-
-  // responseError 从服务端登录页提取安全错误消息，不暴露响应实现细节。
-  function responseError(markup, status) {
-    const parsed = new DOMParser().parseFromString(String(markup || ""), "text/html");
-    return parsed.querySelector("[data-login-error]")?.textContent.trim() || `登录失败（${status}）`;
-  }
-
-  // submitLogin 在支持凭据 API 时异步认证，成功后再保存密码；其他浏览器使用原生表单和密码管理器。
-  async function submitLogin(event) {
+  // submitLogin 校验滑块并保留原生表单提交，使 Chrome 能识别成功跳转并安全保存密码。
+  function submitLogin(event) {
     if (!sliderIsVerified()) {
       event.preventDefault();
       event.stopPropagation();
@@ -142,49 +103,15 @@
 
     const shouldRemember = remember.checked;
     writeRememberPreference(shouldRemember);
-    if (!supportsCredentialStore()) return;
-
-    event.preventDefault();
-    event.stopPropagation();
+    setPasswordVisible(false);
     setFormError("");
     setFormPending(true);
-    let navigating = false;
-    try {
-      const response = await fetch(form.action, {
-        method: "POST",
-        body: new URLSearchParams(new FormData(form)),
-        credentials: "same-origin",
-        headers: { Accept: "text/html" },
-      });
-      const destination = new URL(response.url, window.location.href);
-      const authenticated = response.ok
-        && response.redirected
-        && destination.origin === window.location.origin
-        && destination.pathname !== "/login";
-      if (!authenticated) {
-        setFormError(responseError(await response.text(), response.status));
-        resetSlider();
-        password.focus();
-        password.select();
-        return;
-      }
-
-      if (shouldRemember) await storeCredential();
-      navigating = true;
-      window.location.assign(`${destination.pathname}${destination.search}${destination.hash}`);
-    } catch (_error) {
-      setFormError("网络连接异常，请稍后重试");
-      resetSlider();
-    } finally {
-      if (!navigating) setFormPending(false);
-    }
   }
 
   const remembered = readStorage(rememberPreferenceKey) === "true";
   remember.checked = remembered;
   if (remembered) username.value = readStorage(rememberedUsernameKey) || username.value;
   resetSlider();
-  void restoreCredential();
 
   passwordToggle.addEventListener("click", () => {
     setPasswordVisible(password.type === "password");
@@ -196,4 +123,5 @@
   });
   sliderInput.addEventListener("pointercancel", resetSlider);
   form.addEventListener("submit", submitLogin);
+  window.addEventListener("pageshow", () => setFormPending(false));
 })();

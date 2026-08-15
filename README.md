@@ -96,6 +96,7 @@ make migrate-create name=add_example
 - [微服务迁移说明](docs/microservice-migration.md)：五阶段执行状态、数据库过渡方案和生产验收门槛。
 - [权限模型](docs/permissions.md)：权限域、菜单按钮、业务权限位、行级数据范围和委托授权。
 - [API 与前端接入](docs/api.md)：认证、SSO 项目入口、项目会话、管理资源和兼容接口。
+- [第三方授信与信息交换](docs/third-party-exchange.md)：服务端 token、最小权限授信、幂等交换和安全边界。
 - [开发与部署](docs/development.md)：配置、热更新、工具链、目录和提交前验证。
 - [患者列表契约](docs/patient-list.md)：患者查询字段、权限边界和旧接口兼容。
 - [项目业务字典契约](docs/project-dictionaries.md)：系统/院区字典隔离、批量查询、权限和 Vue 兼容结构。

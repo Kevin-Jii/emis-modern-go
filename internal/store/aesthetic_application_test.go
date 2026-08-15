@@ -55,3 +55,35 @@ func TestAestheticApplicationMigrationRegistersProjectScopedContracts(t *testing
 		t.Fatal("aesthetic registration migration must not create cross-service foreign keys")
 	}
 }
+
+func TestAestheticApplicationReconciliationRemovesCrossProjectSeeds(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "085_reconcile_aesthetic_project_scope.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+
+	for _, required := range []string{
+		"-- +goose Up",
+		"CREATE TEMPORARY TABLE aesthetic_project_target",
+		"project.system_id = 'aesthetic-web'",
+		"project.base_url",
+		"project.system_id <> 'aesthetic-web'",
+		"DELETE button",
+		"DELETE application",
+		"DELETE menu",
+		"DELETE permission",
+		"DELETE role",
+		"INSERT IGNORE INTO campus_projects",
+		"'aesthetic_clinic_manager'",
+		"'AESTHETIC_CUSTOMER'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("aesthetic scope reconciliation is missing %q", required)
+		}
+	}
+
+	if strings.Contains(sqlText, "WHERE project.enabled = 1") {
+		t.Fatal("aesthetic scope reconciliation must not retain every enabled project")
+	}
+}

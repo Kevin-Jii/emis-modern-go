@@ -28,7 +28,7 @@ templ loginContent(errorMessage string) {
 				<p class="eyebrow">WELCOME BACK</p>
 				<h2>登录认证平台</h2>
 				<p class="login-subtitle">使用工号继续</p>
-				<form method="post" action="/login" class="login-form" data-login-form>
+				<form method="post" action="/login" name="login" autocomplete="on" class="login-form" data-login-form>
 					<label class="field-label" for="login-username">工号</label>
 					<div class="input-shell"><input id="login-username" name="username" value="admin" placeholder="请输入工号" autocomplete="username" data-login-username required /></div>
 					<label class="field-label" for="login-password">密码</label>

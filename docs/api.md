@@ -35,6 +35,7 @@ Git 用户：Sigma <jeckwell@126.com>
 | 急救中心管理系统 | `/api/v1/projects/{projectId}/first-aid/*` |
 | 时间轴维护 | `/api/v1/projects/{projectId}/timeline-maintenance/*` |
 | Document Center | `/api/v1/projects/{projectId}/document-center/*` |
+| 第三方授信与信息交换 | `POST /api/v1/projects/{projectId}/third-party-exchanges` |
 
 完整规范见 [openapi.yaml](openapi.yaml)，服务运行后可访问 `/swagger/` 和 `/docs/openapi.yaml`。
 
@@ -407,6 +408,8 @@ GET            /api/v1/projects/{projectId}/timeline-maintenance/components/{tim
 ## 外部系统契约
 
 MPI、HIS、LIS、PACS、CA 和打印能力通过 `internal/integration` 的类型接口注入。配置项统一包含 `enabled`、`base_url`、`token`、`timeout_seconds` 和 `retry_max`；只有幂等查询允许自动重试。
+
+跨机构信息交换使用 `POST /api/v1/projects/{projectId}/third-party-exchanges`。客户端只提交合作方、交换对象、最小权限 scope、用途、操作和业务 payload；第三方 token 由注入的 `ThirdPartyExchangeClient` 在服务端获取和持有。接口需要 `{projectId}:THIRD_PARTY_EXCHANGE:EXECUTE` 和 `Idempotency-Key`，禁止在任意 payload 层级携带凭据字段。完整契约见 [第三方授信与信息交换接口](third-party-exchange.md)。
 
 未启用或未配置的 Adapter 返回 HTTP `503` 和 `EXTERNAL_SYSTEM_UNAVAILABLE`；超时返回 `504 EXTERNAL_SYSTEM_TIMEOUT`；上游失败返回 `502 EXTERNAL_SYSTEM_ERROR`。测试替身只能通过 `NewWithAdapters` 注入测试，生产逻辑不会生成患者、签名或打印假数据。
 

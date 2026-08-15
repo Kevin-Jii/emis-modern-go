@@ -44,7 +44,9 @@ COMMENT='Append-only imported package/item entitlement facts; balances are deriv
 
 ALTER TABLE account_ledger
   DROP FOREIGN KEY fk_account_ledger_order,
-  DROP CONSTRAINT chk_account_ledger_source,
+  DROP CONSTRAINT chk_account_ledger_source;
+
+ALTER TABLE account_ledger
   MODIFY COLUMN order_id BIGINT UNSIGNED NULL,
   ADD COLUMN import_job_id BIGINT UNSIGNED NULL AFTER refund_id,
   ADD COLUMN source_batch_no VARCHAR(128) NULL AFTER reference_no,
@@ -78,7 +80,9 @@ ALTER TABLE follow_ups
 ALTER TABLE account_ledger
   DROP FOREIGN KEY fk_account_ledger_import,
   DROP FOREIGN KEY fk_account_ledger_order,
-  DROP CONSTRAINT chk_account_ledger_source,
+  DROP CONSTRAINT chk_account_ledger_source;
+
+ALTER TABLE account_ledger
   DROP INDEX idx_account_ledger_import,
   DROP INDEX uk_account_ledger_import_source,
   DROP COLUMN source_document_no,

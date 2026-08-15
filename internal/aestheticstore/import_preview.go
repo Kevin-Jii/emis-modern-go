@@ -60,7 +60,7 @@ func (s *Store) PreviewImport(ctx context.Context, actor aesthetic.Actor, input 
 			status, errorCode, errorMessage = row.issue.status, row.issue.code, row.issue.message
 		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO import_job_rows(project_id,import_job_id,row_number,raw_json,validation_status,error_code,error_message,version,created_at)
+			INSERT INTO import_job_rows(project_id,import_job_id,`+"`row_number`"+`,raw_json,validation_status,error_code,error_message,version,created_at)
 			VALUES(?,?,?,?,?,?,?,1,?)`, actor.ProjectID, importID, row.number, row.raw, status, errorCode, errorMessage, now); err != nil {
 			return aesthetic.ImportJob{}, err
 		}
@@ -206,10 +206,10 @@ func (s *Store) ListImportErrors(ctx context.Context, projectID, importID int64,
 		return aesthetic.Page{}, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT row_number,raw_json,error_code,error_message
+		SELECT `+"`row_number`"+`,raw_json,error_code,error_message
 		FROM import_job_rows
 		WHERE project_id=? AND import_job_id=? AND validation_status<>'VALID'
-		ORDER BY row_number
+		ORDER BY `+"`row_number`"+`
 		LIMIT ? OFFSET ?`, projectID, importID, query.PageSize, (query.Page-1)*query.PageSize)
 	if err != nil {
 		return aesthetic.Page{}, err
@@ -288,10 +288,10 @@ func countImportFailures(rows []importValidatedRow) int64 {
 
 func loadImportRowsForCommit(ctx context.Context, tx *sql.Tx, projectID, importID int64) ([]aesthetic.ImportRowInput, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT row_number,raw_json
+		SELECT `+"`row_number`"+`,raw_json
 		FROM import_job_rows
 		WHERE project_id=? AND import_job_id=? AND validation_status='VALID'
-		ORDER BY row_number FOR UPDATE`, projectID, importID)
+		ORDER BY `+"`row_number`"+` FOR UPDATE`, projectID, importID)
 	if err != nil {
 		return nil, err
 	}

@@ -61,6 +61,8 @@ tags:
     description: 旧版动态菜单嵌入页面的受权限保护迁移边界。
   - name: Migration Boundaries
     description: 已登记但尚无可验证业务契约的迁移边界。
+  - name: Third-party Integrations
+    description: 由服务端代持第三方凭据的项目级授信与信息交换接口。
 paths:
   /v1/auth/login:
     post:
@@ -555,6 +557,39 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/AuthenticationRequired' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/third-party-exchanges:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    post:
+      tags: [Third-party Integrations]
+      summary: 向第三方授信并交换信息
+      description: |
+        需要项目自定义权限 `{projectId}:THIRD_PARTY_EXCHANGE:EXECUTE`。EMIS 后端
+        获取并持有第三方 token，依次完成最小权限授信和业务交换。第三方凭据不会
+        出现在请求、响应或日志中。合作方适配器未配置时返回 503。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 同一项目、合作方和操作的重试必须复用相同值。
+          schema: { type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]+$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ThirdPartyExchangeRequest' }
+      responses:
+        '200':
+          description: 授信和交换完成，或返回第三方可追踪的业务状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ThirdPartyExchangeResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
   /v1/projects/{projectId}/menus/{menuId}:
     parameters:
       - { $ref: '#/components/parameters/ProjectId' }
@@ -6316,6 +6351,61 @@ components:
         status: { type: string, enum: [unavailable] }
         errorCode: { type: string, enum: [MODULE_UNAVAILABLE] }
         reason: { type: string }
+    ThirdPartyExchangeRequest:
+      type: object
+      additionalProperties: false
+      required: [partnerCode, subject, grant, operation, payload]
+      properties:
+        partnerCode: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{1,31}$', example: regional-hie }
+        subject:
+          type: object
+          additionalProperties: false
+          required: [type, id]
+          properties:
+            type: { type: string, example: PATIENT }
+            id: { type: string, maxLength: 128, example: P-100 }
+        grant:
+          type: object
+          additionalProperties: false
+          required: [scopes, purpose, expiresInSeconds]
+          properties:
+            scopes:
+              type: array
+              minItems: 1
+              maxItems: 16
+              uniqueItems: true
+              items: { type: string, maxLength: 64 }
+            purpose: { type: string, minLength: 1, maxLength: 200, example: 诊疗协同 }
+            expiresInSeconds: { type: integer, minimum: 60, maximum: 3600, example: 300 }
+        operation: { type: string, maxLength: 64, example: PATIENT_SUMMARY_QUERY }
+        payload:
+          type: object
+          description: 合作方 operation 对应的业务参数；任意层级均不得包含凭据字段。
+          additionalProperties: true
+    ThirdPartyExchangeResponse:
+      type: object
+      required: [code, message, requestId, data]
+      properties:
+        code: { type: integer, enum: [200] }
+        message: { type: string, enum: [success] }
+        msg: { type: string, enum: [success] }
+        requestId: { type: string }
+        data:
+          type: object
+          additionalProperties: false
+          required: [exchangeId, authorizationId, partnerCode, operation, status, authorizedScopes, data]
+          properties:
+            exchangeId: { type: string }
+            authorizationId: { type: string }
+            partnerCode: { type: string }
+            operation: { type: string }
+            status: { type: string, example: SUCCEEDED }
+            authorizedScopes:
+              type: array
+              items: { type: string }
+            authorizationExpiresAt: { type: string, format: date-time }
+            completedAt: { type: string, format: date-time }
+            data: { type: object, additionalProperties: true }
     NotMenuIframeAvailability:
       type: object
       required: [projectId, moduleCode, sourcePrefix, tableName, status, reason]

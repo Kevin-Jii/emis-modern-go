@@ -1427,6 +1427,9 @@ func normalizedAdapters(adapters integration.Adapters) integration.Adapters {
 	if adapters.Print == nil {
 		adapters.Print = disabled.Print
 	}
+	if adapters.ThirdParty == nil {
+		adapters.ThirdParty = disabled.ThirdParty
+	}
 	return adapters
 }
 

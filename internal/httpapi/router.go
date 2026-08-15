@@ -121,6 +121,7 @@ func (s *Server) routes() http.Handler {
 		s.registerPreTriageRoutes(project)
 		s.registerRoomObservationRoutes(project)
 		s.registerPatientOperationRoutes(project)
+		s.registerThirdPartyExchangeRoutes(project)
 		// 路由 /document-center/templates：由文档中心处理，并按请求方法分派查询或变更操作。
 		project.Handle("/document-center/templates", http.HandlerFunc(s.apiProjectDocumentCenter))
 		// 路由 /document-center/templates/{templateId}：由文档中心处理，并按请求方法分派查询或变更操作。
