@@ -16,11 +16,12 @@ import (
 	"time"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
 	registrationapp "emis-unified-go/internal/registration"
 )
 
-var ErrAccessDenied = errors.New("record is outside the current data scope")
+var ErrAccessDenied = domainerr.ErrAccessDenied
 
 var _ registrationapp.Repository = (*Store)(nil)
 

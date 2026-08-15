@@ -15,10 +15,11 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
+	"emis-unified-go/internal/firstaid"
 	"emis-unified-go/internal/model"
 )
 
-var ErrFirstAidFormCodeConflict = errors.New("first aid form code conflict")
+var ErrFirstAidFormCodeConflict = firstaid.ErrFormCodeConflict
 
 // ListFirstAidDynamicForms 查询院前急救动态表单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListFirstAidDynamicForms(ctx context.Context) ([]model.FirstAidDynamicFormDocument, error) {

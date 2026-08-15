@@ -3,7 +3,8 @@
 # Git 用户：Sigma <jeckwell@126.com>
 # 记录时间：2026-07-29 03:22:48 +0800
 
-.PHONY: migrate-up migrate-up-one migrate-up-to migrate-status migrate-version migrate-validate migrate-down migrate-down-to migrate-redo migrate-create
+.PHONY: migrate-up migrate-up-one migrate-up-to migrate-status migrate-version migrate-validate migrate-down migrate-down-to migrate-redo migrate-create \
+	aesthetic-migrate-up aesthetic-migrate-status run-platform run-emergency run-firstaid run-aesthetic services-up services-down services-logs
 
 migrate-up:
 	go run ./cmd/migrate up
@@ -37,3 +38,32 @@ migrate-redo:
 migrate-create:
 	@test -n "$(name)" || (echo "usage: make migrate-create name=add_example" >&2; exit 2)
 	go run ./cmd/migrate create "$(name)"
+
+aesthetic-migrate-up:
+	@test -n "$(GOOSE_DBSTRING)" || (echo "set GOOSE_DBSTRING to the independent aesthetic database DSN" >&2; exit 2)
+	GOOSE_MIGRATION_DIR="$(CURDIR)/migrations/aesthetic" go run ./cmd/migrate up
+
+aesthetic-migrate-status:
+	@test -n "$(GOOSE_DBSTRING)" || (echo "set GOOSE_DBSTRING to the independent aesthetic database DSN" >&2; exit 2)
+	GOOSE_MIGRATION_DIR="$(CURDIR)/migrations/aesthetic" go run ./cmd/migrate status
+
+run-platform:
+	go run ./cmd/platform
+
+run-emergency:
+	go run ./cmd/emergency
+
+run-firstaid:
+	go run ./cmd/firstaid
+
+run-aesthetic:
+	go run ./cmd/aesthetic
+
+services-up:
+	docker compose --profile services up -d
+
+services-down:
+	docker compose --profile services down
+
+services-logs:
+	docker compose --profile services logs -f platform emergency firstaid aesthetic

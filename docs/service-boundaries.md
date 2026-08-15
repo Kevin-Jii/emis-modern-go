@@ -1,70 +1,67 @@
-<!--
-文件名称：service-boundaries.md
-功能说明：记录服务相关的设计说明、使用约束与维护信息。
-Git 用户：Sigma <jeckwell@126.com>
-记录时间：2026-07-29 03:22:48 +0800
--->
-
 # 服务边界
 
 ## 当前形态
 
-当前项目采用模块化单体：一个 Go 进程、一个 HTTP 入口和一个数据库，但业务代码已经通过 application service 与 repository 接口分组。这样便于本地开发、事务处理和旧 EMIS 客户端兼容，不等于把所有代码视为一个业务模块。
+仓库采用 monorepo 和渐进拆分策略。平台、急诊、急救、医美已经拥有独立进程和端口，但不把“可独立启动”等同于“迁移已经完成”：急诊与急救仍过渡共享原业务库及部分 Store 实现，医美只完成了独立服务和数据库骨架。
+
+| 服务 | 入口与端口 | 拥有的能力 | 数据现状 |
+| --- | --- | --- | --- |
+| `emis-platform` | `cmd/platform`，8921 | 登录、Token、用户、组织、项目、角色、权限、菜单、SSO、JWKS、introspection、业务代理 | 读取平台表；过渡期负责共享库迁移和平台 Seed |
+| `emis-emergency` | `cmd/emergency`，8922 | 到院登记、预检分诊、医生/护士工作站、留观、群伤、设备和急诊协同 | 暂时连接共享业务库，不运行迁移或 Seed |
+| `emis-firstaid` | `cmd/firstaid`，8923 | 院前患者、任务、转运和到院交接相关 API | 暂时连接共享业务库，不运行迁移或 Seed |
+| `emis-aesthetic` | `cmd/aesthetic`，8924 | 医美 API 骨架；后续承载客户、预约、疗程和随访 | 独立 `emis_aesthetic` 数据库和 `migrations/aesthetic` 基线 |
+
+`cmd/server` 是旧统一进程兼容入口。新能力必须归入明确服务，不再以扩充统一进程为默认方案。
+
+## 请求与身份边界
 
 ```mermaid
 flowchart LR
-    FE[独立业务前端] --> AUTH[认证平台边界]
-    FE --> API[EMIS 业务 API 边界]
-    AUTH --> STORE[(共享 Store / MySQL)]
-    API --> STORE
-    AUTH -. Token、项目、菜单、权限 .-> API
+    Client[前端或旧客户端] --> Platform[平台统一入口]
+    Platform --> Emergency[急诊]
+    Platform --> FirstAid[急救]
+    Platform --> Aesthetic[医美]
+    Emergency -->|Token + 服务凭据| Introspection[平台 /oauth2/introspect]
+    FirstAid -->|Token + 服务凭据| Introspection
+    Aesthetic -->|Token + 服务凭据| Introspection
+    Platform --> JWKS[/.well-known/jwks.json]
 ```
 
-## 责任归属
+- 平台依据原 API 路径代理到业务服务，代理期间保留方法、路径、请求头和请求体。
+- 业务服务接收 `Authorization: Bearer <token>`，通过平台 `POST /oauth2/introspect` 装载用户、项目权限和数据范围。
+- introspection 调用使用 `X-EMIS-Service-Token`。未配置服务凭据时只允许回环地址调用，这仅适用于单进程本地调试；容器和生产环境必须配置凭据。
+- 平台 Token 使用 Ed25519/EdDSA 签名，并发布 JWKS。当前业务服务以 introspection 为准，后续可在不改变 Token 协议的前提下增加本地验签和缓存。
+- 生产必须提供稳定的 `EMIS_AUTH_SIGNING_PRIVATE_KEY`。空值会生成临时密钥，平台重启后旧 Token 失效，因此禁止用于生产。
 
-| 边界 | 当前代码 | 负责内容 | 不负责内容 |
-| --- | --- | --- | --- |
-| 认证平台 | `internal/authz`、`internal/httpapi/server.go` 的认证/项目/菜单逻辑 | 登录、Token、用户、角色、项目、菜单、权限、SSO | 挂号记录、患者业务明细、预检业务流程 |
-| EMIS 业务 | `internal/registration`、`internal/triage`、`internal/equipment` | 挂号、犬伤、流调、预检、群伤、设备台账 | 签发身份、维护平台角色 |
-| 持久化边界 | `internal/store` | MySQL 查询、事务、审计和迁移 | 解释 HTTP 请求、决定前端路由 |
-| 外部系统边界 | `internal/integration` | MPI、HIS、LIS、PACS、CA、打印接口 | 生成医疗假数据 |
+## 数据所有权
 
-## 数据归属
+过渡共享库包含平台表和已有急诊、急救业务表。共享物理数据库不表示共享所有权：平台身份表只能由平台写入；业务表按急诊和急救模块确定负责人；业务服务禁止执行平台迁移、默认管理员 Seed、权限投影或兼容结构修复。
 
-平台表包括 `users`、`roles`、`projects`、`project_menus`、`role_menu_permissions` 和 Token/审计相关表。业务表包括 `patients`、登记主表与明细、`triage_timeout_rules`、群伤事件、协调记录和设备台账。
+医美从第一天执行以下约束：
 
-同一个数据库阶段仍允许共享连接，但每个新表必须声明归属模块，并使用 `project_id` 做业务隔离。业务模块不能通过前端菜单代替后端授权；每个业务 API 都必须重新校验 Token、项目、权限位和行级数据范围。
+- 使用独立数据库、独立账号、独立 DSN 和 `migrations/aesthetic`。
+- 不引用共享库外键，不直接查询平台用户表。
+- `user_id`、`project_id` 和后续 `mpi_patient_id` 只作为外部稳定标识。
+- 身份和项目访问通过 introspection，跨业务交互通过幂等 API 或事件契约。
 
-## 后续拆分顺序
+急诊、急救后续拆库也执行相同规则。报表系统应消费 Outbox、CDC 或 ETL 形成只读分析库，不直接跨业务库联表；若承担收费、退款、结算或会计分录，则另建财务交易服务。
 
-### 阶段一：模块化单体（当前）
+## 代码依赖规则
 
-- 保持 `cmd/server` 一个部署单元。
-- 新业务通过 `internal/<domain>` application service 暴露用例。
-- HTTP handler 只做协议解析、认证和响应映射。
-- repository 接口隔离 MySQL，便于测试和未来迁移。
-- 迁移文件和启动兼容检查必须标明平台表或业务表。
+- HTTP Handler 负责协议解析、认证、参数校验和响应映射，业务规则进入 `internal/<domain>` application service。
+- application service 依赖本领域 repository 接口，不以 `*store.Store` 作为跨领域公共 API。
+- `internal/identity` 是业务服务消费平台身份的协议边界；业务包不得反向依赖平台 HTTP 实现。
+- 平台可以代理业务 HTTP，但不得导入业务 application service 来绕过网络边界。
+- 新表、迁移和后台任务必须标明所属服务；禁止从一个服务迁移目录修改其他服务数据库。
 
-### 阶段二：两个可独立部署的服务
+架构边界测试位于 `internal/architecture`，用于阻止入口、身份和 Store 初始化规则回退。它不能代替业务测试和部署验收。
 
-```text
-emis-auth
-  登录、Token、用户、角色、项目、平台菜单、项目菜单
+## 下一步验收条件
 
-emis-emergency
-  患者、挂号、预检、群伤、设备和医院外部系统适配
-```
+- 急诊和急救分别拥有独立迁移目录、数据库账号和数据所有权清单。
+- 共享 Store 中的平台与业务查询迁入各自 repository，实现层不再被所有 Handler 直接调用。
+- 患者到院交接具有幂等键、状态机、重试和审计，不使用跨服务数据库事务。
+- Token 缓存、超时、重试、日志关联、监控和密钥轮换具备生产方案。
+- 旧 `cmd/server` 和兼容代理有明确下线指标，不永久维护两套内部调用路径。
 
-业务服务接收 `Authorization: Bearer <token>`，通过 JWT 公钥校验或认证平台 introspection 获取身份，再在本服务内执行项目权限和行级数据范围校验。前端不应直接访问业务数据库，也不应把权限判断交给浏览器。
-
-### 阶段三：按压力和团队再拆分
-
-只有当挂号、预检或设备等模块需要独立发布、独立扩容或独立故障隔离时，才继续拆成更多服务。拆分前需要准备网关、服务间认证、日志追踪、监控、超时重试、数据库所有权和跨服务一致性方案。
-
-## 拆分验收条件
-
-- 认证服务可以独立启动和发布。
-- 业务服务不再直接依赖认证平台的业务表，只依赖 Token/身份协议。
-- 每个服务拥有自己的迁移目录和数据库所有权。
-- 前端只依赖稳定的认证 API、项目会话 API 和业务 REST API。
-- 旧 `/auth/*`、`/emis/*` 兼容入口有明确的过渡期限，不与新服务永久共享内部实现。
+详细执行状态见 [microservice-migration.md](microservice-migration.md)。

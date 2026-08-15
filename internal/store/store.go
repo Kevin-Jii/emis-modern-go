@@ -25,14 +25,15 @@ import (
 
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/config"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/migration"
 	"emis-unified-go/internal/model"
 )
 
-var ErrNotFound = errors.New("record not found")
+var ErrNotFound = domainerr.ErrNotFound
 
 // ErrConflict 定义相关使用的固定值或共享状态。
-var ErrConflict = errors.New("concurrent modification")
+var ErrConflict = domainerr.ErrConflict
 
 type Store struct {
 	db *sql.DB
@@ -86,6 +87,18 @@ var exposedTableQueries = map[string]string{
 
 // Open 建立并探测数据库连接，按配置执行迁移和兼容结构修复，再完成基础数据、权限投影及患者菜单初始化。
 func Open(cfg config.Config) (*Store, error) {
+	return open(cfg, true)
+}
+
+// OpenBusiness opens the transitional shared database without running
+// platform migrations, seeds, or compatibility writes from a business
+// service process.
+func OpenBusiness(cfg config.Config) (*Store, error) {
+	cfg.MySQL.AutoMigrate = false
+	return open(cfg, false)
+}
+
+func open(cfg config.Config, initializePlatform bool) (*Store, error) {
 	db, err := sql.Open("mysql", cfg.MySQL.DSN)
 	if err != nil {
 		return nil, err
@@ -105,7 +118,7 @@ func Open(cfg config.Config) (*Store, error) {
 	ctx, cancelStartup := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancelStartup()
 	s := &Store{db: db}
-	if cfg.MySQL.AutoMigrate {
+	if initializePlatform && cfg.MySQL.AutoMigrate {
 		if err := s.ensureMassCasualtyEventProjectIndex(ctx); err != nil {
 			_ = db.Close()
 			return nil, err
@@ -127,23 +140,27 @@ func Open(cfg config.Config) (*Store, error) {
 			return nil, err
 		}
 	}
-	if err := s.Seed(ctx, cfg.Auth.DevPassword); err != nil {
-		_ = db.Close()
-		return nil, err
+	if initializePlatform {
+		if err := s.Seed(ctx, cfg.Auth.DevPassword); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		if err := s.finalizeAuthorizationSeed(ctx); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
 	}
-	if err := s.finalizeAuthorizationSeed(ctx); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if cfg.MySQL.AutoMigrate {
+	if initializePlatform && cfg.MySQL.AutoMigrate {
 		if err := s.syncProjectDictionaryProjection(ctx, s.db); err != nil {
 			_ = db.Close()
 			return nil, err
 		}
 	}
-	if err := s.ensurePatientMenu(ctx); err != nil {
-		_ = db.Close()
-		return nil, err
+	if initializePlatform {
+		if err := s.ensurePatientMenu(ctx); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -675,6 +692,18 @@ func (s *Store) CreateToken(ctx context.Context, userID int64, ttl time.Duration
 	token := model.Token{Value: hex.EncodeToString(bytes), UserID: userID, ExpiresAt: time.Now().Add(ttl)}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO auth_tokens(token, user_id, expires_at) VALUES (?, ?, ?)`, token.Value, token.UserID, token.ExpiresAt)
 	return token, err
+}
+
+// CreateTokenSession persists a caller-issued session identifier. JWT access
+// tokens carry this value as jti so logout and password changes can revoke a
+// token without storing the full signed token.
+func (s *Store) CreateTokenSession(ctx context.Context, userID int64, sessionID string, expiresAt time.Time) error {
+	sessionID = strings.TrimSpace(sessionID)
+	if userID <= 0 || sessionID == "" || len(sessionID) > 128 || !expiresAt.After(time.Now()) {
+		return errors.New("invalid auth session")
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO auth_tokens(token, user_id, expires_at) VALUES (?, ?, ?)`, sessionID, userID, expiresAt)
+	return err
 }
 
 // TokenUser 执行令牌用户，并保持调用方约定的输入、输出和错误边界。

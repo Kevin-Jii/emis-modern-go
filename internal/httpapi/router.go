@@ -33,6 +33,10 @@ func (s *Server) routes() http.Handler {
 	router.Use(s.accessLogMiddleware)
 	router.Use(s.corsMiddleware)
 	router.Use(s.recoveryMiddleware)
+	router.Use(s.serviceBoundaryMiddleware)
+	router.Get("/healthz", s.apiServiceHealth)
+	router.Handle("/.well-known/jwks.json", http.HandlerFunc(s.apiJWKS))
+	router.Post("/oauth2/introspect", s.apiTokenIntrospection)
 	// 路由 /api/v1/modules/not-menu-permission：由非菜单权限处理，并按请求方法分派查询或变更操作。
 	router.Handle("/api/v1/modules/not-menu-permission", http.HandlerFunc(s.apiNotMenuPermission))
 	// GET /api/v1/notifications：查询通知。

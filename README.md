@@ -5,9 +5,18 @@ Git 用户：Sigma <jeckwell@126.com>
 记录时间：2026-07-29 03:22:48 +0800
 -->
 
-# EMIS 主身份认证平台后端
+# EMIS 医疗业务平台与服务
 
-EMIS 统一身份认证、项目接入和权限治理单体服务。项目使用 Go + MySQL，管理端由 Templ 服务端渲染，独立业务前端通过 JSON API 接入，旧 EMIS/RuoYi 客户端通过兼容接口继续使用。
+EMIS 正在从模块化单体渐进迁移为粗粒度服务。当前仓库是 monorepo，包含统一身份平台、急诊、院前急救和医美四个独立进程；管理端由 Templ 服务端渲染，业务前端通过 JSON API 接入，旧 EMIS/RuoYi 客户端继续使用原路径。
+
+| 进程 | 入口 | 默认端口 | 当前职责 |
+| --- | --- | ---: | --- |
+| 平台 | `cmd/platform` | 8921 | 登录、用户、组织、项目、角色、权限、菜单、Token、JWKS、introspection 和业务反向代理 |
+| 急诊 | `cmd/emergency` | 8922 | 院内急诊 API |
+| 急救 | `cmd/firstaid` | 8923 | 院前急救 API |
+| 医美 | `cmd/aesthetic` | 8924 | 医美服务骨架和独立数据边界 |
+
+`cmd/server` 暂时保留为统一进程兼容入口，不作为新的生产拆分目标。拆分状态和未完成项见 [微服务迁移说明](docs/microservice-migration.md)。
 
 ## 项目架构
 
@@ -23,22 +32,30 @@ EMIS 统一身份认证、项目接入和权限治理单体服务。项目使用
 
 ## 快速启动
 
-需要 Go 1.26+；使用仓库内 MySQL 容器时还需要 Docker 和 Docker Compose。
+需要 Go 1.26+、Docker 和 Docker Compose。先从示例创建本地环境文件并替换所有 `change-me` 值：
 
 ~~~bash
-docker compose up -d mysql
-go mod download
-make migrate-up
-go run ./cmd/server
+cp .env.example .env
+make services-up
 ~~~
 
-默认服务地址：http://127.0.0.1:8921
-
-健康检查：
+首次启动会初始化共享开发库、执行平台迁移，并对医美独立数据库执行 `migrations/aesthetic` 基线。检查四个服务：
 
 ~~~bash
 curl http://127.0.0.1:8921/healthz
+curl http://127.0.0.1:8922/healthz
+curl http://127.0.0.1:8923/healthz
+curl http://127.0.0.1:8924/healthz
 ~~~
+
+浏览器和旧客户端仍以平台 `http://127.0.0.1:8921` 为统一入口。平台根据原 API 路径代理到对应业务进程，因此前端不需要立即改写已有 URL。查看日志和停止环境：
+
+~~~bash
+make services-logs
+make services-down
+~~~
+
+只需要数据库时仍可执行 `docker compose up -d mysql`。不使用容器运行 Go 进程时，分别执行 `make run-platform`、`make run-emergency`、`make run-firstaid` 和 `make run-aesthetic`，并先配置各服务的 DSN、introspection 地址和服务凭据。
 
 开发热更新：
 
@@ -55,16 +72,18 @@ make migrate-up
 make migrate-create name=add_example
 ~~~
 
-`auto_migrate: true` 时服务启动也会调用同一套 Goose 管理器；部署环境建议先独立执行 `make migrate-up`。旧库会自动校验并接管原 `schema_migrations` 台账，历史 SQL 文件不需要修改。
+`auto_migrate: true` 时只有平台进程会调用共享库的 Goose 管理器。急诊和急救业务进程使用 `OpenBusiness`，不会执行平台迁移、Seed 或兼容写入。医美迁移独立位于 `migrations/aesthetic`，使用独立 DSN 和 Goose 台账。
 
-端口被旧进程占用时先停止旧进程；运维明确需要时再使用 EMIS_AUTH_PORT 覆盖端口。
+生产环境必须显式配置 `EMIS_AUTH_SIGNING_PRIVATE_KEY`（Base64 编码的 32 字节 Ed25519 seed 或 64 字节私钥）和随机的 `EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN`。未配置私钥时平台生成的临时密钥只适用于本地开发，重启后旧 Token 会失效。
 
 ## 常用地址
 
 - 登录页：http://127.0.0.1:8921/login
 - Swagger UI：http://127.0.0.1:8921/swagger/
 - OpenAPI：http://127.0.0.1:8921/docs/openapi.yaml
-- 健康检查：GET /healthz
+- JWKS：http://127.0.0.1:8921/.well-known/jwks.json
+- Token introspection：POST http://127.0.0.1:8921/oauth2/introspect
+- 四个进程的健康检查：`GET /healthz`
 
 身份门户中的业务项目包含急诊综合系统、急救中心和动态表单平台。急诊与急救通过项目级 `/dynamic-forms` 和 `/dynamic-form-records` 接口复用动态表单能力。
 
@@ -73,7 +92,8 @@ make migrate-create name=add_example
 ## 文档
 
 - [项目架构](docs/architecture.md)：运行时分层、接入方向、数据边界和扩展原则。
-- [服务边界](docs/service-boundaries.md)：当前模块化单体、平台/业务职责和后续服务拆分顺序。
+- [服务边界](docs/service-boundaries.md)：当前多进程边界、过渡共享库、身份协议和后续拆分条件。
+- [微服务迁移说明](docs/microservice-migration.md)：五阶段执行状态、数据库过渡方案和生产验收门槛。
 - [权限模型](docs/permissions.md)：权限域、菜单按钮、业务权限位、行级数据范围和委托授权。
 - [API 与前端接入](docs/api.md)：认证、SSO 项目入口、项目会话、管理资源和兼容接口。
 - [开发与部署](docs/development.md)：配置、热更新、工具链、目录和提交前验证。
@@ -96,7 +116,15 @@ make migrate-create name=add_example
 ## 关键目录
 
 ~~~text
-cmd/server/       服务启动入口
+cmd/platform/     统一身份平台和业务反向代理入口
+cmd/emergency/    急诊独立进程入口
+cmd/firstaid/     急救独立进程入口
+cmd/aesthetic/    医美独立进程入口
+cmd/server/       统一进程兼容入口
+internal/identity/ 业务服务消费的身份验证契约
+internal/platformauth/ Ed25519 Token 与 JWKS
+internal/servicehost/ 平台、急诊和急救的共享启动装配
+internal/aestheticapi/ 医美服务 HTTP 边界
 internal/authz/   Casbin 与业务权限判断
 internal/dictionary/ 项目业务字典 service 与 repository 契约
 internal/equipment/ 设备台账、租借、维修和 MPI 查询 application service
@@ -112,6 +140,7 @@ frontend/views/   Templ 页面
 frontend/static/  Go embed 静态资源
 docs/             架构、权限、API 和开发文档
 migrations/       数据库初始化与兼容迁移
+migrations/aesthetic/ 医美独立数据库迁移
 cmd/migrate/      集中迁移命令入口
 ~~~
 

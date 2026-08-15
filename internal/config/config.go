@@ -7,11 +7,15 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"emis-unified-go/internal/platformauth"
 )
 
 type Config struct {
@@ -21,6 +25,7 @@ type Config struct {
 	CORS         CORSConfig         `yaml:"cors"`
 	Logging      LoggingConfig      `yaml:"logging"`
 	Integrations IntegrationsConfig `yaml:"integrations"`
+	Services     ServicesConfig     `yaml:"services"`
 }
 
 type ServerConfig struct {
@@ -40,9 +45,15 @@ type MySQLConfig struct {
 }
 
 type AuthConfig struct {
-	TokenTTLHours int    `yaml:"token_ttl_hours"`
-	DevPassword   string `yaml:"dev_password"`
-	DevCaptcha    string `yaml:"dev_captcha"`
+	TokenTTLHours             int    `yaml:"token_ttl_hours"`
+	DevPassword               string `yaml:"dev_password"`
+	DevCaptcha                string `yaml:"dev_captcha"`
+	Issuer                    string `yaml:"issuer"`
+	Audience                  string `yaml:"audience"`
+	SigningKeyID              string `yaml:"signing_key_id"`
+	SigningPrivateKey         string `yaml:"signing_private_key"`
+	IntrospectionURL          string `yaml:"introspection_url"`
+	IntrospectionServiceToken string `yaml:"introspection_service_token"`
 }
 
 type CORSConfig struct {
@@ -77,6 +88,12 @@ type ExternalSystemConfig struct {
 	RetryMax       int    `yaml:"retry_max"`
 }
 
+type ServicesConfig struct {
+	EmergencyURL string `yaml:"emergency_url"`
+	FirstAidURL  string `yaml:"first_aid_url"`
+	AestheticURL string `yaml:"aesthetic_url"`
+}
+
 // Load 读取 YAML 配置，应用环境变量覆盖、默认值和合法性校验，并返回最终运行配置。
 func Load() (Config, error) {
 	configPath := envString("EMIS_AUTH_CONFIG", "config/config.yaml")
@@ -105,6 +122,27 @@ func Load() (Config, error) {
 	if cfg.Auth.DevCaptcha == "" {
 		cfg.Auth.DevCaptcha = "0000"
 	}
+	if cfg.Auth.Issuer == "" {
+		cfg.Auth.Issuer = "emis-platform"
+	}
+	if cfg.Auth.Audience == "" {
+		cfg.Auth.Audience = "emis-services"
+	}
+	if cfg.Auth.SigningKeyID == "" {
+		cfg.Auth.SigningKeyID = "emis-platform-1"
+	}
+	if cfg.Auth.IntrospectionURL == "" {
+		cfg.Auth.IntrospectionURL = "http://127.0.0.1:8921/oauth2/introspect"
+	}
+	if value := os.Getenv("EMIS_AUTH_SIGNING_PRIVATE_KEY"); value != "" {
+		cfg.Auth.SigningPrivateKey = value
+	}
+	if value := os.Getenv("EMIS_AUTH_INTROSPECTION_URL"); value != "" {
+		cfg.Auth.IntrospectionURL = value
+	}
+	if value := os.Getenv("EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN"); value != "" {
+		cfg.Auth.IntrospectionServiceToken = value
+	}
 	if cfg.MySQL.MaxOpenConns == 0 {
 		cfg.MySQL.MaxOpenConns = 10
 	}
@@ -127,6 +165,7 @@ func Load() (Config, error) {
 		cfg.Logging.ErrorOutputPaths = []string{"stderr"}
 	}
 	applyIntegrationDefaults(&cfg.Integrations)
+	applyServiceDefaults(&cfg.Services)
 	if cfg.MySQL.MigrationDir == "" {
 		cfg.MySQL.MigrationDir = cfg.MySQL.SchemaFile
 	}
@@ -138,6 +177,36 @@ func Load() (Config, error) {
 		cfg.MySQL.MigrationDir = filepath.Join(projectRoot, cfg.MySQL.MigrationDir)
 	}
 	cfg.MySQL.SchemaFile = cfg.MySQL.MigrationDir
+	if cfg.Auth.SigningPrivateKey != "" {
+		if _, err := platformauth.NewManager(platformauth.Options{
+			Issuer: cfg.Auth.Issuer, Audience: cfg.Auth.Audience, KeyID: cfg.Auth.SigningKeyID,
+			PrivateKeyMaterial: cfg.Auth.SigningPrivateKey,
+		}); err != nil {
+			return Config{}, err
+		}
+	}
+	return cfg, nil
+}
+
+// LoadForService applies a service-specific port and optional database DSN
+// while keeping the shared configuration contract.
+func LoadForService(serviceName string, defaultPort int) (Config, error) {
+	cfg, err := Load()
+	if err != nil {
+		return Config{}, err
+	}
+	prefix := "EMIS_" + strings.ToUpper(strings.ReplaceAll(serviceName, "-", "_"))
+	cfg.Server.Port = defaultPort
+	if value := os.Getenv(prefix + "_PORT"); value != "" {
+		port, parseErr := strconv.Atoi(value)
+		if parseErr != nil || port <= 0 || port > 65535 {
+			return Config{}, fmt.Errorf("invalid %s_PORT", prefix)
+		}
+		cfg.Server.Port = port
+	}
+	if value := os.Getenv(prefix + "_MYSQL_DSN"); value != "" {
+		cfg.MySQL.DSN = value
+	}
 	return cfg, nil
 }
 
@@ -153,6 +222,27 @@ func applyIntegrationDefaults(integrations *IntegrationsConfig) {
 		if system.RetryMax < 0 {
 			system.RetryMax = 0
 		}
+	}
+}
+
+func applyServiceDefaults(services *ServicesConfig) {
+	if services.EmergencyURL == "" {
+		services.EmergencyURL = "http://127.0.0.1:8922"
+	}
+	if services.FirstAidURL == "" {
+		services.FirstAidURL = "http://127.0.0.1:8923"
+	}
+	if services.AestheticURL == "" {
+		services.AestheticURL = "http://127.0.0.1:8924"
+	}
+	if value := os.Getenv("EMIS_EMERGENCY_URL"); value != "" {
+		services.EmergencyURL = value
+	}
+	if value := os.Getenv("EMIS_FIRSTAID_URL"); value != "" {
+		services.FirstAidURL = value
+	}
+	if value := os.Getenv("EMIS_AESTHETIC_URL"); value != "" {
+		services.AestheticURL = value
 	}
 }
 

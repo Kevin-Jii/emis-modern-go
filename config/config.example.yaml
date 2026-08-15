@@ -19,11 +19,24 @@ auth:
   token_ttl_hours: 8
   dev_password: change-me
   dev_captcha: "0000"
+  issuer: emis-platform
+  audience: emis-services
+  signing_key_id: emis-platform-1
+  # Production must provide this through EMIS_AUTH_SIGNING_PRIVATE_KEY.
+  signing_private_key: ""
+  introspection_url: http://127.0.0.1:8921/oauth2/introspect
+  # Production must provide this through EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN.
+  introspection_service_token: ""
 
 cors:
   allowed_origins:
     - http://localhost:9522
     - http://localhost:9527
+
+services:
+  emergency_url: http://127.0.0.1:8922
+  first_aid_url: http://127.0.0.1:8923
+  aesthetic_url: http://127.0.0.1:8924
 
 logging:
   level: info

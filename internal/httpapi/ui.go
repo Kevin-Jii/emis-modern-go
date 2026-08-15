@@ -67,7 +67,7 @@ func (s *Server) pageLoginPost(w http.ResponseWriter, r *http.Request) {
 // pageLogout 吊销当前访问令牌、清除认证 Cookie，并重定向到登录页面。
 func (s *Server) pageLogout(w http.ResponseWriter, r *http.Request) {
 	if token := bearerToken(r); token != "" {
-		_ = s.store.RevokeToken(r.Context(), token)
+		_ = s.revokeAccessToken(r.Context(), token)
 	}
 	http.SetCookie(w, &http.Cookie{Name: authCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)

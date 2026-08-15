@@ -90,7 +90,7 @@ func (s *Server) apiAccountPassword(w http.ResponseWriter, r *http.Request) {
 		s.writeMessage(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	err = s.store.ChangeAccountPassword(r.Context(), user.ID, input.CurrentPassword, input.NewPassword, bearerToken(r))
+	err = s.store.ChangeAccountPassword(r.Context(), user.ID, input.CurrentPassword, input.NewPassword, s.tokenSessionID(bearerToken(r)))
 	switch {
 	case errors.Is(err, store.ErrCurrentPasswordIncorrect):
 		s.writeAPIError(w, http.StatusUnauthorized, "CURRENT_PASSWORD_INCORRECT", "原密码不正确")

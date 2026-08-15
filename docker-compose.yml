@@ -1,7 +1,21 @@
-# 文件名称：docker-compose.yml
-# 功能说明：定义本地开发使用的 MySQL 服务、端口映射和持久化数据卷。
-# Git 用户：Sigma <jeckwell@126.com>
-# 记录时间：2026-07-29 03:22:48 +0800
+# Local development orchestration. The default profile starts only the shared
+# MySQL database; use --profile services for the four Go service processes and
+# the independently owned aesthetic database.
+
+x-go-service: &go-service
+  image: golang:1.26
+  working_dir: /workspace
+  restart: unless-stopped
+  configs:
+    - source: emis-runtime-config
+      target: /workspace/config/compose.yaml
+  volumes:
+    - .:/workspace
+    - emis-go-mod-cache:/go/pkg/mod
+    - emis-go-build-cache:/root/.cache/go-build
+  environment: &common-environment
+    EMIS_AUTH_CONFIG: /workspace/config/compose.yaml
+    EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN: ${EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN:?set EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN in .env}
 
 services:
   mysql:
@@ -9,13 +23,168 @@ services:
     container_name: emis-auth-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: emis_auth
+      MYSQL_ROOT_PASSWORD: ${EMIS_MYSQL_ROOT_PASSWORD:?set EMIS_MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${EMIS_MYSQL_DATABASE:-emis_auth}
+      MYSQL_USER: ${EMIS_MYSQL_USER:-emis}
+      MYSQL_PASSWORD: ${EMIS_MYSQL_PASSWORD:?set EMIS_MYSQL_PASSWORD in .env}
       TZ: Asia/Shanghai
     ports:
-      - "3306:3306"
+      - "${EMIS_MYSQL_PORT:-3306}:3306"
     volumes:
       - emis-auth-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mysql-aesthetic:
+    image: mysql:8.0
+    profiles: ["services"]
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${EMIS_AESTHETIC_MYSQL_ROOT_PASSWORD:?set EMIS_AESTHETIC_MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${EMIS_AESTHETIC_MYSQL_DATABASE:-emis_aesthetic}
+      MYSQL_USER: ${EMIS_AESTHETIC_MYSQL_USER:-emis_aesthetic}
+      MYSQL_PASSWORD: ${EMIS_AESTHETIC_MYSQL_PASSWORD:?set EMIS_AESTHETIC_MYSQL_PASSWORD in .env}
+      TZ: Asia/Shanghai
+    ports:
+      - "${EMIS_AESTHETIC_MYSQL_PORT:-3307}:3306"
+    volumes:
+      - emis-aesthetic-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  platform:
+    <<: *go-service
+    profiles: ["services"]
+    command: ["go", "run", "./cmd/platform"]
+    environment:
+      <<: *common-environment
+      EMIS_PLATFORM_PORT: "8921"
+      EMIS_PLATFORM_MYSQL_DSN: "${EMIS_MYSQL_USER:-emis}:${EMIS_MYSQL_PASSWORD:?set EMIS_MYSQL_PASSWORD in .env}@tcp(mysql:3306)/${EMIS_MYSQL_DATABASE:-emis_auth}?charset=utf8mb4&parseTime=true&loc=Local"
+      EMIS_AUTH_SIGNING_PRIVATE_KEY: ${EMIS_AUTH_SIGNING_PRIVATE_KEY:-}
+      EMIS_EMERGENCY_URL: http://emergency:8922
+      EMIS_FIRSTAID_URL: http://firstaid:8923
+      EMIS_AESTHETIC_URL: http://aesthetic:8924
+    ports:
+      - "${EMIS_PLATFORM_PORT:-8921}:8921"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8921/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  emergency:
+    <<: *go-service
+    profiles: ["services"]
+    command: ["go", "run", "./cmd/emergency"]
+    environment:
+      <<: *common-environment
+      EMIS_EMERGENCY_PORT: "8922"
+      EMIS_EMERGENCY_MYSQL_DSN: "${EMIS_MYSQL_USER:-emis}:${EMIS_MYSQL_PASSWORD:?set EMIS_MYSQL_PASSWORD in .env}@tcp(mysql:3306)/${EMIS_MYSQL_DATABASE:-emis_auth}?charset=utf8mb4&parseTime=true&loc=Local"
+      EMIS_AUTH_INTROSPECTION_URL: http://platform:8921/oauth2/introspect
+    ports:
+      - "${EMIS_EMERGENCY_PORT:-8922}:8922"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      platform:
+        condition: service_healthy
+
+  firstaid:
+    <<: *go-service
+    profiles: ["services"]
+    command: ["go", "run", "./cmd/firstaid"]
+    environment:
+      <<: *common-environment
+      EMIS_FIRSTAID_PORT: "8923"
+      EMIS_FIRSTAID_MYSQL_DSN: "${EMIS_MYSQL_USER:-emis}:${EMIS_MYSQL_PASSWORD:?set EMIS_MYSQL_PASSWORD in .env}@tcp(mysql:3306)/${EMIS_MYSQL_DATABASE:-emis_auth}?charset=utf8mb4&parseTime=true&loc=Local"
+      EMIS_AUTH_INTROSPECTION_URL: http://platform:8921/oauth2/introspect
+    ports:
+      - "${EMIS_FIRSTAID_PORT:-8923}:8923"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      platform:
+        condition: service_healthy
+
+  aesthetic-migrate:
+    <<: *go-service
+    profiles: ["services"]
+    restart: "no"
+    command: ["go", "run", "./cmd/migrate", "up"]
+    environment:
+      <<: *common-environment
+      GOOSE_MIGRATION_DIR: /workspace/migrations/aesthetic
+      GOOSE_DBSTRING: "${EMIS_AESTHETIC_MYSQL_USER:-emis_aesthetic}:${EMIS_AESTHETIC_MYSQL_PASSWORD:?set EMIS_AESTHETIC_MYSQL_PASSWORD in .env}@tcp(mysql-aesthetic:3306)/${EMIS_AESTHETIC_MYSQL_DATABASE:-emis_aesthetic}?charset=utf8mb4&parseTime=true&loc=Local"
+    depends_on:
+      mysql-aesthetic:
+        condition: service_healthy
+
+  aesthetic:
+    <<: *go-service
+    profiles: ["services"]
+    command: ["go", "run", "./cmd/aesthetic"]
+    environment:
+      <<: *common-environment
+      EMIS_AESTHETIC_PORT: "8924"
+      EMIS_AESTHETIC_MYSQL_DSN: "${EMIS_AESTHETIC_MYSQL_USER:-emis_aesthetic}:${EMIS_AESTHETIC_MYSQL_PASSWORD:?set EMIS_AESTHETIC_MYSQL_PASSWORD in .env}@tcp(mysql-aesthetic:3306)/${EMIS_AESTHETIC_MYSQL_DATABASE:-emis_aesthetic}?charset=utf8mb4&parseTime=true&loc=Local"
+      EMIS_AUTH_INTROSPECTION_URL: http://platform:8921/oauth2/introspect
+    ports:
+      - "${EMIS_AESTHETIC_PORT:-8924}:8924"
+    depends_on:
+      platform:
+        condition: service_healthy
+      aesthetic-migrate:
+        condition: service_completed_successfully
+
+configs:
+  emis-runtime-config:
+    content: |
+      server:
+        host: 0.0.0.0
+      mysql:
+        dsn: "unused:unused@tcp(127.0.0.1:3306)/unused?charset=utf8mb4&parseTime=true&loc=Local"
+        migration_dir: migrations
+        auto_migrate: true
+        max_open_conns: 20
+        max_idle_conns: 5
+        conn_max_lifetime_minutes: 60
+      auth:
+        token_ttl_hours: 8
+        dev_password: "${EMIS_AUTH_DEV_PASSWORD:-change-me-local-admin}"
+        dev_captcha: "0000"
+        issuer: emis-platform
+        audience: emis-services
+        signing_key_id: emis-platform-1
+        introspection_url: http://platform:8921/oauth2/introspect
+      cors:
+        allowed_origins:
+          - http://localhost:9522
+          - http://127.0.0.1:9522
+          - http://localhost:9527
+          - http://127.0.0.1:9527
+      services:
+        emergency_url: http://emergency:8922
+        first_aid_url: http://firstaid:8923
+        aesthetic_url: http://aesthetic:8924
+      logging:
+        level: info
+        encoding: json
+        development: false
+        output_paths: [stdout]
+        error_output_paths: [stderr]
 
 volumes:
   emis-auth-mysql:
+  emis-aesthetic-mysql:
+  emis-go-mod-cache:
+  emis-go-build-cache:

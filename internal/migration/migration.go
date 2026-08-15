@@ -360,9 +360,19 @@ func readAppliedVersions(ctx context.Context, conn *sql.Conn) (map[int64]bool, e
 	return versions, nil
 }
 
-// buildMigrationFS 读取迁移目录并强制校验历史迁移清单，防止已发布文件被增删或改名。
+// buildMigrationFS reads a migration set. Only the platform root migration
+// directory owns the legacy 001-077 manifest; independent service directories
+// start their own version sequence.
 func buildMigrationFS(path string) (fs.FS, map[int64]source, map[string]source, map[string]source, error) {
-	return buildMigrationFSWithManifest(path, true)
+	return buildMigrationFSWithManifest(path, isPlatformMigrationPath(path))
+}
+
+func isPlatformMigrationPath(path string) bool {
+	cleaned := filepath.Clean(path)
+	if strings.EqualFold(filepath.Ext(cleaned), ".sql") {
+		cleaned = filepath.Dir(cleaned)
+	}
+	return filepath.Base(cleaned) == "migrations"
 }
 
 // buildMigrationFSWithManifest 构建数据库迁移，保持迁移版本和历史校验记录稳定，避免重复执行或篡改已应用迁移。
@@ -670,7 +680,7 @@ var migrationTemplate = template.Must(template.New("migration.sql").Parse(`-- +g
 
 // Create 在历史清单校验通过后，以当前最大版本加一创建不覆盖已有文件的 Goose 迁移模板。
 func Create(dir, name string) error {
-	return create(dir, name, true)
+	return create(dir, name, isPlatformMigrationPath(dir))
 }
 
 // create 规范化迁移名称、可选校验历史清单，并以最大版本加一原子创建不会覆盖已有文件的模板。

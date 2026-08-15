@@ -78,3 +78,46 @@ func TestLoadAppliesLoggingDefaultsAndLevelOverride(t *testing.T) {
 		t.Fatalf("unexpected logging error paths: %+v", cfg.Logging.ErrorOutputPaths)
 	}
 }
+
+// TestLoadForServiceAppliesPortAndDSNOverrides 验证服务进程使用独立端口和数据库连接配置。
+func TestLoadForServiceAppliesPortAndDSNOverrides(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "config.yaml")
+	if err := os.WriteFile(path, []byte("server:\n  port: 8080\nmysql:\n  dsn: shared-dsn\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+	t.Setenv("EMIS_FIRSTAID_PORT", "9123")
+	t.Setenv("EMIS_FIRSTAID_MYSQL_DSN", "firstaid-dsn")
+
+	cfg, err := LoadForService("firstaid", 8923)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.Port != 9123 || cfg.MySQL.DSN != "firstaid-dsn" {
+		t.Fatalf("service overrides were not applied: port=%d dsn=%q", cfg.Server.Port, cfg.MySQL.DSN)
+	}
+}
+
+// TestLoadForServiceRejectsInvalidPort 验证服务端口环境变量不会接受越界配置。
+func TestLoadForServiceRejectsInvalidPort(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "config.yaml")
+	if err := os.WriteFile(path, []byte("mysql:\n  dsn: test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+	t.Setenv("EMIS_EMERGENCY_PORT", "70000")
+
+	if _, err := LoadForService("emergency", 8922); err == nil {
+		t.Fatal("out-of-range service port must be rejected")
+	}
+}

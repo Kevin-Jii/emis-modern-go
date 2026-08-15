@@ -258,6 +258,23 @@ func TestHistoricalManifestRejectsInsertedLowVersion(t *testing.T) {
 	}
 }
 
+func TestIndependentMigrationSetDoesNotUsePlatformManifest(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "migrations", "aesthetic")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "001_baseline.sql"), []byte("-- +goose Up\nSELECT 1;\n-- +goose Down\nSELECT 1;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, sources, _, _, err := buildMigrationFS(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sources[1].name != "001_baseline.sql" {
+		t.Fatalf("unexpected independent migration sources: %#v", sources)
+	}
+}
+
 // TestCreateUsesNextSequentialGooseVersion 验证新增版本的预期行为、异常边界和回归约束。
 func TestCreateUsesNextSequentialGooseVersion(t *testing.T) {
 	dir := t.TempDir()

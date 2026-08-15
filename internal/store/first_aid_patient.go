@@ -10,11 +10,12 @@ import (
 	"github.com/go-sql-driver/mysql"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/firstaid"
 	"emis-unified-go/internal/model"
 )
 
-var ErrFirstAidPatientIdentityConflict = errors.New("first aid patient identity conflict")
-var ErrFirstAidInvalidTransition = errors.New("invalid first aid encounter transition")
+var ErrFirstAidPatientIdentityConflict = firstaid.ErrPatientIdentityConflict
+var ErrFirstAidInvalidTransition = firstaid.ErrInvalidTransition
 
 const firstAidPatientRecordSelect = `
 SELECT

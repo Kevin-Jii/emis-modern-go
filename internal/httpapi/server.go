@@ -8,11 +8,13 @@ package httpapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -28,11 +30,14 @@ import (
 	"emis-unified-go/internal/config"
 	"emis-unified-go/internal/dictionary"
 	"emis-unified-go/internal/equipment"
+	"emis-unified-go/internal/firstaid"
+	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/infusionlabel"
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/logging"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/nurseworkstation"
+	"emis-unified-go/internal/platformauth"
 	"emis-unified-go/internal/registration"
 	"emis-unified-go/internal/store"
 	"emis-unified-go/internal/triage"
@@ -55,7 +60,11 @@ type Server struct {
 	coordinationService       *triage.CoordinationService
 	massCasualtyMemberService *triage.MassCasualtyMemberService
 	equipmentService          *equipment.Service
+	firstAidService           *firstaid.Service
 	notificationBroker        *notificationBroker
+	tokenManager              *platformauth.Manager
+	identityVerifier          identity.Verifier
+	profile                   Profile
 }
 
 // now 定义相关使用的固定值或共享状态。
@@ -73,6 +82,16 @@ func NewWithAdapters(cfg config.Config, dataStore *store.Store, adapters integra
 
 // NewWithAdaptersAndLogger 创建适配器，并保持调用方约定的输入、输出和错误边界。
 func NewWithAdaptersAndLogger(cfg config.Config, dataStore *store.Store, adapters integration.Adapters, logger *zap.Logger) http.Handler {
+	return newHandler(cfg, dataStore, adapters, logger, ProfileUnified, nil)
+}
+
+// NewWithProfile creates one independently deployable service surface. A
+// business profile normally receives a remote platform identity verifier.
+func NewWithProfile(cfg config.Config, dataStore *store.Store, adapters integration.Adapters, logger *zap.Logger, profile Profile, verifier identity.Verifier) http.Handler {
+	return newHandler(cfg, dataStore, adapters, logger, profile, verifier)
+}
+
+func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.Adapters, logger *zap.Logger, profile Profile, verifier identity.Verifier) http.Handler {
 	adapters = normalizedAdapters(adapters)
 	if logger == nil {
 		logger = zap.NewNop()
@@ -80,6 +99,23 @@ func NewWithAdaptersAndLogger(cfg config.Config, dataStore *store.Store, adapter
 	var infusionLabelRepository infusionlabel.Repository
 	if dataStore != nil {
 		infusionLabelRepository = dataStore
+	}
+	tokenManager, tokenManagerErr := platformauth.NewManager(platformauth.Options{
+		Issuer: cfg.Auth.Issuer, Audience: cfg.Auth.Audience, KeyID: cfg.Auth.SigningKeyID,
+		PrivateKeyMaterial: cfg.Auth.SigningPrivateKey,
+	})
+	if tokenManagerErr != nil {
+		logger.Error("load configured auth signing key", zap.Error(tokenManagerErr))
+		tokenManager, _ = platformauth.NewManager(platformauth.Options{
+			Issuer: cfg.Auth.Issuer, Audience: cfg.Auth.Audience, KeyID: cfg.Auth.SigningKeyID,
+		})
+	}
+	profile = normalizeProfile(profile)
+	if tokenManager.Ephemeral() && (profile == ProfileUnified || profile == ProfilePlatform) {
+		logger.Warn("using ephemeral auth signing key; configure EMIS_AUTH_SIGNING_PRIVATE_KEY before production")
+	}
+	if verifier == nil {
+		verifier = identity.NewLocalVerifier(tokenManager, dataStore)
 	}
 	server := &Server{
 		config:                  cfg,
@@ -108,7 +144,11 @@ func NewWithAdaptersAndLogger(cfg config.Config, dataStore *store.Store, adapter
 			Timeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
 			MaxRetries: cfg.Integrations.MPI.RetryMax,
 		}),
+		firstAidService:    firstaid.NewService(dataStore),
 		notificationBroker: newNotificationBroker(),
+		tokenManager:       tokenManager,
+		identityVerifier:   verifier,
+		profile:            profile,
 	}
 	return server.routes()
 }
@@ -312,7 +352,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 // apiLogout 吊销当前访问令牌并返回统一退出响应。
 func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 	if token := bearerToken(r); token != "" {
-		_ = s.store.RevokeToken(r.Context(), token)
+		_ = s.revokeAccessToken(r.Context(), token)
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success"})
 }
@@ -739,7 +779,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 // logout 吊销请求携带的访问令牌；即使令牌缺失也返回兼容客户端期望的成功响应。
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if token := bearerToken(r); token != "" {
-		_ = s.store.RevokeToken(r.Context(), token)
+		_ = s.revokeAccessToken(r.Context(), token)
 	}
 	s.writeMessage(w, 200, "退出成功")
 }
@@ -800,7 +840,7 @@ func (s *Server) legacyEMIS(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "flag": ok})
 	case "sso/exit":
 		if token := firstValue(payload, "access_token", "token"); token != "" {
-			_ = s.store.RevokeToken(r.Context(), token)
+			_ = s.revokeAccessToken(r.Context(), token)
 		}
 		s.writeMessage(w, 200, "退出成功")
 	case "sso/getSystemPermission", "sso/getSsoSystemByEmpidAndSystemidDtoWbXt":
@@ -907,8 +947,15 @@ func (s *Server) authenticate(ctx context.Context, payload url.Values) (model.Us
 	if err != nil {
 		return model.User{}, model.Token{}, err
 	}
-	token, err := s.store.CreateToken(ctx, user.ID, time.Duration(s.config.Auth.TokenTTLHours)*time.Hour)
-	return user, token, err
+	ttl := time.Duration(s.config.Auth.TokenTTLHours) * time.Hour
+	issued, err := s.tokenManager.Issue(user.ID, ttl)
+	if err != nil {
+		return model.User{}, model.Token{}, err
+	}
+	if err := s.store.CreateTokenSession(ctx, user.ID, issued.SessionID, issued.ExpiresAt); err != nil {
+		return model.User{}, model.Token{}, err
+	}
+	return user, model.Token{Value: issued.Value, UserID: user.ID, ExpiresAt: issued.ExpiresAt}, nil
 }
 
 // currentUser 执行当前用户，并保持调用方约定的输入、输出和错误边界。
@@ -921,8 +968,95 @@ func (s *Server) currentUserFromToken(ctx context.Context, token string) (model.
 	if token == "" {
 		return model.User{}, false
 	}
-	user, err := s.store.TokenUser(ctx, token)
+	if s.identityVerifier == nil {
+		return model.User{}, false
+	}
+	user, err := s.identityVerifier.Verify(ctx, token)
 	return user, err == nil
+}
+
+func (s *Server) revokeAccessToken(ctx context.Context, token string) error {
+	if s.store == nil {
+		return nil
+	}
+	return s.store.RevokeToken(ctx, s.tokenSessionID(token))
+}
+
+func (s *Server) tokenSessionID(token string) string {
+	if s.tokenManager != nil {
+		if claims, err := s.tokenManager.Parse(token); err == nil {
+			return claims.ID
+		}
+	}
+	return token
+}
+
+func (s *Server) apiJWKS(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, s.tokenManager.JWKS())
+}
+
+func (s *Server) apiTokenIntrospection(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
+		return
+	}
+	if !s.introspectionCallerAllowed(r) {
+		s.writeAPIError(w, http.StatusUnauthorized, "INVALID_SERVICE_CREDENTIALS", "服务认证失败")
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.writeJSON(w, http.StatusOK, map[string]any{"active": false})
+		return
+	}
+	value := strings.TrimSpace(r.Form.Get("token"))
+	user, active := s.currentUserFromToken(r.Context(), value)
+	if !active {
+		s.writeJSON(w, http.StatusOK, map[string]any{"active": false})
+		return
+	}
+	response := map[string]any{
+		"active": true, "token_type": "Bearer", "sub": strconv.FormatInt(user.ID, 10),
+		"identity": introspectionIdentity(user),
+	}
+	if claims, err := s.tokenManager.Parse(value); err == nil {
+		response["iss"] = claims.Issuer
+		response["aud"] = claims.Audience
+		response["jti"] = claims.ID
+		if claims.ExpiresAt != nil {
+			response["exp"] = claims.ExpiresAt.Unix()
+		}
+	}
+	s.writeJSON(w, http.StatusOK, response)
+}
+
+func (s *Server) introspectionCallerAllowed(r *http.Request) bool {
+	expected := strings.TrimSpace(s.config.Auth.IntrospectionServiceToken)
+	if expected == "" {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		return err == nil && net.ParseIP(host).IsLoopback()
+	}
+	provided := strings.TrimSpace(r.Header.Get("X-EMIS-Service-Token"))
+	return len(provided) == len(expected) && subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
+}
+
+func introspectionIdentity(user model.User) map[string]any {
+	return map[string]any{
+		"userId": user.ID, "userName": user.Username, "employeeNo": user.EmployeeNo,
+		"empName": user.RealName, "deptId": user.DeptID, "deptName": user.DeptName,
+		"roles": user.Roles, "permissions": user.Permissions,
+		"projectRoles": user.ProjectRoles, "projectPermissions": user.ProjectPermissions,
+		"projectAdmins": user.ProjectAdmins, "projectMenuGrants": user.ProjectMenuGrants,
+		"projectRoleIds": user.ProjectRoleIDs, "projectDataScopes": user.ProjectDataScopes,
+	}
 }
 
 // publicUser 执行用户，并保持调用方约定的输入、输出和错误边界。

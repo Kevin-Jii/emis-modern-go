@@ -21,8 +21,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/firstaid"
 	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 )
 
 const firstAidJSONLimit = 2 << 20
@@ -135,7 +136,7 @@ func (s *Server) apiGlobalDynamicForms(w http.ResponseWriter, r *http.Request) {
 
 // writeDynamicForms 输出不按项目过滤的动态表单定义列表。
 func (s *Server) writeDynamicForms(w http.ResponseWriter, r *http.Request) {
-	forms, err := s.store.ListFirstAidDynamicForms(r.Context())
+	forms, err := s.firstAidService.ListForms(r.Context())
 	if err != nil {
 		s.writeFirstAidError(w, err, "查询动态表单失败")
 		return
@@ -173,7 +174,7 @@ func (s *Server) apiGlobalDynamicForm(w http.ResponseWriter, r *http.Request) {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除表单必须提供有效 version")
 			return
 		}
-		if err := s.store.DeleteFirstAidDynamicForm(r.Context(), formID, version); err != nil {
+		if err := s.firstAidService.DeleteForm(r.Context(), formID, version); err != nil {
 			s.writeFirstAidError(w, err, "删除动态表单失败")
 			return
 		}
@@ -183,9 +184,9 @@ func (s *Server) apiGlobalDynamicForm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	required := authz.PermCreate
-	if _, err := s.store.GetFirstAidDynamicForm(r.Context(), formID); err == nil {
+	if _, err := s.firstAidService.GetForm(r.Context(), formID); err == nil {
 		required = authz.PermUpdate
-	} else if !errors.Is(err, store.ErrNotFound) {
+	} else if !errors.Is(err, domainerr.ErrNotFound) {
 		s.writeFirstAidError(w, err, "读取动态表单失败")
 		return
 	}
@@ -199,7 +200,7 @@ func (s *Server) apiGlobalDynamicForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form.Definition = definition
-	saved, err := s.store.SaveFirstAidDynamicForm(r.Context(), ownerProjectID, user.ID, form)
+	saved, err := s.firstAidService.SaveForm(r.Context(), ownerProjectID, user.ID, form)
 	if err != nil {
 		s.writeFirstAidError(w, err, "保存动态表单失败")
 		return
@@ -233,7 +234,7 @@ func (s *Server) apiProjectFirstAidDynamicForm(w http.ResponseWriter, r *http.Re
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除表单必须提供有效 version")
 			return
 		}
-		if err := s.store.DeleteFirstAidDynamicForm(r.Context(), formID, version); err != nil {
+		if err := s.firstAidService.DeleteForm(r.Context(), formID, version); err != nil {
 			s.writeFirstAidError(w, err, "删除动态表单失败")
 			return
 		}
@@ -254,7 +255,7 @@ func (s *Server) apiProjectFirstAidDynamicForm(w http.ResponseWriter, r *http.Re
 		return
 	}
 	form.Definition = definition
-	saved, err := s.store.SaveFirstAidDynamicForm(r.Context(), projectID, user.ID, form)
+	saved, err := s.firstAidService.SaveForm(r.Context(), projectID, user.ID, form)
 	if err != nil {
 		s.writeFirstAidError(w, err, "保存动态表单失败")
 		return
@@ -283,7 +284,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecords(w http.ResponseWriter, r *
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		records, total, err := s.store.ListFirstAidDynamicFormRecords(r.Context(), projectID, query)
+		records, total, err := s.firstAidService.ListFormRecords(r.Context(), projectID, query)
 		if err != nil {
 			s.writeFirstAidError(w, err, "查询动态表单记录失败")
 			return
@@ -301,7 +302,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecords(w http.ResponseWriter, r *
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	created, err := s.store.CreateFirstAidDynamicFormRecord(r.Context(), projectID, user.ID, record)
+	created, err := s.firstAidService.CreateFormRecord(r.Context(), projectID, user.ID, record)
 	if err != nil {
 		s.writeFirstAidError(w, err, "创建动态表单记录失败")
 		return
@@ -326,7 +327,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecord(w http.ResponseWriter, r *h
 		if !s.requireFirstAidPermission(w, user, projectID, model.DynamicFormRecordModule, authz.PermQuery) {
 			return
 		}
-		record, err := s.store.GetFirstAidDynamicFormRecord(r.Context(), projectID, recordID)
+		record, err := s.firstAidService.GetFormRecord(r.Context(), projectID, recordID)
 		if err != nil {
 			s.writeFirstAidError(w, err, "查询动态表单记录失败")
 			return
@@ -341,7 +342,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecord(w http.ResponseWriter, r *h
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		updated, err := s.store.UpdateFirstAidDynamicFormRecord(r.Context(), projectID, user.ID, recordID, record)
+		updated, err := s.firstAidService.UpdateFormRecord(r.Context(), projectID, user.ID, recordID, record)
 		if err != nil {
 			s.writeFirstAidError(w, err, "更新动态表单记录失败")
 			return
@@ -357,7 +358,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecord(w http.ResponseWriter, r *h
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除记录必须提供有效 version")
 			return
 		}
-		if err := s.store.DeleteFirstAidDynamicFormRecord(r.Context(), projectID, recordID, version); err != nil {
+		if err := s.firstAidService.DeleteFormRecord(r.Context(), projectID, recordID, version); err != nil {
 			s.writeFirstAidError(w, err, "删除动态表单记录失败")
 			return
 		}
@@ -603,17 +604,17 @@ func decodeFirstAidJSON(r *http.Request, target any) error {
 // writeFirstAidError 写入院前急救错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeFirstAidError(w http.ResponseWriter, err error, fallback string) {
 	switch {
-	case errors.Is(err, store.ErrAccessDenied):
+	case errors.Is(err, domainerr.ErrAccessDenied):
 		s.writeAPIError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "当前数据不在用户可访问范围内")
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, domainerr.ErrNotFound):
 		s.writeAPIError(w, http.StatusNotFound, "NOT_FOUND", fallback)
-	case errors.Is(err, store.ErrFirstAidPatientIdentityConflict):
+	case errors.Is(err, firstaid.ErrPatientIdentityConflict):
 		s.writeAPIError(w, http.StatusConflict, "PATIENT_IDENTITY_CONFLICT", "患者标识或旧就诊标识已存在")
-	case errors.Is(err, store.ErrFirstAidInvalidTransition):
+	case errors.Is(err, firstaid.ErrInvalidTransition):
 		s.writeAPIError(w, http.StatusConflict, "INVALID_STATUS_TRANSITION", err.Error())
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, domainerr.ErrConflict):
 		s.writeAPIError(w, http.StatusConflict, "VERSION_CONFLICT", "数据已被其他用户修改，请刷新后重试")
-	case errors.Is(err, store.ErrFirstAidFormCodeConflict):
+	case errors.Is(err, firstaid.ErrFormCodeConflict):
 		s.writeAPIError(w, http.StatusConflict, "FORM_CODE_CONFLICT", "当前项目已存在相同表单编码")
 	default:
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", fallback)

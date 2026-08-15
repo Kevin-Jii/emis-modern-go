@@ -26,7 +26,7 @@ func (s *Server) apiProjectFirstAidPatients(w http.ResponseWriter, r *http.Reque
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		page, err := s.store.ListFirstAidPatients(r.Context(), projectID, user, query)
+		page, err := s.firstAidService.ListPatients(r.Context(), projectID, user, query)
 		if err != nil {
 			s.writeFirstAidError(w, err, "查询急救患者失败")
 			return
@@ -52,7 +52,7 @@ func (s *Server) apiProjectFirstAidPatients(w http.ResponseWriter, r *http.Reque
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	detail, err := s.store.CreateFirstAidPatient(r.Context(), projectID, user, input)
+	detail, err := s.firstAidService.CreatePatient(r.Context(), projectID, user, input)
 	if err != nil {
 		s.writeFirstAidError(w, err, "创建急救患者失败")
 		return
@@ -80,7 +80,7 @@ func (s *Server) apiProjectFirstAidPatient(w http.ResponseWriter, r *http.Reques
 		if !s.requireFirstAidPermission(w, user, projectID, model.FirstAidPatientModule, authz.PermQuery) {
 			return
 		}
-		detail, err := s.store.GetFirstAidPatient(r.Context(), projectID, user, patientID, centerType)
+		detail, err := s.firstAidService.GetPatient(r.Context(), projectID, user, patientID, centerType)
 		if err != nil {
 			s.writeFirstAidError(w, err, "查询急救患者详情失败")
 			return
@@ -100,7 +100,7 @@ func (s *Server) apiProjectFirstAidPatient(w http.ResponseWriter, r *http.Reques
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	detail, err := s.store.UpdateFirstAidPatient(r.Context(), projectID, user, patientID, input)
+	detail, err := s.firstAidService.UpdatePatient(r.Context(), projectID, user, patientID, input)
 	if err != nil {
 		s.writeFirstAidError(w, err, "更新急救患者失败")
 		return
@@ -128,7 +128,7 @@ func (s *Server) apiProjectFirstAidPatientEncounters(w http.ResponseWriter, r *h
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		encounters, err := s.store.ListFirstAidPatientEncounters(r.Context(), projectID, user, patientID, centerType)
+		encounters, err := s.firstAidService.ListPatientEncounters(r.Context(), projectID, user, patientID, centerType)
 		if err != nil {
 			s.writeFirstAidError(w, err, "查询急救患者就诊失败")
 			return
@@ -148,7 +148,7 @@ func (s *Server) apiProjectFirstAidPatientEncounters(w http.ResponseWriter, r *h
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	encounter, err := s.store.CreateFirstAidPatientEncounter(r.Context(), projectID, user, patientID, input)
+	encounter, err := s.firstAidService.CreatePatientEncounter(r.Context(), projectID, user, patientID, input)
 	if err != nil {
 		s.writeFirstAidError(w, err, "创建急救就诊失败")
 		return
@@ -187,7 +187,7 @@ func (s *Server) apiProjectFirstAidEncounterTransition(w http.ResponseWriter, r 
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "note 不能超过 1000 个字符")
 		return
 	}
-	encounter, err := s.store.TransitionFirstAidEncounter(r.Context(), projectID, user, encounterID, input)
+	encounter, err := s.firstAidService.TransitionEncounter(r.Context(), projectID, user, encounterID, input)
 	if err != nil {
 		s.writeFirstAidError(w, err, "流转急救就诊状态失败")
 		return

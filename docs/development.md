@@ -9,22 +9,49 @@ Git 用户：Sigma <jeckwell@126.com>
 
 ## 快速启动
 
-需要 Go 1.26+；使用仓库内 MySQL 容器时还需要 Docker 和 Docker Compose。
+需要 Go 1.26+、Docker 和 Docker Compose。完整本地服务拓扑：
 
 ```bash
-docker compose up -d mysql
-go mod download
-make migrate-up
-go run ./cmd/server
+cp .env.example .env
+# 替换 .env 内所有 change-me 值
+make services-up
 ```
 
-默认服务地址为 `http://127.0.0.1:8921`，健康检查为：
+`services` profile 启动共享 MySQL、医美独立 MySQL、医美独立迁移作业和四个 Go 进程：
 
 ```bash
 curl http://127.0.0.1:8921/healthz
+curl http://127.0.0.1:8922/healthz
+curl http://127.0.0.1:8923/healthz
+curl http://127.0.0.1:8924/healthz
+make services-logs
 ```
 
-初始化开发账号为 `admin`，密码读取本地配置的 `auth.dev_password`。生产环境不得继续使用开发密码。
+平台 `8921` 是浏览器和旧客户端的统一入口，按原路径代理急诊 `8922`、急救 `8923` 和医美 `8924`。只启动原共享数据库仍使用 `docker compose up -d mysql`。
+
+初始化开发账号为 `admin`。Compose 将 `EMIS_AUTH_DEV_PASSWORD` 写入容器运行配置；直接运行时读取配置文件的 `auth.dev_password`。生产环境不得继续使用开发密码。
+
+## 独立进程
+
+不使用 Compose 运行 Go 服务时，开四个终端执行：
+
+```bash
+make run-platform
+make run-emergency
+make run-firstaid
+make run-aesthetic
+```
+
+默认端口及覆盖变量如下：
+
+| 服务 | 默认端口 | 端口变量 | DSN 变量 |
+| --- | ---: | --- | --- |
+| 平台 | 8921 | `EMIS_PLATFORM_PORT` | `EMIS_PLATFORM_MYSQL_DSN` |
+| 急诊 | 8922 | `EMIS_EMERGENCY_PORT` | `EMIS_EMERGENCY_MYSQL_DSN` |
+| 急救 | 8923 | `EMIS_FIRSTAID_PORT` | `EMIS_FIRSTAID_MYSQL_DSN` |
+| 医美 | 8924 | `EMIS_AESTHETIC_PORT` | `EMIS_AESTHETIC_MYSQL_DSN` |
+
+业务进程还需要 `EMIS_AUTH_INTROSPECTION_URL=http://127.0.0.1:8921/oauth2/introspect` 和与平台一致的 `EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN`。平台反向代理地址可通过 `EMIS_EMERGENCY_URL`、`EMIS_FIRSTAID_URL`、`EMIS_AESTHETIC_URL` 覆盖。
 
 ## 热更新
 
@@ -32,7 +59,7 @@ curl http://127.0.0.1:8921/healthz
 ./scripts/dev.sh
 ```
 
-脚本同时监听 Go、Templ 和 Tailwind CSS。Air、Templ 和 Tailwind 变化会触发对应的重新生成或重启。端口被占用时先停止旧进程；运维明确需要时再使用 `EMIS_AUTH_PORT` 覆盖端口。
+脚本仍面向 `cmd/server` 兼容入口，同时监听 Go、Templ 和 Tailwind CSS。进行服务边界开发时优先分别运行四个新入口；后续再为多进程增加专用热更新配置。
 
 手动生成页面和样式：
 
@@ -87,7 +114,7 @@ make migrate-up-to version=78
 make migrate-create name=add_example
 ```
 
-迁移命令默认读取 `config/config.yaml` 中的 `mysql.dsn` 和 `mysql.migration_dir`。临时连接其他数据库时可覆盖环境变量：
+共享库迁移命令默认读取 `config/config.yaml` 中的 `mysql.dsn` 和 `mysql.migration_dir`。临时连接其他数据库时可覆盖环境变量：
 
 ```bash
 GOOSE_DBSTRING='user:password@tcp(127.0.0.1:3306)/emis_auth?charset=utf8mb4&parseTime=true&loc=Local' \
@@ -101,7 +128,31 @@ go run ./cmd/migrate status
 
 历史 forward-only 迁移不允许回滚。`make migrate-down`、`make migrate-down-to` 和 `make migrate-redo` 只对包含真实 `Down` 段的新迁移开放。
 
-`auto_migrate: true` 会在服务启动时复用同一个 Goose 管理器。生产部署建议先独立执行 `make migrate-up`，确认完成后再启动或滚动服务。
+`auto_migrate: true` 只对平台或 `cmd/server` 生效。急诊和急救通过 `OpenBusiness` 连接过渡共享库，进程启动不会运行迁移、Seed、权限投影或兼容结构写入。生产部署应先执行独立迁移作业，确认完成后再启动或滚动服务。
+
+医美使用独立迁移目录和数据库：
+
+```bash
+export GOOSE_DBSTRING='emis_aesthetic:password@tcp(127.0.0.1:3307)/emis_aesthetic?charset=utf8mb4&parseTime=true&loc=Local'
+make aesthetic-migrate-status
+make aesthetic-migrate-up
+```
+
+医美版本从 `migrations/aesthetic/001_baseline.sql` 独立起步，不与根 `migrations` 的历史版本号或台账混用。应用进程不负责执行这组迁移。
+
+## 生产认证配置
+
+平台生产启动前必须提供稳定的 Ed25519 私钥和服务凭据：
+
+```bash
+# 生成 Base64 编码的 32 字节 seed；保存到密钥管理系统，不写入仓库。
+openssl rand -base64 32
+
+export EMIS_AUTH_SIGNING_PRIVATE_KEY='<base64-ed25519-seed>'
+export EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN='<random-service-credential>'
+```
+
+同一环境的所有业务服务使用相同 introspection 服务凭据。凭据只允许经秘密管理系统注入，不应出现在镜像、Compose 文件、日志或提交记录中。空私钥会触发临时开发密钥；空服务凭据只允许回环地址 introspection，二者都不符合生产部署要求。
 
 ## 工具链
 
@@ -140,6 +191,6 @@ go mod verify
 
 ## 当前范围
 
-已接入认证、平台动态菜单、院区/项目、项目菜单、分层角色委托、通用管理资源 CRUD、项目会话和患者只读查询。患者详情、医嘱、护理、报表、医院 MPI、正式对象存储和正式统一身份源仍属于后续接入范围。
+已接入认证平台协议、平台代理、急诊与急救独立进程，以及医美服务和独立数据库骨架。急诊/急救完全拆库、患者到院交接事件、医美完整业务、财务报表数据管道、医院 MPI、正式对象存储和正式统一身份源仍属于后续接入范围。
 
 生产环境还需要替换开发密码、验证码、Token/Redis 会话、对象存储和医院统一身份源配置。

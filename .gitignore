@@ -1,5 +1,8 @@
 tmp/
 build-errors.log
+.env
+.env.*
+!.env.example
 frontend/node_modules/
 .DS_Store
 docs/*
