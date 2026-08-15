@@ -72,6 +72,11 @@ services:
       EMIS_AESTHETIC_URL: http://aesthetic:8924
     ports:
       - "${EMIS_PLATFORM_PORT:-8921}:8921"
+    volumes:
+      - .:/workspace
+      - emis-go-mod-cache:/go/pkg/mod
+      - emis-go-build-cache:/root/.cache/go-build
+      - emis-platform-files:/workspace/var/platform-files
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8921/healthz"]
       interval: 5s
@@ -158,6 +163,10 @@ configs:
         max_open_conns: 20
         max_idle_conns: 5
         conn_max_lifetime_minutes: 60
+      files:
+        storage_dir: /workspace/var/platform-files
+        max_upload_bytes: 26214400
+        upload_ttl_minutes: 15
       auth:
         token_ttl_hours: 8
         dev_password: "${EMIS_AUTH_DEV_PASSWORD:-change-me-local-admin}"
@@ -172,6 +181,8 @@ configs:
           - http://127.0.0.1:9522
           - http://localhost:9527
           - http://127.0.0.1:9527
+          - http://localhost:8713
+          - http://127.0.0.1:8713
       services:
         emergency_url: http://emergency:8922
         first_aid_url: http://firstaid:8923
@@ -188,3 +199,4 @@ volumes:
   emis-aesthetic-mysql:
   emis-go-mod-cache:
   emis-go-build-cache:
+  emis-platform-files:

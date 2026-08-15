@@ -19,7 +19,7 @@ const (
 
 func normalizeProfile(profile Profile) Profile {
 	switch profile {
-	case ProfilePlatform, ProfileEmergency, ProfileFirstAid:
+	case ProfilePlatform, ProfileEmergency, ProfileFirstAid, ProfileAesthetic:
 		return profile
 	default:
 		return ProfileUnified
@@ -57,6 +57,12 @@ func (s *Server) serviceBoundaryMiddleware(next http.Handler) http.Handler {
 		case ProfileFirstAid:
 			if kind != ProfileFirstAid {
 				s.writeAPIError(w, http.StatusNotFound, "SERVICE_ROUTE_NOT_FOUND", "接口不属于急救服务")
+				return
+			}
+			next.ServeHTTP(w, r)
+		case ProfileAesthetic:
+			if kind != ProfileAesthetic {
+				s.writeAPIError(w, http.StatusNotFound, "SERVICE_ROUTE_NOT_FOUND", "接口不属于医美服务")
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -127,6 +133,8 @@ func (s *Server) apiServiceHealth(w http.ResponseWriter, _ *http.Request) {
 		service = "emis-emergency"
 	case ProfileFirstAid:
 		service = "emis-firstaid"
+	case ProfileAesthetic:
+		service = "emis-aesthetic"
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "status": "ok", "service": service})
 }

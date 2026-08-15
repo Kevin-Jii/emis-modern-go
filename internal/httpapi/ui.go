@@ -124,6 +124,10 @@ func (s *Server) pagePortalMenus(w http.ResponseWriter, r *http.Request) {
 
 // pageResource 处理资源页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageResource(w http.ResponseWriter, r *http.Request, resource string) {
+	if resource == "project-applications" {
+		s.pageProjectApplications(w, r)
+		return
+	}
 	user, ok := s.currentUser(r)
 	if !ok {
 		http.Redirect(w, r, "/login?redirect="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
@@ -526,6 +530,19 @@ func (s *Server) resourcePageData(ctx context.Context, user model.User, resource
 		}
 	}
 	data.IsSuperAdmin = isSuperAdmin(user)
+	if resource == "projects" {
+		data.ApplicationSettingsProjects = make(map[int64]bool)
+		projects, err := s.store.ListProjects(ctx)
+		if err != nil {
+			data.Error = "项目列表加载失败，请检查数据库连接"
+		} else {
+			for _, project := range projects {
+				if userCanAccessProject(user, project.ID) && authz.HasBusinessPermission(user, project.ID, model.ApplicationCenterConfigModule, authz.PermQuery) {
+					data.ApplicationSettingsProjects[project.ID] = true
+				}
+			}
+		}
+	}
 	if resource == "departments" && data.ProjectID > 0 {
 		departments, err := s.store.ListDepartments(ctx, data.ProjectID)
 		if err != nil {
@@ -1355,6 +1372,7 @@ func userInitial(user model.User) string {
 func uiResourcePath(path string) string {
 	return map[string]string{
 		"/campuses": "campuses", "/projects": "projects", "/users": "users", "/roles": "roles", "/departments": "departments",
+		"/project-applications": "project-applications",
 		"/dictionaries": "dictionaries", "/dictionary-items": "dictionary-items", "/medications": "medications", "/files": "files", "/configs": "configs", "/logs": "logs",
 	}[path]
 }
@@ -1423,7 +1441,7 @@ func uiProjectMenuActionPath(path string) (int64, int64, string, bool) {
 // uiResourceGroupKey 生成资源，并保持调用方约定的输入、输出和错误边界。
 func uiResourceGroupKey(resource string) string {
 	switch resource {
-	case "campuses", "projects", "project-menus":
+	case "campuses", "projects", "project-menus", "project-applications":
 		return "assets"
 	case "users", "roles", "departments":
 		return "governance"

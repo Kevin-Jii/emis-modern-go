@@ -121,3 +121,39 @@ func TestLoadForServiceRejectsInvalidPort(t *testing.T) {
 		t.Fatal("out-of-range service port must be rejected")
 	}
 }
+
+func TestLoadAppliesPlatformFileDefaultsAndOverrides(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "config.yaml")
+	if err := os.WriteFile(path, []byte("mysql:\n  dsn: test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+	t.Setenv("EMIS_FILES_STORAGE_DIR", "secured-files")
+	t.Setenv("EMIS_FILES_MAX_UPLOAD_BYTES", "4096")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Files.StorageDir != filepath.Join(dir, "secured-files") || cfg.Files.MaxUploadBytes != 4096 || cfg.Files.UploadTTLMinutes != 15 {
+		t.Fatalf("unexpected file configuration: %+v", cfg.Files)
+	}
+}
+
+func TestLoadRejectsInvalidPlatformFileLimit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("mysql:\n  dsn: test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+	t.Setenv("EMIS_FILES_MAX_UPLOAD_BYTES", "unlimited")
+	if _, err := Load(); err == nil {
+		t.Fatal("invalid file size limit must be rejected")
+	}
+}

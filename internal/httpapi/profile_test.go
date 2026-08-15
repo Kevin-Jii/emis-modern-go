@@ -192,6 +192,8 @@ func TestBusinessProfilesRejectRoutesOutsideTheirBoundary(t *testing.T) {
 		{name: "emergency rejects platform", profile: ProfileEmergency, path: "/api/v1/auth/me"},
 		{name: "first-aid rejects emergency", profile: ProfileFirstAid, path: "/api/v1/projects/12/patients"},
 		{name: "first-aid rejects platform", profile: ProfileFirstAid, path: "/api/v1/auth/me"},
+		{name: "aesthetic rejects emergency", profile: ProfileAesthetic, path: "/api/v1/projects/12/patients"},
+		{name: "aesthetic rejects platform", profile: ProfileAesthetic, path: "/api/v1/auth/me"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -202,5 +204,14 @@ func TestBusinessProfilesRejectRoutesOutsideTheirBoundary(t *testing.T) {
 				t.Fatalf("out-of-bound route was not rejected: status=%d body=%s", response.Code, response.Body.String())
 			}
 		})
+	}
+}
+
+func TestAestheticProfileHealthIdentifiesService(t *testing.T) {
+	handler := newProfileTestHandler(config.Config{}, ProfileAesthetic, profileTestVerifier{err: errors.New("not called")})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "emis-aesthetic") {
+		t.Fatalf("unexpected aesthetic health response: status=%d body=%s", response.Code, response.Body.String())
 	}
 }

@@ -22,10 +22,17 @@ type Config struct {
 	Server       ServerConfig       `yaml:"server"`
 	MySQL        MySQLConfig        `yaml:"mysql"`
 	Auth         AuthConfig         `yaml:"auth"`
+	Files        FileConfig         `yaml:"files"`
 	CORS         CORSConfig         `yaml:"cors"`
 	Logging      LoggingConfig      `yaml:"logging"`
 	Integrations IntegrationsConfig `yaml:"integrations"`
 	Services     ServicesConfig     `yaml:"services"`
+}
+
+type FileConfig struct {
+	StorageDir       string `yaml:"storage_dir"`
+	MaxUploadBytes   int64  `yaml:"max_upload_bytes"`
+	UploadTTLMinutes int    `yaml:"upload_ttl_minutes"`
 }
 
 type ServerConfig struct {
@@ -164,6 +171,22 @@ func Load() (Config, error) {
 	if len(cfg.Logging.ErrorOutputPaths) == 0 {
 		cfg.Logging.ErrorOutputPaths = []string{"stderr"}
 	}
+	if value := os.Getenv("EMIS_FILES_STORAGE_DIR"); value != "" {
+		cfg.Files.StorageDir = value
+	}
+	if value := os.Getenv("EMIS_FILES_MAX_UPLOAD_BYTES"); value != "" {
+		parsed, parseErr := strconv.ParseInt(value, 10, 64)
+		if parseErr != nil || parsed <= 0 {
+			return Config{}, fmt.Errorf("invalid EMIS_FILES_MAX_UPLOAD_BYTES")
+		}
+		cfg.Files.MaxUploadBytes = parsed
+	}
+	if cfg.Files.MaxUploadBytes <= 0 {
+		cfg.Files.MaxUploadBytes = 25 << 20
+	}
+	if cfg.Files.UploadTTLMinutes <= 0 {
+		cfg.Files.UploadTTLMinutes = 15
+	}
 	applyIntegrationDefaults(&cfg.Integrations)
 	applyServiceDefaults(&cfg.Services)
 	if cfg.MySQL.MigrationDir == "" {
@@ -175,6 +198,13 @@ func Load() (Config, error) {
 	if !filepath.IsAbs(cfg.MySQL.MigrationDir) {
 		projectRoot := filepath.Dir(filepath.Dir(path))
 		cfg.MySQL.MigrationDir = filepath.Join(projectRoot, cfg.MySQL.MigrationDir)
+	}
+	if cfg.Files.StorageDir == "" {
+		cfg.Files.StorageDir = "var/platform-files"
+	}
+	if !filepath.IsAbs(cfg.Files.StorageDir) {
+		projectRoot := filepath.Dir(filepath.Dir(path))
+		cfg.Files.StorageDir = filepath.Join(projectRoot, cfg.Files.StorageDir)
 	}
 	cfg.MySQL.SchemaFile = cfg.MySQL.MigrationDir
 	if cfg.Auth.SigningPrivateKey != "" {

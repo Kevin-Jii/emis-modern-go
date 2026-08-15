@@ -38,6 +38,7 @@ import (
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/nurseworkstation"
 	"emis-unified-go/internal/platformauth"
+	"emis-unified-go/internal/platformfiles"
 	"emis-unified-go/internal/registration"
 	"emis-unified-go/internal/store"
 	"emis-unified-go/internal/triage"
@@ -61,6 +62,7 @@ type Server struct {
 	massCasualtyMemberService *triage.MassCasualtyMemberService
 	equipmentService          *equipment.Service
 	firstAidService           *firstaid.Service
+	platformFileService       *platformfiles.Service
 	notificationBroker        *notificationBroker
 	tokenManager              *platformauth.Manager
 	identityVerifier          identity.Verifier
@@ -117,6 +119,18 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 	if verifier == nil {
 		verifier = identity.NewLocalVerifier(tokenManager, dataStore)
 	}
+	var platformFileService *platformfiles.Service
+	if dataStore != nil && (profile == ProfileUnified || profile == ProfilePlatform) {
+		objects, objectErr := platformfiles.NewLocalObjectStore(cfg.Files.StorageDir)
+		if objectErr != nil {
+			logger.Error("initialize platform file storage", zap.Error(objectErr))
+		} else {
+			platformFileService = platformfiles.NewService(
+				dataStore, objects, cfg.Files.MaxUploadBytes,
+				time.Duration(cfg.Files.UploadTTLMinutes)*time.Minute,
+			)
+		}
+	}
 	server := &Server{
 		config:                  cfg,
 		store:                   dataStore,
@@ -144,11 +158,12 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 			Timeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
 			MaxRetries: cfg.Integrations.MPI.RetryMax,
 		}),
-		firstAidService:    firstaid.NewService(dataStore),
-		notificationBroker: newNotificationBroker(),
-		tokenManager:       tokenManager,
-		identityVerifier:   verifier,
-		profile:            profile,
+		firstAidService:     firstaid.NewService(dataStore),
+		platformFileService: platformFileService,
+		notificationBroker:  newNotificationBroker(),
+		tokenManager:        tokenManager,
+		identityVerifier:    verifier,
+		profile:             profile,
 	}
 	return server.routes()
 }
@@ -1363,7 +1378,7 @@ func (s *Server) writeCORS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Vary", "Origin")
-	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, If-Match, X-Upload-Token, X-Request-ID")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 }
 

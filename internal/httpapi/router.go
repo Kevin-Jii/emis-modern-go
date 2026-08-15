@@ -101,6 +101,7 @@ func (s *Server) routes() http.Handler {
 	router.Get("/disease-dictionary/export", s.pageDiseaseDictionaryExport)
 	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", func(project chi.Router) {
+		s.registerPlatformFileRoutes(project)
 		// GET /knowledge-base/libraries：查询知识库目录。
 		project.Get("/knowledge-base/libraries", s.apiProjectKnowledgeBaseLibraries)
 		// GET /knowledge-base/libraries/{knowledgeBaseId}/nodes：查询知识库节点。

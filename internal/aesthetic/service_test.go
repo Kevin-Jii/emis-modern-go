@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestBootstrapReturnsBoundedPlannedCapabilities(t *testing.T) {
+func TestBootstrapReturnsImplementedCapabilityStatus(t *testing.T) {
 	result, err := NewService().Bootstrap(context.Background(), 42)
 	if err != nil {
 		t.Fatal(err)
@@ -14,12 +14,12 @@ func TestBootstrapReturnsBoundedPlannedCapabilities(t *testing.T) {
 	if result.ProjectID != 42 || result.Service != "aesthetic" {
 		t.Fatalf("unexpected bootstrap identity: %+v", result)
 	}
-	wantKeys := []string{"customers", "appointments", "treatment-plans"}
+	wantKeys := []string{"customers", "catalog", "appointments", "consultations", "orders", "treatments", "follow-ups", "daily-closes", "imports"}
 	if len(result.Modules) != len(wantKeys) {
 		t.Fatalf("unexpected modules: %+v", result.Modules)
 	}
 	for index, key := range wantKeys {
-		if result.Modules[index].Key != key || result.Modules[index].Status != "planned" {
+		if result.Modules[index].Key != key || result.Modules[index].Status != "ready" {
 			t.Fatalf("unexpected module at %d: %+v", index, result.Modules[index])
 		}
 	}

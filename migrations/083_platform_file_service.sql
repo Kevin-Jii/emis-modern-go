@@ -1,0 +1,17 @@
+ALTER TABLE files
+  ADD COLUMN project_id BIGINT NULL AFTER file_id,
+  ADD COLUMN declared_size_bytes BIGINT NOT NULL DEFAULT 0 AFTER content_type,
+  ADD COLUMN sha256 CHAR(64) NULL AFTER size_bytes,
+  ADD COLUMN purpose VARCHAR(64) NOT NULL DEFAULT 'LEGACY' AFTER sha256,
+  ADD COLUMN business_type VARCHAR(64) NULL AFTER purpose,
+  ADD COLUMN business_id VARCHAR(128) NULL AFTER business_type,
+  ADD COLUMN file_status VARCHAR(24) NOT NULL DEFAULT 'AVAILABLE' AFTER business_id,
+  ADD COLUMN upload_token_hash CHAR(64) NULL AFTER uploaded_by,
+  ADD COLUMN upload_expires_at DATETIME(6) NULL AFTER upload_token_hash,
+  ADD COLUMN completed_at DATETIME(6) NULL AFTER upload_expires_at,
+  ADD COLUMN quarantined_at DATETIME(6) NULL AFTER completed_at,
+  ADD COLUMN version BIGINT NOT NULL DEFAULT 1 AFTER quarantined_at,
+  ADD COLUMN update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) AFTER create_time,
+  ADD KEY idx_files_project_status (project_id, file_status, file_id),
+  ADD KEY idx_files_project_business (project_id, business_type, business_id),
+  ADD KEY idx_files_upload_expiry (file_status, upload_expires_at);

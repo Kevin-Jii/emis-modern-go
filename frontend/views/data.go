@@ -182,6 +182,16 @@ type ResourcePageData struct {
 	RoleParents        []model.Role
 	RoleOptions        []model.Role
 	DepartmentOptions  []model.Department
+	ApplicationSettingsProjects map[int64]bool
+}
+
+type ApplicationSettingsPageData struct {
+	User        model.User
+	UserInitial string
+	MenuGroups  []MenuGroup
+	Project     model.Project
+	Permissions ResourcePermissions
+	Error       string
 }
 
 type RegistrationProjectOption struct {
@@ -340,9 +350,22 @@ func resourceDictionaryItemsPath(dictType any) string {
 	return "/dictionary-items?dict_type=" + url.QueryEscape(value)
 }
 
+// projectApplicationSettingsPath 生成项目应用设置页面地址。
+func projectApplicationSettingsPath(projectID any) string {
+	return "/project-applications?project_id=" + strconv.FormatInt(resourceID(projectID), 10)
+}
+
+// resourceProjectApplicationSettingsAllowed 判断当前项目是否可维护应用中心配置。
+func resourceProjectApplicationSettingsAllowed(data ResourcePageData, row map[string]any) bool {
+	if data.Resource != "projects" || data.ApplicationSettingsProjects == nil {
+		return false
+	}
+	return data.ApplicationSettingsProjects[resourceID(row[resourceIDKey(data.Resource)])]
+}
+
 // resourceHasRowActions 执行资源操作，并保持调用方约定的输入、输出和错误边界。
 func resourceHasRowActions(data ResourcePageData) bool {
-	return data.Permissions.Update || data.Permissions.Delete || (data.Resource == "dictionaries" && data.RelatedPermissions.Read)
+	return data.Permissions.Update || data.Permissions.Delete || len(data.ApplicationSettingsProjects) > 0 || (data.Resource == "dictionaries" && data.RelatedPermissions.Read)
 }
 
 // resourceUsesProjectScope 执行资源数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。

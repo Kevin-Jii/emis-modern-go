@@ -24,6 +24,10 @@ tags:
     description: 项目接入、项目菜单按钮与登录用户项目权限接口。
   - name: Application Center
     description: 急诊业务项目内的动态应用目录、应用配置与应用内菜单配置。
+  - name: Platform Files
+    description: 项目隔离的上传意图、对象写入、校验完成、授权下载和隔离删除接口。
+  - name: Aesthetic
+    description: 医美门诊客户、预约、方案、收银、治疗、随访、日结、报表和导入资源。
   - name: Admin Resources
   - name: Dictionaries
     description: 项目级业务参考字典；与平台管理端系统字典隔离。
@@ -3018,6 +3022,1237 @@ paths:
         '401': { $ref: '#/components/responses/AuthenticationRequired' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/aesthetic/bootstrap:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 获取医美服务和模块能力
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+  /v1/projects/{projectId}/aesthetic/dashboard:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 获取医美运营首页指标
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+  /v1/projects/{projectId}/aesthetic/reports/summary:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: from, in: query, required: true, schema: { type: string, format: date } }
+      - { name: to, in: query, required: true, schema: { type: string, format: date } }
+    get:
+      tags: [Aesthetic]
+      summary: 获取医美经营汇总
+      description: 从客户、预约、订单和追加写财务事实计算，不接收客户端汇总值。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+  /v1/projects/{projectId}/aesthetic/customers:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询客户
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建客户
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticCustomerInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/customers/{customerId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: customerId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    get:
+      tags: [Aesthetic]
+      summary: 获取客户档案
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+    put:
+      tags: [Aesthetic]
+      summary: 更新客户档案
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticCustomerInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/customers/{customerId}/timeline:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: customerId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    get:
+      tags: [Aesthetic]
+      summary: 获取客户 360 真实业务时间线
+      description: 按项目和客户聚合预约、咨询、方案、订单、治疗、同意书和随访，最多返回最近 200 条。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 客户时间线
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AestheticCustomerTimelineEnvelope' }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+  /v1/projects/{projectId}/aesthetic/catalog:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询服务项目目录
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+  /v1/projects/{projectId}/aesthetic/catalog/items:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Aesthetic]
+      summary: 创建服务项目
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticCatalogItemInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/packages:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询套餐
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建套餐及项目明细
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticPackageInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/customer-packages:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询客户套餐权益
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+  /v1/projects/{projectId}/aesthetic/resources:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询人员、房间和设备资源
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建预约资源
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticResourceInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+  /v1/projects/{projectId}/aesthetic/work-schedules:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询资源工作时间
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建资源工作时间
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticWorkScheduleInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/appointments:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询预约
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建预约并锁定人员、房间和设备
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticAppointmentInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/appointments/{appointmentId}/transitions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: appointmentId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 迁移预约状态
+      description: 仅允许 `REQUESTED -> CONFIRMED -> ARRIVED -> IN_SERVICE -> COMPLETED`。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticAppointmentTransitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/consultations:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询咨询记录
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建咨询记录
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticConsultationInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+  /v1/projects/{projectId}/aesthetic/consultations/{consultationId}/transitions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: consultationId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 迁移咨询记录状态
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticTransitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/treatment-plans:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询治疗方案
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建治疗方案
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticTreatmentPlanInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+  /v1/projects/{projectId}/aesthetic/treatment-plans/{treatmentPlanId}/transitions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: treatmentPlanId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 迁移治疗方案状态
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticTransitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/orders:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询订单
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 从已批准方案创建价格快照订单
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticOrderInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/orders/{orderId}/transitions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: orderId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 迁移订单状态
+      description: 只允许冻结的 DRAFT、CONFIRMED、PARTIALLY_PAID、PAID、REFUNDED、CANCELLED 转换图。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticOrderTransitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/orders/{orderId}/payments/offline:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: orderId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 人工确认线下支付
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticOfflinePaymentInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/payments:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询支付和退款事实
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+  /v1/projects/{projectId}/aesthetic/payments/{paymentId}/refunds:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: paymentId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 退款原支付
+      description: 累计成功退款不得超过原支付成功金额。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticRefundInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/treatments:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询治疗记录
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建治疗执行记录
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticTreatmentInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/treatments/{treatmentId}/signatures:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: treatmentId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 签署治疗记录
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticSignatureEvidenceInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/treatments/{treatmentId}/corrections:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: treatmentId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 追加治疗记录更正
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticTreatmentCorrectionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/treatments/{treatmentId}/attachments:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: treatmentId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 关联平台治疗文件
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticTreatmentAttachmentInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/consents:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询知情同意签署记录
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+  /v1/projects/{projectId}/aesthetic/consent-templates:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询知情同意书模板
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建知情同意书模板版本
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticConsentTemplateInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/consents/signatures:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Aesthetic]
+      summary: 签署知情同意书
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticConsentSignatureInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/followups:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询随访任务
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建随访任务
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticFollowUpInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+  /v1/projects/{projectId}/aesthetic/followups/{followUpId}/transitions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: followUpId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 完成或取消随访任务
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticFollowUpTransitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/daily-closes:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Aesthetic]
+      summary: 关闭经营日结
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticDailyCloseInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/daily-closes/{businessDate}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: businessDate, in: path, required: true, schema: { type: string, format: date } }
+    get:
+      tags: [Aesthetic]
+      summary: 获取项目经营日结
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+  /v1/projects/{projectId}/aesthetic/daily-closes/{dailyClosureId}/reopen-requests:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: dailyClosureId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 申请重新打开已关闭日结
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticDailyCloseReopenInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/daily-closes/reopen-requests/{reopenRequestId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: reopenRequestId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 批准日结重开申请
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticDailyCloseReopenApprovalInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/imports:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询导入任务
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+  /v1/projects/{projectId}/aesthetic/imports/preview:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Aesthetic]
+      summary: 预检导入文件并生成逐行错误
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticImportInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/imports/{importJobId}/commit:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: importJobId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    post:
+      tags: [Aesthetic]
+      summary: 幂等提交已预检导入任务
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/imports/{importJobId}/errors:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: importJobId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    get:
+      tags: [Aesthetic]
+      summary: 查询或下载导入逐行错误
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, csv], default: json }
+      responses:
+        '200':
+          description: JSON 分页 envelope，或 `format=csv` 时返回 UTF-8 CSV 错误报告
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AestheticListEnvelope' }
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+  /v1/projects/{projectId}/aesthetic/stores:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询医美门店
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建医美门店投影
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticStoreInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/stores/{storeId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: storeId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    put:
+      tags: [Aesthetic]
+      summary: 更新医美门店投影
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticStoreInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/customer-ownerships:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询客户门店归属
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建客户门店归属
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticCustomerOwnershipInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+  /v1/projects/{projectId}/aesthetic/customer-ownerships/{ownershipId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: ownershipId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    put:
+      tags: [Aesthetic]
+      summary: 更新或结束客户门店归属
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticCustomerOwnershipInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/customer-service-relations:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询客户服务关系
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建客户服务关系
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticCustomerServiceRelationInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+  /v1/projects/{projectId}/aesthetic/customer-service-relations/{serviceRelationId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: serviceRelationId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    put:
+      tags: [Aesthetic]
+      summary: 更新或结束客户服务关系
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticCustomerServiceRelationInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/visit-receptions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询到店接待队列
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 登记客户到店
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticVisitReceptionInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/visit-receptions/{receptionId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: receptionId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    put:
+      tags: [Aesthetic]
+      summary: 更新到店接待及状态
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticVisitReceptionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/shift-definitions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询门店班次定义
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建门店班次定义
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticShiftDefinitionInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/shift-definitions/{shiftDefinitionId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: shiftDefinitionId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    put:
+      tags: [Aesthetic]
+      summary: 更新门店班次定义
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticShiftDefinitionInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/aesthetic/employee-schedules:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询员工排班
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticQuery'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticList' }
+    post:
+      tags: [Aesthetic]
+      summary: 创建员工排班
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticEmployeeScheduleInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/aesthetic/employee-schedules/{employeeScheduleId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - { name: employeeScheduleId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    put:
+      tags: [Aesthetic]
+      summary: 更新或取消员工排班
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AestheticEmployeeScheduleInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AestheticSuccess' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/files/upload-intents:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Platform Files]
+      summary: 创建项目文件上传意图
+      description: |
+        服务端清理文件名、校验允许的内容类型和大小、生成不可预测对象键及短期上传令牌。
+        文件用途决定所需业务权限；客户端不能指定对象存储路径。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlatformFileIntentInput' }
+      responses:
+        '201':
+          description: 上传意图已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlatformFileIntentResponse' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+        '413': { $ref: '#/components/responses/AestheticPayloadTooLarge' }
+        '503': { $ref: '#/components/responses/AestheticServiceUnavailable' }
+  /v1/projects/{projectId}/files/{fileId}/content:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/PlatformFileId'
+      - $ref: '#/components/parameters/UploadToken'
+    put:
+      tags: [Platform Files]
+      summary: 上传文件内容
+      description: 上传令牌也可通过 `uploadToken` 查询参数提供；服务端限制读取大小并检测实际内容类型。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: 内容已暂存，尚未完成校验
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlatformFileResponse' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '413': { $ref: '#/components/responses/AestheticPayloadTooLarge' }
+        '415': { $ref: '#/components/responses/AestheticUnsupportedMediaType' }
+  /v1/projects/{projectId}/files/{fileId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/PlatformFileId'
+      - $ref: '#/components/parameters/UploadToken'
+    post:
+      tags: [Platform Files]
+      summary: 完成文件上传并验证 SHA-256
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlatformFileCompleteInput' }
+      responses:
+        '200':
+          description: 文件可用
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlatformFileResponse' }
+        '400': { $ref: '#/components/responses/AestheticBadRequest' }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+  /v1/projects/{projectId}/files/{fileId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/PlatformFileId'
+    get:
+      tags: [Platform Files]
+      summary: 查询授权文件元数据
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 文件元数据
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlatformFileResponse' }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+    delete:
+      tags: [Platform Files]
+      summary: 隔离文件
+      description: 对象被移入隔离区并禁止下载，不执行不可恢复的物理删除。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: 文件已隔离
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlatformFileResponse' }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
+        '428': { $ref: '#/components/responses/AestheticPreconditionRequired' }
+  /v1/projects/{projectId}/files/{fileId}/download:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/PlatformFileId'
+    get:
+      tags: [Platform Files]
+      summary: 下载授权文件
+      description: 仅 `AVAILABLE` 文件可下载；响应禁止共享缓存并记录访问审计。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 文件字节流
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+            X-Content-Type-Options:
+              schema: { type: string, enum: [nosniff] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/AestheticUnauthorized' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
+        '404': { $ref: '#/components/responses/AestheticNotFound' }
+        '409': { $ref: '#/components/responses/AestheticConflict' }
 components:
   securitySchemes:
     bearerAuth:
@@ -3154,6 +4389,46 @@ components:
       in: query
       name: endDate
       schema: { type: string, format: date, example: '2026-07-14' }
+    PlatformFileId:
+      in: path
+      name: fileId
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+    IfMatch:
+      in: header
+      name: If-Match
+      required: true
+      description: 当前记录版本，格式为 `"<version>"`，也接受弱 ETag。
+      schema: { type: string, pattern: '^(W/)?"?[1-9][0-9]*"?$' }
+    UploadToken:
+      in: header
+      name: X-Upload-Token
+      required: true
+      description: 创建上传意图后返回的短期一次性令牌。
+      schema: { type: string, minLength: 1 }
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: 1 至 128 字符；同键同载荷重放首次结果，同键异载荷返回冲突。
+      schema: { type: string, minLength: 1, maxLength: 128 }
+    AestheticPage:
+      in: query
+      name: page
+      schema: { type: integer, minimum: 1, default: 1 }
+    AestheticPageSize:
+      in: query
+      name: pageSize
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    AestheticQuery:
+      in: query
+      name: q
+      description: 名称、编号或其他资源关键字。
+      schema: { type: string }
+    AestheticStatusFilter:
+      in: query
+      name: status
+      schema: { type: string }
   responses:
     DocumentTemplateResponse:
       description: 文书模板响应
@@ -3542,7 +4817,567 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
+    AestheticSuccess:
+      description: '医美操作成功；带版本的资源同时返回 `ETag: "<version>"`。'
+      headers:
+        ETag:
+          description: 当前资源版本，未版本化的响应不返回该头。
+          schema: { type: string, example: '"3"' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticSuccessEnvelope' }
+    AestheticList:
+      description: 医美分页列表
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticListEnvelope' }
+    AestheticBadRequest:
+      description: JSON、字段、金额或业务前置条件无效
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticErrorResponse' }
+    AestheticUnauthorized:
+      description: Bearer Token 或上传令牌缺失、无效或过期
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticErrorResponse' }
+    AestheticForbidden:
+      description: 用户无项目访问权、数据范围或所需业务权限位
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticErrorResponse' }
+    AestheticNotFound:
+      description: 资源不存在或不属于当前项目
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticErrorResponse' }
+    AestheticConflict:
+      description: 乐观锁、状态转换、幂等载荷、资源占用、退款或文件校验冲突
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticErrorResponse' }
+    AestheticPreconditionRequired:
+      description: 可修改操作缺少 `If-Match`
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticErrorResponse' }
+    AestheticPayloadTooLarge:
+      description: 文件超过平台配置的最大字节数
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticErrorResponse' }
+    AestheticUnsupportedMediaType:
+      description: 实际文件内容与声明的媒体类型不一致
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticErrorResponse' }
+    AestheticServiceUnavailable:
+      description: 医美服务或平台文件存储暂时不可用
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticErrorResponse' }
   schemas:
+    AestheticSuccessEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          description: 具体响应 DTO，由对应资源操作决定。
+          nullable: true
+    AestheticPermissions:
+      type: object
+      additionalProperties: false
+      required: [query, create, update, delete, export, import, approve]
+      properties:
+        query: { type: boolean }
+        create: { type: boolean }
+        update: { type: boolean }
+        delete: { type: boolean }
+        export: { type: boolean }
+        import: { type: boolean }
+        approve: { type: boolean }
+    AestheticListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [items, total, page, pageSize, permissions]
+          properties:
+            items:
+              type: array
+              items: { type: object, additionalProperties: true }
+            total: { type: integer, format: int64, minimum: 0 }
+            page: { type: integer, minimum: 1 }
+            pageSize: { type: integer, minimum: 1 }
+            permissions: { $ref: '#/components/schemas/AestheticPermissions' }
+    AestheticMoney:
+      type: string
+      pattern: '^[0-9]{1,16}\.[0-9]{2}$'
+      description: CNY 金额字符串，对应 `DECIMAL(18,2)`，不得使用 JSON 浮点数。
+      example: '1280.00'
+    AestheticCustomerInput:
+      type: object
+      additionalProperties: false
+      properties:
+        customerNo: { type: string }
+        mpiPatientId: { type: string }
+        fullName: { type: string }
+        preferredName: { type: string }
+        mobile: { type: string }
+        wechatId: { type: string }
+        gender: { type: string }
+        birthDate: { type: string, format: date-time, nullable: true }
+        source: { type: string }
+        allergyNotes: { type: string }
+        status: { type: string }
+        version: { type: integer, format: int64, minimum: 0, description: 更新时由 `If-Match` 覆盖。 }
+    AestheticCustomerTimelineItem:
+      type: object
+      additionalProperties: false
+      required: [eventType, eventId, occurredAt, title, status]
+      properties:
+        eventType: { type: string, enum: [APPOINTMENT, CONSULTATION, TREATMENT_PLAN, ORDER, TREATMENT, CONSENT, FOLLOW_UP] }
+        eventId: { type: integer, format: int64, minimum: 1 }
+        occurredAt: { type: string, format: date-time }
+        title: { type: string }
+        status: { type: string }
+    AestheticCustomerTimeline:
+      type: object
+      additionalProperties: false
+      required: [projectId, customerId, items]
+      properties:
+        projectId: { type: integer, format: int64, minimum: 1 }
+        customerId: { type: integer, format: int64, minimum: 1 }
+        items:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/AestheticCustomerTimelineItem' }
+    AestheticCustomerTimelineEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/AestheticCustomerTimeline' }
+    AestheticStoreInput:
+      type: object
+      additionalProperties: false
+      required: [storeCode, storeName, externalStoreId]
+      properties:
+        storeCode: { type: string, minLength: 1, maxLength: 64 }
+        storeName: { type: string, minLength: 1, maxLength: 200 }
+        externalStoreId: { type: integer, format: int64, minimum: 1 }
+        externalOrgId: { type: integer, format: int64, minimum: 0 }
+        externalDepartmentId: { type: integer, format: int64, minimum: 0 }
+        timezone: { type: string, default: Asia/Shanghai }
+        status: { type: string, enum: [ACTIVE, INACTIVE], default: ACTIVE }
+    AestheticCustomerOwnershipInput:
+      type: object
+      additionalProperties: false
+      required: [customerId, aestheticStoreId, ownershipType, effectiveAt]
+      properties:
+        customerId: { type: integer, format: int64, minimum: 1 }
+        aestheticStoreId: { type: integer, format: int64, minimum: 1 }
+        ownershipType: { type: string, minLength: 1, maxLength: 24 }
+        effectiveAt: { type: string, format: date-time }
+        effectiveUntil: { type: string, format: date-time, nullable: true }
+        status: { type: string, enum: [ACTIVE, ENDED], default: ACTIVE }
+    AestheticCustomerServiceRelationInput:
+      type: object
+      additionalProperties: false
+      required: [customerId, serviceStoreId, businessType, servedAt]
+      properties:
+        customerId: { type: integer, format: int64, minimum: 1 }
+        customerOwnershipId: { type: integer, format: int64, minimum: 0 }
+        ownershipStoreId: { type: integer, format: int64, minimum: 0 }
+        serviceStoreId: { type: integer, format: int64, minimum: 1 }
+        businessType: { type: string, minLength: 1, maxLength: 40 }
+        businessId: { type: string, maxLength: 100 }
+        externalServedByUserId: { type: integer, format: int64, minimum: 0 }
+        servedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time, nullable: true }
+        status: { type: string, enum: [ACTIVE, ENDED], default: ACTIVE }
+    AestheticVisitReceptionInput:
+      type: object
+      additionalProperties: false
+      required: [receptionNo, customerId, customerServiceRelationId, serviceStoreId, externalReceptionistUserId, arrivedAt]
+      properties:
+        receptionNo: { type: string, minLength: 1, maxLength: 64 }
+        customerId: { type: integer, format: int64, minimum: 1 }
+        customerServiceRelationId: { type: integer, format: int64, minimum: 1 }
+        serviceStoreId: { type: integer, format: int64, minimum: 1 }
+        appointmentId: { type: integer, format: int64, minimum: 0 }
+        externalReceptionistUserId: { type: integer, format: int64, minimum: 1 }
+        externalDepartmentId: { type: integer, format: int64, minimum: 0 }
+        arrivedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time, nullable: true }
+        status: { type: string, enum: [WAITING, IN_SERVICE, COMPLETED, CANCELLED], default: WAITING }
+        notes: { type: string, maxLength: 1000 }
+    AestheticShiftDefinitionInput:
+      type: object
+      additionalProperties: false
+      required: [aestheticStoreId, shiftCode, shiftName, startTime, endTime]
+      properties:
+        aestheticStoreId: { type: integer, format: int64, minimum: 1 }
+        shiftCode: { type: string, minLength: 1, maxLength: 64 }
+        shiftName: { type: string, minLength: 1, maxLength: 100 }
+        startTime: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9](:[0-5][0-9])?$' }
+        endTime: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9](:[0-5][0-9])?$' }
+        spansNextDay: { type: boolean, default: false }
+        status: { type: string, enum: [ACTIVE, INACTIVE], default: ACTIVE }
+    AestheticEmployeeScheduleInput:
+      type: object
+      additionalProperties: false
+      required: [aestheticStoreId, shiftDefinitionId, externalEmployeeUserId, scheduleDate, scheduledStart, scheduledEnd]
+      properties:
+        aestheticStoreId: { type: integer, format: int64, minimum: 1 }
+        shiftDefinitionId: { type: integer, format: int64, minimum: 1 }
+        externalEmployeeUserId: { type: integer, format: int64, minimum: 1 }
+        externalDepartmentId: { type: integer, format: int64, minimum: 0 }
+        scheduleDate: { type: string, format: date }
+        scheduledStart: { type: string, format: date-time }
+        scheduledEnd: { type: string, format: date-time }
+        status: { type: string, enum: [SCHEDULED, CANCELLED], default: SCHEDULED }
+    AestheticCatalogItemInput:
+      type: object
+      additionalProperties: false
+      properties:
+        itemCode: { type: string }
+        name: { type: string }
+        category: { type: string }
+        price: { $ref: '#/components/schemas/AestheticMoney' }
+        durationMinutes: { type: integer, minimum: 0 }
+        status: { type: string }
+        version: { type: integer, format: int64, minimum: 0 }
+    AestheticPackageItemInput:
+      type: object
+      additionalProperties: false
+      properties:
+        catalogItemId: { type: integer, format: int64, minimum: 0 }
+        quantity: { type: integer, minimum: 0 }
+        unitPrice: { $ref: '#/components/schemas/AestheticMoney' }
+    AestheticPackageInput:
+      type: object
+      additionalProperties: false
+      properties:
+        packageCode: { type: string }
+        name: { type: string }
+        price: { $ref: '#/components/schemas/AestheticMoney' }
+        status: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AestheticPackageItemInput' }
+    AestheticResourceInput:
+      type: object
+      additionalProperties: false
+      properties:
+        resourceCode: { type: string }
+        type: { type: string }
+        name: { type: string }
+        slotMinutes: { type: integer, minimum: 0 }
+        externalUserId: { type: integer, format: int64, minimum: 0 }
+        status: { type: string }
+    AestheticWorkScheduleInput:
+      type: object
+      additionalProperties: false
+      properties:
+        resourceId: { type: integer, format: int64, minimum: 0 }
+        scheduleDate: { type: string, format: date }
+        startTime: { type: string, example: '09:00:00' }
+        endTime: { type: string, example: '18:00:00' }
+        capacity: { type: integer, minimum: 0 }
+    AestheticAppointmentInput:
+      type: object
+      additionalProperties: false
+      properties:
+        customerId: { type: integer, format: int64, minimum: 0 }
+        appointmentNo: { type: string }
+        appointmentType: { type: string }
+        scheduledStart: { type: string, format: date-time }
+        scheduledEnd: { type: string, format: date-time }
+        consultantUserId: { type: integer, format: int64, minimum: 0 }
+        departmentId: { type: integer, format: int64, minimum: 0 }
+        notes: { type: string }
+        resourceIds:
+          type: array
+          uniqueItems: true
+          items: { type: integer, format: int64, minimum: 1 }
+    AestheticConsultationInput:
+      type: object
+      additionalProperties: false
+      properties:
+        consultationNo: { type: string }
+        customerId: { type: integer, format: int64, minimum: 0 }
+        appointmentId: { type: integer, format: int64, minimum: 0 }
+        consultantUserId: { type: integer, format: int64, minimum: 0 }
+        needsSummary: { type: string }
+        contraindications: { type: string }
+        recommendation: { type: string }
+    AestheticPlanItemInput:
+      type: object
+      additionalProperties: false
+      properties:
+        catalogItemId: { type: integer, format: int64, minimum: 0 }
+        packageId: { type: integer, format: int64, minimum: 0 }
+        description: { type: string }
+        quantity: { type: integer, minimum: 0 }
+        unitPrice: { $ref: '#/components/schemas/AestheticMoney' }
+    AestheticTreatmentPlanInput:
+      type: object
+      additionalProperties: false
+      properties:
+        customerId: { type: integer, format: int64, minimum: 0 }
+        planNo: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        ownerUserId: { type: integer, format: int64, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AestheticPlanItemInput' }
+    AestheticTransitionInput:
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string }
+        outcome: { type: string }
+    AestheticAppointmentTransitionInput:
+      allOf:
+        - $ref: '#/components/schemas/AestheticTransitionInput'
+    AestheticOrderTransitionInput:
+      allOf:
+        - $ref: '#/components/schemas/AestheticTransitionInput'
+    AestheticFollowUpTransitionInput:
+      allOf:
+        - $ref: '#/components/schemas/AestheticTransitionInput'
+    AestheticOrderItemInput:
+      type: object
+      additionalProperties: false
+      properties:
+        catalogItemId: { type: integer, format: int64, minimum: 0 }
+        packageId: { type: integer, format: int64, minimum: 0 }
+        description: { type: string }
+        quantity: { type: integer, minimum: 0 }
+        unitPrice: { $ref: '#/components/schemas/AestheticMoney' }
+    AestheticOrderInput:
+      type: object
+      additionalProperties: false
+      properties:
+        customerId: { type: integer, format: int64, minimum: 0 }
+        treatmentPlanId: { type: integer, format: int64, minimum: 0 }
+        orderNo: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AestheticOrderItemInput' }
+    AestheticOfflinePaymentInput:
+      type: object
+      additionalProperties: false
+      properties:
+        amount: { $ref: '#/components/schemas/AestheticMoney' }
+        method: { type: string }
+        referenceNo: { type: string }
+        note: { type: string }
+    AestheticRefundInput:
+      type: object
+      additionalProperties: false
+      properties:
+        amount: { $ref: '#/components/schemas/AestheticMoney' }
+        reason: { type: string }
+    AestheticTreatmentInput:
+      type: object
+      additionalProperties: false
+      properties:
+        customerId: { type: integer, format: int64, minimum: 0 }
+        orderId: { type: integer, format: int64, minimum: 0 }
+        orderItemId: { type: integer, format: int64, minimum: 0 }
+        treatmentPlanItemId: { type: integer, format: int64, minimum: 0 }
+        catalogItemId: { type: integer, format: int64, minimum: 0 }
+        appointmentId: { type: integer, format: int64, minimum: 0 }
+        treatmentNo: { type: string }
+        procedureName: { type: string }
+        performedBy: { type: integer, format: int64, minimum: 0 }
+        performedAt: { type: string, format: date-time }
+        treatmentEndedAt: { type: string, format: date-time, nullable: true }
+        treatmentSite: { type: string }
+        clinicalNotes: { type: string }
+    AestheticSignatureEvidenceInput:
+      type: object
+      additionalProperties: false
+      properties:
+        signerUserId: { type: integer, format: int64, minimum: 0, description: 由服务端覆盖为当前用户。 }
+        signerName: { type: string, description: 为空时由服务端填入当前用户姓名。 }
+        signerRole: { type: string }
+        method: { type: string }
+        signedAt: { type: string, format: date-time, description: 为空时由服务端填入当前时间。 }
+        signatureDigest: { type: string, pattern: '^[A-Fa-f0-9]{64}$' }
+        signedContentHash: { type: string, pattern: '^[A-Fa-f0-9]{64}$' }
+        ipAddress: { type: string, description: 由服务端根据请求来源覆盖。 }
+        userAgent: { type: string, description: 由服务端根据请求头覆盖。 }
+    AestheticTreatmentCorrectionInput:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { type: string }
+        correctedNotes: { type: string }
+        version: { type: integer, format: int64, minimum: 0, description: 由 `If-Match` 覆盖。 }
+    AestheticTreatmentAttachmentInput:
+      type: object
+      additionalProperties: false
+      properties:
+        fileId: { type: integer, format: int64, minimum: 0 }
+        sha256: { type: string, pattern: '^[A-Fa-f0-9]{64}$' }
+        purpose: { type: string, enum: [CONSENT, BEFORE_PHOTO, AFTER_PHOTO, CLINICAL_DOCUMENT] }
+        version: { type: integer, format: int64, minimum: 0, description: 由 `If-Match` 覆盖。 }
+    AestheticConsentTemplateInput:
+      type: object
+      additionalProperties: false
+      properties:
+        templateCode: { type: string }
+        templateName: { type: string }
+        templateRevision: { type: integer, minimum: 0 }
+        fileId: { type: integer, format: int64, minimum: 0 }
+        fileSha256: { type: string, pattern: '^[A-Fa-f0-9]{64}$' }
+    AestheticConsentSignatureInput:
+      type: object
+      additionalProperties: false
+      properties:
+        consentTemplateId: { type: integer, format: int64, minimum: 0 }
+        customerId: { type: integer, format: int64, minimum: 0 }
+        treatmentRecordId: { type: integer, format: int64, minimum: 0 }
+        fileId: { type: integer, format: int64, minimum: 0 }
+        fileSha256: { type: string, pattern: '^[A-Fa-f0-9]{64}$' }
+        templateVersion: { type: integer, format: int64, minimum: 0, description: 由 `If-Match` 覆盖。 }
+        evidence: { $ref: '#/components/schemas/AestheticSignatureEvidenceInput' }
+    AestheticFollowUpInput:
+      type: object
+      additionalProperties: false
+      properties:
+        customerId: { type: integer, format: int64, minimum: 0 }
+        treatmentRecordId: { type: integer, format: int64, minimum: 0 }
+        scheduledAt: { type: string, format: date-time }
+        channel: { type: string }
+        assigneeUserId: { type: integer, format: int64, minimum: 0 }
+        notes: { type: string }
+    AestheticDailyCloseInput:
+      type: object
+      additionalProperties: false
+      properties:
+        businessDate:
+          type: string
+          format: date
+          description: 按 `Asia/Shanghai` 解释的经营日期。
+    AestheticDailyCloseReopenInput:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { type: string }
+    AestheticDailyCloseReopenApprovalInput:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { type: string }
+    AestheticImportRowInput:
+      type: object
+      additionalProperties: false
+      required: [rowNumber, data]
+      properties:
+        rowNumber: { type: integer, format: int64, minimum: 1 }
+        data: { type: object, additionalProperties: true }
+    AestheticImportInput:
+      type: object
+      additionalProperties: false
+      required: [importType, fileId, fileName, sha256, rows]
+      properties:
+        importType:
+          type: string
+          enum: [CUSTOMERS, CATALOG, TREATMENT_ITEMS, PACKAGES, CUSTOMER_PACKAGES, ENTITLEMENTS, OPENING_BALANCES, APPOINTMENTS, ORDERS, TRANSACTIONS, PAYMENTS, REFUNDS, TREATMENTS, FOLLOWUPS]
+        fileId: { type: integer, format: int64, minimum: 1 }
+        fileName: { type: string }
+        objectKey: { type: string }
+        checksum: { type: string }
+        sha256: { type: string, pattern: '^[A-Fa-f0-9]{64}$' }
+        rows:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/AestheticImportRowInput' }
+    AestheticErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              enum: [INVALID_PROJECT_ID, UNAUTHORIZED, IDENTITY_SERVICE_UNAVAILABLE, PROJECT_ACCESS_DENIED, PERMISSION_DENIED, DATABASE_UNAVAILABLE, VALIDATION_ERROR, RESOURCE_NOT_FOUND, CONCURRENT_MODIFICATION, INVALID_TRANSITION, APPOINTMENT_CONFLICT, IDEMPOTENCY_CONFLICT, REFUND_EXCEEDS_PAYMENT, DAILY_CLOSE_LOCKED, RESOURCE_CONFLICT, INTERNAL_ERROR, VERSION_REQUIRED, IDEMPOTENCY_KEY_REQUIRED]
+              example: CONCURRENT_MODIFICATION
+            message: { type: string }
+            details: { type: object, additionalProperties: true }
+    PlatformFileIntentInput:
+      type: object
+      additionalProperties: false
+      required: [fileName, contentType, sizeBytes, purpose]
+      properties:
+        fileName: { type: string, minLength: 1, maxLength: 255 }
+        contentType: { type: string, minLength: 1, maxLength: 128 }
+        sizeBytes: { type: integer, format: int64, minimum: 0 }
+        sha256: { type: string, pattern: '^[A-Fa-f0-9]{64}$' }
+        purpose: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,63}$' }
+        businessType: { type: string, maxLength: 64 }
+        businessId: { type: string, maxLength: 100 }
+    PlatformFileCompleteInput:
+      type: object
+      additionalProperties: false
+      properties:
+        sha256: { type: string, pattern: '^[A-Fa-f0-9]{64}$' }
+    PlatformFile:
+      type: object
+      additionalProperties: false
+      required: [fileId, projectId, originalName, contentType, declaredSizeBytes, sizeBytes, sha256, purpose, status, uploadedBy, version, createdAt, updatedAt]
+      properties:
+        fileId: { type: integer, format: int64, minimum: 1 }
+        projectId: { type: integer, format: int64, minimum: 1 }
+        originalName: { type: string }
+        contentType: { type: string }
+        declaredSizeBytes: { type: integer, format: int64, minimum: 0 }
+        sizeBytes: { type: integer, format: int64, minimum: 0 }
+        sha256: { type: string, pattern: '^$|^[A-Fa-f0-9]{64}$' }
+        purpose: { type: string }
+        businessType: { type: string }
+        businessId: { type: string }
+        status: { type: string, enum: [UPLOAD_PENDING, AVAILABLE, QUARANTINED] }
+        uploadedBy: { type: integer, format: int64, minimum: 1 }
+        uploadExpiresAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time, nullable: true }
+        quarantinedAt: { type: string, format: date-time, nullable: true }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PlatformFileResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/PlatformFile' }
+    PlatformFileIntentResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [file, uploadToken, uploadUrl, completeUrl]
+          properties:
+            file: { $ref: '#/components/schemas/PlatformFile' }
+            uploadToken: { type: string }
+            uploadUrl: { type: string }
+            completeUrl: { type: string }
     TimelineStatus:
       type: string
       enum: [DRAFT, PUBLISHED, DISABLED]
