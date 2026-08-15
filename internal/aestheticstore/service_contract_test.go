@@ -75,6 +75,31 @@ func TestCustomerIDListFilterWhitelist(t *testing.T) {
 	}
 }
 
+func TestListCustomerPackagesAppliesCustomerIDFilter(t *testing.T) {
+	script := &treatmentDBScript{appointmentAt: time.Date(2026, 8, 16, 2, 0, 0, 0, time.UTC)}
+	store, db := treatmentTestStore(t, script)
+	defer db.Close()
+
+	page, err := store.List(context.Background(), 12, "customer-packages", aesthetic.PageQuery{CustomerID: 10})
+	if err != nil {
+		t.Fatalf("List error: %v", err)
+	}
+	if page.Total != 1 || len(page.Items) != 1 {
+		t.Fatalf("unexpected page: %+v", page)
+	}
+	if len(script.queries) != 2 {
+		t.Fatalf("queries = %#v", script.queries)
+	}
+	for _, query := range script.queries {
+		if !strings.Contains(query, "customer_id=?") {
+			t.Errorf("customer package query is not customer-scoped: %s", query)
+		}
+	}
+	if got := script.queryArgs[0]; len(got) != 2 || got[0].Value != int64(12) || got[1].Value != int64(10) {
+		t.Fatalf("count query args = %#v", got)
+	}
+}
+
 func TestCreateConsultationPlanRequiresConsultationAndAppointment(t *testing.T) {
 	base := aesthetic.ConsultationPlanInput{
 		ConsultationID: 1,

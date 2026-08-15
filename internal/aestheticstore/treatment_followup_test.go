@@ -118,6 +118,13 @@ func (c *treatmentScriptConn) QueryContext(_ context.Context, query string, args
 			values = [][]driver.Value{{int64(800)}}
 		}
 		return &treatmentScriptRows{columns: []string{"consultation_id"}, values: values}, nil
+	case strings.Contains(query, "SELECT COUNT(*) FROM customer_packages"):
+		return &treatmentScriptRows{columns: []string{"count"}, values: [][]driver.Value{{int64(1)}}}, nil
+	case strings.Contains(query, "FROM customer_packages"):
+		return &treatmentScriptRows{
+			columns: []string{"payload"},
+			values:  [][]driver.Value{{[]byte(`{"customerPackageId":1,"customerId":10,"packageId":2}`)}},
+		}, nil
 	default:
 		return nil, fmt.Errorf("unexpected query: %s", query)
 	}
