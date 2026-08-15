@@ -14,7 +14,7 @@ templ LoginPage(errorMessage string) {
 templ loginContent(errorMessage string) {
 	<div class="login-page">
 		<section class="login-intro">
-			<div class="login-brand"><span class="brand-mark">E</span><span>EMIS / IDENTITY</span></div>
+			<div class="login-brand">@brandMark("brand-mark")<span>EMIS / IDENTITY</span></div>
 			<div class="intro-content">
 				<p class="eyebrow">UNIFIED ACCESS CONTROL</p>
 				<h1>一处身份，<br /><em>连接所有项目。</em></h1>
@@ -23,7 +23,7 @@ templ loginContent(errorMessage string) {
 			<div class="login-intro-foot"><span>Kevin的DEMO</span><span>v0.1.0</span></div>
 		</section>
 		<section class="login-panel">
-			<div class="mobile-brand"><span class="brand-mark">E</span><strong>EMIS 主身份认证平台</strong></div>
+			<div class="mobile-brand">@brandMark("brand-mark")<strong>EMIS 主身份认证平台</strong></div>
 			<div class="login-form-wrap">
 				<p class="eyebrow">WELCOME BACK</p>
 				<h2>登录认证平台</h2>
@@ -38,6 +38,13 @@ templ loginContent(errorMessage string) {
 							<i class="login-password-show-icon" data-lucide="eye" width="17" height="17" aria-hidden="true"></i>
 							<i class="login-password-hide-icon" data-lucide="eye-off" width="17" height="17" aria-hidden="true"></i>
 						</button>
+					</div>
+					<div class="login-slider" data-login-slider>
+						<label class="field-label" for="login-slider-verification">安全验证</label>
+						<div class="login-slider-control">
+							<input id="login-slider-verification" class="login-slider-range" name="sliderVerification" type="range" min="0" max="100" value="0" step="1" autocomplete="off" aria-label="向右滑动完成验证" aria-valuetext="未完成" data-login-slider-input />
+							<span class="login-slider-label" data-login-slider-label aria-hidden="true">按住滑块，向右拖动</span>
+						</div>
 					</div>
 					<div class="login-options">
 						<label class="login-remember"><input type="checkbox" data-login-remember /><span>记住账号密码</span></label>

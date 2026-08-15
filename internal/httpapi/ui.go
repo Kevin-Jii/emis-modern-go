@@ -27,6 +27,8 @@ import (
 
 const authCookieName = "emis_access_token"
 
+const loginSliderCompleteValue = "100"
+
 // pageLogin 处理登录页面请求，并组织渲染或表单操作所需的数据。
 func (s *Server) pageLogin(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.currentUser(r); ok {
@@ -41,6 +43,10 @@ func (s *Server) pageLogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pageLoginPost(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		writeComponent(w, http.StatusBadRequest, views.LoginPage("请求参数格式错误"), r)
+		return
+	}
+	if !loginSliderVerified(r.Form.Get("sliderVerification")) {
+		writeComponent(w, http.StatusBadRequest, views.LoginPage("请先完成滑动验证"), r)
 		return
 	}
 	user, token, err := s.authenticate(r.Context(), r.Form)
@@ -62,6 +68,11 @@ func (s *Server) pageLoginPost(w http.ResponseWriter, r *http.Request) {
 		redirect = "/dashboard"
 	}
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
+}
+
+// loginSliderVerified 校验页面登录滑块是否提交了完整终点值；API 登录使用独立认证契约。
+func loginSliderVerified(value string) bool {
+	return strings.TrimSpace(value) == loginSliderCompleteValue
 }
 
 // pageLogout 吊销当前访问令牌、清除认证 Cookie，并重定向到登录页面。
@@ -1373,7 +1384,7 @@ func uiResourcePath(path string) string {
 	return map[string]string{
 		"/campuses": "campuses", "/projects": "projects", "/users": "users", "/roles": "roles", "/departments": "departments",
 		"/project-applications": "project-applications",
-		"/dictionaries": "dictionaries", "/dictionary-items": "dictionary-items", "/medications": "medications", "/files": "files", "/configs": "configs", "/logs": "logs",
+		"/dictionaries":         "dictionaries", "/dictionary-items": "dictionary-items", "/medications": "medications", "/files": "files", "/configs": "configs", "/logs": "logs",
 	}[path]
 }
 

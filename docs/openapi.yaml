@@ -3177,7 +3177,7 @@ paths:
         - $ref: '#/components/parameters/AestheticQuery'
         - $ref: '#/components/parameters/AestheticStatusFilter'
       responses:
-        '200': { $ref: '#/components/responses/AestheticList' }
+        '200': { $ref: '#/components/responses/AestheticPackageList' }
     post:
       tags: [Aesthetic]
       summary: 创建套餐及项目明细
@@ -3203,8 +3203,9 @@ paths:
         - $ref: '#/components/parameters/AestheticPageSize'
         - $ref: '#/components/parameters/AestheticQuery'
         - $ref: '#/components/parameters/AestheticStatusFilter'
+        - { name: customerId, in: query, required: false, schema: { type: integer, format: int64, minimum: 1 } }
       responses:
-        '200': { $ref: '#/components/responses/AestheticList' }
+        '200': { $ref: '#/components/responses/AestheticCustomerPackageList' }
   /v1/projects/{projectId}/aesthetic/resources:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -3318,7 +3319,7 @@ paths:
         - $ref: '#/components/parameters/AestheticQuery'
         - $ref: '#/components/parameters/AestheticStatusFilter'
       responses:
-        '200': { $ref: '#/components/responses/AestheticList' }
+        '200': { $ref: '#/components/responses/AestheticConsultationList' }
     post:
       tags: [Aesthetic]
       summary: 创建咨询记录
@@ -3659,7 +3660,7 @@ paths:
         - $ref: '#/components/parameters/AestheticQuery'
         - $ref: '#/components/parameters/AestheticStatusFilter'
       responses:
-        '200': { $ref: '#/components/responses/AestheticList' }
+        '200': { $ref: '#/components/responses/AestheticFollowUpList' }
     post:
       tags: [Aesthetic]
       summary: 创建随访任务
@@ -3718,6 +3719,21 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/AestheticSuccess' }
         '404': { $ref: '#/components/responses/AestheticNotFound' }
+  /v1/projects/{projectId}/aesthetic/daily-close-reopen-requests:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Aesthetic]
+      summary: 分页查询日结重开申请
+      description: 用于审批工作台发现项目内待审批申请；按申请时间倒序返回并携带收银权限矩阵。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AestheticPage'
+        - $ref: '#/components/parameters/AestheticPageSize'
+        - $ref: '#/components/parameters/AestheticStatusFilter'
+      responses:
+        '200': { $ref: '#/components/responses/AestheticDailyCloseReopenRequestList' }
+        '403': { $ref: '#/components/responses/AestheticForbidden' }
   /v1/projects/{projectId}/aesthetic/daily-closes/{dailyClosureId}/reopen-requests:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -3770,7 +3786,7 @@ paths:
         - $ref: '#/components/parameters/AestheticQuery'
         - $ref: '#/components/parameters/AestheticStatusFilter'
       responses:
-        '200': { $ref: '#/components/responses/AestheticList' }
+        '200': { $ref: '#/components/responses/AestheticImportJobList' }
   /v1/projects/{projectId}/aesthetic/imports/preview:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -4836,6 +4852,21 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/AestheticAppointmentListEnvelope' }
+    AestheticPackageList:
+      description: 套餐分页列表，包含套餐内项目及价格快照。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticPackageListEnvelope' }
+    AestheticCustomerPackageList:
+      description: 客户套餐权益分页列表，包含可直接展示的套餐编码和名称。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticCustomerPackageListEnvelope' }
+    AestheticConsultationList:
+      description: 咨询分页列表，包含关联预约和方案创建所需的咨询事实。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticConsultationListEnvelope' }
     AestheticTreatmentPlanList:
       description: 治疗方案分页列表，包含可用于生成订单的方案明细身份。
       content:
@@ -4856,6 +4887,21 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/AestheticTreatmentListEnvelope' }
+    AestheticFollowUpList:
+      description: 随访分页列表，包含关联治疗、负责人和随访结果。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticFollowUpListEnvelope' }
+    AestheticImportJobList:
+      description: 导入任务分页列表，包含任务创建人和创建时间。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticImportJobListEnvelope' }
+    AestheticDailyCloseReopenRequestList:
+      description: 日结重开申请分页列表，包含业务日、审批状态和当前收银权限。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticDailyCloseReopenRequestListEnvelope' }
     AestheticBadRequest:
       description: JSON、字段、金额或业务前置条件无效
       content:
@@ -4961,6 +5007,39 @@ components:
                 items:
                   type: array
                   items: { $ref: '#/components/schemas/AestheticAppointment' }
+    AestheticPackageListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/AestheticListEnvelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/AestheticPackage' }
+    AestheticCustomerPackageListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/AestheticListEnvelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/AestheticCustomerPackage' }
+    AestheticConsultationListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/AestheticListEnvelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/AestheticConsultation' }
     AestheticOrderListEnvelope:
       allOf:
         - $ref: '#/components/schemas/AestheticListEnvelope'
@@ -4994,6 +5073,39 @@ components:
                 items:
                   type: array
                   items: { $ref: '#/components/schemas/AestheticTreatmentRecord' }
+    AestheticFollowUpListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/AestheticListEnvelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/AestheticFollowUp' }
+    AestheticImportJobListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/AestheticListEnvelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/AestheticImportJob' }
+    AestheticDailyCloseReopenRequestListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/AestheticListEnvelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/AestheticDailyCloseReopenRequest' }
     AestheticMoney:
       type: string
       pattern: '^[0-9]{1,16}\.[0-9]{2}$'
@@ -5150,6 +5262,45 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/AestheticPackageItemInput' }
+    AestheticPackageItem:
+      type: object
+      additionalProperties: false
+      required: [catalogItemId, quantity, unitPrice]
+      properties:
+        catalogItemId: { type: integer, format: int64, minimum: 1 }
+        quantity: { type: number, minimum: 0, exclusiveMinimum: true }
+        unitPrice: { $ref: '#/components/schemas/AestheticMoney' }
+    AestheticPackage:
+      type: object
+      additionalProperties: false
+      required: [packageId, packageCode, name, price, status, version, items]
+      properties:
+        packageId: { type: integer, format: int64, minimum: 1 }
+        packageCode: { type: string }
+        name: { type: string }
+        price: { $ref: '#/components/schemas/AestheticMoney' }
+        status: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AestheticPackageItem' }
+    AestheticCustomerPackage:
+      type: object
+      additionalProperties: false
+      required: [customerPackageId, customerId, packageId, packageCode, packageName, sourceOrderId, purchasedQuantity, remainingQuantity, validFrom, validUntil, status, version]
+      properties:
+        customerPackageId: { type: integer, format: int64, minimum: 1 }
+        customerId: { type: integer, format: int64, minimum: 1 }
+        packageId: { type: integer, format: int64, minimum: 1 }
+        packageCode: { type: string }
+        packageName: { type: string }
+        sourceOrderId: { type: integer, format: int64, minimum: 0 }
+        purchasedQuantity: { type: string, pattern: '^[0-9]{1,10}\.[0-9]{2}$' }
+        remainingQuantity: { type: string, pattern: '^[0-9]{1,10}\.[0-9]{2}$' }
+        validFrom: { type: string, format: date }
+        validUntil: { type: string, format: date, nullable: true }
+        status: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
     AestheticResourceInput:
       type: object
       additionalProperties: false
@@ -5202,14 +5353,30 @@ components:
     AestheticConsultationInput:
       type: object
       additionalProperties: false
+      required: [consultationNo, customerId, appointmentId, consultantUserId, needsSummary]
       properties:
+        consultationNo: { type: string, minLength: 1 }
+        customerId: { type: integer, format: int64, minimum: 1 }
+        appointmentId: { type: integer, format: int64, minimum: 1 }
+        consultantUserId: { type: integer, format: int64, minimum: 1 }
+        needsSummary: { type: string, minLength: 1 }
+        contraindications: { type: string }
+        recommendation: { type: string }
+    AestheticConsultation:
+      type: object
+      additionalProperties: false
+      required: [consultationId, consultationNo, customerId, appointmentId, consultantUserId, needsSummary, contraindications, recommendation, status, version]
+      properties:
+        consultationId: { type: integer, format: int64, minimum: 1 }
         consultationNo: { type: string }
-        customerId: { type: integer, format: int64, minimum: 0 }
+        customerId: { type: integer, format: int64, minimum: 1 }
         appointmentId: { type: integer, format: int64, minimum: 0 }
         consultantUserId: { type: integer, format: int64, minimum: 0 }
         needsSummary: { type: string }
         contraindications: { type: string }
         recommendation: { type: string }
+        status: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
     AestheticPlanItemInput:
       type: object
       additionalProperties: false
@@ -5461,6 +5628,20 @@ components:
         channel: { type: string }
         assigneeUserId: { type: integer, format: int64, minimum: 0 }
         notes: { type: string }
+    AestheticFollowUp:
+      type: object
+      additionalProperties: false
+      required: [followUpId, customerId, treatmentRecordId, scheduledAt, channel, assigneeUserId, status, outcome, version]
+      properties:
+        followUpId: { type: integer, format: int64, minimum: 1 }
+        customerId: { type: integer, format: int64, minimum: 1 }
+        treatmentRecordId: { type: integer, format: int64, minimum: 0 }
+        scheduledAt: { type: string, format: date-time }
+        channel: { type: string }
+        assigneeUserId: { type: integer, format: int64, minimum: 0 }
+        status: { type: string }
+        outcome: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
     AestheticDailyCloseInput:
       type: object
       additionalProperties: false
@@ -5472,13 +5653,31 @@ components:
     AestheticDailyCloseReopenInput:
       type: object
       additionalProperties: false
+      required: [reason]
       properties:
         reason: { type: string }
     AestheticDailyCloseReopenApprovalInput:
       type: object
       additionalProperties: false
+      required: [reason]
       properties:
         reason: { type: string }
+    AestheticDailyCloseReopenRequest:
+      type: object
+      additionalProperties: false
+      required: [reopenRequestId, dailyClosureId, businessDate, reason, status, requestedBy, requestedAt, version]
+      properties:
+        reopenRequestId: { type: integer, format: int64, minimum: 1 }
+        dailyClosureId: { type: integer, format: int64, minimum: 1 }
+        businessDate: { type: string, format: date }
+        reason: { type: string }
+        status: { type: string, enum: [PENDING, APPROVED] }
+        requestedBy: { type: integer, format: int64, minimum: 1 }
+        requestedAt: { type: string, format: date-time }
+        approvedBy: { type: integer, format: int64, minimum: 0 }
+        approvedAt: { type: string, format: date-time, nullable: true }
+        approvalReason: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
     AestheticImportRowInput:
       type: object
       additionalProperties: false
@@ -5503,6 +5702,21 @@ components:
           type: array
           minItems: 1
           items: { $ref: '#/components/schemas/AestheticImportRowInput' }
+    AestheticImportJob:
+      type: object
+      additionalProperties: false
+      required: [importJobId, importType, fileName, status, totalRows, succeededRows, failedRows, createdBy, createdAt, version]
+      properties:
+        importJobId: { type: integer, format: int64, minimum: 1 }
+        importType: { type: string }
+        fileName: { type: string }
+        status: { type: string }
+        totalRows: { type: integer, format: int64, minimum: 0 }
+        succeededRows: { type: integer, format: int64, minimum: 0 }
+        failedRows: { type: integer, format: int64, minimum: 0 }
+        createdBy: { type: integer, format: int64, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+        version: { type: integer, format: int64, minimum: 1 }
     AestheticErrorResponse:
       type: object
       additionalProperties: false

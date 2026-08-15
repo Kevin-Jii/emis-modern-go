@@ -182,6 +182,7 @@ func TestSensitiveRoutesUseRequiredPermissionBits(t *testing.T) {
 		{http.MethodPost, "/api/v1/projects/12/aesthetic/imports/7/commit", "AESTHETIC_IMPORT", authz.PermApprove},
 		{http.MethodPost, "/api/v1/projects/12/aesthetic/daily-closes/7/reopen-requests", "AESTHETIC_CASHIER", authz.PermApprove},
 		{http.MethodPost, "/api/v1/projects/12/aesthetic/daily-closes/reopen-requests/8/approve", "AESTHETIC_CASHIER", authz.PermApprove},
+		{http.MethodGet, "/api/v1/projects/12/aesthetic/daily-close-reopen-requests?status=PENDING", "AESTHETIC_CASHIER", authz.PermQuery},
 	}
 	for _, test := range tests {
 		request := httptest.NewRequest(test.method, test.path, nil)

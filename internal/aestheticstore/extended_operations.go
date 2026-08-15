@@ -11,17 +11,62 @@ import (
 )
 
 func (s *Store) CreateConsultation(ctx context.Context, actor aesthetic.Actor, input aesthetic.ConsultationInput) (aesthetic.Consultation, error) {
-	if err := validateActor(actor); err != nil || strings.TrimSpace(input.ConsultationNo) == "" || input.CustomerID <= 0 || input.ConsultantUserID <= 0 || strings.TrimSpace(input.NeedsSummary) == "" {
+	if err := validateActor(actor); err != nil || strings.TrimSpace(input.ConsultationNo) == "" || input.CustomerID <= 0 || input.AppointmentID <= 0 || input.ConsultantUserID <= 0 || strings.TrimSpace(input.NeedsSummary) == "" {
 		return aesthetic.Consultation{}, aesthetic.ErrInvalidInput
 	}
-	tx, err := s.begin(ctx, sql.LevelReadCommitted); if err != nil { return aesthetic.Consultation{}, err }; defer tx.Rollback()
+	tx, err := s.begin(ctx, sql.LevelReadCommitted)
+	if err != nil {
+		return aesthetic.Consultation{}, err
+	}
+	defer tx.Rollback()
+	var appointmentCustomerID, appointmentConsultantUserID int64
+	var appointmentStatus string
+	err = tx.QueryRowContext(ctx, `
+		SELECT customer_id,consultant_user_id,status
+		FROM appointments
+		WHERE project_id=? AND appointment_id=?
+		FOR UPDATE`, actor.ProjectID, input.AppointmentID).Scan(
+		&appointmentCustomerID, &appointmentConsultantUserID, &appointmentStatus,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return aesthetic.Consultation{}, aesthetic.ErrInvalidInput
+	}
+	if err != nil {
+		return aesthetic.Consultation{}, err
+	}
+	if appointmentCustomerID != input.CustomerID || appointmentConsultantUserID != input.ConsultantUserID ||
+		(appointmentStatus != "ARRIVED" && appointmentStatus != "IN_SERVICE") {
+		return aesthetic.Consultation{}, aesthetic.ErrInvalidInput
+	}
+	var existingConsultationID int64
+	err = tx.QueryRowContext(ctx, `
+		SELECT consultation_id
+		FROM consultations
+		WHERE project_id=? AND appointment_id=?
+		LIMIT 1`, actor.ProjectID, input.AppointmentID).Scan(&existingConsultationID)
+	if err == nil {
+		return aesthetic.Consultation{}, aesthetic.ErrConflict
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return aesthetic.Consultation{}, err
+	}
 	now := s.now()
-	result, err := tx.ExecContext(ctx, `INSERT INTO consultations(project_id,consultation_no,customer_id,appointment_id,consultant_user_id,needs_summary,contraindications,recommendation,status,version,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'DRAFT',1,?,?,?,?)`, actor.ProjectID, input.ConsultationNo, input.CustomerID, nullableID(input.AppointmentID), input.ConsultantUserID, input.NeedsSummary, input.Contraindications, input.Recommendation, actor.UserID, actor.UserID, now, now)
-	if err != nil { if isDuplicate(err) { return aesthetic.Consultation{}, aesthetic.ErrConflict }; return aesthetic.Consultation{}, err }
+	result, err := tx.ExecContext(ctx, `INSERT INTO consultations(project_id,consultation_no,customer_id,appointment_id,consultant_user_id,needs_summary,contraindications,recommendation,status,version,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'DRAFT',1,?,?,?,?)`, actor.ProjectID, input.ConsultationNo, input.CustomerID, input.AppointmentID, input.ConsultantUserID, input.NeedsSummary, input.Contraindications, input.Recommendation, actor.UserID, actor.UserID, now, now)
+	if err != nil {
+		if isDuplicate(err) {
+			return aesthetic.Consultation{}, aesthetic.ErrConflict
+		}
+		return aesthetic.Consultation{}, err
+	}
 	id, _ := result.LastInsertId()
-	value := aesthetic.Consultation{ID:id,ProjectID:actor.ProjectID,ConsultationNo:input.ConsultationNo,CustomerID:input.CustomerID,AppointmentID:input.AppointmentID,ConsultantUserID:input.ConsultantUserID,NeedsSummary:input.NeedsSummary,Contraindications:input.Contraindications,Recommendation:input.Recommendation,Status:"DRAFT",Version:1,CreatedAt:now}
-	if err := s.writeChange(ctx,tx,actor,"consultation",id,"created",nil,value); err != nil { return aesthetic.Consultation{},err }
-	if err := tx.Commit(); err != nil { return aesthetic.Consultation{},err }; return value,nil
+	value := aesthetic.Consultation{ID: id, ProjectID: actor.ProjectID, ConsultationNo: input.ConsultationNo, CustomerID: input.CustomerID, AppointmentID: input.AppointmentID, ConsultantUserID: input.ConsultantUserID, NeedsSummary: input.NeedsSummary, Contraindications: input.Contraindications, Recommendation: input.Recommendation, Status: "DRAFT", Version: 1, CreatedAt: now}
+	if err := s.writeChange(ctx, tx, actor, "consultation", id, "created", nil, value); err != nil {
+		return aesthetic.Consultation{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return aesthetic.Consultation{}, err
+	}
+	return value, nil
 }
 
 func (s *Store) CreateWorkSchedule(ctx context.Context, actor aesthetic.Actor, input aesthetic.WorkScheduleInput) (aesthetic.WorkSchedule, error) {

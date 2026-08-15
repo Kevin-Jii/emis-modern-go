@@ -1,6 +1,6 @@
 /**
  * 文件名称：login.js
- * 功能说明：实现登录密码可见切换、账号偏好恢复和浏览器凭据安全保存。
+ * 功能说明：实现登录密码可见切换、滑动验证、账号偏好恢复和浏览器凭据安全保存。
  */
 (() => {
   "use strict";
@@ -11,12 +11,16 @@
   const username = form.querySelector("[data-login-username]");
   const password = form.querySelector("[data-login-password]");
   const passwordToggle = form.querySelector("[data-login-password-toggle]");
+  const slider = form.querySelector("[data-login-slider]");
+  const sliderInput = form.querySelector("[data-login-slider-input]");
+  const sliderLabel = form.querySelector("[data-login-slider-label]");
   const remember = form.querySelector("[data-login-remember]");
   const submit = form.querySelector("[data-login-submit]");
   const submitLabel = form.querySelector("[data-login-submit-label]");
   const error = form.querySelector("[data-login-error]");
   const rememberPreferenceKey = "emis:login:remember";
   const rememberedUsernameKey = "emis:login:username";
+  let sliderComplete = false;
 
   // readStorage 读取登录偏好；浏览器禁用本地存储时返回空值并保持登录可用。
   function readStorage(key) {
@@ -48,6 +52,29 @@
     passwordToggle.setAttribute("aria-pressed", String(visible));
     passwordToggle.setAttribute("aria-label", visible ? "隐藏密码" : "显示密码");
     passwordToggle.title = visible ? "隐藏密码" : "显示密码";
+  }
+
+  // setSliderProgress 同步滑块数值、视觉进度和辅助技术可读状态。
+  function setSliderProgress(value) {
+    const progress = sliderComplete ? 100 : Math.min(100, Math.max(0, Number(value) || 0));
+    const verified = progress >= 100;
+    sliderComplete = verified;
+    sliderInput.value = String(verified ? 100 : progress);
+    slider.style.setProperty("--login-slider-progress", `${verified ? 100 : progress}%`);
+    slider.classList.toggle("is-verified", verified);
+    sliderLabel.textContent = verified ? "验证通过" : "按住滑块，向右拖动";
+    sliderInput.setAttribute("aria-valuetext", verified ? "验证通过" : `已滑动 ${Math.round(progress)}%`);
+  }
+
+  // resetSlider 将未完成或失败后的验证恢复到起点，要求重新进行完整拖动。
+  function resetSlider() {
+    sliderComplete = false;
+    setSliderProgress(0);
+  }
+
+  // sliderIsVerified 判断滑块是否已到达终点，作为前端提交和服务端字段的共同约束。
+  function sliderIsVerified() {
+    return slider.classList.contains("is-verified") && sliderInput.value === "100";
   }
 
   // setFormError 更新登录错误提示；空消息时隐藏提示，避免占用无效空间。
@@ -105,6 +132,14 @@
 
   // submitLogin 在支持凭据 API 时异步认证，成功后再保存密码；其他浏览器使用原生表单和密码管理器。
   async function submitLogin(event) {
+    if (!sliderIsVerified()) {
+      event.preventDefault();
+      event.stopPropagation();
+      setFormError("请先完成滑动验证");
+      sliderInput.focus();
+      return;
+    }
+
     const shouldRemember = remember.checked;
     writeRememberPreference(shouldRemember);
     if (!supportsCredentialStore()) return;
@@ -128,6 +163,7 @@
         && destination.pathname !== "/login";
       if (!authenticated) {
         setFormError(responseError(await response.text(), response.status));
+        resetSlider();
         password.focus();
         password.select();
         return;
@@ -138,6 +174,7 @@
       window.location.assign(`${destination.pathname}${destination.search}${destination.hash}`);
     } catch (_error) {
       setFormError("网络连接异常，请稍后重试");
+      resetSlider();
     } finally {
       if (!navigating) setFormPending(false);
     }
@@ -146,11 +183,17 @@
   const remembered = readStorage(rememberPreferenceKey) === "true";
   remember.checked = remembered;
   if (remembered) username.value = readStorage(rememberedUsernameKey) || username.value;
+  resetSlider();
   void restoreCredential();
 
   passwordToggle.addEventListener("click", () => {
     setPasswordVisible(password.type === "password");
     password.focus();
   });
+  sliderInput.addEventListener("input", () => setSliderProgress(sliderInput.value));
+  sliderInput.addEventListener("pointerup", () => {
+    if (!sliderIsVerified()) resetSlider();
+  });
+  sliderInput.addEventListener("pointercancel", resetSlider);
   form.addEventListener("submit", submitLogin);
 })();

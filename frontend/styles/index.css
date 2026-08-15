@@ -241,15 +241,10 @@ a {
 .brand-mark {
   width: 32px;
   height: 32px;
-  display: inline-grid;
-  place-items: center;
+  display: block;
   flex: 0 0 32px;
-  border-radius: 8px;
-  color: white;
-  background: var(--primary);
-  font-size: 18px;
-  font-weight: 800;
-  letter-spacing: 0;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 8px oklch(30% 0.1 235 / 0.18));
 }
 .brand-copy {
   display: flex;
@@ -1091,8 +1086,7 @@ code {
   letter-spacing: 0.12em;
 }
 .login-brand .brand-mark {
-  color: var(--primary-strong);
-  background: white;
+  filter: drop-shadow(0 3px 9px oklch(10% 0.04 235 / 0.3));
 }
 .intro-content {
   max-width: 470px;
@@ -1218,6 +1212,111 @@ code {
 }
 .login-password-toggle[aria-pressed="true"] .login-password-hide-icon {
   display: block;
+}
+.login-slider {
+  --login-slider-progress: 0%;
+  margin-bottom: 3px;
+}
+.login-slider > .field-label {
+  display: block;
+  margin: 0 0 7px;
+}
+.login-slider-control {
+  height: 44px;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: linear-gradient(
+    to right,
+    var(--primary-soft) 0,
+    var(--primary-soft) var(--login-slider-progress),
+    var(--surface-soft) var(--login-slider-progress),
+    var(--surface-soft) 100%
+  );
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+.login-slider-control:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.login-slider-range {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  margin: 0;
+  outline: 0;
+  background: transparent;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.login-slider-range::-webkit-slider-runnable-track {
+  height: 42px;
+  background: transparent;
+}
+.login-slider-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 40px;
+  height: 40px;
+  margin-top: 1px;
+  border: 1px solid var(--primary-strong);
+  border-radius: 5px;
+  background: var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+.login-slider-range::-moz-range-track {
+  height: 42px;
+  border: 0;
+  background: transparent;
+}
+.login-slider-range::-moz-range-thumb {
+  width: 40px;
+  height: 40px;
+  box-sizing: border-box;
+  border: 1px solid var(--primary-strong);
+  border-radius: 5px;
+  background: var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+.login-slider-label {
+  position: absolute;
+  z-index: 1;
+  inset: 0 42px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-soft);
+  font-size: 12px;
+  pointer-events: none;
+  user-select: none;
+}
+.login-slider.is-verified .login-slider-control {
+  border-color: var(--success);
+  background: var(--success-soft);
+}
+.login-slider.is-verified .login-slider-label {
+  color: var(--success);
+  font-weight: 650;
+}
+.login-slider.is-verified .login-slider-range {
+  cursor: default;
+}
+.login-slider.is-verified .login-slider-range::-webkit-slider-thumb {
+  border-color: var(--success);
+  background: var(--success);
+}
+.login-slider.is-verified .login-slider-range::-moz-range-thumb {
+  border-color: var(--success);
+  background: var(--success);
+}
+.login-form[aria-busy="true"] .login-slider-range {
+  pointer-events: none;
 }
 .login-options {
   min-height: 24px;
@@ -4480,6 +4579,7 @@ emis-application-settings {
 .application-settings-dialog {
   width: min(760px, calc(100vw - 30px));
   max-height: calc(100dvh - 32px);
+  margin: auto;
   padding: 0;
   overflow: hidden;
   border: 1px solid rgba(119, 144, 180, 0.38);
@@ -5310,24 +5410,10 @@ emis-registration-page {
 .portal-brand-mark {
   width: 36px;
   height: 36px;
-  display: grid;
-  place-items: center;
-  padding: 1px;
-  color: var(--portal-cyan);
-  background: var(--portal-cyan);
-  clip-path: polygon(25% 5%, 75% 5%, 100% 50%, 75% 95%, 25% 95%, 0 50%);
-  filter: drop-shadow(0 0 11px rgba(56, 217, 232, 0.24));
-}
-.portal-brand-mark span {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  color: var(--portal-bg);
-  background: var(--portal-bg);
-  clip-path: inherit;
-  font-size: 17px;
-  font-weight: 850;
+  display: block;
+  flex: 0 0 36px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 10px rgba(56, 217, 232, 0.25));
 }
 .portal-brand div {
   display: flex;

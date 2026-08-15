@@ -15,6 +15,17 @@ type businessRouteRepository struct {
 	aesthetic.Repository
 	commitCalls  int
 	approveCalls int
+	listResource string
+	listQuery    aesthetic.PageQuery
+}
+
+func (r *businessRouteRepository) List(_ context.Context, _ int64, resource string, query aesthetic.PageQuery) (aesthetic.Page, error) {
+	r.listResource = resource
+	r.listQuery = query
+	return aesthetic.Page{
+		Items: []map[string]any{{"reopenRequestId": int64(8), "dailyClosureId": int64(5), "status": "PENDING", "version": int64(4)}},
+		Total: 1, Page: query.Page, PageSize: query.PageSize,
+	}, nil
 }
 
 func (r *businessRouteRepository) CommitImport(_ context.Context, actor aesthetic.Actor, importID, version int64, key string) (aesthetic.ImportJob, error) {
@@ -87,5 +98,25 @@ func TestDailyCloseReopenApprovalUsesIfMatch(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || repository.approveCalls != 1 || response.Header().Get("ETag") != `"5"` {
 		t.Fatalf("status=%d calls=%d etag=%q body=%s", response.Code, repository.approveCalls, response.Header().Get("ETag"), response.Body.String())
+	}
+}
+
+func TestDailyCloseReopenRequestsCanBeDiscovered(t *testing.T) {
+	repository := &businessRouteRepository{}
+	handler := New(aesthetic.NewService(repository), adminVerifier(12))
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/projects/12/aesthetic/daily-close-reopen-requests?status=PENDING&page=2&pageSize=10", nil)
+	request.Header.Set("Authorization", "Bearer valid")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	if repository.listResource != "daily-close-reopen-requests" || repository.listQuery.Status != "PENDING" || repository.listQuery.Page != 2 || repository.listQuery.PageSize != 10 {
+		t.Fatalf("unexpected list call: resource=%q query=%+v", repository.listResource, repository.listQuery)
+	}
+	body := response.Body.String()
+	if !strings.Contains(body, `"reopenRequestId":8`) || !strings.Contains(body, `"approve":true`) {
+		t.Fatalf("list response is missing request or approve permission: %s", body)
 	}
 }

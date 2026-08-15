@@ -9,6 +9,8 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -279,12 +281,40 @@ func TestLoginPageUsesEmployeeNumberAndGlobalFeedback(t *testing.T) {
 	html := rendered.String()
 	for _, expected := range []string{
 		"使用工号继续", "请输入工号", "data-login-password-toggle", "aria-label=\"显示密码\"",
+		"data-login-slider", "name=\"sliderVerification\"", "向右滑动完成验证", "安全验证",
 		"data-login-remember", "记住账号密码", "data-login-error", "/static/login.js",
-		"id=\"global-loading\"", "/static/gsap.min.js", "/static/app.js",
+		"id=\"global-loading\"", "/static/gsap.min.js", "/static/app.js", "/static/emis-logo.png",
+		"rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"/static/favicon-32.png\"",
+		"rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/static/apple-touch-icon.png\"",
 	} {
 		if !strings.Contains(html, expected) {
 			t.Fatalf("login page is missing %q", expected)
 		}
+	}
+}
+
+// TestLoginSliderVerificationRequiresCompleteValue 验证页面登录只接受滑块终点值，拒绝缺失、部分和伪装值。
+func TestLoginSliderVerificationRequiresCompleteValue(t *testing.T) {
+	for value, expected := range map[string]bool{
+		"": false, "0": false, "99": false, "100": true, " 100 ": true, "100.0": false, "101": false,
+	} {
+		if actual := loginSliderVerified(value); actual != expected {
+			t.Fatalf("loginSliderVerified(%q)=%t, want %t", value, actual, expected)
+		}
+	}
+}
+
+// TestPageLoginPostRejectsIncompleteSlider 验证页面登录在认证账号密码前拒绝未完成的滑块。
+func TestPageLoginPostRejectsIncompleteSlider(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("username=admin&password=secret&sliderVerification=99"))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response := httptest.NewRecorder()
+	new(Server).pageLoginPost(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("incomplete slider status=%d, want %d", response.Code, http.StatusBadRequest)
+	}
+	if !strings.Contains(response.Body.String(), "请先完成滑动验证") {
+		t.Fatal("incomplete slider response must explain how to continue")
 	}
 }
 

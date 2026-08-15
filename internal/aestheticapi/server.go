@@ -63,7 +63,7 @@ func NewWithRuntime(service *aesthetic.Service, verifier identity.Verifier, opti
 	mux.HandleFunc("GET /api/v1/projects/{projectId}/aesthetic/bootstrap", server.bootstrap)
 	mux.HandleFunc("GET /api/v1/projects/{projectId}/aesthetic/dashboard", server.dashboard)
 	mux.HandleFunc("GET /api/v1/projects/{projectId}/aesthetic/reports/summary", server.reportSummary)
-	for _, resource := range []string{"customers", "catalog", "packages", "customer-packages", "resources", "work-schedules", "appointments", "consultations", "treatment-plans", "orders", "payments", "treatments", "consent-templates", "consents", "followups", "imports", "stores", "customer-ownerships", "customer-service-relations", "visit-receptions", "shift-definitions", "employee-schedules"} {
+	for _, resource := range []string{"customers", "catalog", "packages", "customer-packages", "resources", "work-schedules", "appointments", "consultations", "treatment-plans", "orders", "payments", "treatments", "consent-templates", "consents", "followups", "imports", "stores", "customer-ownerships", "customer-service-relations", "visit-receptions", "shift-definitions", "employee-schedules", "daily-close-reopen-requests"} {
 		mux.HandleFunc("GET /api/v1/projects/{projectId}/aesthetic/"+resource, server.list(resource))
 	}
 	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/stores", server.createOrganizationResource("stores"))
@@ -1022,7 +1022,7 @@ func routePermission(r *http.Request) (string, uint64) {
 		module = "AESTHETIC_CONSULTATION"
 	case strings.Contains(path, "/orders"):
 		module = "AESTHETIC_ORDER"
-	case strings.Contains(path, "/payments") || strings.Contains(path, "/refunds") || strings.Contains(path, "/daily-closes"):
+	case strings.Contains(path, "/payments") || strings.Contains(path, "/refunds") || strings.Contains(path, "/daily-closes") || strings.Contains(path, "/daily-close-reopen-requests"):
 		module = "AESTHETIC_CASHIER"
 	case strings.Contains(path, "/dashboard") || strings.Contains(path, "/reports"):
 		module = "AESTHETIC_REPORT"
@@ -1078,7 +1078,7 @@ func moduleForResource(resource string) string {
 		return "AESTHETIC_CONSULTATION"
 	case "orders":
 		return "AESTHETIC_ORDER"
-	case "payments":
+	case "payments", "daily-close-reopen-requests":
 		return "AESTHETIC_CASHIER"
 	case "treatments", "consent-templates", "consents":
 		return "AESTHETIC_TREATMENT"

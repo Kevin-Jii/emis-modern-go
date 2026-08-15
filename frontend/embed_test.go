@@ -7,9 +7,33 @@
 package frontend
 
 import (
+	"bytes"
+	"image/png"
 	"strings"
 	"testing"
 )
+
+// TestBrandAssetsAreEmbeddedWithExpectedDimensions 验证页面 Logo 和浏览器图标均随 Go 服务嵌入，并保持预期尺寸。
+func TestBrandAssetsAreEmbeddedWithExpectedDimensions(t *testing.T) {
+	for path, size := range map[string]int{
+		"static/emis-logo.png":        512,
+		"static/favicon-32.png":       32,
+		"static/favicon-192.png":      192,
+		"static/apple-touch-icon.png": 180,
+	} {
+		content, err := Assets.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read embedded brand asset %s: %v", path, err)
+		}
+		config, err := png.DecodeConfig(bytes.NewReader(content))
+		if err != nil {
+			t.Fatalf("decode embedded brand asset %s: %v", path, err)
+		}
+		if config.Width != size || config.Height != size {
+			t.Fatalf("brand asset %s dimensions=%dx%d, want %dx%d", path, config.Width, config.Height, size, size)
+		}
+	}
+}
 
 // TestMenuDialogIgnoresBubbledChildHideEvents 验证菜单事件的预期行为、异常边界和回归约束。
 func TestMenuDialogIgnoresBubbledChildHideEvents(t *testing.T) {
@@ -32,6 +56,7 @@ func TestLoginCredentialsUseBrowserCredentialStore(t *testing.T) {
 	for _, expected := range []string{
 		"new window.PasswordCredential", "navigator.credentials.store", "if (shouldRemember) await storeCredential()",
 		"window.localStorage.setItem(rememberedUsernameKey", "data-login-password-toggle",
+		"sliderIsVerified", "请先完成滑动验证", "pointerup", "resetSlider",
 	} {
 		if !strings.Contains(content, expected) {
 			t.Fatalf("login credential script is missing %q", expected)

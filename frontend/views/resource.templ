@@ -19,7 +19,7 @@ templ resourceContent(data ResourcePageData) {
 		<aside class="resource-sidebar" x-bind:class="{ 'is-open': sidebarOpen }">
 			<div class="resource-brand">
 				<a href="/dashboard" class="resource-brand-link">
-					<span class="portal-brand-mark" aria-hidden="true"><span>E</span></span>
+					@brandMark("portal-brand-mark")
 					<span><strong>EMIS</strong><small>主身份认证平台</small></span>
 				</a>
 				<button class="resource-close-button" type="button" title="关闭菜单" aria-label="关闭菜单" x-on:click="sidebarOpen = false"><i data-lucide="x" width="17" height="17"></i></button>

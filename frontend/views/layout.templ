@@ -14,6 +14,9 @@ templ layout(title string, content templ.Component) {
 			<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 			<meta name="theme-color" content="#0c1b32" />
 			<title>{ title }</title>
+			<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png" />
+			<link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192.png" />
+			<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png" />
 			<link rel="stylesheet" href="/static/shoelace.css" />
 			<link rel="stylesheet" href="/static/app.css" />
 			<script src="/static/htmx.min.js"></script>
@@ -40,4 +43,9 @@ templ layout(title string, content templ.Component) {
 			</script>
 		</body>
 	</html>
+}
+
+// brandMark 渲染共享的 EMIS 品牌图标；相邻品牌文字负责提供可访问名称。
+templ brandMark(className string) {
+	<img class={ className } src="/static/emis-logo.png" width="512" height="512" alt="" aria-hidden="true" />
 }

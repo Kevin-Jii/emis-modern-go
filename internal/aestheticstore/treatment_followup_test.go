@@ -19,19 +19,23 @@ import (
 var treatmentDriverSequence atomic.Uint64
 
 type treatmentDBScript struct {
-	mu             sync.Mutex
-	appointmentAt  time.Time
-	planStatus     string
-	orderStatus    string
-	orderPaid      string
-	staffScheduled bool
-	queries        []string
-	queryArgs      [][]driver.NamedValue
-	executions     []string
-	executionArgs  [][]driver.NamedValue
-	isolation      driver.IsolationLevel
-	committed      bool
-	rolledBack     bool
+	mu                                  sync.Mutex
+	appointmentAt                       time.Time
+	planStatus                          string
+	orderStatus                         string
+	orderPaid                           string
+	staffScheduled                      bool
+	consultationAppointmentCustomerID   int64
+	consultationAppointmentConsultantID int64
+	consultationAppointmentStatus       string
+	consultationExists                  bool
+	queries                             []string
+	queryArgs                           [][]driver.NamedValue
+	executions                          []string
+	executionArgs                       [][]driver.NamedValue
+	isolation                           driver.IsolationLevel
+	committed                           bool
+	rolledBack                          bool
 }
 
 type treatmentScriptDriver struct{ script *treatmentDBScript }
@@ -99,6 +103,21 @@ func (c *treatmentScriptConn) QueryContext(_ context.Context, query string, args
 		return &treatmentScriptRows{columns: []string{"resource_id", "external_user_id", "employee_schedule_id"}, values: values}, nil
 	case strings.Contains(query, "FROM resource_work_schedules ws"):
 		return &treatmentScriptRows{columns: []string{"work_schedule_id"}}, nil
+	case strings.Contains(query, "FROM appointments"):
+		return &treatmentScriptRows{
+			columns: []string{"customer_id", "consultant_user_id", "status"},
+			values: [][]driver.Value{{
+				c.script.consultationAppointmentCustomerID,
+				c.script.consultationAppointmentConsultantID,
+				c.script.consultationAppointmentStatus,
+			}},
+		}, nil
+	case strings.Contains(query, "FROM consultations"):
+		values := [][]driver.Value(nil)
+		if c.script.consultationExists {
+			values = [][]driver.Value{{int64(800)}}
+		}
+		return &treatmentScriptRows{columns: []string{"consultation_id"}, values: values}, nil
 	default:
 		return nil, fmt.Errorf("unexpected query: %s", query)
 	}
@@ -111,6 +130,9 @@ func (c *treatmentScriptConn) ExecContext(_ context.Context, query string, args 
 	c.script.executionArgs = append(c.script.executionArgs, append([]driver.NamedValue(nil), args...))
 	if strings.Contains(query, "INSERT INTO treatment_records") {
 		return treatmentScriptResult{lastInsertID: 900, rowsAffected: 1}, nil
+	}
+	if strings.Contains(query, "INSERT INTO consultations") {
+		return treatmentScriptResult{lastInsertID: 901, rowsAffected: 1}, nil
 	}
 	return treatmentScriptResult{rowsAffected: 1}, nil
 }

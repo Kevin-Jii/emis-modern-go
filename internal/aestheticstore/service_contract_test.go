@@ -15,6 +15,15 @@ func TestAestheticListDefinitionsExposeWorkflowFacts(t *testing.T) {
 		"appointments": {
 			"'appointmentId'", "'customerId'", "'consultantUserId'", "'departmentId'", "'scheduledStart'", "'scheduledEnd'",
 		},
+		"packages": {
+			"'items'", "FROM package_items", "'catalogItemId'", "'quantity'", "'unitPrice'",
+		},
+		"customer-packages": {
+			"'customerId'", "'packageId'", "'packageCode'", "'packageName'", "'sourceOrderId'", "'validFrom'", "'validUntil'",
+		},
+		"consultations": {
+			"'appointmentId'", "'customerId'", "'consultantUserId'", "'needsSummary'", "'contraindications'", "'recommendation'",
+		},
 		"treatment-plans": {
 			"'consultationId'", "'appointmentId'", "'items'", "'treatmentPlanItemId'",
 			"'catalogItemId'", "'packageId'", "'description'", "'quantity'", "'unitPrice'",
@@ -31,6 +40,16 @@ func TestAestheticListDefinitionsExposeWorkflowFacts(t *testing.T) {
 			"'procedureName'", "'performedBy'", "'performedAt'", "'treatmentEndedAt'", "'treatmentSite'",
 			"'clinicalNotes'", "'signedAt'", "'status'", "'version'",
 		},
+		"followups": {
+			"'treatmentRecordId'", "'assigneeUserId'", "'outcome'",
+		},
+		"imports": {
+			"'createdBy'", "'createdAt'",
+		},
+		"daily-close-reopen-requests": {
+			"'reopenRequestId'", "'dailyClosureId'", "'businessDate'", "'reason'", "'status'",
+			"'requestedBy'", "'requestedAt'", "'approvedBy'", "'approvedAt'", "'approvalReason'", "'version'",
+		},
 	}
 
 	for resource, required := range tests {
@@ -39,6 +58,19 @@ func TestAestheticListDefinitionsExposeWorkflowFacts(t *testing.T) {
 			if !strings.Contains(definition.jsonObject, fragment) {
 				t.Errorf("%s list projection is missing %q", resource, fragment)
 			}
+		}
+	}
+}
+
+func TestCustomerIDListFilterWhitelist(t *testing.T) {
+	for _, resource := range []string{"customer-packages", "customer-ownerships", "customer-service-relations", "visit-receptions"} {
+		if !supportsCustomerIDFilter(resource) {
+			t.Errorf("%s should support customerId filtering", resource)
+		}
+	}
+	for _, resource := range []string{"packages", "appointments", "orders", "imports"} {
+		if supportsCustomerIDFilter(resource) {
+			t.Errorf("%s must not accept customerId filtering", resource)
 		}
 	}
 }
@@ -74,6 +106,84 @@ func TestCreateConsultationPlanRequiresConsultationAndAppointment(t *testing.T) 
 				t.Fatalf("error = %v, want %v", err, aesthetic.ErrInvalidInput)
 			}
 		})
+	}
+}
+
+func TestCreateConsultationLocksAndValidatesAppointment(t *testing.T) {
+	start := time.Date(2026, 8, 16, 2, 0, 0, 0, time.UTC)
+	input := aesthetic.ConsultationInput{
+		ConsultationNo:   "CON-001",
+		CustomerID:       10,
+		AppointmentID:    50,
+		ConsultantUserID: 77,
+		NeedsSummary:     "skin consultation",
+	}
+	actor := aesthetic.Actor{ProjectID: 12, UserID: 77}
+
+	t.Run("valid appointment", func(t *testing.T) {
+		script := &treatmentDBScript{
+			appointmentAt:                       start,
+			consultationAppointmentCustomerID:   input.CustomerID,
+			consultationAppointmentConsultantID: input.ConsultantUserID,
+			consultationAppointmentStatus:       "ARRIVED",
+		}
+		store, db := treatmentTestStore(t, script)
+		defer db.Close()
+		value, err := store.CreateConsultation(context.Background(), actor, input)
+		if err != nil {
+			t.Fatalf("CreateConsultation error: %v", err)
+		}
+		if value.ID != 901 || value.AppointmentID != input.AppointmentID || !script.committed {
+			t.Fatalf("unexpected consultation/transaction: value=%+v committed=%t", value, script.committed)
+		}
+		if len(script.queries) != 2 || !strings.Contains(script.queries[0], "FROM appointments") || !strings.Contains(script.queries[0], "FOR UPDATE") || !strings.Contains(script.queries[1], "FROM consultations") {
+			t.Fatalf("appointment lock/duplicate check missing: %#v", script.queries)
+		}
+	})
+
+	tests := []struct {
+		name         string
+		customerID   int64
+		consultantID int64
+		status       string
+		existing     bool
+		want         error
+	}{
+		{name: "customer mismatch", customerID: 11, consultantID: 77, status: "ARRIVED", want: aesthetic.ErrInvalidInput},
+		{name: "consultant mismatch", customerID: 10, consultantID: 78, status: "ARRIVED", want: aesthetic.ErrInvalidInput},
+		{name: "status not ready", customerID: 10, consultantID: 77, status: "CONFIRMED", want: aesthetic.ErrInvalidInput},
+		{name: "appointment already linked", customerID: 10, consultantID: 77, status: "IN_SERVICE", existing: true, want: aesthetic.ErrConflict},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			script := &treatmentDBScript{
+				appointmentAt:                       start,
+				consultationAppointmentCustomerID:   test.customerID,
+				consultationAppointmentConsultantID: test.consultantID,
+				consultationAppointmentStatus:       test.status,
+				consultationExists:                  test.existing,
+			}
+			store, db := treatmentTestStore(t, script)
+			defer db.Close()
+			if _, err := store.CreateConsultation(context.Background(), actor, input); !errors.Is(err, test.want) {
+				t.Fatalf("error = %v, want %v", err, test.want)
+			}
+			if len(script.executions) != 0 || script.committed {
+				t.Fatalf("invalid appointment caused writes: executions=%d committed=%t", len(script.executions), script.committed)
+			}
+		})
+	}
+}
+
+func TestCreateConsultationRequiresAppointmentBeforeStartingTransaction(t *testing.T) {
+	_, err := New(nil).CreateConsultation(context.Background(), aesthetic.Actor{ProjectID: 12, UserID: 77}, aesthetic.ConsultationInput{
+		ConsultationNo:   "CON-001",
+		CustomerID:       10,
+		ConsultantUserID: 77,
+		NeedsSummary:     "skin consultation",
+	})
+	if !errors.Is(err, aesthetic.ErrInvalidInput) {
+		t.Fatalf("error = %v, want %v", err, aesthetic.ErrInvalidInput)
 	}
 }
 
