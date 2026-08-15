@@ -1174,12 +1174,14 @@ code {
     border 150ms ease,
     box-shadow 150ms ease;
 }
-.input-shell.focused {
+.input-shell.focused,
+.input-shell:focus-within {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--primary-soft);
 }
 .input-shell input {
   width: 100%;
+  min-width: 0;
   border: 0;
   outline: 0;
   color: var(--ink);
@@ -1188,12 +1190,72 @@ code {
 .input-shell input::placeholder {
   color: var(--muted);
 }
+.login-password-shell {
+  padding-right: 6px;
+}
+.login-password-toggle {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  flex: 0 0 32px;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  transition:
+    color 150ms ease,
+    background 150ms ease;
+}
+.login-password-toggle:hover,
+.login-password-toggle:focus-visible {
+  color: var(--primary-strong);
+  background: var(--primary-soft);
+  outline: 0;
+}
+.login-password-toggle .login-password-hide-icon,
+.login-password-toggle[aria-pressed="true"] .login-password-show-icon {
+  display: none;
+}
+.login-password-toggle[aria-pressed="true"] .login-password-hide-icon {
+  display: block;
+}
+.login-options {
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.login-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.login-remember input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+.login-remember input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.login-form-error {
+  min-height: 18px;
+}
 .login-button {
   width: 100%;
   height: 44px;
   justify-content: space-between;
   padding: 0 16px;
   margin-top: 11px;
+}
+.login-form[aria-busy="true"] .login-button {
+  cursor: wait;
 }
 .login-note {
   display: flex;
@@ -4025,6 +4087,750 @@ code {
   .resource-form select,
   .resource-form textarea {
     transition: none;
+  }
+}
+
+/* 项目级应用设置：直接维护工作台应用目录与应用菜单。 */
+emis-application-settings {
+  display: block;
+  min-width: 0;
+  margin-top: 20px;
+}
+
+.application-settings-heading p:last-child strong {
+  color: #cbd9e7;
+  font-weight: 650;
+}
+
+.application-settings-heading p:last-child code {
+  color: #8fdce6;
+  font-family: SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+}
+
+.resource-breadcrumb a:hover,
+.resource-breadcrumb a:focus-visible {
+  color: var(--resource-cyan);
+  outline: 0;
+}
+
+.application-settings-toolbar {
+  min-height: 70px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 13px 15px;
+  border: 1px solid var(--resource-line);
+  border-radius: 8px;
+  background: var(--resource-surface);
+}
+
+.application-settings-summary,
+.application-settings-actions,
+.application-settings-list-item,
+.application-settings-detail-header,
+.application-settings-detail-identity,
+.application-settings-detail-actions,
+.application-settings-menu-name,
+.application-settings-dialog-header,
+.application-settings-dialog-actions,
+.application-settings-button-permissions > div:first-child,
+.application-settings-button-permission-row {
+  display: flex;
+  align-items: center;
+}
+
+.application-settings-summary {
+  gap: 10px;
+}
+
+.application-settings-summary > span:last-child,
+.application-settings-list-copy,
+.application-settings-detail-identity > span:nth-child(2),
+.application-settings-menu-name > span,
+.application-settings-menu-target {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.application-settings-summary strong {
+  color: var(--resource-ink);
+  font-size: 12px;
+}
+
+.application-settings-summary small {
+  margin-top: 2px;
+  color: var(--resource-muted);
+  font-size: 10px;
+}
+
+.application-settings-project-mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  flex: 0 0 34px;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--resource-cyan);
+  background: rgba(56, 217, 232, 0.1);
+}
+
+.application-settings-actions,
+.application-settings-detail-actions {
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.resource-refresh-button.is-loading svg {
+  animation: application-settings-spin 720ms linear infinite;
+}
+
+@keyframes application-settings-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.application-settings-alert {
+  margin-top: 12px;
+}
+
+.application-settings-workspace {
+  min-height: 510px;
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  margin-top: 12px;
+  overflow: hidden;
+  border: 1px solid var(--resource-line);
+  border-radius: 8px;
+  background: rgba(14, 19, 30, 0.8);
+}
+
+.application-settings-list-panel {
+  min-width: 0;
+  border-right: 1px solid var(--resource-line);
+  background: rgba(9, 13, 22, 0.56);
+}
+
+.application-settings-list {
+  height: 100%;
+  max-height: calc(100dvh - 295px);
+  overflow: auto;
+  padding: 10px;
+}
+
+.application-settings-list-item {
+  width: 100%;
+  min-height: 62px;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #b6c5d5;
+  background: transparent;
+  text-align: left;
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.application-settings-list-item + .application-settings-list-item {
+  margin-top: 4px;
+}
+
+.application-settings-list-item:hover,
+.application-settings-list-item:focus-visible {
+  color: var(--resource-ink);
+  border-color: rgba(119, 144, 180, 0.27);
+  background: rgba(119, 144, 180, 0.07);
+  outline: 0;
+}
+
+.application-settings-list-item.is-active {
+  color: #e1fbff;
+  border-color: rgba(56, 217, 232, 0.34);
+  background: rgba(56, 217, 232, 0.1);
+}
+
+.application-settings-app-mark {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  flex: 0 0 38px;
+  place-items: center;
+  border-radius: 7px;
+}
+
+.application-settings-app-mark.is-large {
+  width: 42px;
+  height: 42px;
+  flex-basis: 42px;
+}
+
+.application-settings-list-copy {
+  flex: 1;
+  gap: 3px;
+}
+
+.application-settings-list-copy strong {
+  overflow: hidden;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.application-settings-list-copy small {
+  overflow: hidden;
+  color: var(--resource-faint);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.application-settings-mini-status {
+  flex: 0 0 auto;
+  color: #78889b;
+  font-size: 9px;
+}
+
+.application-settings-mini-status.is-enabled {
+  color: #8ed9af;
+}
+
+.application-settings-detail {
+  min-width: 0;
+  min-height: 510px;
+  display: flex;
+  flex-direction: column;
+}
+
+.application-settings-detail-header {
+  min-height: 76px;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--resource-line);
+  background: rgba(18, 24, 37, 0.68);
+}
+
+.application-settings-detail-identity {
+  min-width: 0;
+  gap: 10px;
+}
+
+.application-settings-detail-identity > span:nth-child(2) {
+  gap: 3px;
+}
+
+.application-settings-detail-identity strong {
+  color: var(--resource-ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.application-settings-detail-identity code {
+  color: var(--resource-faint);
+  font-family: SFMono-Regular, Consolas, monospace;
+  font-size: 9px;
+}
+
+.application-settings-danger-button {
+  color: #ffb0b0;
+  border-color: rgba(255, 142, 142, 0.25);
+}
+
+.application-settings-danger-button:hover,
+.application-settings-danger-button:focus-visible {
+  color: #ffd0d0;
+  border-color: rgba(255, 142, 142, 0.5);
+}
+
+.application-settings-table-wrap {
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.application-settings-menu-table {
+  min-width: 820px;
+}
+
+.application-settings-menu-table th:nth-child(1) {
+  width: 25%;
+}
+
+.application-settings-menu-table th:nth-child(2) {
+  width: 29%;
+}
+
+.application-settings-menu-table th:last-child {
+  width: 92px;
+  text-align: right;
+}
+
+.application-settings-menu-name {
+  gap: 8px;
+  padding-left: calc(var(--menu-depth, 0) * 22px);
+}
+
+.application-settings-menu-name > svg {
+  flex: 0 0 auto;
+  color: var(--resource-cyan);
+}
+
+.application-settings-menu-name > span {
+  gap: 2px;
+}
+
+.application-settings-menu-name strong,
+.application-settings-menu-target code {
+  overflow: hidden;
+  color: #cbd8e6;
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.application-settings-menu-name small,
+.application-settings-menu-target small {
+  overflow: hidden;
+  color: var(--resource-faint);
+  font-size: 9px;
+  text-overflow: ellipsis;
+}
+
+.application-settings-menu-target {
+  max-width: 310px;
+  gap: 3px;
+}
+
+.application-settings-menu-target code {
+  color: #9bd6df;
+  white-space: nowrap;
+}
+
+.application-settings-empty {
+  flex: 1;
+  min-height: 260px;
+  padding: 28px;
+}
+
+.application-settings-list .application-settings-empty {
+  min-height: 240px;
+  padding: 20px 8px;
+  text-align: center;
+}
+
+.application-settings-loading {
+  min-height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--resource-muted);
+  font-size: 11px;
+}
+
+.application-settings-loading > span {
+  width: 24px;
+  height: 24px;
+  border: 2px solid rgba(56, 217, 232, 0.18);
+  border-top-color: var(--resource-cyan);
+  border-radius: 50%;
+  animation: application-settings-spin 720ms linear infinite;
+}
+
+.application-settings-skeleton {
+  min-height: 60px;
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+}
+
+.application-settings-skeleton > span:first-child,
+.application-settings-skeleton > span:last-child {
+  background: rgba(119, 144, 180, 0.1);
+  animation: application-settings-pulse 1.4s ease-in-out infinite;
+}
+
+.application-settings-skeleton > span:first-child {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+}
+
+.application-settings-skeleton > span:last-child {
+  width: 72%;
+  height: 10px;
+  border-radius: 4px;
+}
+
+@keyframes application-settings-pulse {
+  50% {
+    opacity: 0.48;
+  }
+}
+
+.application-settings-dialog {
+  width: min(760px, calc(100vw - 30px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(119, 144, 180, 0.38);
+  border-radius: 8px;
+  color: var(--resource-ink);
+  background: #101620;
+}
+
+.application-menu-settings-dialog {
+  width: min(960px, calc(100vw - 30px));
+}
+
+.application-settings-dialog::backdrop {
+  background: rgba(3, 6, 11, 0.72);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.application-settings-form {
+  max-height: calc(100dvh - 34px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.application-settings-dialog-header {
+  min-height: 75px;
+  flex: 0 0 auto;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--resource-line);
+  background: rgba(18, 24, 37, 0.95);
+}
+
+.application-settings-dialog-header > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.application-settings-dialog-header span {
+  color: var(--resource-cyan);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.application-settings-dialog-header h2 {
+  margin: 0;
+  color: var(--resource-ink);
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.application-settings-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding: 18px;
+  overflow-y: auto;
+}
+
+.application-settings-form-grid > label,
+.application-settings-button-permissions {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #b5c4d4;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.application-settings-form-grid input,
+.application-settings-form-grid select,
+.application-settings-form-grid textarea,
+.application-settings-button-permission-row input {
+  width: 100%;
+  min-height: 39px;
+  padding: 0 10px;
+  border: 1px solid rgba(119, 144, 180, 0.32);
+  border-radius: 6px;
+  outline: 0;
+  color: var(--resource-ink);
+  background: rgba(7, 11, 18, 0.72);
+  font-size: 12px;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.application-settings-form-grid textarea {
+  min-height: 88px;
+  padding-top: 9px;
+  resize: vertical;
+}
+
+.application-settings-form-grid input:focus,
+.application-settings-form-grid select:focus,
+.application-settings-form-grid textarea:focus,
+.application-settings-button-permission-row input:focus {
+  border-color: rgba(56, 217, 232, 0.72);
+  box-shadow: 0 0 0 3px rgba(56, 217, 232, 0.08);
+}
+
+.application-settings-form-grid input:disabled,
+.application-settings-form-grid select:disabled,
+.application-settings-button-permission-row input:disabled {
+  color: #77879a;
+  background: rgba(7, 11, 18, 0.42);
+}
+
+.application-settings-form-grid select option {
+  color: var(--resource-ink);
+  background: #101620;
+}
+
+.application-settings-form-wide {
+  grid-column: 1 / -1;
+}
+
+.application-settings-color-field > span:last-child {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.application-settings-color-field input[type="color"] {
+  min-width: 42px;
+  padding: 4px;
+  cursor: pointer;
+}
+
+.application-settings-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.application-settings-toggle {
+  min-height: 58px;
+  display: flex !important;
+  align-items: flex-start;
+  flex-direction: row !important;
+  gap: 9px !important;
+  padding: 10px 11px;
+  border: 1px solid rgba(119, 144, 180, 0.24);
+  border-radius: 7px;
+  background: rgba(7, 11, 18, 0.48);
+  cursor: pointer;
+}
+
+.application-settings-toggle input,
+.application-settings-permissions input {
+  width: 14px;
+  min-height: 14px;
+  flex: 0 0 14px;
+  padding: 0;
+  margin-top: 2px;
+  accent-color: var(--resource-cyan);
+}
+
+.application-settings-toggle > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.application-settings-toggle strong {
+  color: #c8d6e4;
+  font-size: 11px;
+}
+
+.application-settings-toggle small {
+  color: var(--resource-faint);
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.application-settings-permissions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0;
+  padding: 11px 12px 12px;
+  border: 1px solid rgba(119, 144, 180, 0.24);
+  border-radius: 7px;
+}
+
+.application-settings-permissions legend {
+  padding: 0 5px;
+  color: #b5c4d4;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.application-settings-permissions label {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 6px;
+  padding: 0 9px;
+  border-radius: 5px;
+  color: #a9b8c8;
+  background: rgba(119, 144, 180, 0.08);
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.application-settings-button-permissions > div:first-child {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.application-settings-button-permissions > div:first-child > span {
+  color: #b5c4d4;
+}
+
+.application-settings-button-permissions .resource-secondary-button {
+  min-height: 31px;
+  font-size: 10px;
+}
+
+[data-button-permission-list] {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.application-settings-button-permission-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(220px, 1.2fr) 32px;
+  gap: 8px;
+}
+
+.application-settings-dialog .resource-form-error {
+  margin: 0 18px 14px;
+}
+
+.application-settings-dialog-actions {
+  min-height: 65px;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--resource-line);
+  background: rgba(18, 24, 37, 0.95);
+}
+
+@media (max-width: 960px) {
+  .application-settings-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .application-settings-list-panel {
+    border-right: 0;
+    border-bottom: 1px solid var(--resource-line);
+  }
+
+  .application-settings-list {
+    max-height: none;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+  }
+
+  .application-settings-list-item {
+    min-width: 238px;
+  }
+
+  .application-settings-list-item + .application-settings-list-item {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .application-settings-page .resource-topbar {
+    gap: 8px;
+    padding: 0 14px;
+  }
+
+  .application-settings-page .resource-topbar-meta {
+    gap: 8px;
+  }
+
+  .application-settings-page .resource-breadcrumb {
+    gap: 5px;
+    font-size: 11px;
+  }
+
+  .application-settings-page .resource-user {
+    max-width: 27px;
+    gap: 0;
+    font-size: 0;
+  }
+
+  .application-settings-toolbar,
+  .application-settings-detail-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .application-settings-actions,
+  .application-settings-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .application-settings-detail-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .application-settings-detail-actions .resource-primary-button,
+  .application-settings-detail-actions .resource-secondary-button {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 8px;
+  }
+
+  .application-settings-detail-actions .resource-primary-button:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .application-settings-form-grid,
+  .application-settings-toggle-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .application-settings-form-wide {
+    grid-column: auto;
+  }
+
+  .application-settings-button-permission-row {
+    grid-template-columns: 1fr 1fr 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .application-settings-list-item,
+  .application-settings-form-grid input,
+  .application-settings-form-grid select,
+  .application-settings-form-grid textarea,
+  .application-settings-button-permission-row input {
+    transition: none;
+  }
+
+  .resource-refresh-button.is-loading svg,
+  .application-settings-loading > span,
+  .application-settings-skeleton > span {
+    animation: none;
   }
 }
 

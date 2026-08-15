@@ -122,7 +122,11 @@ func (s *Server) list(resource string) http.HandlerFunc {
 		}
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		pageSize, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
-		value, err := s.service.ListOrganization(r.Context(), principal.projectID, resource, aesthetic.PageQuery{Page: page, PageSize: pageSize, Query: r.URL.Query().Get("q"), Status: r.URL.Query().Get("status")})
+		customerID, _ := strconv.ParseInt(r.URL.Query().Get("customerId"), 10, 64)
+		value, err := s.service.ListOrganization(r.Context(), principal.projectID, resource, aesthetic.PageQuery{
+			Page: page, PageSize: pageSize, Query: r.URL.Query().Get("q"), Status: r.URL.Query().Get("status"),
+			Source: r.URL.Query().Get("source"), StartDate: r.URL.Query().Get("startDate"), EndDate: r.URL.Query().Get("endDate"), CustomerID: customerID,
+		})
 		value.Permissions = permissionsForModule(principal.user, principal.projectID, moduleForResource(resource), false)
 		s.writeResult(w, http.StatusOK, value, 0, err)
 	}

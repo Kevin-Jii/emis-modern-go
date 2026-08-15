@@ -537,7 +537,7 @@ func (s *Server) resourcePageData(ctx context.Context, user model.User, resource
 			data.Error = "项目列表加载失败，请检查数据库连接"
 		} else {
 			for _, project := range projects {
-				if userCanAccessProject(user, project.ID) && authz.HasBusinessPermission(user, project.ID, model.ApplicationCenterConfigModule, authz.PermQuery) {
+				if userCanReadApplicationCenterConfiguration(user, project.ID) {
 					data.ApplicationSettingsProjects[project.ID] = true
 				}
 			}

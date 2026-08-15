@@ -28,6 +28,18 @@ func (permissionListRepository) List(_ context.Context, _ int64, _ string, query
 	return aesthetic.Page{Items: []map[string]any{}, Page: query.Page, PageSize: query.PageSize}, nil
 }
 
+type queryCaptureRepository struct {
+	aesthetic.Repository
+	resource string
+	query    aesthetic.PageQuery
+}
+
+func (r *queryCaptureRepository) List(_ context.Context, _ int64, resource string, query aesthetic.PageQuery) (aesthetic.Page, error) {
+	r.resource = resource
+	r.query = query
+	return aesthetic.Page{Items: []map[string]any{}, Page: query.Page, PageSize: query.PageSize}, nil
+}
+
 func (v *fakeVerifier) Verify(_ context.Context, token string) (model.User, error) {
 	v.calls++
 	v.token = token
@@ -110,6 +122,28 @@ func TestBootstrapRejectsInvalidProjectID(t *testing.T) {
 	New(aesthetic.NewService(), verifier).ServeHTTP(response, request)
 	if response.Code != http.StatusBadRequest || verifier.calls != 0 {
 		t.Fatalf("status=%d calls=%d body=%s", response.Code, verifier.calls, response.Body.String())
+	}
+}
+
+func TestListPassesBusinessFiltersToRepository(t *testing.T) {
+	repository := &queryCaptureRepository{}
+	verifier := &fakeVerifier{user: model.User{ID: 7, ProjectAdmins: map[int64]bool{12: true}}}
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/projects/12/aesthetic/appointments?page=2&pageSize=75&q=A-1&status=CONFIRMED&source=ONLINE&startDate=2026-08-01&endDate=2026-08-31&customerId=8", nil)
+	request.Header.Set("Authorization", "Bearer valid")
+	response := httptest.NewRecorder()
+	New(aesthetic.NewService(repository), verifier).ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	if repository.resource != "appointments" {
+		t.Fatalf("resource=%q", repository.resource)
+	}
+	want := aesthetic.PageQuery{
+		Page: 2, PageSize: 75, Query: "A-1", Status: "CONFIRMED", Source: "ONLINE",
+		StartDate: "2026-08-01", EndDate: "2026-08-31", CustomerID: 8,
+	}
+	if repository.query != want {
+		t.Fatalf("query=%+v want=%+v", repository.query, want)
 	}
 }
 

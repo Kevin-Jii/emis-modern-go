@@ -200,11 +200,12 @@ type AppointmentInput struct {
 }
 
 type PlanItemInput struct {
-	CatalogItemID int64  `json:"catalogItemId"`
-	PackageID     int64  `json:"packageId"`
-	Description   string `json:"description"`
-	Quantity      int    `json:"quantity"`
-	UnitPrice     Money  `json:"unitPrice"`
+	TreatmentPlanItemID int64  `json:"treatmentPlanItemId,omitempty"`
+	CatalogItemID       int64  `json:"catalogItemId"`
+	PackageID           int64  `json:"packageId"`
+	Description         string `json:"description"`
+	Quantity            int    `json:"quantity"`
+	UnitPrice           Money  `json:"unitPrice"`
 }
 
 type ConsultationPlanInput struct {
@@ -261,12 +262,14 @@ type Consultation struct {
 }
 
 type OrderItemInput struct {
+	OrderItemID         int64  `json:"orderItemId,omitempty"`
 	TreatmentPlanItemID int64  `json:"treatmentPlanItemId,omitempty"`
 	CatalogItemID       int64  `json:"catalogItemId"`
 	PackageID           int64  `json:"packageId"`
 	Description         string `json:"description"`
 	Quantity            int    `json:"quantity"`
 	UnitPrice           Money  `json:"unitPrice"`
+	FulfilledQuantity   Money  `json:"fulfilledQuantity,omitempty"`
 }
 
 type OrderInput struct {
@@ -362,6 +365,8 @@ type TreatmentRecord struct {
 	ProcedureName       string     `json:"procedureName"`
 	PerformedBy         int64      `json:"performedBy"`
 	PerformedAt         time.Time  `json:"performedAt"`
+	TreatmentEndedAt    *time.Time `json:"treatmentEndedAt,omitempty"`
+	TreatmentSite       string     `json:"treatmentSite"`
 	ClinicalNotes       string     `json:"clinicalNotes"`
 	Status              string     `json:"status"`
 	Version             int64      `json:"version"`
@@ -585,10 +590,14 @@ type ImportProgressInput struct {
 }
 
 type PageQuery struct {
-	Page     int
-	PageSize int
-	Query    string
-	Status   string
+	Page       int
+	PageSize   int
+	Query      string
+	Status     string
+	Source     string
+	StartDate  string
+	EndDate    string
+	CustomerID int64
 }
 
 type Permissions struct {

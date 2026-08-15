@@ -7,7 +7,7 @@ import "fmt"
 
 // ApplicationSettingsPage 渲染项目级应用设置页面。
 templ ApplicationSettingsPage(data ApplicationSettingsPageData) {
-	@layout("应用设置 · EMIS", applicationSettingsContent(data))
+	@layout("业务中心配置 · EMIS", applicationSettingsContent(data))
 }
 
 // applicationSettingsContent 渲染应用设置的管理外壳与交互挂载点。
@@ -43,7 +43,7 @@ templ applicationSettingsContent(data ApplicationSettingsPageData) {
 			<header class="resource-topbar">
 				<div class="resource-topbar-left">
 					<button class="resource-menu-button" type="button" title="打开菜单" aria-label="打开菜单" x-on:click="sidebarOpen = true"><i data-lucide="menu" width="18" height="18"></i></button>
-					<div class="resource-breadcrumb"><span>身份平台</span><i data-lucide="chevron-right" width="14" height="14"></i><a href="/projects">项目管理</a><i data-lucide="chevron-right" width="14" height="14"></i><strong>应用设置</strong></div>
+					<div class="resource-breadcrumb"><span>身份平台</span><i data-lucide="chevron-right" width="14" height="14"></i><a href="/projects">项目管理</a><i data-lucide="chevron-right" width="14" height="14"></i><strong>业务中心配置</strong></div>
 				</div>
 				<div class="resource-topbar-meta">
 					<span class="resource-online"><i></i>认证服务在线</span>
@@ -56,8 +56,8 @@ templ applicationSettingsContent(data ApplicationSettingsPageData) {
 			<main class="resource-main application-settings-main">
 				<section class="resource-heading application-settings-heading">
 					<div>
-						<p class="resource-eyebrow">PROJECT WORKBENCH / APPLICATIONS</p>
-						<h1>应用设置</h1>
+					<p class="resource-eyebrow">项目业务入口</p>
+					<h1>业务中心配置</h1>
 						<p><strong>{ data.Project.Name }</strong><span> · </span><code>{ data.Project.Code }</code></p>
 					</div>
 					<div class="resource-heading-actions">
@@ -80,12 +80,12 @@ templ applicationSettingsContent(data ApplicationSettingsPageData) {
 					<section class="application-settings-toolbar" aria-label="应用设置工具栏">
 						<div class="application-settings-summary">
 							<span class="application-settings-project-mark"><i data-lucide="panels-top-left" width="17" height="17"></i></span>
-							<span><strong>工作台应用</strong><small data-application-count>正在读取配置</small></span>
+							<span><strong>业务应用</strong><small data-application-count>正在读取配置</small></span>
 						</div>
 						<div class="application-settings-actions">
 							<button class="resource-refresh-button" type="button" data-application-refresh title="刷新配置" aria-label="刷新配置"><i data-lucide="refresh-cw" width="16" height="16"></i></button>
 							if data.Permissions.Create {
-								<button class="resource-primary-button" type="button" data-application-create><i data-lucide="plus" width="16" height="16"></i>新增应用</button>
+								<button class="resource-primary-button" type="button" data-application-create><i data-lucide="plus" width="16" height="16"></i>新增业务应用</button>
 							}
 						</div>
 					</section>
@@ -107,7 +107,7 @@ templ applicationSettingsContent(data ApplicationSettingsPageData) {
 					<dialog class="application-settings-dialog" data-application-dialog aria-labelledby="application-settings-application-title">
 						<form method="dialog" class="application-settings-form" data-application-form>
 							<header class="application-settings-dialog-header">
-								<div><span>工作台应用</span><h2 id="application-settings-application-title" data-application-dialog-title>新增应用</h2></div>
+							<div><span>业务中心应用</span><h2 id="application-settings-application-title" data-application-dialog-title>新增业务应用</h2></div>
 								<button class="resource-icon-button" type="button" data-dialog-close title="关闭" aria-label="关闭"><i data-lucide="x" width="17" height="17"></i></button>
 							</header>
 							<div class="application-settings-form-grid">

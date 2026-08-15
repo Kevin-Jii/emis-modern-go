@@ -17,19 +17,100 @@ type listDefinition struct {
 	orderBy     string
 }
 
+const treatmentPlanListJSON = `JSON_OBJECT(
+	'treatmentPlanId',treatment_plan_id,
+	'consultationId',COALESCE(consultation_id,0),
+	'appointmentId',COALESCE(appointment_id,0),
+	'planNo',plan_no,
+	'customerId',customer_id,
+	'title',title,
+	'summary',COALESCE(summary,''),
+	'ownerUserId',owner_user_id,
+	'status',status,
+	'version',version,
+	'items',(SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT(
+		'treatmentPlanItemId',tpi.treatment_plan_item_id,
+		'catalogItemId',tpi.catalog_item_id,
+		'packageId',COALESCE(tpi.package_id,0),
+		'description',tpi.notes,
+		'quantity',tpi.quantity,
+		'unitPrice',CAST(tpi.final_price AS CHAR)
+	)),JSON_ARRAY()) FROM treatment_plan_items tpi
+		WHERE tpi.project_id=treatment_plans.project_id AND tpi.treatment_plan_id=treatment_plans.treatment_plan_id)
+)`
+
+const orderListJSON = `JSON_OBJECT(
+	'orderId',order_id,
+	'orderNo',order_no,
+	'customerId',customer_id,
+	'treatmentPlanId',COALESCE(treatment_plan_id,0),
+	'latestPaymentId',(SELECT COALESCE(MAX(p.payment_id),0) FROM payments p WHERE p.project_id=orders.project_id AND p.order_id=orders.order_id),
+	'total',CAST(total AS CHAR),
+	'paid',CAST(paid AS CHAR),
+	'refunded',CAST(refunded AS CHAR),
+	'status',status,
+	'version',version,
+	'items',(SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT(
+		'orderItemId',oi.order_item_id,
+		'treatmentPlanItemId',COALESCE(oi.treatment_plan_item_id,0),
+		'catalogItemId',COALESCE(oi.catalog_item_id,0),
+		'packageId',COALESCE(oi.package_id,0),
+		'description',oi.item_name,
+		'quantity',oi.quantity,
+		'unitPrice',CAST(oi.unit_price AS CHAR),
+		'fulfilledQuantity',CAST(oi.fulfilled_quantity AS CHAR)
+	)),JSON_ARRAY()) FROM order_items oi
+		WHERE oi.project_id=orders.project_id AND oi.order_id=orders.order_id)
+)`
+
+const paymentListJSON = `JSON_OBJECT(
+	'paymentId',payment_id,
+	'paymentNo',payment_no,
+	'orderId',order_id,
+	'amount',CAST(amount AS CHAR),
+	'refunded',(SELECT CAST(COALESCE(SUM(r.amount),0.00) AS CHAR) FROM refunds r
+		WHERE r.project_id=payments.project_id AND r.payment_id=payments.payment_id AND r.status='CONFIRMED'),
+	'method',payment_method,
+	'referenceNo',COALESCE(provider_transaction_no,''),
+	'status',status,
+	'version',version,
+	'confirmedAt',DATE_FORMAT(paid_at,'%Y-%m-%dT%H:%i:%sZ')
+)`
+
+const treatmentListJSON = `JSON_OBJECT(
+	'treatmentRecordId',treatment_record_id,
+	'treatmentNo',record_no,
+	'customerId',customer_id,
+	'orderId',(SELECT COALESCE(MAX(oi.order_id),0) FROM order_items oi
+		WHERE oi.project_id=treatment_records.project_id AND oi.order_item_id=treatment_records.order_item_id),
+	'orderItemId',COALESCE(order_item_id,0),
+	'treatmentPlanItemId',COALESCE(treatment_plan_item_id,0),
+	'appointmentId',COALESCE(appointment_id,0),
+	'catalogItemId',catalog_item_id,
+	'procedureName',procedure_name,
+	'performedBy',practitioner_user_id,
+	'performedAt',DATE_FORMAT(treatment_started_at,'%Y-%m-%dT%H:%i:%sZ'),
+	'treatmentEndedAt',IF(treatment_ended_at IS NULL,NULL,DATE_FORMAT(treatment_ended_at,'%Y-%m-%dT%H:%i:%sZ')),
+	'treatmentSite',treatment_site,
+	'clinicalNotes',COALESCE(procedure_notes,''),
+	'signedAt',IF(signed_at IS NULL,NULL,DATE_FORMAT(signed_at,'%Y-%m-%dT%H:%i:%sZ')),
+	'status',status,
+	'version',version
+)`
+
 var listDefinitions = map[string]listDefinition{
-	"customers":                  {"customers", `JSON_OBJECT('customerId',customer_id,'customerNo',customer_no,'fullName',full_name,'mobile',CASE WHEN mobile='' THEN '' WHEN CHAR_LENGTH(mobile)<=7 THEN REPEAT('*',CHAR_LENGTH(mobile)) ELSE CONCAT(LEFT(mobile,3),'****',RIGHT(mobile,4)) END,'status',status,'version',version)`, "CONCAT(customer_no,' ',full_name,' ',mobile)", "status", "customer_id DESC"},
-	"catalog":                    {"catalog_items", `JSON_OBJECT('catalogItemId',catalog_item_id,'itemCode',item_code,'name',item_name,'category',category_code,'price',CAST(price AS CHAR),'status',status,'version',version)`, "CONCAT(item_code,' ',item_name)", "status", "catalog_item_id DESC"},
+	"customers":                  {"customers", `JSON_OBJECT('customerId',customer_id,'customerNo',customer_no,'fullName',full_name,'mobile',CASE WHEN mobile='' THEN '' WHEN CHAR_LENGTH(mobile)<=7 THEN REPEAT('*',CHAR_LENGTH(mobile)) ELSE CONCAT(LEFT(mobile,3),'****',RIGHT(mobile,4)) END,'gender',gender,'source',source,'status',status,'version',version)`, "CONCAT(customer_no,' ',full_name,' ',mobile)", "status", "customer_id DESC"},
+	"catalog":                    {"catalog_items", `JSON_OBJECT('catalogItemId',catalog_item_id,'itemCode',item_code,'name',item_name,'category',category_code,'price',CAST(price AS CHAR),'durationMinutes',duration_minutes,'status',status,'version',version)`, "CONCAT(item_code,' ',item_name)", "status", "catalog_item_id DESC"},
 	"packages":                   {"packages", `JSON_OBJECT('packageId',package_id,'packageCode',package_code,'name',package_name,'price',CAST(price AS CHAR),'status',status,'version',version)`, "CONCAT(package_code,' ',package_name)", "status", "package_id DESC"},
 	"customer-packages":          {"customer_packages", `JSON_OBJECT('customerPackageId',customer_package_id,'customerId',customer_id,'packageId',package_id,'purchasedQuantity',CAST(purchased_quantity AS CHAR),'remainingQuantity',CAST(remaining_quantity AS CHAR),'status',status,'version',version)`, "customer_package_id", "status", "customer_package_id DESC"},
-	"resources":                  {"resources", `JSON_OBJECT('resourceId',resource_id,'resourceCode',resource_code,'type',resource_type,'name',resource_name,'slotMinutes',slot_minutes,'status',status,'version',version)`, "CONCAT(resource_code,' ',resource_name)", "status", "resource_id DESC"},
-	"work-schedules":             {"resource_work_schedules", `JSON_OBJECT('workScheduleId',work_schedule_id,'resourceId',resource_id,'scheduleDate',CAST(schedule_date AS CHAR),'startTime',CAST(start_time AS CHAR),'endTime',CAST(end_time AS CHAR),'capacity',capacity,'status',status,'version',version)`, "schedule_date", "status", "work_schedule_id DESC"},
-	"appointments":               {"appointments", `JSON_OBJECT('appointmentId',appointment_id,'appointmentNo',appointment_no,'customerId',customer_id,'scheduledStart',DATE_FORMAT(scheduled_start,'%Y-%m-%dT%H:%i:%sZ'),'scheduledEnd',DATE_FORMAT(scheduled_end,'%Y-%m-%dT%H:%i:%sZ'),'status',status,'version',version)`, "appointment_no", "status", "scheduled_start DESC"},
+	"resources":                  {"resources", `JSON_OBJECT('resourceId',resource_id,'resourceCode',resource_code,'type',resource_type,'name',resource_name,'slotMinutes',slot_minutes,'externalUserId',external_user_id,'departmentId',department_id,'aestheticStoreId',COALESCE(aesthetic_store_id,0),'status',status,'version',version)`, "CONCAT(resource_code,' ',resource_name)", "status", "resource_id DESC"},
+	"work-schedules":             {"resource_work_schedules", `JSON_OBJECT('workScheduleId',work_schedule_id,'resourceId',resource_id,'aestheticStoreId',COALESCE(aesthetic_store_id,0),'shiftDefinitionId',COALESCE(shift_definition_id,0),'employeeScheduleId',COALESCE(employee_schedule_id,0),'scheduleDate',CAST(schedule_date AS CHAR),'startTime',CAST(start_time AS CHAR),'endTime',CAST(end_time AS CHAR),'capacity',capacity,'status',status,'version',version)`, "schedule_date", "status", "work_schedule_id DESC"},
+	"appointments":               {"appointments", `JSON_OBJECT('appointmentId',appointment_id,'appointmentNo',appointment_no,'customerId',customer_id,'consultantUserId',consultant_user_id,'departmentId',department_id,'scheduledStart',DATE_FORMAT(scheduled_start,'%Y-%m-%dT%H:%i:%sZ'),'scheduledEnd',DATE_FORMAT(scheduled_end,'%Y-%m-%dT%H:%i:%sZ'),'status',status,'version',version)`, "appointment_no", "status", "scheduled_start DESC"},
 	"consultations":              {"consultations", `JSON_OBJECT('consultationId',consultation_id,'consultationNo',consultation_no,'customerId',customer_id,'consultantUserId',consultant_user_id,'status',status,'version',version)`, "CONCAT(consultation_no,' ',needs_summary)", "status", "consultation_id DESC"},
-	"treatment-plans":            {"treatment_plans", `JSON_OBJECT('treatmentPlanId',treatment_plan_id,'planNo',plan_no,'customerId',customer_id,'title',title,'status',status,'version',version)`, "CONCAT(plan_no,' ',title)", "status", "treatment_plan_id DESC"},
-	"orders":                     {"orders", `JSON_OBJECT('orderId',order_id,'orderNo',order_no,'customerId',customer_id,'latestPaymentId',(SELECT COALESCE(MAX(p.payment_id),0) FROM payments p WHERE p.project_id=orders.project_id AND p.order_id=orders.order_id),'total',CAST(total AS CHAR),'paid',CAST(paid AS CHAR),'refunded',CAST(refunded AS CHAR),'status',status,'version',version)`, "order_no", "status", "order_id DESC"},
-	"payments":                   {"payments", `JSON_OBJECT('paymentId',payment_id,'paymentNo',payment_no,'orderId',order_id,'amount',CAST(amount AS CHAR),'method',payment_method,'status',status,'version',version)`, "payment_no", "status", "payment_id DESC"},
-	"treatments":                 {"treatment_records", `JSON_OBJECT('treatmentRecordId',treatment_record_id,'treatmentNo',record_no,'customerId',customer_id,'catalogItemId',catalog_item_id,'status',status,'version',version)`, "record_no", "status", "treatment_record_id DESC"},
+	"treatment-plans":            {"treatment_plans", treatmentPlanListJSON, "CONCAT(plan_no,' ',title)", "status", "treatment_plan_id DESC"},
+	"orders":                     {"orders", orderListJSON, "order_no", "status", "order_id DESC"},
+	"payments":                   {"payments", paymentListJSON, "payment_no", "status", "payment_id DESC"},
+	"treatments":                 {"treatment_records", treatmentListJSON, "record_no", "status", "treatment_record_id DESC"},
 	"consent-templates":          {"consent_templates", `JSON_OBJECT('consentTemplateId',consent_template_id,'templateCode',template_code,'templateName',template_name,'templateRevision',template_revision,'fileId',file_id,'fileSha256',file_sha256,'status',status,'version',version)`, "CONCAT(template_code,' ',template_name)", "status", "consent_template_id DESC"},
 	"consents":                   {"consent_signatures", `JSON_OBJECT('consentSignatureId',consent_signature_id,'consentTemplateId',consent_template_id,'customerId',customer_id,'treatmentRecordId',COALESCE(treatment_record_id,0),'fileId',file_id,'fileSha256',file_sha256,'signerName',signer_name,'status',status,'version',version)`, "signer_name", "status", "consent_signature_id DESC"},
 	"followups":                  {"follow_ups", `JSON_OBJECT('followUpId',follow_up_id,'customerId',customer_id,'scheduledAt',DATE_FORMAT(due_at,'%Y-%m-%dT%H:%i:%sZ'),'channel',channel,'status',status,'version',version)`, "channel", "status", "follow_up_id DESC"},
@@ -65,6 +146,37 @@ func (s *Store) List(ctx context.Context, projectID int64, resource string, quer
 	if strings.TrimSpace(query.Status) != "" {
 		where = append(where, definition.statusField+"=?")
 		args = append(args, normalizeStatus(query.Status, ""))
+	}
+	if strings.TrimSpace(query.Source) != "" {
+		if resource != "customers" {
+			return aesthetic.Page{}, aesthetic.ErrInvalidInput
+		}
+		where = append(where, "source=?")
+		args = append(args, normalizeStatus(query.Source, ""))
+	}
+	if query.CustomerID > 0 {
+		switch resource {
+		case "customer-ownerships", "customer-service-relations", "visit-receptions":
+			where = append(where, "customer_id=?")
+			args = append(args, query.CustomerID)
+		default:
+			return aesthetic.Page{}, aesthetic.ErrInvalidInput
+		}
+	}
+	if strings.TrimSpace(query.StartDate) != "" || strings.TrimSpace(query.EndDate) != "" {
+		if resource != "appointments" || strings.TrimSpace(query.StartDate) == "" || strings.TrimSpace(query.EndDate) == "" {
+			return aesthetic.Page{}, aesthetic.ErrInvalidInput
+		}
+		fromDate, start, _, err := shanghaiBusinessDateRange(query.StartDate)
+		if err != nil {
+			return aesthetic.Page{}, aesthetic.ErrInvalidInput
+		}
+		toDate, _, end, err := shanghaiBusinessDateRange(query.EndDate)
+		if err != nil || toDate.Before(fromDate) {
+			return aesthetic.Page{}, aesthetic.ErrInvalidInput
+		}
+		where = append(where, "scheduled_start>=?", "scheduled_start<?")
+		args = append(args, start, end)
 	}
 	whereSQL := strings.Join(where, " AND ")
 	var total int64

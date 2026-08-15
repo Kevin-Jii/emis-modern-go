@@ -21,3 +21,23 @@ func TestMenuDialogIgnoresBubbledChildHideEvents(t *testing.T) {
 		t.Fatal("menu dialog must ignore sl-after-hide events emitted by child Shoelace components")
 	}
 }
+
+// TestLoginCredentialsUseBrowserCredentialStore 验证登录页只在认证成功后调用浏览器凭据存储，且不把密码写入本地存储。
+func TestLoginCredentialsUseBrowserCredentialStore(t *testing.T) {
+	script, err := Assets.ReadFile("static/login.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(script)
+	for _, expected := range []string{
+		"new window.PasswordCredential", "navigator.credentials.store", "if (shouldRemember) await storeCredential()",
+		"window.localStorage.setItem(rememberedUsernameKey", "data-login-password-toggle",
+	} {
+		if !strings.Contains(content, expected) {
+			t.Fatalf("login credential script is missing %q", expected)
+		}
+	}
+	if strings.Contains(content, "localStorage.setItem(password") || strings.Contains(content, "sessionStorage") {
+		t.Fatal("login password must not be written to web storage")
+	}
+}

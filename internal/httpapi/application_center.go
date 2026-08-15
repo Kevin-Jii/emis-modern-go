@@ -292,7 +292,7 @@ func (s *Server) applicationCenterProjectMember(w http.ResponseWriter, r *http.R
 		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
 		return 0, model.User{}, false
 	}
-	if !userCanAccessProject(user, projectID) {
+	if !userCanAccessProject(user, projectID) && !platformCanConfigureProjectApplications(user) {
 		s.writeAPIError(w, http.StatusForbidden, "PERMISSION_DENIED", "没有该项目的访问权限")
 		return 0, model.User{}, false
 	}
@@ -313,7 +313,7 @@ func (s *Server) applicationCenterManager(w http.ResponseWriter, r *http.Request
 
 // requireApplicationCenterPermission 校验并取得应用中心权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireApplicationCenterPermission(w http.ResponseWriter, user model.User, projectID int64, required uint64) bool {
-	if authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, required) {
+	if platformCanConfigureProjectApplications(user) || authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, required) {
 		return true
 	}
 	s.writeJSON(w, http.StatusForbidden, map[string]any{
@@ -322,6 +322,19 @@ func (s *Server) requireApplicationCenterPermission(w http.ResponseWriter, user 
 		"permission": authz.BusinessCode(projectID, model.ApplicationCenterConfigModule, authz.PermissionMaskCode(required)),
 	})
 	return false
+}
+
+// platformCanConfigureProjectApplications 允许拥有平台项目维护权限的管理员完成新项目的应用中心初始化。
+func platformCanConfigureProjectApplications(user model.User) bool {
+	return strings.TrimSpace(user.Username) != "" && resourcePermissionAllowedForProject(user, "projects", "update", 0)
+}
+
+// userCanReadApplicationCenterConfiguration 判断用户是否能进入项目级应用设置。
+func userCanReadApplicationCenterConfiguration(user model.User, projectID int64) bool {
+	if platformCanConfigureProjectApplications(user) {
+		return true
+	}
+	return userCanAccessProject(user, projectID) && authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, authz.PermQuery)
 }
 
 // authorizedBusinessApplications 执行业务应用，严格限定当前项目和用户数据范围，避免跨项目或越权访问。

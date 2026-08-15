@@ -3271,7 +3271,7 @@ paths:
         - $ref: '#/components/parameters/AestheticQuery'
         - $ref: '#/components/parameters/AestheticStatusFilter'
       responses:
-        '200': { $ref: '#/components/responses/AestheticList' }
+        '200': { $ref: '#/components/responses/AestheticAppointmentList' }
     post:
       tags: [Aesthetic]
       summary: 创建预约并锁定人员、房间和设备
@@ -3363,7 +3363,7 @@ paths:
         - $ref: '#/components/parameters/AestheticQuery'
         - $ref: '#/components/parameters/AestheticStatusFilter'
       responses:
-        '200': { $ref: '#/components/responses/AestheticList' }
+        '200': { $ref: '#/components/responses/AestheticTreatmentPlanList' }
     post:
       tags: [Aesthetic]
       summary: 创建治疗方案
@@ -3408,7 +3408,7 @@ paths:
         - $ref: '#/components/parameters/AestheticQuery'
         - $ref: '#/components/parameters/AestheticStatusFilter'
       responses:
-        '200': { $ref: '#/components/responses/AestheticList' }
+        '200': { $ref: '#/components/responses/AestheticOrderList' }
     post:
       tags: [Aesthetic]
       summary: 从已批准方案创建价格快照订单
@@ -3475,7 +3475,7 @@ paths:
         - $ref: '#/components/parameters/AestheticQuery'
         - $ref: '#/components/parameters/AestheticStatusFilter'
       responses:
-        '200': { $ref: '#/components/responses/AestheticList' }
+        '200': { $ref: '#/components/responses/AestheticPaymentList' }
   /v1/projects/{projectId}/aesthetic/payments/{paymentId}/refunds:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -3510,7 +3510,7 @@ paths:
         - $ref: '#/components/parameters/AestheticQuery'
         - $ref: '#/components/parameters/AestheticStatusFilter'
       responses:
-        '200': { $ref: '#/components/responses/AestheticList' }
+        '200': { $ref: '#/components/responses/AestheticTreatmentList' }
     post:
       tags: [Aesthetic]
       summary: 创建治疗执行记录
@@ -4831,6 +4831,31 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/AestheticListEnvelope' }
+    AestheticAppointmentList:
+      description: 预约分页列表，包含后续咨询登记所需的咨询师与科室身份。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticAppointmentListEnvelope' }
+    AestheticTreatmentPlanList:
+      description: 治疗方案分页列表，包含可用于生成订单的方案明细身份。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticTreatmentPlanListEnvelope' }
+    AestheticOrderList:
+      description: 订单分页列表，包含可用于创建治疗记录的订单明细身份。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticOrderListEnvelope' }
+    AestheticPaymentList:
+      description: 支付分页列表，包含累计成功退款金额。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticPaymentListEnvelope' }
+    AestheticTreatmentList:
+      description: 治疗记录分页列表，包含完整治疗执行和签署事实。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AestheticTreatmentListEnvelope' }
     AestheticBadRequest:
       description: JSON、字段、金额或业务前置条件无效
       content:
@@ -4914,6 +4939,61 @@ components:
             page: { type: integer, minimum: 1 }
             pageSize: { type: integer, minimum: 1 }
             permissions: { $ref: '#/components/schemas/AestheticPermissions' }
+    AestheticTreatmentPlanListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/AestheticListEnvelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/AestheticTreatmentPlan' }
+    AestheticAppointmentListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/AestheticListEnvelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/AestheticAppointment' }
+    AestheticOrderListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/AestheticListEnvelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/AestheticOrder' }
+    AestheticPaymentListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/AestheticListEnvelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/AestheticPayment' }
+    AestheticTreatmentListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/AestheticListEnvelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: '#/components/schemas/AestheticTreatmentRecord' }
     AestheticMoney:
       type: string
       pattern: '^[0-9]{1,16}\.[0-9]{2}$'
@@ -5105,6 +5185,20 @@ components:
           type: array
           uniqueItems: true
           items: { type: integer, format: int64, minimum: 1 }
+    AestheticAppointment:
+      type: object
+      additionalProperties: false
+      required: [appointmentId, appointmentNo, customerId, consultantUserId, departmentId, scheduledStart, scheduledEnd, status, version]
+      properties:
+        appointmentId: { type: integer, format: int64, minimum: 1 }
+        appointmentNo: { type: string }
+        customerId: { type: integer, format: int64, minimum: 1 }
+        consultantUserId: { type: integer, format: int64, minimum: 0 }
+        departmentId: { type: integer, format: int64, minimum: 0 }
+        scheduledStart: { type: string, format: date-time }
+        scheduledEnd: { type: string, format: date-time }
+        status: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
     AestheticConsultationInput:
       type: object
       additionalProperties: false
@@ -5119,23 +5213,28 @@ components:
     AestheticPlanItemInput:
       type: object
       additionalProperties: false
+      required: [catalogItemId, quantity, unitPrice]
       properties:
-        catalogItemId: { type: integer, format: int64, minimum: 0 }
+        catalogItemId: { type: integer, format: int64, minimum: 1 }
         packageId: { type: integer, format: int64, minimum: 0 }
         description: { type: string }
-        quantity: { type: integer, minimum: 0 }
+        quantity: { type: integer, minimum: 1 }
         unitPrice: { $ref: '#/components/schemas/AestheticMoney' }
     AestheticTreatmentPlanInput:
       type: object
       additionalProperties: false
+      required: [consultationId, appointmentId, customerId, planNo, title, items]
       properties:
-        customerId: { type: integer, format: int64, minimum: 0 }
-        planNo: { type: string }
-        title: { type: string }
+        consultationId: { type: integer, format: int64, minimum: 1 }
+        appointmentId: { type: integer, format: int64, minimum: 1 }
+        customerId: { type: integer, format: int64, minimum: 1 }
+        planNo: { type: string, minLength: 1 }
+        title: { type: string, minLength: 1 }
         summary: { type: string }
         ownerUserId: { type: integer, format: int64, minimum: 0 }
         items:
           type: array
+          minItems: 1
           items: { $ref: '#/components/schemas/AestheticPlanItemInput' }
     AestheticTransitionInput:
       type: object
@@ -5155,21 +5254,25 @@ components:
     AestheticOrderItemInput:
       type: object
       additionalProperties: false
+      required: [quantity, unitPrice]
       properties:
+        treatmentPlanItemId: { type: integer, format: int64, minimum: 1 }
         catalogItemId: { type: integer, format: int64, minimum: 0 }
         packageId: { type: integer, format: int64, minimum: 0 }
         description: { type: string }
-        quantity: { type: integer, minimum: 0 }
+        quantity: { type: integer, minimum: 1 }
         unitPrice: { $ref: '#/components/schemas/AestheticMoney' }
     AestheticOrderInput:
       type: object
       additionalProperties: false
+      required: [customerId, orderNo, items]
       properties:
-        customerId: { type: integer, format: int64, minimum: 0 }
+        customerId: { type: integer, format: int64, minimum: 1 }
         treatmentPlanId: { type: integer, format: int64, minimum: 0 }
-        orderNo: { type: string }
+        orderNo: { type: string, minLength: 1 }
         items:
           type: array
+          minItems: 1
           items: { $ref: '#/components/schemas/AestheticOrderItemInput' }
     AestheticOfflinePaymentInput:
       type: object
@@ -5188,20 +5291,118 @@ components:
     AestheticTreatmentInput:
       type: object
       additionalProperties: false
+      required: [customerId, orderId, orderItemId, treatmentPlanItemId, catalogItemId, appointmentId, treatmentNo, procedureName, performedBy, performedAt, clinicalNotes]
       properties:
-        customerId: { type: integer, format: int64, minimum: 0 }
-        orderId: { type: integer, format: int64, minimum: 0 }
-        orderItemId: { type: integer, format: int64, minimum: 0 }
+        customerId: { type: integer, format: int64, minimum: 1 }
+        orderId: { type: integer, format: int64, minimum: 1 }
+        orderItemId: { type: integer, format: int64, minimum: 1 }
+        treatmentPlanItemId: { type: integer, format: int64, minimum: 1 }
+        catalogItemId: { type: integer, format: int64, minimum: 1 }
+        appointmentId: { type: integer, format: int64, minimum: 1 }
+        treatmentNo: { type: string, minLength: 1 }
+        procedureName: { type: string, minLength: 1 }
+        performedBy: { type: integer, format: int64, minimum: 1 }
+        performedAt: { type: string, format: date-time }
+        treatmentEndedAt: { type: string, format: date-time, nullable: true }
+        treatmentSite: { type: string }
+        clinicalNotes: { type: string, minLength: 1 }
+    AestheticTreatmentPlanItem:
+      type: object
+      additionalProperties: false
+      required: [treatmentPlanItemId, catalogItemId, packageId, description, quantity, unitPrice]
+      properties:
+        treatmentPlanItemId: { type: integer, format: int64, minimum: 1 }
+        catalogItemId: { type: integer, format: int64, minimum: 1 }
+        packageId: { type: integer, format: int64, minimum: 0 }
+        description: { type: string }
+        quantity: { type: number, minimum: 0, exclusiveMinimum: true }
+        unitPrice: { $ref: '#/components/schemas/AestheticMoney' }
+    AestheticTreatmentPlan:
+      type: object
+      additionalProperties: false
+      required: [treatmentPlanId, consultationId, appointmentId, customerId, planNo, title, summary, ownerUserId, status, version, items]
+      properties:
+        treatmentPlanId: { type: integer, format: int64, minimum: 1 }
+        consultationId: { type: integer, format: int64, minimum: 1 }
+        appointmentId: { type: integer, format: int64, minimum: 1 }
+        customerId: { type: integer, format: int64, minimum: 1 }
+        planNo: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        ownerUserId: { type: integer, format: int64, minimum: 1 }
+        status: { type: string, enum: [DRAFT, PROPOSED, ACCEPTED, APPROVED, REJECTED, CANCELLED] }
+        version: { type: integer, format: int64, minimum: 1 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AestheticTreatmentPlanItem' }
+    AestheticOrderItem:
+      type: object
+      additionalProperties: false
+      required: [orderItemId, treatmentPlanItemId, catalogItemId, packageId, description, quantity, unitPrice, fulfilledQuantity]
+      properties:
+        orderItemId: { type: integer, format: int64, minimum: 1 }
         treatmentPlanItemId: { type: integer, format: int64, minimum: 0 }
         catalogItemId: { type: integer, format: int64, minimum: 0 }
-        appointmentId: { type: integer, format: int64, minimum: 0 }
+        packageId: { type: integer, format: int64, minimum: 0 }
+        description: { type: string }
+        quantity: { type: number, minimum: 0, exclusiveMinimum: true }
+        unitPrice: { $ref: '#/components/schemas/AestheticMoney' }
+        fulfilledQuantity: { type: string, pattern: '^[0-9]{1,10}\.[0-9]{2}$' }
+    AestheticOrder:
+      type: object
+      additionalProperties: false
+      required: [orderId, customerId, treatmentPlanId, orderNo, total, paid, refunded, status, version, items]
+      properties:
+        orderId: { type: integer, format: int64, minimum: 1 }
+        customerId: { type: integer, format: int64, minimum: 1 }
+        treatmentPlanId: { type: integer, format: int64, minimum: 0 }
+        orderNo: { type: string }
+        latestPaymentId: { type: integer, format: int64, minimum: 0 }
+        total: { $ref: '#/components/schemas/AestheticMoney' }
+        paid: { $ref: '#/components/schemas/AestheticMoney' }
+        refunded: { $ref: '#/components/schemas/AestheticMoney' }
+        status: { type: string, enum: [DRAFT, CONFIRMED, PARTIALLY_PAID, PAID, REFUNDED, CANCELLED] }
+        version: { type: integer, format: int64, minimum: 1 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AestheticOrderItem' }
+    AestheticPayment:
+      type: object
+      additionalProperties: false
+      required: [paymentId, orderId, paymentNo, amount, refunded, method, referenceNo, status, version, confirmedAt]
+      properties:
+        paymentId: { type: integer, format: int64, minimum: 1 }
+        orderId: { type: integer, format: int64, minimum: 1 }
+        paymentNo: { type: string }
+        amount: { $ref: '#/components/schemas/AestheticMoney' }
+        refunded: { $ref: '#/components/schemas/AestheticMoney' }
+        method: { type: string }
+        referenceNo: { type: string }
+        status: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
+        confirmedAt: { type: string, format: date-time }
+    AestheticTreatmentRecord:
+      type: object
+      additionalProperties: false
+      required: [treatmentRecordId, customerId, orderId, orderItemId, treatmentPlanItemId, appointmentId, catalogItemId, treatmentNo, procedureName, performedBy, performedAt, treatmentSite, clinicalNotes, status, version]
+      properties:
+        treatmentRecordId: { type: integer, format: int64, minimum: 1 }
+        customerId: { type: integer, format: int64, minimum: 1 }
+        orderId: { type: integer, format: int64, minimum: 1 }
+        orderItemId: { type: integer, format: int64, minimum: 1 }
+        treatmentPlanItemId: { type: integer, format: int64, minimum: 1 }
+        appointmentId: { type: integer, format: int64, minimum: 1 }
+        catalogItemId: { type: integer, format: int64, minimum: 1 }
         treatmentNo: { type: string }
         procedureName: { type: string }
-        performedBy: { type: integer, format: int64, minimum: 0 }
+        performedBy: { type: integer, format: int64, minimum: 1 }
         performedAt: { type: string, format: date-time }
         treatmentEndedAt: { type: string, format: date-time, nullable: true }
         treatmentSite: { type: string }
         clinicalNotes: { type: string }
+        signedAt: { type: string, format: date-time, nullable: true }
+        status: { type: string, enum: [DRAFT, SIGNED, AMENDED] }
+        version: { type: integer, format: int64, minimum: 1 }
     AestheticSignatureEvidenceInput:
       type: object
       additionalProperties: false

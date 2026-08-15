@@ -261,7 +261,7 @@ func scanAppointment(row *sql.Row) (aesthetic.Appointment, error) {
 }
 
 func (s *Store) CreateConsultationPlan(ctx context.Context, actor aesthetic.Actor, input aesthetic.ConsultationPlanInput) (aesthetic.ConsultationPlan, error) {
-	if err := validateActor(actor); err != nil || input.CustomerID <= 0 || strings.TrimSpace(input.PlanNo) == "" || strings.TrimSpace(input.Title) == "" || len(input.Items) == 0 {
+	if err := validateActor(actor); err != nil || input.ConsultationID <= 0 || input.AppointmentID <= 0 || input.CustomerID <= 0 || strings.TrimSpace(input.PlanNo) == "" || strings.TrimSpace(input.Title) == "" || len(input.Items) == 0 {
 		return aesthetic.ConsultationPlan{}, aesthetic.ErrInvalidInput
 	}
 	for _, item := range input.Items {
@@ -277,12 +277,8 @@ func (s *Store) CreateConsultationPlan(ctx context.Context, actor aesthetic.Acto
 		return aesthetic.ConsultationPlan{}, err
 	}
 	defer tx.Rollback()
-	if input.ConsultationID > 0 || input.AppointmentID > 0 {
-		if input.ConsultationID <= 0 || input.AppointmentID <= 0 {
-			return aesthetic.ConsultationPlan{}, aesthetic.ErrInvalidInput
-		}
-		var consultationID int64
-		err := tx.QueryRowContext(ctx, `
+	var consultationID int64
+	err = tx.QueryRowContext(ctx, `
 			SELECT c.consultation_id
 			FROM consultations c
 			JOIN appointments a
@@ -290,12 +286,11 @@ func (s *Store) CreateConsultationPlan(ctx context.Context, actor aesthetic.Acto
 			WHERE c.project_id=? AND c.consultation_id=? AND c.appointment_id=? AND c.customer_id=?
 			  AND c.status='COMPLETED'
 			FOR UPDATE`, actor.ProjectID, input.ConsultationID, input.AppointmentID, input.CustomerID).Scan(&consultationID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return aesthetic.ConsultationPlan{}, aesthetic.ErrInvalidInput
-		}
-		if err != nil {
-			return aesthetic.ConsultationPlan{}, err
-		}
+	if errors.Is(err, sql.ErrNoRows) {
+		return aesthetic.ConsultationPlan{}, aesthetic.ErrInvalidInput
+	}
+	if err != nil {
+		return aesthetic.ConsultationPlan{}, err
 	}
 	now := s.now()
 	owner := input.OwnerUserID
@@ -313,12 +308,13 @@ func (s *Store) CreateConsultationPlan(ctx context.Context, actor aesthetic.Acto
 	}
 	id, _ := result.LastInsertId()
 	for index, item := range input.Items {
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO treatment_plan_items(project_id,treatment_plan_id,catalog_item_id,package_id,quantity,list_price,discount,final_price,notes,sort_order,version,created_by,updated_by,created_at,updated_at)
-			VALUES(?,?,?,?,?,?,0.00,?,?,?,1,?,?,?,?)`, actor.ProjectID, id, item.CatalogItemID, nullableID(item.PackageID), item.Quantity, item.UnitPrice, item.UnitPrice, item.Description, index, actor.UserID, actor.UserID, now, now)
+		itemResult, err := tx.ExecContext(ctx, `
+				INSERT INTO treatment_plan_items(project_id,treatment_plan_id,catalog_item_id,package_id,quantity,list_price,discount,final_price,notes,sort_order,version,created_by,updated_by,created_at,updated_at)
+				VALUES(?,?,?,?,?,?,0.00,?,?,?,1,?,?,?,?)`, actor.ProjectID, id, item.CatalogItemID, nullableID(item.PackageID), item.Quantity, item.UnitPrice, item.UnitPrice, item.Description, index, actor.UserID, actor.UserID, now, now)
 		if err != nil {
 			return aesthetic.ConsultationPlan{}, err
 		}
+		input.Items[index].TreatmentPlanItemID, _ = itemResult.LastInsertId()
 	}
 	value := aesthetic.ConsultationPlan{ID: id, ProjectID: actor.ProjectID, ConsultationID: input.ConsultationID, AppointmentID: input.AppointmentID, CustomerID: input.CustomerID, PlanNo: input.PlanNo, Title: input.Title, Summary: input.Summary, OwnerUserID: owner, Status: "DRAFT", Version: 1, Items: input.Items, CreatedAt: now, UpdatedAt: now}
 	if err := s.writeChange(ctx, tx, actor, "consultation_plan", id, "created", nil, value); err != nil {

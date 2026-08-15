@@ -136,9 +136,9 @@ templ resourceContent(data ResourcePageData) {
 											if data.Resource == "dictionaries" && data.RelatedPermissions.Read {
 												<a class="resource-icon-button" href={ resourceDictionaryItemsPath(row["dict_type"]) } title="维护字典数据" aria-label="维护字典数据"><i data-lucide="list" width="16" height="16"></i></a>
 											}
-											if resourceProjectApplicationSettingsAllowed(data, row) {
-												<a class="resource-icon-button" href={ projectApplicationSettingsPath(row["project_id"]) } title="应用设置" aria-label="应用设置"><i data-lucide="panels-top-left" width="16" height="16"></i></a>
-											}
+										if resourceProjectApplicationSettingsAllowed(data, row) {
+											<a class="resource-icon-button" href={ projectApplicationSettingsPath(row["project_id"]) } title="配置业务中心" aria-label="配置业务中心"><i data-lucide="panels-top-left" width="16" height="16"></i></a>
+										}
 										if data.Permissions.Update && resourceRowManageable(data.Resource, row) {
 										<a class="resource-icon-button" href={ resourceEditPathForData(data, row[resourceIDKey(data.Resource)]) } title="编辑" aria-label="编辑"><i data-lucide="pencil" width="16" height="16"></i></a>
 									}

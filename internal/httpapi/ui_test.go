@@ -277,7 +277,11 @@ func TestLoginPageUsesEmployeeNumberAndGlobalFeedback(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := rendered.String()
-	for _, expected := range []string{"使用工号继续", "请输入工号", "id=\"global-loading\"", "/static/gsap.min.js", "/static/app.js"} {
+	for _, expected := range []string{
+		"使用工号继续", "请输入工号", "data-login-password-toggle", "aria-label=\"显示密码\"",
+		"data-login-remember", "记住账号密码", "data-login-error", "/static/login.js",
+		"id=\"global-loading\"", "/static/gsap.min.js", "/static/app.js",
+	} {
 		if !strings.Contains(html, expected) {
 			t.Fatalf("login page is missing %q", expected)
 		}

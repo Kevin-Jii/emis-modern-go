@@ -49,7 +49,7 @@
   function textCell(value, className = "") {
     const cell = document.createElement("td");
     if (className) cell.className = className;
-    cell.textContent = String(value || "—");
+    cell.textContent = value === null || value === undefined || value === "" ? "—" : String(value);
     return cell;
   }
 
@@ -428,8 +428,8 @@
       form.elements.enabled.checked = true;
       this.setApplicationColor("color", "colorText", "#2563EB");
       this.setApplicationColor("softColor", "softColorText", "#DBEAFE");
-      this.populateDefaultPaths("");
-      this.querySelector("[data-application-dialog-title]").textContent = "新增应用";
+      this.populateDefaultPaths("", null);
+      this.querySelector("[data-application-dialog-title]").textContent = "新增业务应用";
       this.openDialog(this.applicationDialog, invoker);
     }
 
@@ -451,7 +451,7 @@
       form.elements.enabled.checked = Boolean(application.enabled);
       this.setApplicationColor("color", "colorText", application.color || "#2563EB");
       this.setApplicationColor("softColor", "softColorText", application.softColor || "#DBEAFE");
-      this.populateDefaultPaths(application.defaultPath || "");
+      this.populateDefaultPaths(application.defaultPath || "", application);
       this.querySelector("[data-application-dialog-title]").textContent = "编辑应用";
       this.openDialog(this.applicationDialog, invoker);
     }
@@ -462,10 +462,10 @@
       this.applicationForm.elements[textName].value = color;
     }
 
-    populateDefaultPaths(current) {
+    populateDefaultPaths(current, application = this.selectedApplication) {
       const select = this.applicationForm.elements.defaultPath;
       select.replaceChildren(new Option("未设置", ""));
-      const paths = (this.selectedApplication?.menus || []).filter((menu) => menu.nodeType === "PAGE" && menu.path);
+      const paths = (application?.menus || []).filter((menu) => menu.nodeType === "PAGE" && menu.path);
       paths.forEach((menu) => select.add(new Option(`${menu.title} · ${menu.path}`, menu.path)));
       if (current && !paths.some((menu) => menu.path === current)) select.add(new Option(current, current));
       select.value = current;
@@ -594,7 +594,7 @@
       this.menuForm.querySelectorAll("[data-page-field]").forEach((field) => {
         field.hidden = directory;
         field.querySelectorAll("input, select, textarea, button").forEach((control) => {
-          control.disabled = directory;
+          control.disabled = directory || control.dataset.immutable === "true";
         });
       });
       this.menuForm.elements.path.required = !directory;
@@ -620,6 +620,7 @@
       code.maxLength = 64;
       code.value = button?.code || "";
       code.disabled = Boolean(button?.buttonId);
+      code.dataset.immutable = String(Boolean(button?.buttonId));
       code.addEventListener("input", () => { code.value = code.value.toUpperCase(); });
       const name = document.createElement("input");
       name.type = "text";
@@ -627,8 +628,10 @@
       name.maxLength = 80;
       name.value = button?.name || "";
       name.disabled = Boolean(button?.buttonId);
+      name.dataset.immutable = String(Boolean(button?.buttonId));
       const remove = actionButton(button?.buttonId ? "lock-keyhole" : "x", button?.buttonId ? "已保存的按钮权限不可修改" : "移除按钮权限");
       remove.disabled = Boolean(button?.buttonId);
+      remove.dataset.immutable = String(Boolean(button?.buttonId));
       if (!button?.buttonId) remove.addEventListener("click", () => row.remove());
       row.append(code, name, remove);
       list.append(row);

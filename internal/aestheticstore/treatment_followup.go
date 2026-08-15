@@ -12,7 +12,7 @@ import (
 )
 
 func (s *Store) CreateTreatment(ctx context.Context, actor aesthetic.Actor, input aesthetic.TreatmentInput) (aesthetic.TreatmentRecord, error) {
-	if err := validateActor(actor); err != nil || input.CustomerID <= 0 || input.OrderID <= 0 || input.OrderItemID <= 0 || input.TreatmentPlanItemID <= 0 || input.CatalogItemID <= 0 || input.AppointmentID <= 0 || strings.TrimSpace(input.TreatmentNo) == "" || input.PerformedBy != actor.UserID || input.PerformedAt.IsZero() || strings.TrimSpace(input.ClinicalNotes) == "" {
+	if err := validateActor(actor); err != nil || input.CustomerID <= 0 || input.OrderID <= 0 || input.OrderItemID <= 0 || input.TreatmentPlanItemID <= 0 || input.CatalogItemID <= 0 || input.AppointmentID <= 0 || strings.TrimSpace(input.TreatmentNo) == "" || strings.TrimSpace(input.ProcedureName) == "" || input.PerformedBy != actor.UserID || input.PerformedAt.IsZero() || strings.TrimSpace(input.ClinicalNotes) == "" {
 		return aesthetic.TreatmentRecord{}, aesthetic.ErrInvalidInput
 	}
 	if input.TreatmentEndedAt != nil && input.TreatmentEndedAt.Before(input.PerformedAt) {
@@ -108,8 +108,8 @@ func (s *Store) CreateTreatment(ctx context.Context, actor aesthetic.Actor, inpu
 
 	now := s.now()
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO treatment_records(project_id,record_no,customer_id,appointment_id,order_item_id,treatment_plan_item_id,catalog_item_id,practitioner_user_id,treatment_started_at,treatment_ended_at,treatment_site,procedure_notes,status,version,created_by,updated_by,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',1,?,?,?,?)`, actor.ProjectID, input.TreatmentNo, input.CustomerID, input.AppointmentID, input.OrderItemID, input.TreatmentPlanItemID, input.CatalogItemID, input.PerformedBy, input.PerformedAt.UTC(), input.TreatmentEndedAt, input.TreatmentSite, input.ClinicalNotes, actor.UserID, actor.UserID, now, now)
+		INSERT INTO treatment_records(project_id,record_no,customer_id,appointment_id,order_item_id,treatment_plan_item_id,catalog_item_id,procedure_name,practitioner_user_id,treatment_started_at,treatment_ended_at,treatment_site,procedure_notes,status,version,created_by,updated_by,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',1,?,?,?,?)`, actor.ProjectID, input.TreatmentNo, input.CustomerID, input.AppointmentID, input.OrderItemID, input.TreatmentPlanItemID, input.CatalogItemID, input.ProcedureName, input.PerformedBy, input.PerformedAt.UTC(), input.TreatmentEndedAt, input.TreatmentSite, input.ClinicalNotes, actor.UserID, actor.UserID, now, now)
 	if err != nil {
 		if isDuplicate(err) {
 			return aesthetic.TreatmentRecord{}, aesthetic.ErrConflict
@@ -125,7 +125,7 @@ func (s *Store) CreateTreatment(ctx context.Context, actor aesthetic.Actor, inpu
 		input.OrderItemID, input.OrderID, input.TreatmentPlanItemID)); err != nil {
 		return aesthetic.TreatmentRecord{}, err
 	}
-	value := aesthetic.TreatmentRecord{ID: id, ProjectID: actor.ProjectID, CustomerID: input.CustomerID, OrderID: input.OrderID, AppointmentID: input.AppointmentID, OrderItemID: input.OrderItemID, TreatmentPlanItemID: input.TreatmentPlanItemID, CatalogItemID: input.CatalogItemID, TreatmentNo: input.TreatmentNo, ProcedureName: input.ProcedureName, PerformedBy: input.PerformedBy, PerformedAt: input.PerformedAt.UTC(), ClinicalNotes: input.ClinicalNotes, Status: "DRAFT", Version: 1, CreatedAt: now}
+	value := aesthetic.TreatmentRecord{ID: id, ProjectID: actor.ProjectID, CustomerID: input.CustomerID, OrderID: input.OrderID, AppointmentID: input.AppointmentID, OrderItemID: input.OrderItemID, TreatmentPlanItemID: input.TreatmentPlanItemID, CatalogItemID: input.CatalogItemID, TreatmentNo: input.TreatmentNo, ProcedureName: input.ProcedureName, PerformedBy: input.PerformedBy, PerformedAt: input.PerformedAt.UTC(), TreatmentEndedAt: input.TreatmentEndedAt, TreatmentSite: input.TreatmentSite, ClinicalNotes: input.ClinicalNotes, Status: "DRAFT", Version: 1, CreatedAt: now}
 	if err := s.writeChange(ctx, tx, actor, "treatment", id, "created", nil, value); err != nil {
 		return aesthetic.TreatmentRecord{}, err
 	}
@@ -150,15 +150,28 @@ func addOneMoney(value aesthetic.Money) aesthetic.Money {
 
 func lockedTreatment(ctx context.Context, tx *sql.Tx, projectID, treatmentID int64) (aesthetic.TreatmentRecord, error) {
 	var value aesthetic.TreatmentRecord
-	var signedAt sql.NullTime
+	var treatmentEndedAt, signedAt sql.NullTime
 	err := tx.QueryRowContext(ctx, `
-		SELECT treatment_record_id,project_id,customer_id,COALESCE(appointment_id,0),COALESCE(order_item_id,0),COALESCE(treatment_plan_item_id,0),catalog_item_id,record_no,practitioner_user_id,treatment_started_at,COALESCE(procedure_notes,''),status,version,signed_at,created_at
-		FROM treatment_records WHERE project_id=? AND treatment_record_id=? FOR UPDATE`, projectID, treatmentID).Scan(&value.ID, &value.ProjectID, &value.CustomerID, &value.AppointmentID, &value.OrderItemID, &value.TreatmentPlanItemID, &value.CatalogItemID, &value.TreatmentNo, &value.PerformedBy, &value.PerformedAt, &value.ClinicalNotes, &value.Status, &value.Version, &signedAt, &value.CreatedAt)
+		SELECT tr.treatment_record_id,tr.project_id,tr.customer_id,COALESCE(oi.order_id,0),
+		       COALESCE(tr.appointment_id,0),COALESCE(tr.order_item_id,0),COALESCE(tr.treatment_plan_item_id,0),
+		       tr.catalog_item_id,tr.record_no,tr.procedure_name,tr.practitioner_user_id,tr.treatment_started_at,
+		       tr.treatment_ended_at,tr.treatment_site,COALESCE(tr.procedure_notes,''),tr.status,tr.version,tr.signed_at,tr.created_at
+		FROM treatment_records tr
+		LEFT JOIN order_items oi ON oi.project_id=tr.project_id AND oi.order_item_id=tr.order_item_id
+		WHERE tr.project_id=? AND tr.treatment_record_id=? FOR UPDATE`, projectID, treatmentID).Scan(
+		&value.ID, &value.ProjectID, &value.CustomerID, &value.OrderID, &value.AppointmentID, &value.OrderItemID,
+		&value.TreatmentPlanItemID, &value.CatalogItemID, &value.TreatmentNo, &value.ProcedureName, &value.PerformedBy,
+		&value.PerformedAt, &treatmentEndedAt, &value.TreatmentSite, &value.ClinicalNotes, &value.Status, &value.Version,
+		&signedAt, &value.CreatedAt,
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return aesthetic.TreatmentRecord{}, aesthetic.ErrNotFound
 	}
 	if err != nil {
 		return aesthetic.TreatmentRecord{}, err
+	}
+	if treatmentEndedAt.Valid {
+		value.TreatmentEndedAt = &treatmentEndedAt.Time
 	}
 	if signedAt.Valid {
 		value.SignedAt = &signedAt.Time

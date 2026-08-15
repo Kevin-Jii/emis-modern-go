@@ -44,10 +44,11 @@ func (s *Server) pageProjectApplications(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "项目不存在", http.StatusNotFound)
 		return
 	}
-	if !userCanAccessProject(user, projectID) || !authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, authz.PermQuery) {
+	if !userCanReadApplicationCenterConfiguration(user, projectID) {
 		http.Error(w, "没有访问该项目应用设置的权限", http.StatusForbidden)
 		return
 	}
+	platformManager := platformCanConfigureProjectApplications(user)
 
 	data := views.ApplicationSettingsPageData{
 		User:        user,
@@ -55,9 +56,9 @@ func (s *Server) pageProjectApplications(w http.ResponseWriter, r *http.Request)
 		Project:     selected,
 		Permissions: views.ResourcePermissions{
 			Read:   true,
-			Create: authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, authz.PermCreate),
-			Update: authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, authz.PermUpdate),
-			Delete: authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, authz.PermDelete),
+			Create: platformManager || authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, authz.PermCreate),
+			Update: platformManager || authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, authz.PermUpdate),
+			Delete: platformManager || authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, authz.PermDelete),
 		},
 	}
 	groups, menuErr := s.portalMenuGroups(r.Context(), user)

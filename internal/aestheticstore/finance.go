@@ -12,9 +12,9 @@ import (
 )
 
 type orderSource struct {
-	itemType           string
-	code               string
-	name               string
+	itemType            string
+	code                string
+	name                string
 	treatmentPlanItemID int64
 }
 
@@ -100,12 +100,15 @@ func (s *Store) CreateOrder(ctx context.Context, actor aesthetic.Actor, input ae
 	for index, item := range input.Items {
 		unitPrice, _ := aesthetic.ParseMoney(item.UnitPrice)
 		lineTotal := aesthetic.FormatMoney(int64(item.Quantity) * unitPrice)
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO order_items(project_id,order_id,catalog_item_id,package_id,treatment_plan_item_id,item_type,item_code,item_name,quantity,unit_price,discount,total,fulfilled_quantity,version,created_by,updated_by,created_at,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,0.00,?,0,1,?,?,?,?)`, actor.ProjectID, orderID, nullableID(item.CatalogItemID), nullableID(item.PackageID), nullableID(sources[index].treatmentPlanItemID), sources[index].itemType, sources[index].code, sources[index].name, item.Quantity, item.UnitPrice, lineTotal, actor.UserID, actor.UserID, now, now)
+		itemResult, err := tx.ExecContext(ctx, `
+				INSERT INTO order_items(project_id,order_id,catalog_item_id,package_id,treatment_plan_item_id,item_type,item_code,item_name,quantity,unit_price,discount,total,fulfilled_quantity,version,created_by,updated_by,created_at,updated_at)
+				VALUES(?,?,?,?,?,?,?,?,?,?,0.00,?,0,1,?,?,?,?)`, actor.ProjectID, orderID, nullableID(item.CatalogItemID), nullableID(item.PackageID), nullableID(sources[index].treatmentPlanItemID), sources[index].itemType, sources[index].code, sources[index].name, item.Quantity, item.UnitPrice, lineTotal, actor.UserID, actor.UserID, now, now)
 		if err != nil {
 			return aesthetic.Order{}, err
 		}
+		input.Items[index].OrderItemID, _ = itemResult.LastInsertId()
+		input.Items[index].TreatmentPlanItemID = sources[index].treatmentPlanItemID
+		input.Items[index].FulfilledQuantity = "0.00"
 	}
 	value := aesthetic.Order{ID: orderID, ProjectID: actor.ProjectID, CustomerID: input.CustomerID, TreatmentPlanID: input.TreatmentPlanID, OrderNo: input.OrderNo, Total: totalMoney, Paid: "0.00", Refunded: "0.00", Status: "DRAFT", Version: 1, Items: input.Items, CreatedAt: now, UpdatedAt: now}
 	if err := s.writeChange(ctx, tx, actor, "order", orderID, "created", nil, value); err != nil {

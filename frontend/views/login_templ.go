@@ -68,30 +68,30 @@ func loginContent(errorMessage string) templ.Component {
 			templ_7745c5c3_Var2 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"login-page\"><section class=\"login-intro\"><div class=\"login-brand\"><span class=\"brand-mark\">E</span><span>EMIS / IDENTITY</span></div><div class=\"intro-content\"><p class=\"eyebrow\">UNIFIED ACCESS CONTROL</p><h1>一处身份，<br><em>连接所有项目。</em></h1><p class=\"intro-copy\">统一管理用户、项目入口与权限边界，让每一次访问都有清晰的归属。</p></div><div class=\"login-intro-foot\"><span>杭州螺舞科技</span><span>v0.1.0</span></div></section><section class=\"login-panel\"><div class=\"mobile-brand\"><span class=\"brand-mark\">E</span><strong>EMIS 主身份认证平台</strong></div><div class=\"login-form-wrap\"><p class=\"eyebrow\">WELCOME BACK</p><h2>登录认证平台</h2><p class=\"login-subtitle\">使用工号继续</p><form method=\"post\" action=\"/login\" class=\"login-form\"><label class=\"field-label\" for=\"login-username\">工号</label><div class=\"input-shell\"><input id=\"login-username\" name=\"username\" value=\"admin\" placeholder=\"请输入工号\" autocomplete=\"username\" required></div><label class=\"field-label\" for=\"login-password\">密码</label><div class=\"input-shell\"><input id=\"login-password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"login-page\"><section class=\"login-intro\"><div class=\"login-brand\"><span class=\"brand-mark\">E</span><span>EMIS / IDENTITY</span></div><div class=\"intro-content\"><p class=\"eyebrow\">UNIFIED ACCESS CONTROL</p><h1>一处身份，<br><em>连接所有项目。</em></h1><p class=\"intro-copy\">统一管理用户、项目入口与权限边界，让每一次访问都有清晰的归属。</p></div><div class=\"login-intro-foot\"><span>Kevin的DEMO</span><span>v0.1.0</span></div></section><section class=\"login-panel\"><div class=\"mobile-brand\"><span class=\"brand-mark\">E</span><strong>EMIS 主身份认证平台</strong></div><div class=\"login-form-wrap\"><p class=\"eyebrow\">WELCOME BACK</p><h2>登录认证平台</h2><p class=\"login-subtitle\">使用工号继续</p><form method=\"post\" action=\"/login\" class=\"login-form\" data-login-form><label class=\"field-label\" for=\"login-username\">工号</label><div class=\"input-shell\"><input id=\"login-username\" name=\"username\" value=\"admin\" placeholder=\"请输入工号\" autocomplete=\"username\" data-login-username required></div><label class=\"field-label\" for=\"login-password\">密码</label><div class=\"input-shell login-password-shell\"><input id=\"login-password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" aria-describedby=\"login-form-error\" data-login-password required> <button class=\"login-password-toggle\" type=\"button\" aria-label=\"显示密码\" title=\"显示密码\" aria-controls=\"login-password\" aria-pressed=\"false\" data-login-password-toggle><i class=\"login-password-show-icon\" data-lucide=\"eye\" width=\"17\" height=\"17\" aria-hidden=\"true\"></i> <i class=\"login-password-hide-icon\" data-lucide=\"eye-off\" width=\"17\" height=\"17\" aria-hidden=\"true\"></i></button></div><div class=\"login-options\"><label class=\"login-remember\"><input type=\"checkbox\" data-login-remember><span>记住账号密码</span></label></div><p id=\"login-form-error\" class=\"form-error login-form-error\" role=\"alert\" data-login-error")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if errorMessage != "" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<p class=\"form-error\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			var templ_7745c5c3_Var3 string
-			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(errorMessage)
-			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `login.templ`, Line: 37, Col: 42}
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</p>")
+		if errorMessage == "" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, " hidden")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<button class=\"primary-button login-button\" type=\"submit\"><span>登录平台</span><span aria-hidden=\"true\">→</span></button></form><p class=\"login-note\">统一身份认证 · 安全访问受控项目</p></div></section></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, ">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var3 string
+		templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(errorMessage)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/login.templ`, Line: 45, Col: 141}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</p><button class=\"primary-button login-button\" type=\"submit\" data-login-submit><span data-login-submit-label>登录平台</span><span aria-hidden=\"true\">→</span></button></form><p class=\"login-note\">统一身份认证 · 安全访问受控项目</p></div></section></div><script defer src=\"/static/login.js\"></script>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
