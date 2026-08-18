@@ -167,9 +167,9 @@ func (s *Store) UpdateTimelineDefinitionAudited(
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, `UPDATE timeline_definitions SET
-		timeline_code=?, timeline_name=?, description=?, status=?, definition_json=?,
+		timeline_name=?, description=?, status=?, definition_json=?,
 		version=version+1, updated_by=?
-		WHERE project_id=? AND timeline_id=? AND version=?`, input.Code, input.Name,
+		WHERE project_id=? AND timeline_id=? AND version=?`, input.Name,
 		input.Description, input.Status, document, user.ID, projectID, timelineID, input.Version)
 	if err != nil {
 		return model.TimelineDefinition{}, timelineMutationError(err)
@@ -178,7 +178,7 @@ func (s *Store) UpdateTimelineDefinitionAudited(
 		return model.TimelineDefinition{}, err
 	}
 	if err := writeTimelineAudit(ctx, tx, user, event, map[string]any{
-		"projectId": projectID, "timelineId": timelineID, "timelineCode": input.Code,
+		"projectId": projectID, "timelineId": timelineID,
 		"status": input.Status, "version": input.Version + 1,
 	}); err != nil {
 		return model.TimelineDefinition{}, err

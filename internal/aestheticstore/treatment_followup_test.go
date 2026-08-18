@@ -69,13 +69,29 @@ func (c *treatmentScriptConn) QueryContext(_ context.Context, query string, args
 	c.script.queries = append(c.script.queries, query)
 	c.script.queryArgs = append(c.script.queryArgs, append([]driver.NamedValue(nil), args...))
 	switch {
+	case strings.Contains(query, "SELECT aesthetic_store_id FROM aesthetic_stores"):
+		return &treatmentScriptRows{columns: []string{"aesthetic_store_id"}, values: [][]driver.Value{{int64(1)}}}, nil
+	case strings.Contains(query, "FROM aesthetic_store_platform_mappings"):
+		return &treatmentScriptRows{
+			columns: []string{"mapping_id", "project_id", "store_id", "platform_store_id", "platform_org_id", "platform_department_id", "status", "version", "created_at", "updated_at"},
+			values:  [][]driver.Value{{int64(7), int64(12), int64(1), int64(101), int64(201), int64(301), "ACTIVE", int64(3), c.script.appointmentAt, c.script.appointmentAt}},
+		}, nil
 	case strings.Contains(query, "FROM aesthetic_stores WHERE project_id"):
 		return &treatmentScriptRows{
-			columns: []string{"id", "project_id", "code", "name", "external_store", "external_org", "external_department", "timezone", "status", "version", "created_at", "updated_at"},
-			values:  [][]driver.Value{{int64(9), int64(12), "OLD", "Old", int64(100), int64(200), int64(300), "Asia/Shanghai", "ACTIVE", int64(3), c.script.appointmentAt, c.script.appointmentAt}},
+			columns: []string{"id", "project_id", "organization_id", "code", "name", "external_store", "external_org", "external_department", "timezone", "status", "version", "created_at", "updated_at"},
+			values:  [][]driver.Value{{int64(9), int64(12), int64(1), "OLD", "Old", int64(100), int64(200), int64(300), "Asia/Shanghai", "ACTIVE", int64(3), c.script.appointmentAt, c.script.appointmentAt}},
+		}, nil
+	case strings.Contains(query, "FROM aesthetic_organizations WHERE"):
+		return &treatmentScriptRows{
+			columns: []string{"id", "project_id", "parent_id", "code", "name", "type", "status", "version", "created_at", "updated_at"},
+			values:  [][]driver.Value{{int64(1), int64(12), int64(0), "ORG-1", "Organization", "GROUP", "ACTIVE", int64(1), c.script.appointmentAt, c.script.appointmentAt}},
 		}, nil
 	case strings.Contains(query, "SELECT customer_id FROM customers"):
 		return &treatmentScriptRows{columns: []string{"customer_id"}, values: [][]driver.Value{{int64(99)}}}, nil
+	case strings.Contains(query, "SELECT c.customer_id,s.aesthetic_store_id"):
+		return &treatmentScriptRows{columns: []string{"customer_id", "store_id"}, values: [][]driver.Value{{int64(99), int64(40)}}}, nil
+	case strings.Contains(query, "SELECT customer_ownership_id,aesthetic_store_id FROM customer_ownerships"):
+		return &treatmentScriptRows{columns: []string{"ownership_id", "store_id"}, values: [][]driver.Value{{int64(20), int64(30)}}}, nil
 	case strings.Contains(query, "SELECT event_type,event_id,occurred_at,title,status"):
 		return &treatmentScriptRows{
 			columns: []string{"event_type", "event_id", "occurred_at", "title", "status"},
@@ -86,8 +102,8 @@ func (c *treatmentScriptConn) QueryContext(_ context.Context, query string, args
 			columns: []string{"resource_id", "slot_minutes", "resource_type", "external_user_id", "department_id", "aesthetic_store_id"},
 			values: [][]driver.Value{
 				{int64(1), int64(15), "STAFF", int64(77), int64(9), int64(5)},
-				{int64(2), int64(15), "ROOM", int64(0), int64(9), int64(0)},
-				{int64(3), int64(15), "EQUIPMENT", int64(0), int64(9), int64(0)},
+				{int64(2), int64(15), "ROOM", int64(0), int64(9), int64(5)},
+				{int64(3), int64(15), "EQUIPMENT", int64(0), int64(9), int64(5)},
 			},
 		}, nil
 	case strings.Contains(query, "FROM treatment_plan_items"):
@@ -118,6 +134,11 @@ func (c *treatmentScriptConn) QueryContext(_ context.Context, query string, args
 			values = [][]driver.Value{{int64(800)}}
 		}
 		return &treatmentScriptRows{columns: []string{"consultation_id"}, values: values}, nil
+	case strings.Contains(query, "FROM treatment_plans WHERE"):
+		return &treatmentScriptRows{
+			columns: []string{"treatment_plan_id", "project_id", "consultation_id", "appointment_id", "customer_id", "plan_no", "title", "summary", "owner_user_id", "status", "version", "created_at", "updated_at"},
+			values:  [][]driver.Value{{int64(903), int64(12), int64(1), int64(2), int64(3), "PLAN-001", "Plan", "Summary", int64(6), "DRAFT", int64(1), c.script.appointmentAt, c.script.appointmentAt}},
+		}, nil
 	case strings.Contains(query, "SELECT COUNT(*) FROM customer_packages"):
 		return &treatmentScriptRows{columns: []string{"count"}, values: [][]driver.Value{{int64(1)}}}, nil
 	case strings.Contains(query, "FROM customer_packages"):
@@ -135,11 +156,35 @@ func (c *treatmentScriptConn) ExecContext(_ context.Context, query string, args 
 	defer c.script.mu.Unlock()
 	c.script.executions = append(c.script.executions, query)
 	c.script.executionArgs = append(c.script.executionArgs, append([]driver.NamedValue(nil), args...))
+	if placeholders := strings.Count(query, "?"); placeholders != len(args) {
+		return nil, fmt.Errorf("placeholder count %d does not match argument count %d: %s", placeholders, len(args), query)
+	}
 	if strings.Contains(query, "INSERT INTO treatment_records") {
 		return treatmentScriptResult{lastInsertID: 900, rowsAffected: 1}, nil
 	}
 	if strings.Contains(query, "INSERT INTO consultations") {
 		return treatmentScriptResult{lastInsertID: 901, rowsAffected: 1}, nil
+	}
+	if strings.Contains(query, "INSERT INTO customers") {
+		return treatmentScriptResult{lastInsertID: 902, rowsAffected: 1}, nil
+	}
+	if strings.Contains(query, "INSERT INTO treatment_plans") {
+		return treatmentScriptResult{lastInsertID: 903, rowsAffected: 1}, nil
+	}
+	if strings.Contains(query, "INSERT INTO treatment_plan_items") {
+		return treatmentScriptResult{lastInsertID: 904, rowsAffected: 1}, nil
+	}
+	if strings.Contains(query, "INSERT INTO aesthetic_stores") {
+		return treatmentScriptResult{lastInsertID: 905, rowsAffected: 1}, nil
+	}
+	if strings.Contains(query, "INSERT INTO aesthetic_store_platform_mappings") {
+		return treatmentScriptResult{lastInsertID: 906, rowsAffected: 1}, nil
+	}
+	if strings.Contains(query, "INSERT INTO customer_service_relations") {
+		return treatmentScriptResult{lastInsertID: 906, rowsAffected: 1}, nil
+	}
+	if strings.Contains(query, "INSERT INTO visit_receptions") {
+		return treatmentScriptResult{lastInsertID: 907, rowsAffected: 1}, nil
 	}
 	return treatmentScriptResult{rowsAffected: 1}, nil
 }
@@ -257,14 +302,14 @@ func TestCreateAppointmentRejectsStaffResourceWithoutEmployeeSchedule(t *testing
 	defer db.Close()
 
 	_, err := store.CreateAppointment(context.Background(), aesthetic.Actor{ProjectID: 12, UserID: 77}, aesthetic.AppointmentInput{
-		CustomerID: 10, AppointmentNo: "APP-001", AppointmentType: "TREATMENT",
+		CustomerID: 10, ServiceStoreID: 5, AppointmentNo: "APP-001", AppointmentType: "TREATMENT",
 		ScheduledStart: start, ScheduledEnd: start.Add(time.Hour), ConsultantUserID: 77,
 		DepartmentID: 9, ResourceIDs: []int64{1, 2, 3},
 	})
 	if !errors.Is(err, aesthetic.ErrAppointmentConflict) {
 		t.Fatalf("error=%v want=%v", err, aesthetic.ErrAppointmentConflict)
 	}
-	if len(script.queries) != 2 || !strings.Contains(script.queries[1], "JOIN employee_schedules") {
+	if len(script.queries) != 3 || !strings.Contains(script.queries[2], "JOIN employee_schedules") {
 		t.Fatalf("STAFF schedule query did not require employee schedule: %#v", script.queries)
 	}
 	if len(script.executions) != 0 || script.committed || !script.rolledBack {

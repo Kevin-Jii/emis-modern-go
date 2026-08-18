@@ -33,6 +33,10 @@ func (s *Server) registerApplicationCenterRoutes(project chi.Router) {
 	project.Get("/application-center/applications", s.apiProjectBusinessApplications)
 	// POST /application-center/applications：创建或提交业务应用。
 	project.Post("/application-center/applications", s.apiProjectBusinessApplications)
+	// GET /application-center/application-catalog：跨院区查询可复用的业务应用配置。
+	project.Get("/application-center/application-catalog", s.apiProjectBusinessApplicationCatalog)
+	// POST /application-center/application-copies：复制其他院区的应用、菜单树和按钮权限。
+	project.Post("/application-center/application-copies", s.apiProjectBusinessApplicationCopies)
 	// PUT /application-center/applications/{applicationId}：完整更新业务应用。
 	project.Put("/application-center/applications/{applicationId}", s.apiProjectBusinessApplication)
 	// DELETE /application-center/applications/{applicationId}：删除业务应用。
@@ -47,6 +51,58 @@ func (s *Server) registerApplicationCenterRoutes(project chi.Router) {
 	project.Put("/application-center/applications/{applicationId}/menus/{menuId}", s.apiProjectBusinessApplicationMenu)
 	// DELETE /application-center/applications/{applicationId}/menus/{menuId}：删除业务应用菜单。
 	project.Delete("/application-center/applications/{applicationId}/menus/{menuId}", s.apiProjectBusinessApplicationMenu)
+}
+
+// apiProjectBusinessApplicationCatalog returns reusable application configuration from other projects/campuses.
+// Input is the target project path and an optional query string; output contains configuration metadata only.
+// The target-project Create permission is required because this read is available solely to the copy workflow.
+func (s *Server) apiProjectBusinessApplicationCatalog(w http.ResponseWriter, r *http.Request) {
+	projectID, _, ok := s.applicationCenterManager(w, r, authz.PermCreate)
+	if !ok {
+		return
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("query"))
+	if len([]rune(query)) > 100 {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "query 不能超过 100 个字符")
+		return
+	}
+	items, err := s.store.ListBusinessApplicationCatalog(r.Context(), projectID, query, 50)
+	if err != nil {
+		s.writeApplicationCenterError(w, err, "查询跨院区应用失败")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": items})
+}
+
+// apiProjectBusinessApplicationCopies copies one cross-campus application template into the target project.
+// The handler validates editable target metadata and target-project Create permission; the store performs the
+// application, menu-tree, and button-permission writes atomically with newly generated target IDs.
+func (s *Server) apiProjectBusinessApplicationCopies(w http.ResponseWriter, r *http.Request) {
+	projectID, user, ok := s.applicationCenterManager(w, r, authz.PermCreate)
+	if !ok {
+		return
+	}
+	var input model.BusinessApplicationCopyInput
+	if err := decodeStrictJSON(r, &input); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	input.Application.ID = 0
+	input.Application.ProjectID = projectID
+	input.Application.Version = 0
+	input.Application.Menus = nil
+	normalizeBusinessApplication(&input.Application)
+	if err := validateBusinessApplicationCopyInput(input); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	created, err := s.store.CopyBusinessApplication(r.Context(), projectID, input)
+	if err != nil {
+		s.writeApplicationCenterError(w, err, "复制跨院区应用失败")
+		return
+	}
+	s.audit(r, user, "application-center", "copy", "从其他院区复制业务应用 "+created.Name)
+	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "复制成功", "data": created})
 }
 
 // apiProjectApplicationCenter 处理应用中心接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
@@ -419,6 +475,26 @@ func validateBusinessApplication(application model.BusinessApplication, creating
 	return nil
 }
 
+// validateBusinessApplicationCopyInput validates source references and editable target metadata before a copy starts.
+func validateBusinessApplicationCopyInput(input model.BusinessApplicationCopyInput) error {
+	if input.SourceProjectID <= 0 || input.SourceApplicationID <= 0 {
+		return errors.New("sourceProjectId 和 sourceApplicationId 必须大于 0")
+	}
+	return validateBusinessApplication(input.Application, true)
+}
+
+// normalizeBusinessApplication removes incidental whitespace from editable application text fields.
+func normalizeBusinessApplication(application *model.BusinessApplication) {
+	application.Key = strings.TrimSpace(application.Key)
+	application.Name = strings.TrimSpace(application.Name)
+	application.ShortName = strings.TrimSpace(application.ShortName)
+	application.Description = strings.TrimSpace(application.Description)
+	application.IconKey = strings.TrimSpace(application.IconKey)
+	application.Color = strings.ToUpper(strings.TrimSpace(application.Color))
+	application.SoftColor = strings.ToUpper(strings.TrimSpace(application.SoftColor))
+	application.DefaultPath = strings.TrimSpace(application.DefaultPath)
+}
+
 // validateBusinessApplicationMenu 校验业务应用菜单，并保持调用方约定的输入、输出和错误边界。
 func validateBusinessApplicationMenu(menu model.BusinessApplicationMenu, creating bool) error {
 	if strings.TrimSpace(menu.NodeType) == "" {
@@ -555,6 +631,10 @@ func positiveApplicationCenterID(w http.ResponseWriter, r *http.Request, s *Serv
 // writeApplicationCenterError 写入应用中心错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeApplicationCenterError(w http.ResponseWriter, err error, fallback string) {
 	switch {
+	case errors.Is(err, store.ErrBusinessApplicationAlreadyAdded):
+		s.writeAPIError(w, http.StatusConflict, "APPLICATION_ALREADY_ADDED", "当前院区已添加该应用")
+	case errors.Is(err, store.ErrBusinessApplicationSourceChanged):
+		s.writeAPIError(w, http.StatusConflict, "SOURCE_APPLICATION_CHANGED", "源应用已发生变化，请重新选择")
 	case errors.Is(err, store.ErrNotFound):
 		s.writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "应用或菜单不存在")
 	case errors.Is(err, store.ErrConflict):

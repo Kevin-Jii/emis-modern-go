@@ -64,7 +64,7 @@ func TestTimelineMaintenancePermissionIsProjectScoped(t *testing.T) {
 func TestNormalizeTimelineDefinitionInputOrdersAndNormalizesDocument(t *testing.T) {
 	minMinutes, maxMinutes := 5, 10
 	input := model.TimelineDefinitionInput{
-		Code: " atls_trauma ", Name: " 创伤急救流程 ", Status: "published", Version: 4,
+		Code: "CLIENT_SUPPLIED_CODE", Name: " 创伤急救流程 ", Status: "published", Version: 4,
 		Stages: []model.TimelineStage{{
 			ID: "stage_pre", Name: "院前与交接", Color: "#0b5ba8", DurationLabel: "5-10 min",
 			MinMinutes: &minMinutes, MaxMinutes: &maxMinutes, SortOrder: 91,
@@ -74,11 +74,23 @@ func TestNormalizeTimelineDefinitionInputOrdersAndNormalizesDocument(t *testing.
 	if err := normalizeTimelineDefinitionInput(&input, true, 9); err != nil {
 		t.Fatal(err)
 	}
-	if input.ID != 9 || input.Code != "ATLS_TRAUMA" || input.Status != model.TimelineStatusPublished {
+	if input.ID != 9 || input.Code != "" || input.Status != model.TimelineStatusPublished {
 		t.Fatalf("identity was not normalized: %+v", input)
 	}
 	if input.Stages[0].SortOrder != 1 || input.Stages[0].Nodes[0].SortOrder != 1 || input.Stages[0].Nodes[0].Code != "ATMIST" {
 		t.Fatalf("document ordering was not normalized: %+v", input.Stages[0])
+	}
+}
+
+// TestNewTimelineCodeIsServerOwned 验证创建编码符合展示接口约束且每次生成不同。
+func TestNewTimelineCodeIsServerOwned(t *testing.T) {
+	first := newTimelineCode()
+	second := newTimelineCode()
+	if !timelineCodePattern.MatchString(first) || !timelineCodePattern.MatchString(second) {
+		t.Fatalf("generated timeline codes are invalid: %q %q", first, second)
+	}
+	if first == second {
+		t.Fatalf("generated timeline codes must be unique: %q", first)
 	}
 }
 

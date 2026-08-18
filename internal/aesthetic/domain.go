@@ -2,6 +2,9 @@ package aesthetic
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -173,6 +176,7 @@ type Appointment struct {
 	ID               int64     `json:"appointmentId"`
 	ProjectID        int64     `json:"projectId"`
 	CustomerID       int64     `json:"customerId"`
+	ServiceStoreID   int64     `json:"serviceStoreId"`
 	AppointmentNo    string    `json:"appointmentNo"`
 	AppointmentType  string    `json:"appointmentType"`
 	ScheduledStart   time.Time `json:"scheduledStart"`
@@ -189,6 +193,7 @@ type Appointment struct {
 
 type AppointmentInput struct {
 	CustomerID       int64     `json:"customerId"`
+	ServiceStoreID   int64     `json:"serviceStoreId"`
 	AppointmentNo    string    `json:"appointmentNo"`
 	AppointmentType  string    `json:"appointmentType"`
 	ScheduledStart   time.Time `json:"scheduledStart"`
@@ -441,23 +446,31 @@ type TreatmentAttachment struct {
 }
 
 type ConsentTemplateInput struct {
-	TemplateCode     string `json:"templateCode"`
-	TemplateName     string `json:"templateName"`
-	TemplateRevision int    `json:"templateRevision"`
-	FileID           int64  `json:"fileId"`
-	FileSHA256       string `json:"fileSha256"`
+	TemplateCode       string          `json:"templateCode"`
+	TemplateName       string          `json:"templateName"`
+	TemplateRevision   int             `json:"templateRevision"`
+	FileID             int64           `json:"fileId,omitempty"`
+	FileSHA256         string          `json:"fileSha256,omitempty"`
+	DynamicFormID      string          `json:"dynamicFormId,omitempty"`
+	DynamicFormVersion int             `json:"dynamicFormVersion,omitempty"`
+	DefinitionSnapshot json.RawMessage `json:"definitionSnapshot,omitempty"`
+	DefinitionSHA256   string          `json:"definitionSha256,omitempty"`
 }
 
 type ConsentTemplate struct {
-	ID               int64  `json:"consentTemplateId"`
-	ProjectID        int64  `json:"projectId"`
-	TemplateCode     string `json:"templateCode"`
-	TemplateName     string `json:"templateName"`
-	TemplateRevision int    `json:"templateRevision"`
-	FileID           int64  `json:"fileId"`
-	FileSHA256       string `json:"fileSha256"`
-	Status           string `json:"status"`
-	Version          int64  `json:"version"`
+	ID                 int64           `json:"consentTemplateId"`
+	ProjectID          int64           `json:"projectId"`
+	TemplateCode       string          `json:"templateCode"`
+	TemplateName       string          `json:"templateName"`
+	TemplateRevision   int             `json:"templateRevision"`
+	FileID             int64           `json:"fileId"`
+	FileSHA256         string          `json:"fileSha256"`
+	DynamicFormID      string          `json:"dynamicFormId,omitempty"`
+	DynamicFormVersion int             `json:"dynamicFormVersion,omitempty"`
+	DefinitionSnapshot json.RawMessage `json:"definitionSnapshot,omitempty"`
+	DefinitionSHA256   string          `json:"definitionSha256,omitempty"`
+	Status             string          `json:"status"`
+	Version            int64           `json:"version"`
 }
 
 type ConsentSignatureInput struct {
@@ -466,21 +479,34 @@ type ConsentSignatureInput struct {
 	TreatmentRecordID int64             `json:"treatmentRecordId"`
 	FileID            int64             `json:"fileId"`
 	FileSHA256        string            `json:"fileSha256"`
+	FormData          json.RawMessage   `json:"formData,omitempty"`
+	FormDataSHA256    string            `json:"formDataSha256,omitempty"`
 	TemplateVersion   int64             `json:"templateVersion"`
 	Evidence          SignatureEvidence `json:"evidence"`
 }
 
 type ConsentSignature struct {
-	ID                int64             `json:"consentSignatureId"`
-	ProjectID         int64             `json:"projectId"`
-	ConsentTemplateID int64             `json:"consentTemplateId"`
-	CustomerID        int64             `json:"customerId"`
-	TreatmentRecordID int64             `json:"treatmentRecordId,omitempty"`
-	FileID            int64             `json:"fileId"`
-	FileSHA256        string            `json:"fileSha256"`
-	Evidence          SignatureEvidence `json:"evidence"`
-	Status            string            `json:"status"`
-	Version           int64             `json:"version"`
+	ID                 int64             `json:"consentSignatureId"`
+	ProjectID          int64             `json:"projectId"`
+	ConsentTemplateID  int64             `json:"consentTemplateId"`
+	CustomerID         int64             `json:"customerId"`
+	TreatmentRecordID  int64             `json:"treatmentRecordId,omitempty"`
+	FileID             int64             `json:"fileId"`
+	FileSHA256         string            `json:"fileSha256"`
+	DynamicFormID      string            `json:"dynamicFormId,omitempty"`
+	DynamicFormVersion int               `json:"dynamicFormVersion,omitempty"`
+	DefinitionSnapshot json.RawMessage   `json:"definitionSnapshot,omitempty"`
+	DefinitionSHA256   string            `json:"definitionSha256,omitempty"`
+	FormData           json.RawMessage   `json:"formData,omitempty"`
+	FormDataSHA256     string            `json:"formDataSha256,omitempty"`
+	Evidence           SignatureEvidence `json:"evidence"`
+	Status             string            `json:"status"`
+	Version            int64             `json:"version"`
+}
+
+func ConsentContentHash(definitionSHA256, formDataSHA256 string) string {
+	digest := sha256.Sum256([]byte(strings.ToLower(definitionSHA256) + ":" + strings.ToLower(formDataSHA256)))
+	return hex.EncodeToString(digest[:])
 }
 
 type FollowUpInput struct {
@@ -590,14 +616,21 @@ type ImportProgressInput struct {
 }
 
 type PageQuery struct {
-	Page       int
-	PageSize   int
-	Query      string
-	Status     string
-	Source     string
-	StartDate  string
-	EndDate    string
-	CustomerID int64
+	Page                  int
+	PageSize              int
+	Query                 string
+	Status                string
+	Source                string
+	StartDate             string
+	EndDate               string
+	CustomerID            int64
+	AestheticStoreID      int64
+	AestheticDepartmentID int64
+	AestheticEmployeeID   int64
+	OrganizationID        int64
+	// StoreScope is an internal row-scope filter. nil means unrestricted; a
+	// non-nil scope with no store IDs intentionally matches no rows.
+	StoreScope *StoreAccessScope
 }
 
 type Permissions struct {
@@ -686,6 +719,8 @@ type Repository interface {
 	CustomerTimeline(context.Context, int64, int64) (CustomerTimeline, error)
 	CreateAestheticStore(context.Context, Actor, AestheticStoreInput) (AestheticStore, error)
 	UpdateAestheticStore(context.Context, Actor, int64, int64, AestheticStoreInput) (AestheticStore, error)
+	CreatePlatformStoreMapping(context.Context, Actor, PlatformStoreMappingInput) (PlatformStoreMapping, error)
+	UpdatePlatformStoreMapping(context.Context, Actor, int64, int64, PlatformStoreMappingInput) (PlatformStoreMapping, error)
 	CreateCustomerOwnership(context.Context, Actor, CustomerOwnershipInput) (CustomerOwnership, error)
 	UpdateCustomerOwnership(context.Context, Actor, int64, int64, CustomerOwnershipInput) (CustomerOwnership, error)
 	CreateCustomerServiceRelation(context.Context, Actor, CustomerServiceRelationInput) (CustomerServiceRelation, error)
@@ -696,10 +731,27 @@ type Repository interface {
 	UpdateShiftDefinition(context.Context, Actor, int64, int64, ShiftDefinitionInput) (ShiftDefinition, error)
 	CreateEmployeeSchedule(context.Context, Actor, EmployeeScheduleInput) (EmployeeSchedule, error)
 	UpdateEmployeeSchedule(context.Context, Actor, int64, int64, EmployeeScheduleInput) (EmployeeSchedule, error)
+	CreateOrganization(context.Context, Actor, OrganizationInput) (Organization, error)
+	UpdateOrganization(context.Context, Actor, int64, int64, OrganizationInput) (Organization, error)
+	CreateAestheticDepartment(context.Context, Actor, AestheticDepartmentInput) (AestheticDepartment, error)
+	UpdateAestheticDepartment(context.Context, Actor, int64, int64, AestheticDepartmentInput) (AestheticDepartment, error)
+	CreateAestheticEmployee(context.Context, Actor, AestheticEmployeeInput) (AestheticEmployee, error)
+	UpdateAestheticEmployee(context.Context, Actor, int64, int64, AestheticEmployeeInput) (AestheticEmployee, error)
+	CreateCustomerServiceAssignment(context.Context, Actor, CustomerServiceAssignmentInput) (CustomerServiceAssignment, error)
+	UpdateCustomerServiceAssignment(context.Context, Actor, int64, int64, CustomerServiceAssignmentInput) (CustomerServiceAssignment, error)
+	CreateDepartmentSchedule(context.Context, Actor, DepartmentScheduleInput) (DepartmentSchedule, error)
+	UpdateDepartmentSchedule(context.Context, Actor, int64, int64, DepartmentScheduleInput) (DepartmentSchedule, error)
+	TransferCustomerOwnership(context.Context, Actor, CustomerOwnershipTransferInput) (CustomerOwnershipTransfer, error)
+	TransferCustomerServiceAssignments(context.Context, Actor, string, CustomerServiceAssignmentTransferInput) (CustomerServiceAssignmentTransfer, error)
 }
 
 func ValidateAppointment(input AppointmentInput) error {
-	if input.CustomerID <= 0 || strings.TrimSpace(input.AppointmentNo) == "" || !input.ScheduledEnd.After(input.ScheduledStart) || len(input.ResourceIDs) == 0 {
+	if input.CustomerID <= 0 || input.ServiceStoreID <= 0 || strings.TrimSpace(input.AppointmentNo) == "" || !input.ScheduledEnd.After(input.ScheduledStart) || len(input.ResourceIDs) == 0 {
+		return ErrInvalidInput
+	}
+	switch strings.ToUpper(strings.TrimSpace(input.AppointmentType)) {
+	case "CONSULTATION", "REVIEW", "TREATMENT":
+	default:
 		return ErrInvalidInput
 	}
 	seen := make(map[int64]bool, len(input.ResourceIDs))

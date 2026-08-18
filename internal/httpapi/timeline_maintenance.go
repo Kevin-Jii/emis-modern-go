@@ -7,12 +7,15 @@
 package httpapi
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
@@ -27,6 +30,7 @@ var (
 	timelineCodePattern  = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,63}$`)
 	timelineKeyPattern   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 	timelineColorPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+	timelineCodeFallback atomic.Uint64
 )
 
 // registerTimelineMaintenanceRoutes 注册时间轴维护相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
@@ -78,6 +82,9 @@ func (s *Server) apiProjectTimelineDefinitions(w http.ResponseWriter, r *http.Re
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "时间轴请求体必须是合法 JSON")
 			return
 		}
+		// 时间轴编码属于服务端稳定标识。即使旧客户端仍提交 timelineCode，
+		// 创建时也始终覆盖，避免用户输入成为业务组件的长期引用。
+		input.Code = newTimelineCode()
 		if err := normalizeTimelineDefinitionInput(&input, false, 0); err != nil {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
@@ -259,7 +266,6 @@ func parseTimelineDefinitionQuery(r *http.Request) (model.TimelineDefinitionQuer
 
 // normalizeTimelineDefinitionInput 归一化时间轴定义输入，并保持调用方约定的输入、输出和错误边界。
 func normalizeTimelineDefinitionInput(input *model.TimelineDefinitionInput, updating bool, timelineID int64) error {
-	input.Code = strings.ToUpper(strings.TrimSpace(input.Code))
 	input.Name = strings.TrimSpace(input.Name)
 	input.Description = strings.TrimSpace(input.Description)
 	input.Status = strings.ToUpper(strings.TrimSpace(input.Status))
@@ -268,14 +274,17 @@ func normalizeTimelineDefinitionInput(input *model.TimelineDefinitionInput, upda
 			return errors.New("URL 与请求体中的时间轴 ID 不一致")
 		}
 		input.ID = timelineID
+		// 编码创建后不可修改；存储层同样不会更新 timeline_code。
+		input.Code = ""
 		if input.Version <= 0 {
 			return errors.New("更新时间轴必须携带有效 version")
 		}
 	} else {
 		input.ID = 0
 		input.Version = 0
+		input.Code = strings.ToUpper(strings.TrimSpace(input.Code))
 	}
-	if !timelineCodePattern.MatchString(input.Code) {
+	if !updating && !timelineCodePattern.MatchString(input.Code) {
 		return errors.New("timelineCode 必须以字母开头，仅包含大写字母、数字和下划线")
 	}
 	if input.Name == "" || utf8.RuneCountInString(input.Name) > 120 {
@@ -346,6 +355,16 @@ func normalizeTimelineDefinitionInput(input *model.TimelineDefinitionInput, upda
 		return errors.New("单个时间轴最多包含 120 个节点")
 	}
 	return nil
+}
+
+// newTimelineCode 生成只由后端持有的稳定编码。时间片便于排查，随机后缀避免多实例并发冲突。
+func newTimelineCode() string {
+	timestamp := now().UTC().Format("20060102T150405")
+	var suffix [5]byte
+	if _, err := rand.Read(suffix[:]); err == nil {
+		return "TL_" + timestamp + "_" + strings.ToUpper(hex.EncodeToString(suffix[:]))
+	}
+	return fmt.Sprintf("TL_%s_%010X", timestamp, timelineCodeFallback.Add(1))
 }
 
 // validateTimelineStageMinutes 校验时间轴，并保持调用方约定的输入、输出和错误边界。

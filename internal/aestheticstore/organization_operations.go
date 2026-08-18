@@ -2,7 +2,9 @@ package aestheticstore
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
@@ -18,18 +20,26 @@ func (s *Store) CreateAestheticStore(ctx context.Context, actor aesthetic.Actor,
 		return aesthetic.AestheticStore{}, err
 	}
 	input.Status = normalizeStatus(input.Status, aesthetic.StoreStatusActive)
-	if input.Timezone == "" {
-		input.Timezone = "Asia/Shanghai"
+	storeCode, err := generatedStoreCode()
+	if err != nil {
+		return aesthetic.AestheticStore{}, err
 	}
-	tx, err := s.begin(ctx, sql.LevelReadCommitted)
+	tx, err := s.begin(ctx, sql.LevelSerializable)
 	if err != nil {
 		return aesthetic.AestheticStore{}, err
 	}
 	defer tx.Rollback()
+	organization, err := lockedOrganization(ctx, tx, actor.ProjectID, input.OrganizationID)
+	if err != nil {
+		return aesthetic.AestheticStore{}, err
+	}
+	if organization.Status != aesthetic.StoreStatusActive {
+		return aesthetic.AestheticStore{}, aesthetic.ErrInvalidTransition
+	}
 	now := s.now()
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO aesthetic_stores(project_id,store_code,store_name,external_store_id,external_org_id,external_department_id,timezone,status,version,created_by,updated_by,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?)`, actor.ProjectID, strings.TrimSpace(input.StoreCode), strings.TrimSpace(input.StoreName), input.ExternalStoreID, input.ExternalOrgID, input.ExternalDepartmentID, input.Timezone, input.Status, actor.UserID, actor.UserID, now, now)
+		INSERT INTO aesthetic_stores(project_id,organization_id,store_code,store_name,external_store_id,external_org_id,external_department_id,timezone,status,version,created_by,updated_by,created_at,updated_at)
+		VALUES(?,?,?,?,NULL,0,0,'Asia/Shanghai',?,1,?,?,?,?)`, actor.ProjectID, input.OrganizationID, storeCode, strings.TrimSpace(input.StoreName), input.Status, actor.UserID, actor.UserID, now, now)
 	if err != nil {
 		if isDuplicate(err) {
 			return aesthetic.AestheticStore{}, aesthetic.ErrConflict
@@ -37,7 +47,7 @@ func (s *Store) CreateAestheticStore(ctx context.Context, actor aesthetic.Actor,
 		return aesthetic.AestheticStore{}, err
 	}
 	id, _ := result.LastInsertId()
-	value := aesthetic.AestheticStore{ID: id, ProjectID: actor.ProjectID, StoreCode: strings.TrimSpace(input.StoreCode), StoreName: strings.TrimSpace(input.StoreName), ExternalStoreID: input.ExternalStoreID, ExternalOrgID: input.ExternalOrgID, ExternalDepartmentID: input.ExternalDepartmentID, Timezone: input.Timezone, Status: input.Status, Version: 1, CreatedAt: now, UpdatedAt: now}
+	value := aesthetic.AestheticStore{ID: id, ProjectID: actor.ProjectID, OrganizationID: input.OrganizationID, StoreCode: storeCode, StoreName: strings.TrimSpace(input.StoreName), Timezone: "Asia/Shanghai", Status: input.Status, Version: 1, CreatedAt: now, UpdatedAt: now}
 	if err := s.writeChange(ctx, tx, actor, "aesthetic_store", id, "created", nil, value); err != nil {
 		return aesthetic.AestheticStore{}, err
 	}
@@ -54,7 +64,7 @@ func (s *Store) UpdateAestheticStore(ctx context.Context, actor aesthetic.Actor,
 	if err := aesthetic.ValidateAestheticStore(input); err != nil {
 		return aesthetic.AestheticStore{}, err
 	}
-	tx, err := s.begin(ctx, sql.LevelReadCommitted)
+	tx, err := s.begin(ctx, sql.LevelSerializable)
 	if err != nil {
 		return aesthetic.AestheticStore{}, err
 	}
@@ -66,20 +76,24 @@ func (s *Store) UpdateAestheticStore(ctx context.Context, actor aesthetic.Actor,
 	if before.Version != version {
 		return aesthetic.AestheticStore{}, aesthetic.ErrVersionConflict
 	}
-	input.Status = normalizeStatus(input.Status, before.Status)
-	if input.Timezone == "" {
-		input.Timezone = before.Timezone
+	if input.OrganizationID != before.OrganizationID {
+		return aesthetic.AestheticStore{}, aesthetic.ErrInvalidInput
 	}
+	input.Status = normalizeStatus(input.Status, before.Status)
 	now := s.now()
 	if err := rowsAffectedOne(tx.ExecContext(ctx, `
-		UPDATE aesthetic_stores SET store_code=?,store_name=?,external_store_id=?,external_org_id=?,external_department_id=?,timezone=?,status=?,version=version+1,updated_by=?,updated_at=?
-		WHERE project_id=? AND aesthetic_store_id=? AND version=? AND deleted_at IS NULL`, strings.TrimSpace(input.StoreCode), strings.TrimSpace(input.StoreName), input.ExternalStoreID, input.ExternalOrgID, input.ExternalDepartmentID, input.Timezone, input.Status, actor.UserID, now, actor.ProjectID, id, version)); err != nil {
+		UPDATE aesthetic_stores SET store_name=?,status=?,version=version+1,updated_by=?,updated_at=?
+		WHERE project_id=? AND aesthetic_store_id=? AND version=? AND deleted_at IS NULL`, strings.TrimSpace(input.StoreName), input.Status, actor.UserID, now, actor.ProjectID, id, version)); err != nil {
 		if isDuplicate(err) {
 			return aesthetic.AestheticStore{}, aesthetic.ErrConflict
 		}
 		return aesthetic.AestheticStore{}, err
 	}
-	after := aesthetic.AestheticStore{ID: id, ProjectID: actor.ProjectID, StoreCode: strings.TrimSpace(input.StoreCode), StoreName: strings.TrimSpace(input.StoreName), ExternalStoreID: input.ExternalStoreID, ExternalOrgID: input.ExternalOrgID, ExternalDepartmentID: input.ExternalDepartmentID, Timezone: input.Timezone, Status: input.Status, Version: version + 1, CreatedAt: before.CreatedAt, UpdatedAt: now}
+	after := before
+	after.StoreName = strings.TrimSpace(input.StoreName)
+	after.Status = input.Status
+	after.Version = version + 1
+	after.UpdatedAt = now
 	if err := s.writeChange(ctx, tx, actor, "aesthetic_store", id, "updated", before, after); err != nil {
 		return aesthetic.AestheticStore{}, err
 	}
@@ -92,10 +106,116 @@ func (s *Store) UpdateAestheticStore(ctx context.Context, actor aesthetic.Actor,
 func lockedAestheticStore(ctx context.Context, tx *sql.Tx, projectID, id int64) (aesthetic.AestheticStore, error) {
 	var value aesthetic.AestheticStore
 	err := tx.QueryRowContext(ctx, `
-		SELECT aesthetic_store_id,project_id,store_code,store_name,external_store_id,external_org_id,external_department_id,timezone,status,version,created_at,updated_at
-		FROM aesthetic_stores WHERE project_id=? AND aesthetic_store_id=? AND deleted_at IS NULL FOR UPDATE`, projectID, id).Scan(&value.ID, &value.ProjectID, &value.StoreCode, &value.StoreName, &value.ExternalStoreID, &value.ExternalOrgID, &value.ExternalDepartmentID, &value.Timezone, &value.Status, &value.Version, &value.CreatedAt, &value.UpdatedAt)
+		SELECT aesthetic_store_id,project_id,organization_id,store_code,store_name,COALESCE(external_store_id,0),external_org_id,external_department_id,timezone,status,version,created_at,updated_at
+		FROM aesthetic_stores WHERE project_id=? AND aesthetic_store_id=? AND deleted_at IS NULL FOR UPDATE`, projectID, id).Scan(&value.ID, &value.ProjectID, &value.OrganizationID, &value.StoreCode, &value.StoreName, &value.ExternalStoreID, &value.ExternalOrgID, &value.ExternalDepartmentID, &value.Timezone, &value.Status, &value.Version, &value.CreatedAt, &value.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return aesthetic.AestheticStore{}, aesthetic.ErrNotFound
+	}
+	return value, err
+}
+
+func generatedStoreCode() (string, error) {
+	buffer := make([]byte, 6)
+	if _, err := rand.Read(buffer); err != nil {
+		return "", err
+	}
+	return "MS-" + strings.ToUpper(hex.EncodeToString(buffer)), nil
+}
+
+func (s *Store) CreatePlatformStoreMapping(ctx context.Context, actor aesthetic.Actor, input aesthetic.PlatformStoreMappingInput) (aesthetic.PlatformStoreMapping, error) {
+	if err := validateActor(actor); err != nil {
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	if err := aesthetic.ValidatePlatformStoreMapping(input); err != nil {
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	input.Status = normalizeStatus(input.Status, aesthetic.StoreStatusActive)
+	tx, err := s.begin(ctx, sql.LevelReadCommitted)
+	if err != nil {
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	defer tx.Rollback()
+	if err := ensureActiveStore(ctx, tx, actor.ProjectID, input.AestheticStoreID); err != nil {
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	now := s.now()
+	result, err := tx.ExecContext(ctx, `
+		INSERT INTO aesthetic_store_platform_mappings(project_id,aesthetic_store_id,platform_store_id,platform_org_id,platform_department_id,status,version,created_by,updated_by,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,1,?,?,?,?)`, actor.ProjectID, input.AestheticStoreID, input.PlatformStoreID, input.PlatformOrgID, input.PlatformDepartmentID, input.Status, actor.UserID, actor.UserID, now, now)
+	if err != nil {
+		if isDuplicate(err) {
+			return aesthetic.PlatformStoreMapping{}, aesthetic.ErrConflict
+		}
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	id, _ := result.LastInsertId()
+	value := aesthetic.PlatformStoreMapping{ID: id, ProjectID: actor.ProjectID, AestheticStoreID: input.AestheticStoreID, PlatformStoreID: input.PlatformStoreID, PlatformOrgID: input.PlatformOrgID, PlatformDepartmentID: input.PlatformDepartmentID, Status: input.Status, Version: 1, CreatedAt: now, UpdatedAt: now}
+	if err := s.writeChange(ctx, tx, actor, "platform_store_mapping", id, "created", nil, value); err != nil {
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	return value, nil
+}
+
+func (s *Store) UpdatePlatformStoreMapping(ctx context.Context, actor aesthetic.Actor, id, version int64, input aesthetic.PlatformStoreMappingInput) (aesthetic.PlatformStoreMapping, error) {
+	if err := validateActor(actor); err != nil || id <= 0 || version <= 0 {
+		return aesthetic.PlatformStoreMapping{}, aesthetic.ErrInvalidInput
+	}
+	if err := aesthetic.ValidatePlatformStoreMapping(input); err != nil {
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	tx, err := s.begin(ctx, sql.LevelReadCommitted)
+	if err != nil {
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	defer tx.Rollback()
+	before, err := lockedPlatformStoreMapping(ctx, tx, actor.ProjectID, id)
+	if err != nil {
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	if before.Version != version {
+		return aesthetic.PlatformStoreMapping{}, aesthetic.ErrVersionConflict
+	}
+	if input.AestheticStoreID != before.AestheticStoreID {
+		return aesthetic.PlatformStoreMapping{}, aesthetic.ErrInvalidInput
+	}
+	input.Status = normalizeStatus(input.Status, before.Status)
+	now := s.now()
+	if err := rowsAffectedOne(tx.ExecContext(ctx, `
+		UPDATE aesthetic_store_platform_mappings
+		SET platform_store_id=?,platform_org_id=?,platform_department_id=?,status=?,version=version+1,updated_by=?,updated_at=?
+		WHERE project_id=? AND platform_store_mapping_id=? AND version=?`, input.PlatformStoreID, input.PlatformOrgID, input.PlatformDepartmentID, input.Status, actor.UserID, now, actor.ProjectID, id, version)); err != nil {
+		if isDuplicate(err) {
+			return aesthetic.PlatformStoreMapping{}, aesthetic.ErrConflict
+		}
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	after := before
+	after.PlatformStoreID = input.PlatformStoreID
+	after.PlatformOrgID = input.PlatformOrgID
+	after.PlatformDepartmentID = input.PlatformDepartmentID
+	after.Status = input.Status
+	after.Version = version + 1
+	after.UpdatedAt = now
+	if err := s.writeChange(ctx, tx, actor, "platform_store_mapping", id, "updated", before, after); err != nil {
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return aesthetic.PlatformStoreMapping{}, err
+	}
+	return after, nil
+}
+
+func lockedPlatformStoreMapping(ctx context.Context, tx *sql.Tx, projectID, id int64) (aesthetic.PlatformStoreMapping, error) {
+	var value aesthetic.PlatformStoreMapping
+	err := tx.QueryRowContext(ctx, `
+		SELECT platform_store_mapping_id,project_id,aesthetic_store_id,platform_store_id,platform_org_id,platform_department_id,status,version,created_at,updated_at
+		FROM aesthetic_store_platform_mappings
+		WHERE project_id=? AND platform_store_mapping_id=? FOR UPDATE`, projectID, id).Scan(&value.ID, &value.ProjectID, &value.AestheticStoreID, &value.PlatformStoreID, &value.PlatformOrgID, &value.PlatformDepartmentID, &value.Status, &value.Version, &value.CreatedAt, &value.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return aesthetic.PlatformStoreMapping{}, aesthetic.ErrNotFound
 	}
 	return value, err
 }
@@ -108,13 +228,18 @@ func (s *Store) CreateCustomerOwnership(ctx context.Context, actor aesthetic.Act
 		return aesthetic.CustomerOwnership{}, err
 	}
 	input.Status = normalizeStatus(input.Status, aesthetic.OwnershipStatusActive)
-	tx, err := s.begin(ctx, sql.LevelReadCommitted)
+	tx, err := s.begin(ctx, sql.LevelSerializable)
 	if err != nil {
 		return aesthetic.CustomerOwnership{}, err
 	}
 	defer tx.Rollback()
 	if err := ensureCustomerAndStore(ctx, tx, actor.ProjectID, input.CustomerID, input.AestheticStoreID, true); err != nil {
 		return aesthetic.CustomerOwnership{}, err
+	}
+	if input.Status == aesthetic.OwnershipStatusActive {
+		if err := lockActiveCustomerOwnerships(ctx, tx, actor.ProjectID, input.CustomerID, 0); err != nil {
+			return aesthetic.CustomerOwnership{}, err
+		}
 	}
 	now := s.now()
 	result, err := tx.ExecContext(ctx, `
@@ -144,7 +269,7 @@ func (s *Store) UpdateCustomerOwnership(ctx context.Context, actor aesthetic.Act
 	if err := aesthetic.ValidateCustomerOwnership(input); err != nil {
 		return aesthetic.CustomerOwnership{}, err
 	}
-	tx, err := s.begin(ctx, sql.LevelReadCommitted)
+	tx, err := s.begin(ctx, sql.LevelSerializable)
 	if err != nil {
 		return aesthetic.CustomerOwnership{}, err
 	}
@@ -160,11 +285,19 @@ func (s *Store) UpdateCustomerOwnership(ctx context.Context, actor aesthetic.Act
 		return aesthetic.CustomerOwnership{}, aesthetic.ErrInvalidInput
 	}
 	input.Status = normalizeStatus(input.Status, before.Status)
+	if before.Status == aesthetic.OwnershipStatusEnded && input.Status != before.Status {
+		return aesthetic.CustomerOwnership{}, aesthetic.ErrInvalidTransition
+	}
 	if err := aesthetic.ValidateCustomerOwnership(input); err != nil {
 		return aesthetic.CustomerOwnership{}, err
 	}
 	if err := ensureCustomerAndStore(ctx, tx, actor.ProjectID, input.CustomerID, input.AestheticStoreID, input.Status == aesthetic.OwnershipStatusActive); err != nil {
 		return aesthetic.CustomerOwnership{}, err
+	}
+	if input.Status == aesthetic.OwnershipStatusActive {
+		if err := lockActiveCustomerOwnerships(ctx, tx, actor.ProjectID, input.CustomerID, id); err != nil {
+			return aesthetic.CustomerOwnership{}, err
+		}
 	}
 	now := s.now()
 	if err := rowsAffectedOne(tx.ExecContext(ctx, `
@@ -367,13 +500,22 @@ func (s *Store) CreateVisitReception(ctx context.Context, actor aesthetic.Actor,
 		return aesthetic.VisitReception{}, err
 	}
 	defer tx.Rollback()
-	if err := ensureReceptionReferences(ctx, tx, actor.ProjectID, input, true); err != nil {
+	if err := prepareReceptionEmployees(ctx, tx, actor.ProjectID, &input); err != nil {
+		return aesthetic.VisitReception{}, err
+	}
+	if input.CustomerServiceRelationID == 0 {
+		relation, err := s.createVisitServiceRelation(ctx, tx, actor, input)
+		if err != nil {
+			return aesthetic.VisitReception{}, err
+		}
+		input.CustomerServiceRelationID = relation.ID
+	} else if err := ensureReceptionReferences(ctx, tx, actor.ProjectID, input, true); err != nil {
 		return aesthetic.VisitReception{}, err
 	}
 	now := s.now()
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO visit_receptions(project_id,reception_no,customer_id,customer_service_relation_id,service_store_id,appointment_id,external_receptionist_user_id,external_department_id,arrived_at,completed_at,status,notes,version,created_by,updated_by,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,NULL,'WAITING',?,1,?,?,?,?)`, actor.ProjectID, strings.TrimSpace(input.ReceptionNo), input.CustomerID, input.CustomerServiceRelationID, input.ServiceStoreID, nullableID(input.AppointmentID), input.ExternalReceptionistUserID, input.ExternalDepartmentID, input.ArrivedAt.UTC(), strings.TrimSpace(input.Notes), actor.UserID, actor.UserID, now, now)
+		INSERT INTO visit_receptions(project_id,reception_no,customer_id,customer_service_relation_id,service_store_id,appointment_id,receptionist_employee_id,temporary_steward_employee_id,external_receptionist_user_id,external_department_id,arrived_at,completed_at,status,notes,version,created_by,updated_by,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,'WAITING',?,1,?,?,?,?)`, actor.ProjectID, strings.TrimSpace(input.ReceptionNo), input.CustomerID, input.CustomerServiceRelationID, input.ServiceStoreID, nullableID(input.AppointmentID), nullableID(input.ReceptionistEmployeeID), nullableID(input.TemporaryStewardEmployeeID), input.ExternalReceptionistUserID, input.ExternalDepartmentID, input.ArrivedAt.UTC(), strings.TrimSpace(input.Notes), actor.UserID, actor.UserID, now, now)
 	if err != nil {
 		if isDuplicate(err) {
 			return aesthetic.VisitReception{}, aesthetic.ErrConflict
@@ -381,7 +523,7 @@ func (s *Store) CreateVisitReception(ctx context.Context, actor aesthetic.Actor,
 		return aesthetic.VisitReception{}, err
 	}
 	id, _ := result.LastInsertId()
-	value := aesthetic.VisitReception{ID: id, ProjectID: actor.ProjectID, ReceptionNo: strings.TrimSpace(input.ReceptionNo), CustomerID: input.CustomerID, CustomerServiceRelationID: input.CustomerServiceRelationID, ServiceStoreID: input.ServiceStoreID, AppointmentID: input.AppointmentID, ExternalReceptionistUserID: input.ExternalReceptionistUserID, ExternalDepartmentID: input.ExternalDepartmentID, ArrivedAt: input.ArrivedAt.UTC(), Status: aesthetic.ReceptionStatusWaiting, Notes: strings.TrimSpace(input.Notes), Version: 1, CreatedAt: now, UpdatedAt: now}
+	value := aesthetic.VisitReception{ID: id, ProjectID: actor.ProjectID, ReceptionNo: strings.TrimSpace(input.ReceptionNo), CustomerID: input.CustomerID, CustomerServiceRelationID: input.CustomerServiceRelationID, ServiceStoreID: input.ServiceStoreID, AppointmentID: input.AppointmentID, ReceptionistEmployeeID: input.ReceptionistEmployeeID, TemporaryStewardEmployeeID: input.TemporaryStewardEmployeeID, ExternalReceptionistUserID: input.ExternalReceptionistUserID, ExternalDepartmentID: input.ExternalDepartmentID, ArrivedAt: input.ArrivedAt.UTC(), Status: aesthetic.ReceptionStatusWaiting, Notes: strings.TrimSpace(input.Notes), Version: 1, CreatedAt: now, UpdatedAt: now}
 	if err := s.writeChange(ctx, tx, actor, "visit_reception", id, "created", nil, value); err != nil {
 		return aesthetic.VisitReception{}, err
 	}
@@ -398,7 +540,7 @@ func (s *Store) UpdateVisitReception(ctx context.Context, actor aesthetic.Actor,
 	if err := aesthetic.ValidateVisitReception(input); err != nil {
 		return aesthetic.VisitReception{}, err
 	}
-	tx, err := s.begin(ctx, sql.LevelReadCommitted)
+	tx, err := s.begin(ctx, sql.LevelSerializable)
 	if err != nil {
 		return aesthetic.VisitReception{}, err
 	}
@@ -423,13 +565,16 @@ func (s *Store) UpdateVisitReception(ctx context.Context, actor aesthetic.Actor,
 	if err := ensureReceptionReferences(ctx, tx, actor.ProjectID, input, false); err != nil {
 		return aesthetic.VisitReception{}, err
 	}
-	now := s.now()
-	if err := rowsAffectedOne(tx.ExecContext(ctx, `
-		UPDATE visit_receptions SET reception_no=?,customer_id=?,customer_service_relation_id=?,service_store_id=?,appointment_id=?,external_receptionist_user_id=?,external_department_id=?,arrived_at=?,completed_at=?,status=?,notes=?,version=version+1,updated_by=?,updated_at=?
-		WHERE project_id=? AND visit_reception_id=? AND version=?`, strings.TrimSpace(input.ReceptionNo), input.CustomerID, input.CustomerServiceRelationID, input.ServiceStoreID, nullableID(input.AppointmentID), input.ExternalReceptionistUserID, input.ExternalDepartmentID, input.ArrivedAt.UTC(), nullableTime(input.CompletedAt), input.Status, strings.TrimSpace(input.Notes), actor.UserID, now, actor.ProjectID, id, version)); err != nil {
+	if err := prepareReceptionEmployees(ctx, tx, actor.ProjectID, &input); err != nil {
 		return aesthetic.VisitReception{}, err
 	}
-	after := aesthetic.VisitReception{ID: id, ProjectID: actor.ProjectID, ReceptionNo: strings.TrimSpace(input.ReceptionNo), CustomerID: input.CustomerID, CustomerServiceRelationID: input.CustomerServiceRelationID, ServiceStoreID: input.ServiceStoreID, AppointmentID: input.AppointmentID, ExternalReceptionistUserID: input.ExternalReceptionistUserID, ExternalDepartmentID: input.ExternalDepartmentID, ArrivedAt: input.ArrivedAt.UTC(), CompletedAt: utcTimePointer(input.CompletedAt), Status: input.Status, Notes: strings.TrimSpace(input.Notes), Version: version + 1, CreatedAt: before.CreatedAt, UpdatedAt: now}
+	now := s.now()
+	if err := rowsAffectedOne(tx.ExecContext(ctx, `
+		UPDATE visit_receptions SET reception_no=?,customer_id=?,customer_service_relation_id=?,service_store_id=?,appointment_id=?,receptionist_employee_id=?,temporary_steward_employee_id=?,external_receptionist_user_id=?,external_department_id=?,arrived_at=?,completed_at=?,status=?,notes=?,version=version+1,updated_by=?,updated_at=?
+		WHERE project_id=? AND visit_reception_id=? AND version=?`, strings.TrimSpace(input.ReceptionNo), input.CustomerID, input.CustomerServiceRelationID, input.ServiceStoreID, nullableID(input.AppointmentID), nullableID(input.ReceptionistEmployeeID), nullableID(input.TemporaryStewardEmployeeID), input.ExternalReceptionistUserID, input.ExternalDepartmentID, input.ArrivedAt.UTC(), nullableTime(input.CompletedAt), input.Status, strings.TrimSpace(input.Notes), actor.UserID, now, actor.ProjectID, id, version)); err != nil {
+		return aesthetic.VisitReception{}, err
+	}
+	after := aesthetic.VisitReception{ID: id, ProjectID: actor.ProjectID, ReceptionNo: strings.TrimSpace(input.ReceptionNo), CustomerID: input.CustomerID, CustomerServiceRelationID: input.CustomerServiceRelationID, ServiceStoreID: input.ServiceStoreID, AppointmentID: input.AppointmentID, ReceptionistEmployeeID: input.ReceptionistEmployeeID, TemporaryStewardEmployeeID: input.TemporaryStewardEmployeeID, ExternalReceptionistUserID: input.ExternalReceptionistUserID, ExternalDepartmentID: input.ExternalDepartmentID, ArrivedAt: input.ArrivedAt.UTC(), CompletedAt: utcTimePointer(input.CompletedAt), Status: input.Status, Notes: strings.TrimSpace(input.Notes), Version: version + 1, CreatedAt: before.CreatedAt, UpdatedAt: now}
 	if err := s.writeChange(ctx, tx, actor, "visit_reception", id, "updated", before, after); err != nil {
 		return aesthetic.VisitReception{}, err
 	}
@@ -443,8 +588,8 @@ func lockedVisitReception(ctx context.Context, tx *sql.Tx, projectID, id int64) 
 	var value aesthetic.VisitReception
 	var completedAt sql.NullTime
 	err := tx.QueryRowContext(ctx, `
-		SELECT visit_reception_id,project_id,reception_no,customer_id,customer_service_relation_id,service_store_id,COALESCE(appointment_id,0),external_receptionist_user_id,external_department_id,arrived_at,completed_at,status,notes,version,created_at,updated_at
-		FROM visit_receptions WHERE project_id=? AND visit_reception_id=? FOR UPDATE`, projectID, id).Scan(&value.ID, &value.ProjectID, &value.ReceptionNo, &value.CustomerID, &value.CustomerServiceRelationID, &value.ServiceStoreID, &value.AppointmentID, &value.ExternalReceptionistUserID, &value.ExternalDepartmentID, &value.ArrivedAt, &completedAt, &value.Status, &value.Notes, &value.Version, &value.CreatedAt, &value.UpdatedAt)
+		SELECT visit_reception_id,project_id,reception_no,customer_id,customer_service_relation_id,service_store_id,COALESCE(appointment_id,0),COALESCE(receptionist_employee_id,0),COALESCE(temporary_steward_employee_id,0),external_receptionist_user_id,external_department_id,arrived_at,completed_at,status,notes,version,created_at,updated_at
+		FROM visit_receptions WHERE project_id=? AND visit_reception_id=? FOR UPDATE`, projectID, id).Scan(&value.ID, &value.ProjectID, &value.ReceptionNo, &value.CustomerID, &value.CustomerServiceRelationID, &value.ServiceStoreID, &value.AppointmentID, &value.ReceptionistEmployeeID, &value.TemporaryStewardEmployeeID, &value.ExternalReceptionistUserID, &value.ExternalDepartmentID, &value.ArrivedAt, &completedAt, &value.Status, &value.Notes, &value.Version, &value.CreatedAt, &value.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return aesthetic.VisitReception{}, aesthetic.ErrNotFound
 	}
@@ -476,6 +621,84 @@ func ensureReceptionReferences(ctx context.Context, tx *sql.Tx, projectID int64,
 		return aesthetic.ErrNotFound
 	}
 	return err
+}
+
+func prepareReceptionEmployees(ctx context.Context, tx *sql.Tx, projectID int64, input *aesthetic.VisitReceptionInput) error {
+	if input.ReceptionistEmployeeID > 0 {
+		var platformUserID, platformDepartmentID int64
+		err := tx.QueryRowContext(ctx, `
+			SELECT e.platform_user_id,d.platform_department_id
+			FROM aesthetic_employees e
+			JOIN aesthetic_departments d ON d.project_id=e.project_id AND d.aesthetic_department_id=e.aesthetic_department_id
+			WHERE e.project_id=? AND e.aesthetic_employee_id=? AND e.aesthetic_store_id=? AND e.status='ACTIVE'
+			FOR UPDATE`, projectID, input.ReceptionistEmployeeID, input.ServiceStoreID).Scan(&platformUserID, &platformDepartmentID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return aesthetic.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		input.ExternalReceptionistUserID = platformUserID
+		input.ExternalDepartmentID = platformDepartmentID
+	}
+	if input.TemporaryStewardEmployeeID == 0 {
+		return nil
+	}
+	var id int64
+	err := tx.QueryRowContext(ctx, `
+		SELECT e.aesthetic_employee_id
+		FROM aesthetic_employees e
+		JOIN employee_schedules es ON es.project_id=e.project_id AND es.aesthetic_employee_id=e.aesthetic_employee_id AND es.aesthetic_store_id=e.aesthetic_store_id
+		WHERE e.project_id=? AND e.aesthetic_employee_id=? AND e.aesthetic_store_id=?
+		  AND e.position_type='STEWARD' AND e.status='ACTIVE' AND es.status='SCHEDULED'
+		  AND es.scheduled_start<=? AND es.scheduled_end>?
+		LIMIT 1 FOR UPDATE`, projectID, input.TemporaryStewardEmployeeID, input.ServiceStoreID, input.ArrivedAt.UTC(), input.ArrivedAt.UTC()).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return aesthetic.ErrInvalidTransition
+	}
+	return err
+}
+
+func (s *Store) createVisitServiceRelation(ctx context.Context, tx *sql.Tx, actor aesthetic.Actor, input aesthetic.VisitReceptionInput) (aesthetic.CustomerServiceRelation, error) {
+	if err := ensureCustomerAndStore(ctx, tx, actor.ProjectID, input.CustomerID, input.ServiceStoreID, true); err != nil {
+		return aesthetic.CustomerServiceRelation{}, err
+	}
+	var ownershipID, ownershipStoreID int64
+	query := `SELECT customer_ownership_id,aesthetic_store_id FROM customer_ownerships WHERE project_id=? AND customer_id=? AND status='ACTIVE' AND effective_at<=? AND (effective_until IS NULL OR effective_until>?)`
+	args := []any{actor.ProjectID, input.CustomerID, input.ArrivedAt.UTC(), input.ArrivedAt.UTC()}
+	if input.CustomerOwnershipID > 0 {
+		query += " AND customer_ownership_id=? AND aesthetic_store_id=?"
+		args = append(args, input.CustomerOwnershipID, input.OwnershipStoreID)
+	}
+	query += " FOR UPDATE"
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return aesthetic.CustomerServiceRelation{}, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return aesthetic.CustomerServiceRelation{}, aesthetic.ErrNotFound
+	}
+	if err := rows.Scan(&ownershipID, &ownershipStoreID); err != nil {
+		return aesthetic.CustomerServiceRelation{}, err
+	}
+	if rows.Next() {
+		return aesthetic.CustomerServiceRelation{}, aesthetic.ErrConflict
+	}
+	now := s.now()
+	result, err := tx.ExecContext(ctx, `INSERT INTO customer_service_relations(project_id,customer_id,customer_ownership_id,ownership_store_id,service_store_id,business_type,business_id,external_served_by_user_id,served_at,ended_at,status,version,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,'VISIT',?,?,?,NULL,'ACTIVE',1,?,?,?,?)`, actor.ProjectID, input.CustomerID, ownershipID, ownershipStoreID, input.ServiceStoreID, strings.TrimSpace(input.ReceptionNo), input.ExternalReceptionistUserID, input.ArrivedAt.UTC(), actor.UserID, actor.UserID, now, now)
+	if err != nil {
+		if isDuplicate(err) {
+			return aesthetic.CustomerServiceRelation{}, aesthetic.ErrConflict
+		}
+		return aesthetic.CustomerServiceRelation{}, err
+	}
+	id, _ := result.LastInsertId()
+	value := aesthetic.CustomerServiceRelation{ID: id, ProjectID: actor.ProjectID, CustomerID: input.CustomerID, CustomerOwnershipID: ownershipID, OwnershipStoreID: ownershipStoreID, ServiceStoreID: input.ServiceStoreID, BusinessType: "VISIT", BusinessID: strings.TrimSpace(input.ReceptionNo), ExternalServedByUserID: input.ExternalReceptionistUserID, ServedAt: input.ArrivedAt.UTC(), Status: aesthetic.ServiceStatusActive, Version: 1, CreatedAt: now, UpdatedAt: now}
+	if err := s.writeChange(ctx, tx, actor, "customer_service_relation", id, "created", nil, value); err != nil {
+		return value, err
+	}
+	return value, nil
 }
 
 func (s *Store) CreateShiftDefinition(ctx context.Context, actor aesthetic.Actor, input aesthetic.ShiftDefinitionInput) (aesthetic.ShiftDefinition, error) {
@@ -596,13 +819,19 @@ func (s *Store) CreateEmployeeSchedule(ctx context.Context, actor aesthetic.Acto
 		return aesthetic.EmployeeSchedule{}, err
 	}
 	defer tx.Rollback()
+	if err := prepareScheduleEmployee(ctx, tx, actor.ProjectID, &input); err != nil {
+		return aesthetic.EmployeeSchedule{}, err
+	}
 	if err := validateEmployeeScheduleWindow(ctx, tx, actor.ProjectID, input, true); err != nil {
+		return aesthetic.EmployeeSchedule{}, err
+	}
+	if err := ensureEmployeeScheduleNoOverlap(ctx, tx, actor.ProjectID, 0, input); err != nil {
 		return aesthetic.EmployeeSchedule{}, err
 	}
 	now := s.now()
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO employee_schedules(project_id,aesthetic_store_id,shift_definition_id,external_employee_user_id,external_department_id,schedule_date,scheduled_start,scheduled_end,status,version,created_by,updated_by,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,'SCHEDULED',1,?,?,?,?)`, actor.ProjectID, input.AestheticStoreID, input.ShiftDefinitionID, input.ExternalEmployeeUserID, input.ExternalDepartmentID, input.ScheduleDate, input.ScheduledStart.UTC(), input.ScheduledEnd.UTC(), actor.UserID, actor.UserID, now, now)
+		INSERT INTO employee_schedules(project_id,aesthetic_store_id,shift_definition_id,aesthetic_employee_id,external_employee_user_id,external_department_id,schedule_date,scheduled_start,scheduled_end,status,version,created_by,updated_by,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,'SCHEDULED',1,?,?,?,?)`, actor.ProjectID, input.AestheticStoreID, input.ShiftDefinitionID, nullableID(input.AestheticEmployeeID), input.ExternalEmployeeUserID, input.ExternalDepartmentID, input.ScheduleDate, input.ScheduledStart.UTC(), input.ScheduledEnd.UTC(), actor.UserID, actor.UserID, now, now)
 	if err != nil {
 		if isDuplicate(err) {
 			return aesthetic.EmployeeSchedule{}, aesthetic.ErrConflict
@@ -610,7 +839,7 @@ func (s *Store) CreateEmployeeSchedule(ctx context.Context, actor aesthetic.Acto
 		return aesthetic.EmployeeSchedule{}, err
 	}
 	id, _ := result.LastInsertId()
-	value := aesthetic.EmployeeSchedule{ID: id, ProjectID: actor.ProjectID, AestheticStoreID: input.AestheticStoreID, ShiftDefinitionID: input.ShiftDefinitionID, ExternalEmployeeUserID: input.ExternalEmployeeUserID, ExternalDepartmentID: input.ExternalDepartmentID, ScheduleDate: input.ScheduleDate, ScheduledStart: input.ScheduledStart.UTC(), ScheduledEnd: input.ScheduledEnd.UTC(), Status: aesthetic.EmployeeScheduleStatusScheduled, Version: 1, CreatedAt: now, UpdatedAt: now}
+	value := aesthetic.EmployeeSchedule{ID: id, ProjectID: actor.ProjectID, AestheticStoreID: input.AestheticStoreID, ShiftDefinitionID: input.ShiftDefinitionID, AestheticEmployeeID: input.AestheticEmployeeID, ExternalEmployeeUserID: input.ExternalEmployeeUserID, ExternalDepartmentID: input.ExternalDepartmentID, ScheduleDate: input.ScheduleDate, ScheduledStart: input.ScheduledStart.UTC(), ScheduledEnd: input.ScheduledEnd.UTC(), Status: aesthetic.EmployeeScheduleStatusScheduled, Version: 1, CreatedAt: now, UpdatedAt: now}
 	if err := s.writeChange(ctx, tx, actor, "employee_schedule", id, "created", nil, value); err != nil {
 		return aesthetic.EmployeeSchedule{}, err
 	}
@@ -639,7 +868,10 @@ func (s *Store) UpdateEmployeeSchedule(ctx context.Context, actor aesthetic.Acto
 	if before.Version != version {
 		return aesthetic.EmployeeSchedule{}, aesthetic.ErrVersionConflict
 	}
-	if input.AestheticStoreID != before.AestheticStoreID || input.ShiftDefinitionID != before.ShiftDefinitionID || input.ExternalEmployeeUserID != before.ExternalEmployeeUserID {
+	if err := prepareScheduleEmployee(ctx, tx, actor.ProjectID, &input); err != nil {
+		return aesthetic.EmployeeSchedule{}, err
+	}
+	if input.AestheticStoreID != before.AestheticStoreID || input.ShiftDefinitionID != before.ShiftDefinitionID || input.AestheticEmployeeID != before.AestheticEmployeeID || input.ExternalEmployeeUserID != before.ExternalEmployeeUserID {
 		return aesthetic.EmployeeSchedule{}, aesthetic.ErrInvalidInput
 	}
 	input.Status = normalizeStatus(input.Status, before.Status)
@@ -649,16 +881,21 @@ func (s *Store) UpdateEmployeeSchedule(ctx context.Context, actor aesthetic.Acto
 	if err := validateEmployeeScheduleWindow(ctx, tx, actor.ProjectID, input, input.Status == aesthetic.EmployeeScheduleStatusScheduled); err != nil {
 		return aesthetic.EmployeeSchedule{}, err
 	}
+	if input.Status == aesthetic.EmployeeScheduleStatusScheduled {
+		if err := ensureEmployeeScheduleNoOverlap(ctx, tx, actor.ProjectID, id, input); err != nil {
+			return aesthetic.EmployeeSchedule{}, err
+		}
+	}
 	now := s.now()
 	if err := rowsAffectedOne(tx.ExecContext(ctx, `
-		UPDATE employee_schedules SET aesthetic_store_id=?,shift_definition_id=?,external_employee_user_id=?,external_department_id=?,schedule_date=?,scheduled_start=?,scheduled_end=?,status=?,version=version+1,updated_by=?,updated_at=?
-		WHERE project_id=? AND employee_schedule_id=? AND version=?`, input.AestheticStoreID, input.ShiftDefinitionID, input.ExternalEmployeeUserID, input.ExternalDepartmentID, input.ScheduleDate, input.ScheduledStart.UTC(), input.ScheduledEnd.UTC(), input.Status, actor.UserID, now, actor.ProjectID, id, version)); err != nil {
+		UPDATE employee_schedules SET aesthetic_store_id=?,shift_definition_id=?,aesthetic_employee_id=?,external_employee_user_id=?,external_department_id=?,schedule_date=?,scheduled_start=?,scheduled_end=?,status=?,version=version+1,updated_by=?,updated_at=?
+		WHERE project_id=? AND employee_schedule_id=? AND version=?`, input.AestheticStoreID, input.ShiftDefinitionID, nullableID(input.AestheticEmployeeID), input.ExternalEmployeeUserID, input.ExternalDepartmentID, input.ScheduleDate, input.ScheduledStart.UTC(), input.ScheduledEnd.UTC(), input.Status, actor.UserID, now, actor.ProjectID, id, version)); err != nil {
 		if isDuplicate(err) {
 			return aesthetic.EmployeeSchedule{}, aesthetic.ErrConflict
 		}
 		return aesthetic.EmployeeSchedule{}, err
 	}
-	after := aesthetic.EmployeeSchedule{ID: id, ProjectID: actor.ProjectID, AestheticStoreID: input.AestheticStoreID, ShiftDefinitionID: input.ShiftDefinitionID, ExternalEmployeeUserID: input.ExternalEmployeeUserID, ExternalDepartmentID: input.ExternalDepartmentID, ScheduleDate: input.ScheduleDate, ScheduledStart: input.ScheduledStart.UTC(), ScheduledEnd: input.ScheduledEnd.UTC(), Status: input.Status, Version: version + 1, CreatedAt: before.CreatedAt, UpdatedAt: now}
+	after := aesthetic.EmployeeSchedule{ID: id, ProjectID: actor.ProjectID, AestheticStoreID: input.AestheticStoreID, ShiftDefinitionID: input.ShiftDefinitionID, AestheticEmployeeID: input.AestheticEmployeeID, ExternalEmployeeUserID: input.ExternalEmployeeUserID, ExternalDepartmentID: input.ExternalDepartmentID, ScheduleDate: input.ScheduleDate, ScheduledStart: input.ScheduledStart.UTC(), ScheduledEnd: input.ScheduledEnd.UTC(), Status: input.Status, Version: version + 1, CreatedAt: before.CreatedAt, UpdatedAt: now}
 	if err := s.writeChange(ctx, tx, actor, "employee_schedule", id, "updated", before, after); err != nil {
 		return aesthetic.EmployeeSchedule{}, err
 	}
@@ -671,12 +908,53 @@ func (s *Store) UpdateEmployeeSchedule(ctx context.Context, actor aesthetic.Acto
 func lockedEmployeeSchedule(ctx context.Context, tx *sql.Tx, projectID, id int64) (aesthetic.EmployeeSchedule, error) {
 	var value aesthetic.EmployeeSchedule
 	err := tx.QueryRowContext(ctx, `
-		SELECT employee_schedule_id,project_id,aesthetic_store_id,shift_definition_id,external_employee_user_id,external_department_id,CAST(schedule_date AS CHAR),scheduled_start,scheduled_end,status,version,created_at,updated_at
-		FROM employee_schedules WHERE project_id=? AND employee_schedule_id=? FOR UPDATE`, projectID, id).Scan(&value.ID, &value.ProjectID, &value.AestheticStoreID, &value.ShiftDefinitionID, &value.ExternalEmployeeUserID, &value.ExternalDepartmentID, &value.ScheduleDate, &value.ScheduledStart, &value.ScheduledEnd, &value.Status, &value.Version, &value.CreatedAt, &value.UpdatedAt)
+		SELECT employee_schedule_id,project_id,aesthetic_store_id,shift_definition_id,COALESCE(aesthetic_employee_id,0),external_employee_user_id,external_department_id,CAST(schedule_date AS CHAR),scheduled_start,scheduled_end,status,version,created_at,updated_at
+		FROM employee_schedules WHERE project_id=? AND employee_schedule_id=? FOR UPDATE`, projectID, id).Scan(&value.ID, &value.ProjectID, &value.AestheticStoreID, &value.ShiftDefinitionID, &value.AestheticEmployeeID, &value.ExternalEmployeeUserID, &value.ExternalDepartmentID, &value.ScheduleDate, &value.ScheduledStart, &value.ScheduledEnd, &value.Status, &value.Version, &value.CreatedAt, &value.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return aesthetic.EmployeeSchedule{}, aesthetic.ErrNotFound
 	}
 	return value, err
+}
+
+func prepareScheduleEmployee(ctx context.Context, tx *sql.Tx, projectID int64, input *aesthetic.EmployeeScheduleInput) error {
+	if input.AestheticEmployeeID == 0 {
+		return nil
+	}
+	var platformUserID, platformDepartmentID int64
+	err := tx.QueryRowContext(ctx, `
+		SELECT e.platform_user_id,d.platform_department_id
+		FROM aesthetic_employees e
+		JOIN aesthetic_departments d ON d.project_id=e.project_id AND d.aesthetic_department_id=e.aesthetic_department_id
+		WHERE e.project_id=? AND e.aesthetic_employee_id=? AND e.aesthetic_store_id=? AND e.status='ACTIVE'
+		FOR UPDATE`, projectID, input.AestheticEmployeeID, input.AestheticStoreID).Scan(&platformUserID, &platformDepartmentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return aesthetic.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	input.ExternalEmployeeUserID = platformUserID
+	input.ExternalDepartmentID = platformDepartmentID
+	return nil
+}
+
+func ensureEmployeeScheduleNoOverlap(ctx context.Context, tx *sql.Tx, projectID, excludeID int64, input aesthetic.EmployeeScheduleInput) error {
+	if input.AestheticEmployeeID == 0 {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT employee_schedule_id FROM employee_schedules
+		WHERE project_id=? AND aesthetic_employee_id=? AND schedule_date=? AND status='SCHEDULED'
+		  AND employee_schedule_id<>? AND scheduled_start<? AND scheduled_end>?
+		FOR UPDATE`, projectID, input.AestheticEmployeeID, input.ScheduleDate, excludeID, input.ScheduledEnd.UTC(), input.ScheduledStart.UTC())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		return aesthetic.ErrConflict
+	}
+	return rows.Err()
 }
 
 func validateEmployeeScheduleWindow(ctx context.Context, tx *sql.Tx, projectID int64, input aesthetic.EmployeeScheduleInput, requireActive bool) error {

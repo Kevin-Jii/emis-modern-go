@@ -42,6 +42,30 @@ func TestTimelineMaintenanceMigrationDefinesStorageAndMenu(t *testing.T) {
 	}
 }
 
+// TestTimelineDemoTemplateMigrationSeedsDraftOnly 验证演示模板可预览但不会未经审核直接发布。
+func TestTimelineDemoTemplateMigrationSeedsDraftOnly(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "087_timeline_demo_template.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(content)
+	for _, required := range []string{
+		"INSERT INTO timeline_definitions",
+		"TL_DEMO_",
+		"严重创伤救治演示时间轴",
+		"'DRAFT'",
+		"node_abcde",
+		"node_sbar",
+	} {
+		if !strings.Contains(text, required) {
+			t.Fatalf("timeline demo migration is missing %q", required)
+		}
+	}
+	if strings.Contains(text, "'PUBLISHED'") {
+		t.Fatal("timeline demo template must remain a draft until an administrator publishes it")
+	}
+}
+
 type timelineAuditFailingExecutor struct{}
 
 // ExecContext 执行上下文，并保持调用方约定的输入、输出和错误边界。

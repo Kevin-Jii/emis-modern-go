@@ -161,6 +161,8 @@ func TestSensitiveRoutesUseRequiredPermissionBits(t *testing.T) {
 		{http.MethodPost, "/api/v1/projects/12/aesthetic/resources", "AESTHETIC_CATALOG", authz.PermCreate},
 		{http.MethodGet, "/api/v1/projects/12/aesthetic/stores", "AESTHETIC_CUSTOMER", authz.PermQuery},
 		{http.MethodPut, "/api/v1/projects/12/aesthetic/stores/7", "AESTHETIC_CUSTOMER", authz.PermUpdate},
+		{http.MethodGet, "/api/v1/projects/12/aesthetic/platform-store-mappings", "AESTHETIC_CUSTOMER", authz.PermQuery},
+		{http.MethodPut, "/api/v1/projects/12/aesthetic/platform-store-mappings/7", "AESTHETIC_CUSTOMER", authz.PermUpdate},
 		{http.MethodPost, "/api/v1/projects/12/aesthetic/customer-ownerships", "AESTHETIC_CUSTOMER", authz.PermCreate},
 		{http.MethodGet, "/api/v1/projects/12/aesthetic/customer-service-relations", "AESTHETIC_CUSTOMER", authz.PermQuery},
 		{http.MethodPost, "/api/v1/projects/12/aesthetic/work-schedules", "AESTHETIC_APPOINTMENT", authz.PermCreate},

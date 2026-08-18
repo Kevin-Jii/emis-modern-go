@@ -36,6 +36,27 @@ func TestFixedStateMachines(t *testing.T) {
 	}
 }
 
+func TestValidateAppointmentRequiresServiceStoreAndKnownType(t *testing.T) {
+	start := time.Date(2026, 8, 16, 1, 0, 0, 0, time.UTC)
+	valid := AppointmentInput{
+		CustomerID: 1, ServiceStoreID: 2, AppointmentNo: "APP-001", AppointmentType: "CONSULTATION",
+		ScheduledStart: start, ScheduledEnd: start.Add(time.Hour), ResourceIDs: []int64{3, 4},
+	}
+	if err := ValidateAppointment(valid); err != nil {
+		t.Fatalf("valid appointment rejected: %v", err)
+	}
+	missingStore := valid
+	missingStore.ServiceStoreID = 0
+	if err := ValidateAppointment(missingStore); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("missing service store error = %v", err)
+	}
+	unknownType := valid
+	unknownType.AppointmentType = "OTHER"
+	if err := ValidateAppointment(unknownType); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("unknown appointment type error = %v", err)
+	}
+}
+
 func TestMoneyUsesExactTwoDecimalJSONString(t *testing.T) {
 	value := struct {
 		Amount Money `json:"amount"`

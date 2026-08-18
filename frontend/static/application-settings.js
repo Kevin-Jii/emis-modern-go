@@ -62,6 +62,11 @@
       this.canUpdate = boolAttribute(this, "canUpdate");
       this.canDelete = boolAttribute(this, "canDelete");
       this.applications = [];
+      this.applicationFilter = "";
+      this.applicationCatalog = [];
+      this.selectedCatalogItem = null;
+      this.catalogRequestSequence = 0;
+      this.catalogSearchTimer = 0;
       this.selectedApplicationId = 0;
       this.applicationDialog = this.querySelector("[data-application-dialog]");
       this.menuDialog = this.querySelector("[data-menu-dialog]");
@@ -74,6 +79,23 @@
     bindEvents() {
       this.querySelector("[data-application-refresh]")?.addEventListener("click", () => void this.load());
       this.querySelector("[data-application-create]")?.addEventListener("click", (event) => this.openCreateApplication(event.currentTarget));
+      this.querySelector("[data-application-filter]")?.addEventListener("input", (event) => {
+        this.applicationFilter = String(event.currentTarget.value || "").trim().toLocaleLowerCase("zh-CN");
+        this.render();
+      });
+      this.querySelector("[data-application-library-search]")?.addEventListener("input", () => {
+        window.clearTimeout(this.catalogSearchTimer);
+        this.catalogSearchTimer = window.setTimeout(() => void this.loadApplicationCatalog(), 220);
+      });
+      this.querySelector("[data-application-library-search]")?.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          window.clearTimeout(this.catalogSearchTimer);
+          void this.loadApplicationCatalog();
+        }
+      });
+      this.querySelector("[data-application-library-clear]")?.addEventListener("click", () => this.clearCatalogSelection(true));
+      this.applicationForm?.elements.copyMenus?.addEventListener("change", () => this.syncCopyMenuOption());
       this.applicationForm?.addEventListener("submit", (event) => {
         event.preventDefault();
         void this.saveApplication();
@@ -120,6 +142,18 @@
 
     get selectedApplication() {
       return this.applications.find((application) => application.applicationId === this.selectedApplicationId) || null;
+    }
+
+    // filteredApplications 按当前项目内应用和菜单的可见字段筛选，不读取其他项目数据。
+    get filteredApplications() {
+      if (!this.applicationFilter) return this.applications;
+      return this.applications.filter((application) => {
+        const menus = (application.menus || []).map((menu) => `${menu.title || ""} ${menu.path || ""}`).join(" ");
+        const searchable = [
+          application.name, application.shortName, application.applicationKey, application.description, menus,
+        ].map((value) => String(value || "").toLocaleLowerCase("zh-CN")).join(" ");
+        return searchable.includes(this.applicationFilter);
+      });
     }
 
     async request(path, options = {}) {
@@ -184,10 +218,18 @@
     }
 
     render() {
-      this.renderApplicationList();
+      const rows = this.filteredApplications;
+      if (!rows.some((application) => application.applicationId === this.selectedApplicationId)) {
+        this.selectedApplicationId = rows[0]?.applicationId || 0;
+      }
+      this.renderApplicationList(rows);
       this.renderApplicationDetail();
       const count = this.querySelector("[data-application-count]");
-      if (count) count.textContent = `${this.applications.length} 个应用`;
+      if (count) {
+        count.textContent = this.applicationFilter
+          ? `筛选到 ${rows.length} / ${this.applications.length} 个应用`
+          : `${this.applications.length} 个应用`;
+      }
       window.lucide?.createIcons();
     }
 
@@ -203,7 +245,7 @@
       window.lucide?.createIcons();
     }
 
-    renderApplicationList() {
+    renderApplicationList(applications = this.filteredApplications) {
       const list = this.querySelector("[data-application-list]");
       if (!list) return;
       list.replaceChildren();
@@ -214,7 +256,14 @@
         } : null));
         return;
       }
-      this.applications.forEach((application) => {
+      if (!applications.length) {
+        list.append(this.emptyState("search-x", "未找到匹配应用", "请调整筛选关键词或新增应用", this.canCreate ? {
+          label: "新增应用",
+          onClick: (event) => this.openCreateApplication(event.currentTarget),
+        } : null));
+        return;
+      }
+      applications.forEach((application) => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "application-settings-list-item";
@@ -415,6 +464,179 @@
       return empty;
     }
 
+    // loadApplicationCatalog 跨院区搜索可复用的应用配置，仅用于当前项目的复制新增流程。
+    async loadApplicationCatalog() {
+      if (!this.canCreate) return;
+      const search = this.querySelector("[data-application-library-search]");
+      const query = String(search?.value || "").trim();
+      const sequence = ++this.catalogRequestSequence;
+      this.setCatalogState("正在搜索其他院区应用…", true);
+      try {
+        const rows = await this.request(`/application-catalog?query=${encodeURIComponent(query)}`);
+        if (sequence !== this.catalogRequestSequence) return;
+        this.applicationCatalog = Array.isArray(rows) ? rows : [];
+        this.renderApplicationCatalog();
+      } catch (error) {
+        if (sequence !== this.catalogRequestSequence) return;
+        this.applicationCatalog = [];
+        this.renderApplicationCatalog(error instanceof Error ? error.message : "跨院区应用读取失败");
+      }
+    }
+
+    // renderApplicationCatalog 渲染来源院区、配置规模和目标项目重复状态，不使用悬浮下拉以避免弹窗裁切。
+    renderApplicationCatalog(errorMessage = "") {
+      const results = this.querySelector("[data-application-library-results]");
+      const count = this.querySelector("[data-application-library-count]");
+      if (!results) return;
+      results.replaceChildren();
+      if (count) count.textContent = errorMessage ? "读取失败" : `${this.applicationCatalog.length} 个可选模板`;
+      if (errorMessage) {
+        this.setCatalogState(errorMessage, false, "error");
+        return;
+      }
+      if (!this.applicationCatalog.length) {
+        this.setCatalogState("其他院区暂无匹配应用", false);
+        return;
+      }
+      this.setCatalogState("", false);
+      this.applicationCatalog.forEach((catalogItem) => {
+        const application = catalogItem.application || {};
+        const selected = this.selectedCatalogItem?.sourceApplicationId === application.applicationId;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "application-settings-library-item";
+        button.classList.toggle("is-selected", selected);
+        button.classList.toggle("is-added", Boolean(catalogItem.alreadyAdded));
+        button.disabled = Boolean(catalogItem.alreadyAdded);
+        button.setAttribute("role", "option");
+        button.setAttribute("aria-selected", String(selected));
+
+        const mark = document.createElement("span");
+        mark.className = "application-settings-app-mark";
+        mark.style.color = application.color || "#38D9E8";
+        mark.style.backgroundColor = application.softColor || "#102B35";
+        mark.append(iconElement(application.iconKey, 17));
+
+        const identity = document.createElement("span");
+        identity.className = "application-settings-library-identity";
+        const name = document.createElement("strong");
+        name.textContent = application.name || "未命名应用";
+        const key = document.createElement("code");
+        key.textContent = application.applicationKey || "—";
+        identity.append(name, key);
+
+        const source = document.createElement("span");
+        source.className = "application-settings-library-source";
+        const sourceName = catalogItem.sourceCampusName || catalogItem.sourceProjectName || "未绑定院区";
+        source.append(iconElement("building-2", 14), document.createTextNode(sourceName));
+        if (catalogItem.sourceProjectName && catalogItem.sourceProjectName !== sourceName) {
+          const project = document.createElement("small");
+          project.textContent = catalogItem.sourceProjectName;
+          source.append(project);
+        }
+
+        const meta = document.createElement("span");
+        meta.className = "application-settings-library-meta";
+        meta.textContent = `${catalogItem.menuCount || 0} 菜单 · ${catalogItem.buttonPermissionCount || 0} 按钮`;
+
+        const state = document.createElement("span");
+        state.className = `application-settings-library-badge${catalogItem.alreadyAdded ? " is-added" : ""}`;
+        state.textContent = catalogItem.alreadyAdded ? "已添加" : (selected ? "已选择" : "选择");
+        button.append(mark, identity, source, meta, state);
+        button.addEventListener("click", () => this.selectCatalogApplication(catalogItem));
+        results.append(button);
+      });
+      window.lucide?.createIcons();
+    }
+
+    // setCatalogState 更新跨院区目录的加载、空数据和失败状态。
+    setCatalogState(message, loading, tone = "default") {
+      const state = this.querySelector("[data-application-library-state]");
+      const results = this.querySelector("[data-application-library-results]");
+      if (state) {
+        state.hidden = !message;
+        state.className = `application-settings-library-state${tone === "error" ? " is-error" : ""}`;
+        state.textContent = message;
+      }
+      results?.setAttribute("aria-busy", String(loading));
+    }
+
+    // selectCatalogApplication 将源应用元数据填入目标表单；应用标识保持不变，其余字段允许目标院区调整。
+    selectCatalogApplication(catalogItem) {
+      if (catalogItem.alreadyAdded || !this.applicationForm) return;
+      const application = catalogItem.application || {};
+      const form = this.applicationForm;
+      this.selectedCatalogItem = {
+        ...catalogItem,
+        sourceApplicationId: application.applicationId,
+      };
+      form.dataset.mode = "copy";
+      form.dataset.sourceProjectId = String(catalogItem.sourceProjectId || 0);
+      form.dataset.sourceApplicationId = String(application.applicationId || 0);
+      this.ensureSelectOption(form.elements.iconKey, application.iconKey);
+      form.elements.name.value = application.name || "";
+      form.elements.applicationKey.value = application.applicationKey || "";
+      form.elements.applicationKey.disabled = true;
+      form.elements.shortName.value = application.shortName || "";
+      form.elements.iconKey.value = application.iconKey || "layout-grid";
+      form.elements.orderNum.value = String(this.nextOrder(this.applications));
+      form.elements.description.value = application.description || "";
+      form.elements.enabled.checked = Boolean(application.enabled);
+      form.elements.copyMenus.disabled = false;
+      form.elements.copyMenus.checked = true;
+      this.setApplicationColor("color", "colorText", application.color || "#2563EB");
+      this.setApplicationColor("softColor", "softColorText", application.softColor || "#DBEAFE");
+      this.populateDefaultPaths(application.defaultPath || "", application);
+      this.syncCopyMenuOption();
+      this.setApplicationSubmitLabel("复制到当前院区");
+      this.renderApplicationCatalog();
+    }
+
+    // clearCatalogSelection 切回空白新增，并清除所有源院区引用，避免误走复制接口。
+    clearCatalogSelection(resetFields = false) {
+      if (!this.applicationForm) return;
+      const form = this.applicationForm;
+      this.selectedCatalogItem = null;
+      form.dataset.mode = "create";
+      form.dataset.sourceProjectId = "0";
+      form.dataset.sourceApplicationId = "0";
+      form.elements.applicationKey.disabled = false;
+      form.elements.copyMenus.checked = true;
+      form.elements.copyMenus.disabled = true;
+      if (resetFields) {
+        form.elements.name.value = "";
+        form.elements.applicationKey.value = "";
+        form.elements.shortName.value = "";
+        form.elements.iconKey.value = "layout-grid";
+        form.elements.orderNum.value = String(this.nextOrder(this.applications));
+        form.elements.description.value = "";
+        form.elements.enabled.checked = true;
+        this.setApplicationColor("color", "colorText", "#2563EB");
+        this.setApplicationColor("softColor", "softColorText", "#DBEAFE");
+        this.populateDefaultPaths("", null);
+      }
+      this.syncCopyMenuOption();
+      this.setApplicationSubmitLabel("保存应用");
+      this.renderApplicationCatalog();
+      form.elements.name.focus();
+    }
+
+    // syncCopyMenuOption keeps the default route meaningful when no source menus will be copied.
+    syncCopyMenuOption() {
+      const form = this.applicationForm;
+      if (!form) return;
+      const copying = form.dataset.mode === "copy";
+      const copyMenus = copying && form.elements.copyMenus.checked;
+      form.elements.defaultPath.disabled = copying && !copyMenus;
+      if (copying && !copyMenus) form.elements.defaultPath.value = "";
+    }
+
+    // setApplicationSubmitLabel reflects whether the dialog will create, copy, or update an application.
+    setApplicationSubmitLabel(label) {
+      const submit = this.applicationForm?.querySelector("[data-form-submit]");
+      if (submit) submit.textContent = label;
+    }
+
     openCreateApplication(invoker) {
       if (!this.canCreate || !this.applicationForm || !this.applicationDialog) return;
       const form = this.applicationForm;
@@ -422,6 +644,8 @@
       form.dataset.mode = "create";
       form.dataset.applicationId = "0";
       form.dataset.version = "0";
+      form.dataset.sourceProjectId = "0";
+      form.dataset.sourceApplicationId = "0";
       form.elements.applicationKey.disabled = false;
       form.elements.iconKey.value = "layout-grid";
       form.elements.orderNum.value = String(this.nextOrder(this.applications));
@@ -429,8 +653,20 @@
       this.setApplicationColor("color", "colorText", "#2563EB");
       this.setApplicationColor("softColor", "softColorText", "#DBEAFE");
       this.populateDefaultPaths("", null);
+      form.elements.copyMenus.checked = true;
+      form.elements.copyMenus.disabled = true;
+      this.syncCopyMenuOption();
+      const library = this.querySelector("[data-application-library]");
+      if (library) library.hidden = false;
+      const librarySearch = this.querySelector("[data-application-library-search]");
+      if (librarySearch) librarySearch.value = "";
+      this.applicationCatalog = [];
+      this.selectedCatalogItem = null;
+      this.renderApplicationCatalog();
+      this.setApplicationSubmitLabel("保存应用");
       this.querySelector("[data-application-dialog-title]").textContent = "新增业务应用";
       this.openDialog(this.applicationDialog, invoker);
+      void this.loadApplicationCatalog();
     }
 
     openEditApplication(application, invoker) {
@@ -440,6 +676,8 @@
       form.dataset.mode = "edit";
       form.dataset.applicationId = String(application.applicationId);
       form.dataset.version = String(application.version);
+      form.dataset.sourceProjectId = "0";
+      form.dataset.sourceApplicationId = "0";
       this.ensureSelectOption(form.elements.iconKey, application.iconKey);
       form.elements.name.value = application.name || "";
       form.elements.applicationKey.value = application.applicationKey || "";
@@ -452,6 +690,11 @@
       this.setApplicationColor("color", "colorText", application.color || "#2563EB");
       this.setApplicationColor("softColor", "softColorText", application.softColor || "#DBEAFE");
       this.populateDefaultPaths(application.defaultPath || "", application);
+      this.syncCopyMenuOption();
+      const library = this.querySelector("[data-application-library]");
+      if (library) library.hidden = true;
+      this.selectedCatalogItem = null;
+      this.setApplicationSubmitLabel("保存应用");
       this.querySelector("[data-application-dialog-title]").textContent = "编辑应用";
       this.openDialog(this.applicationDialog, invoker);
     }
@@ -493,16 +736,38 @@
         version: Number(form.dataset.version || 0),
       };
       const editing = form.dataset.mode === "edit";
+      const copying = form.dataset.mode === "copy";
       const applicationId = Number(form.dataset.applicationId || 0);
+      if (!editing && this.applications.some((application) => application.applicationKey.toLocaleLowerCase("zh-CN") === key.toLocaleLowerCase("zh-CN"))) {
+        return this.setFormError(form, "当前院区已存在该应用标识");
+      }
       this.setFormPending(form, true);
       this.setFormError(form, "");
       try {
-        const saved = await this.request(editing ? `/applications/${applicationId}` : "/applications", {
+        const copyPayload = {
+          sourceProjectId: Number(form.dataset.sourceProjectId || 0),
+          sourceApplicationId: Number(form.dataset.sourceApplicationId || 0),
+          copyMenus: form.elements.copyMenus.checked,
+          application: {
+            applicationKey: payload.applicationKey,
+            name: payload.name,
+            shortName: payload.shortName,
+            description: payload.description,
+            iconKey: payload.iconKey,
+            color: payload.color,
+            softColor: payload.softColor,
+            orderNum: payload.orderNum,
+            enabled: payload.enabled,
+            defaultPath: payload.defaultPath,
+          },
+        };
+        const path = editing ? `/applications/${applicationId}` : (copying ? "/application-copies" : "/applications");
+        const saved = await this.request(path, {
           method: editing ? "PUT" : "POST",
-          body: JSON.stringify(payload),
+          body: JSON.stringify(copying ? copyPayload : payload),
         });
         this.applicationDialog.close();
-        this.toast(editing ? "应用设置已保存" : "应用已创建");
+        this.toast(editing ? "应用设置已保存" : (copying ? "应用、菜单与按钮权限已复制" : "应用已创建"));
         await this.load(saved?.applicationId || applicationId);
       } catch (error) {
         this.setFormError(form, error instanceof Error ? error.message : "应用保存失败");

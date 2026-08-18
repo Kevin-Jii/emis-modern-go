@@ -126,11 +126,15 @@ GET /api/v1/projects/{projectId}/application-center
 
 ```text
 GET/POST    /api/v1/projects/{projectId}/application-center/applications
+GET         /api/v1/projects/{projectId}/application-center/application-catalog?query={query}
+POST        /api/v1/projects/{projectId}/application-center/application-copies
 PUT/DELETE  /api/v1/projects/{projectId}/application-center/applications/{applicationId}
 GET/POST    /api/v1/projects/{projectId}/application-center/applications/{applicationId}/menus
 PUT         /api/v1/projects/{projectId}/application-center/applications/{applicationId}/menus/reorder
 PUT/DELETE  /api/v1/projects/{projectId}/application-center/applications/{applicationId}/menus/{menuId}
 ```
+
+跨院区目录只允许拥有目标项目 Create 位的配置人员读取，并且只返回其他院区的应用、菜单树、按钮权限和来源项目元数据，不返回患者、用户或业务记录。复制时应用、菜单和按钮权限在同一事务中写入目标项目并生成新 ID；相同 `applicationKey` 标记为 `alreadyAdded`，重复编码或菜单路径返回 409 且整体回滚。
 
 应用和菜单更新必须提交最近查询得到的 `version`，并发冲突返回 `409 CONCURRENT_MODIFICATION`。菜单移动接口一次提交所有发生位置变化的菜单，事务内更新 `parentMenuId`、`orderNum` 和版本；菜单页面的 `parentMenuId` 可为空，表示位于应用根级，目录始终位于根级。`applicationId`、`menuId`、`projectId`、版本和审计时间均由后端生成。菜单只保存符号 `componentKey`，Vue 前端通过本地白名单解析；未知键展示不可用状态，不能执行数据库中的动态 import 路径。
 

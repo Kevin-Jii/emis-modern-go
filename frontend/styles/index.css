@@ -4283,6 +4283,45 @@ emis-application-settings {
   flex-wrap: wrap;
 }
 
+.application-settings-filter {
+  width: min(260px, 30vw);
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid rgba(119, 144, 180, 0.32);
+  border-radius: 6px;
+  color: var(--resource-muted);
+  background: rgba(7, 11, 18, 0.72);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.application-settings-filter:focus-within {
+  border-color: rgba(56, 217, 232, 0.72);
+  box-shadow: 0 0 0 3px rgba(56, 217, 232, 0.08);
+}
+
+.application-settings-filter svg {
+  flex: 0 0 auto;
+}
+
+.application-settings-filter input {
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: var(--resource-ink);
+  background: transparent;
+  font-size: 11px;
+}
+
+.application-settings-filter input::placeholder {
+  color: #8999ab;
+}
+
 .resource-refresh-button.is-loading svg {
   animation: application-settings-spin 720ms linear infinite;
 }
@@ -4577,7 +4616,7 @@ emis-application-settings {
 }
 
 .application-settings-dialog {
-  width: min(760px, calc(100vw - 30px));
+  width: min(860px, calc(100vw - 30px));
   max-height: calc(100dvh - 32px);
   margin: auto;
   padding: 0;
@@ -4697,6 +4736,225 @@ emis-application-settings {
 
 .application-settings-form-wide {
   grid-column: 1 / -1;
+}
+
+.application-settings-library {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid rgba(119, 144, 180, 0.28);
+  border-radius: 7px;
+  background: rgba(7, 11, 18, 0.38);
+}
+
+.application-settings-library > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.application-settings-library > header > div {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.application-settings-library h3 {
+  margin: 0;
+  color: #dbe7f2;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.application-settings-library header small {
+  color: #91a4b8;
+  font-size: 10px;
+}
+
+.application-settings-library .resource-secondary-button {
+  min-height: 32px;
+  padding-inline: 10px;
+  font-size: 10px;
+}
+
+.application-settings-library-search {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #b5c4d4;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.application-settings-library-search > span:last-child {
+  min-height: 39px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid rgba(119, 144, 180, 0.32);
+  border-radius: 6px;
+  color: #91a4b8;
+  background: rgba(7, 11, 18, 0.72);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.application-settings-library-search > span:last-child:focus-within {
+  border-color: rgba(56, 217, 232, 0.72);
+  box-shadow: 0 0 0 3px rgba(56, 217, 232, 0.08);
+}
+
+.application-settings-library-search input {
+  min-width: 0;
+  width: 100%;
+  min-height: 37px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: var(--resource-ink);
+  background: transparent;
+  font-size: 11px;
+}
+
+.application-settings-library-search input::placeholder {
+  color: #8999ab;
+}
+
+.application-settings-library-state {
+  min-height: 42px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #9fb0c1;
+  font-size: 11px;
+}
+
+.application-settings-library-state.is-error {
+  color: #ffaaa4;
+}
+
+.application-settings-library-results {
+  max-height: 214px;
+  overflow-y: auto;
+  border: 1px solid rgba(119, 144, 180, 0.24);
+  border-radius: 6px;
+  background: rgba(5, 9, 15, 0.46);
+}
+
+.application-settings-library-results:empty {
+  display: none;
+}
+
+.application-settings-library-item {
+  width: 100%;
+  min-height: 61px;
+  display: grid;
+  grid-template-columns: 34px minmax(130px, 1.2fr) minmax(145px, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 0;
+  border-bottom: 1px solid rgba(119, 144, 180, 0.16);
+  color: var(--resource-ink);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 160ms ease, outline-color 160ms ease;
+}
+
+.application-settings-library-item:last-child {
+  border-bottom: 0;
+}
+
+.application-settings-library-item:hover:not(:disabled),
+.application-settings-library-item:focus-visible {
+  outline: 1px solid rgba(56, 217, 232, 0.5);
+  outline-offset: -1px;
+  background: rgba(56, 217, 232, 0.07);
+}
+
+.application-settings-library-item.is-selected {
+  outline: 1px solid rgba(56, 217, 232, 0.72);
+  outline-offset: -1px;
+  background: rgba(56, 217, 232, 0.1);
+}
+
+.application-settings-library-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.application-settings-library-item .application-settings-app-mark {
+  width: 34px;
+  height: 34px;
+  flex-basis: 34px;
+}
+
+.application-settings-library-identity,
+.application-settings-library-source {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.application-settings-library-identity strong {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.application-settings-library-identity code,
+.application-settings-library-source small {
+  overflow: hidden;
+  color: #91a4b8;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.application-settings-library-source {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  color: #b8c7d6;
+  font-size: 10px;
+}
+
+.application-settings-library-source small {
+  grid-column: 2;
+}
+
+.application-settings-library-meta {
+  color: #91a4b8;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.application-settings-library-badge {
+  min-width: 48px;
+  padding: 4px 7px;
+  border-radius: 999px;
+  color: #8fdce6;
+  background: rgba(56, 217, 232, 0.1);
+  font-size: 9px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.application-settings-library-badge.is-added {
+  color: #a5b2bf;
+  background: rgba(119, 144, 180, 0.12);
+}
+
+.application-settings-library-copy-option {
+  min-height: 44px;
 }
 
 .application-settings-color-field > span:last-child {
@@ -4882,9 +5140,14 @@ emis-application-settings {
   }
 
   .application-settings-actions,
-  .application-settings-actions {
+  .application-settings-detail-actions {
     width: 100%;
     justify-content: flex-start;
+  }
+
+  .application-settings-filter {
+    width: 100%;
+    flex: 1 1 100%;
   }
 
   .application-settings-detail-actions {
@@ -4916,6 +5179,20 @@ emis-application-settings {
   .application-settings-button-permission-row {
     grid-template-columns: 1fr 1fr 32px;
   }
+
+  .application-settings-library-item {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+  }
+
+  .application-settings-library-source,
+  .application-settings-library-meta {
+    grid-column: 2;
+  }
+
+  .application-settings-library-badge {
+    grid-column: 3;
+    grid-row: 1 / span 3;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4924,6 +5201,11 @@ emis-application-settings {
   .application-settings-form-grid select,
   .application-settings-form-grid textarea,
   .application-settings-button-permission-row input {
+    transition: none;
+  }
+
+  .application-settings-library-search > span:last-child,
+  .application-settings-library-item {
     transition: none;
   }
 

@@ -208,6 +208,12 @@ func (s *Store) applyAppointmentImports(ctx context.Context, tx *sql.Tx, actor a
 		consultantID, _ := importPositiveInt64(header.data, "consultant_employee_no")
 		departmentID, _ := importPositiveInt64(header.data, "department_code")
 		resources := make([]resourceSlotConfig, 0, len(items))
+		serviceStoreID := int64(0)
+		appointmentType := defaultImportString(header.data, "appointment_type", "CONSULTATION")
+		requiredTypes, err := requiredAppointmentResourceTypes(appointmentType)
+		if err != nil {
+			return importApplyError(header.number, err)
+		}
 		for _, row := range items {
 			var resource resourceSlotConfig
 			err := tx.QueryRowContext(ctx, `
@@ -217,20 +223,34 @@ func (s *Store) applyAppointmentImports(ctx context.Context, tx *sql.Tx, actor a
 			if err != nil {
 				return importApplyError(row.number, normalizeImportReferenceError(err))
 			}
-			if resource.resourceType != importString(row.data, "resource_type") || (resource.departmentID != 0 && resource.departmentID != departmentID) {
+			resource.resourceType = normalizeStatus(resource.resourceType, "")
+			if resource.resourceType != importString(row.data, "resource_type") || resource.aestheticStoreID <= 0 || (resource.departmentID != 0 && resource.departmentID != departmentID) {
 				return importApplyError(row.number, aesthetic.ErrConflict)
 			}
-			if resource.resourceType == "STAFF" && (resource.externalUserID != consultantID || resource.departmentID != departmentID || resource.aestheticStoreID <= 0) {
+			if serviceStoreID == 0 {
+				serviceStoreID = resource.aestheticStoreID
+			} else if resource.aestheticStoreID != serviceStoreID {
 				return importApplyError(row.number, aesthetic.ErrConflict)
 			}
-			if err := lockImportResourceSchedule(ctx, tx, actor.ProjectID, resource.id, start, end); err != nil {
+			if _, required := requiredTypes[resource.resourceType]; required {
+				requiredTypes[resource.resourceType] = true
+			}
+			if resource.resourceType == "STAFF" && (resource.externalUserID != consultantID || resource.departmentID != departmentID) {
+				return importApplyError(row.number, aesthetic.ErrConflict)
+			}
+			if err := lockImportResourceSchedule(ctx, tx, actor.ProjectID, serviceStoreID, resource.id, start, end); err != nil {
 				return importApplyError(row.number, err)
 			}
 			resources = append(resources, resource)
 		}
+		for _, found := range requiredTypes {
+			if !found {
+				return importApplyError(header.number, aesthetic.ErrInvalidInput)
+			}
+		}
 		result, err := tx.ExecContext(ctx, `
-			INSERT INTO appointments(project_id,customer_id,appointment_no,appointment_type,scheduled_start,scheduled_end,provider_user_id,consultant_user_id,department_id,status,notes,version,created_by,updated_by,created_at,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`, actor.ProjectID, customerID, appointmentNo, defaultImportString(header.data, "appointment_type", "CONSULTATION"),
+			INSERT INTO appointments(project_id,customer_id,service_store_id,appointment_no,appointment_type,scheduled_start,scheduled_end,provider_user_id,consultant_user_id,department_id,status,notes,version,created_by,updated_by,created_at,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`, actor.ProjectID, customerID, serviceStoreID, appointmentNo, appointmentType,
 			start.UTC(), end.UTC(), consultantID, consultantID, departmentID, importString(header.data, "status"), importString(header.data, "notes"), actor.UserID, actor.UserID, now, now)
 		if err != nil {
 			return importApplyError(header.number, normalizeImportWriteError(err))
@@ -238,8 +258,8 @@ func (s *Store) applyAppointmentImports(ctx context.Context, tx *sql.Tx, actor a
 		appointmentID, _ := result.LastInsertId()
 		for index, resource := range resources {
 			binding, err := tx.ExecContext(ctx, `
-				INSERT INTO appointment_resources(project_id,appointment_id,resource_id,reservation_status,version,created_by,updated_by,created_at,updated_at)
-				VALUES(?,?,?,'BOOKED',1,?,?,?,?)`, actor.ProjectID, appointmentID, resource.id, actor.UserID, actor.UserID, now, now)
+				INSERT INTO appointment_resources(project_id,appointment_id,service_store_id,resource_id,reservation_status,version,created_by,updated_by,created_at,updated_at)
+				VALUES(?,?,?,?,'BOOKED',1,?,?,?,?)`, actor.ProjectID, appointmentID, serviceStoreID, resource.id, actor.UserID, actor.UserID, now, now)
 			if err != nil {
 				return importApplyError(items[index].number, normalizeImportWriteError(err))
 			}
@@ -750,7 +770,7 @@ func importedOrderStatus(total, paid, refunded int64) string {
 	return "CONFIRMED"
 }
 
-func lockImportResourceSchedule(ctx context.Context, tx *sql.Tx, projectID, resourceID int64, start, end time.Time) error {
+func lockImportResourceSchedule(ctx context.Context, tx *sql.Tx, projectID, storeID, resourceID int64, start, end time.Time) error {
 	location, err := time.LoadLocation(importTimezone)
 	if err != nil {
 		return err
@@ -762,9 +782,9 @@ func lockImportResourceSchedule(ctx context.Context, tx *sql.Tx, projectID, reso
 	var id int64
 	err = tx.QueryRowContext(ctx, `
 		SELECT work_schedule_id FROM resource_work_schedules
-		WHERE project_id=? AND resource_id=? AND schedule_date=? AND status='AVAILABLE'
+		WHERE project_id=? AND aesthetic_store_id=? AND resource_id=? AND schedule_date=? AND status='AVAILABLE'
 		  AND start_time<=? AND end_time>=?
-		ORDER BY start_time LIMIT 1 FOR UPDATE`, projectID, resourceID, localStart.Format(time.DateOnly), localStart.Format(time.TimeOnly), localEnd.Format(time.TimeOnly)).Scan(&id)
+		ORDER BY start_time LIMIT 1 FOR UPDATE`, projectID, storeID, resourceID, localStart.Format(time.DateOnly), localStart.Format(time.TimeOnly), localEnd.Format(time.TimeOnly)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return aesthetic.ErrAppointmentConflict
 	}

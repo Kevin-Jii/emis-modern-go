@@ -29,12 +29,22 @@ func normalizeProfile(profile Profile) Profile {
 func (s *Server) serviceBoundaryMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		profile := normalizeProfile(s.profile)
-		if profile == ProfileUnified || r.URL.Path == "/healthz" {
+		if r.URL.Path == "/healthz" {
 			next.ServeHTTP(w, r)
 			return
 		}
 		kind := serviceForPath(r.URL.Path)
 		switch profile {
+		case ProfileUnified:
+			// The compatibility process still hosts the legacy emergency and
+			// first-aid handlers, but aesthetic has always been an independent
+			// service. Forward it instead of letting the generic project route
+			// misclassify the request as an unsupported project-maintenance API.
+			if kind == ProfileAesthetic {
+				s.proxyBusinessRequest(w, r, s.config.Services.AestheticURL)
+				return
+			}
+			next.ServeHTTP(w, r)
 		case ProfilePlatform:
 			switch kind {
 			case ProfileEmergency:
@@ -104,7 +114,8 @@ func serviceForPath(path string) Profile {
 	if suffix == "/aesthetic" || strings.HasPrefix(suffix, "/aesthetic/") {
 		return ProfileAesthetic
 	}
-	if suffix == "/application-center/applications" || strings.HasPrefix(suffix, "/application-center/applications/") {
+	if suffix == "/application-center/applications" || strings.HasPrefix(suffix, "/application-center/applications/") ||
+		suffix == "/application-center/application-catalog" || suffix == "/application-center/application-copies" {
 		return ProfilePlatform
 	}
 	for _, prefix := range []string{"/first-aid", "/dynamic-forms", "/dynamic-form-records"} {

@@ -83,6 +83,10 @@ templ applicationSettingsContent(data ApplicationSettingsPageData) {
 							<span><strong>业务应用</strong><small data-application-count>正在读取配置</small></span>
 						</div>
 						<div class="application-settings-actions">
+							<label class="application-settings-filter">
+								<i data-lucide="search" width="15" height="15" aria-hidden="true"></i>
+								<input type="search" placeholder="筛选已有应用" autocomplete="off" aria-label="筛选已有业务应用" data-application-filter />
+							</label>
 							<button class="resource-refresh-button" type="button" data-application-refresh title="刷新配置" aria-label="刷新配置"><i data-lucide="refresh-cw" width="16" height="16"></i></button>
 							if data.Permissions.Create {
 								<button class="resource-primary-button" type="button" data-application-create><i data-lucide="plus" width="16" height="16"></i>新增业务应用</button>
@@ -111,6 +115,19 @@ templ applicationSettingsContent(data ApplicationSettingsPageData) {
 								<button class="resource-icon-button" type="button" data-dialog-close title="关闭" aria-label="关闭"><i data-lucide="x" width="17" height="17"></i></button>
 							</header>
 							<div class="application-settings-form-grid">
+								<section class="application-settings-library application-settings-form-wide" data-application-library hidden aria-labelledby="application-settings-library-title">
+									<header>
+										<div><h3 id="application-settings-library-title">跨院区应用库</h3><small data-application-library-count>正在读取</small></div>
+										<button class="resource-secondary-button" type="button" data-application-library-clear><i data-lucide="file-plus-2" width="14" height="14"></i>空白新增</button>
+									</header>
+									<label class="application-settings-library-search">
+										<span>搜索已有应用</span>
+										<span><i data-lucide="search" width="15" height="15" aria-hidden="true"></i><input type="search" maxlength="100" autocomplete="off" placeholder="应用名称、标识、院区或项目" data-application-library-search /></span>
+									</label>
+									<p class="application-settings-library-state" data-application-library-state aria-live="polite"></p>
+									<div class="application-settings-library-results" data-application-library-results role="listbox" aria-label="可复用的跨院区应用"></div>
+									<label class="application-settings-toggle application-settings-library-copy-option"><input name="copyMenus" type="checkbox" checked disabled /><span><strong>复制菜单与按钮权限</strong></span></label>
+								</section>
 								<label><span>应用名称</span><input name="name" maxlength="80" required /></label>
 								<label><span>应用标识</span><input name="applicationKey" maxlength="64" pattern="[a-z][a-z0-9-]{1,63}" required /></label>
 								<label><span>应用简称</span><input name="shortName" maxlength="30" /></label>

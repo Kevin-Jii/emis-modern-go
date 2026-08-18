@@ -65,7 +65,7 @@ type TimelineNode struct {
 
 type TimelineDefinitionInput struct {
 	ID          int64           `json:"timelineId"`
-	Code        string          `json:"timelineCode"`
+	Code        string          `json:"timelineCode,omitempty"`
 	Name        string          `json:"timelineName"`
 	Description string          `json:"description"`
 	Status      string          `json:"status"`

@@ -65,7 +65,13 @@ func TestApplicationSettingsPageKeepsProjectScopeAndCapabilityFlags(t *testing.T
 		`data-can-delete="false"`,
 		"医美管理中心",
 		"业务中心配置",
+		"筛选已有应用",
+		`data-application-filter`,
 		"新增业务应用",
+		"跨院区应用库",
+		"搜索已有应用",
+		"复制菜单与按钮权限",
+		`data-application-library-results`,
 		"新增菜单",
 		"/static/application-settings.js",
 	} {

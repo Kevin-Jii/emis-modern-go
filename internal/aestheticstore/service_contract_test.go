@@ -13,7 +13,7 @@ import (
 func TestAestheticListDefinitionsExposeWorkflowFacts(t *testing.T) {
 	tests := map[string][]string{
 		"appointments": {
-			"'appointmentId'", "'customerId'", "'consultantUserId'", "'departmentId'", "'scheduledStart'", "'scheduledEnd'",
+			"'appointmentId'", "'customerId'", "'serviceStoreId'", "'appointmentType'", "'consultantUserId'", "'departmentId'", "'scheduledStart'", "'scheduledEnd'",
 		},
 		"packages": {
 			"'items'", "FROM package_items", "'catalogItemId'", "'quantity'", "'unitPrice'",
@@ -40,6 +40,10 @@ func TestAestheticListDefinitionsExposeWorkflowFacts(t *testing.T) {
 			"'procedureName'", "'performedBy'", "'performedAt'", "'treatmentEndedAt'", "'treatmentSite'",
 			"'clinicalNotes'", "'signedAt'", "'status'", "'version'",
 		},
+		"consents": {
+			"'signerUserId'", "'signerName'", "'signerRole'", "'signatureMethod'",
+			"'signatureDigest'", "'signedContentHash'", "'signedAt'",
+		},
 		"followups": {
 			"'treatmentRecordId'", "'assigneeUserId'", "'outcome'",
 		},
@@ -57,6 +61,19 @@ func TestAestheticListDefinitionsExposeWorkflowFacts(t *testing.T) {
 		for _, fragment := range required {
 			if !strings.Contains(definition.jsonObject, fragment) {
 				t.Errorf("%s list projection is missing %q", resource, fragment)
+			}
+		}
+	}
+}
+
+func TestAestheticListDateTimesAreSerializedAsUTC(t *testing.T) {
+	for resource, definition := range listDefinitions {
+		if !strings.Contains(definition.jsonObject, "T%H:%i:%sZ") {
+			continue
+		}
+		for _, fragment := range strings.Split(definition.jsonObject, "DATE_FORMAT(")[1:] {
+			if strings.Contains(fragment, "T%H:%i:%sZ") && !strings.HasPrefix(fragment, "CONVERT_TZ(") {
+				t.Errorf("%s appends Z without converting the Asia/Shanghai DATETIME to UTC: %s", resource, fragment)
 			}
 		}
 	}
@@ -131,6 +148,72 @@ func TestCreateConsultationPlanRequiresConsultationAndAppointment(t *testing.T) 
 				t.Fatalf("error = %v, want %v", err, aesthetic.ErrInvalidInput)
 			}
 		})
+	}
+}
+
+func TestCreateCustomerSQLMatchesColumnsAndArguments(t *testing.T) {
+	start := time.Date(2026, 8, 16, 2, 0, 0, 0, time.UTC)
+	script := &treatmentDBScript{appointmentAt: start}
+	store, db := treatmentTestStore(t, script)
+	defer db.Close()
+
+	value, err := store.CreateCustomer(context.Background(), aesthetic.Actor{ProjectID: 12, UserID: 6}, aesthetic.CustomerInput{
+		CustomerNo: "CUSTOMER-001",
+		FullName:   "Customer",
+		Status:     "ACTIVE",
+	})
+	if err != nil {
+		t.Fatalf("CreateCustomer error: %v", err)
+	}
+	if value.ID != 902 || !script.committed {
+		t.Fatalf("unexpected customer/transaction: value=%+v committed=%t", value, script.committed)
+	}
+	if len(script.executions) == 0 || !strings.Contains(script.executions[0], "INSERT INTO customers") {
+		t.Fatalf("customer insert was not executed: %#v", script.executions)
+	}
+}
+
+func TestTreatmentPlanSQLUsesMigratedTimestampColumnsAndMatchingArguments(t *testing.T) {
+	start := time.Date(2026, 8, 16, 2, 0, 0, 0, time.UTC)
+	script := &treatmentDBScript{appointmentAt: start, consultationExists: true}
+	store, db := treatmentTestStore(t, script)
+	defer db.Close()
+	actor := aesthetic.Actor{ProjectID: 12, UserID: 6}
+
+	value, err := store.CreateConsultationPlan(context.Background(), actor, aesthetic.ConsultationPlanInput{
+		ConsultationID: 1,
+		AppointmentID:  2,
+		CustomerID:     3,
+		PlanNo:         "PLAN-001",
+		Title:          "Plan",
+		Summary:        "Summary",
+		Items: []aesthetic.PlanItemInput{{
+			CatalogItemID: 4,
+			Quantity:      1,
+			UnitPrice:     "100.00",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("CreateConsultationPlan error: %v", err)
+	}
+	if value.ID != 903 || len(value.Items) != 1 || value.Items[0].TreatmentPlanItemID != 904 {
+		t.Fatalf("unexpected plan: %+v", value)
+	}
+	if _, err := store.TransitionConsultationPlan(context.Background(), actor, value.ID, 1, "PROPOSED"); err != nil {
+		t.Fatalf("TransitionConsultationPlan error: %v", err)
+	}
+
+	statements := strings.Join(append(append([]string(nil), script.queries...), script.executions...), "\n")
+	if strings.Contains(statements, "create_time") || strings.Contains(statements, "update_time") {
+		t.Fatalf("treatment plan SQL still uses non-migrated timestamp columns: %s", statements)
+	}
+	if strings.Contains(statements, "deleted_at") {
+		t.Fatalf("treatment plan SQL uses a deleted_at column that is absent from its migration: %s", statements)
+	}
+	for _, column := range []string{"created_at", "updated_at"} {
+		if !strings.Contains(statements, column) {
+			t.Fatalf("treatment plan SQL does not use %s: %s", column, statements)
+		}
 	}
 }
 

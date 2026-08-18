@@ -167,6 +167,9 @@ func validateOpeningBalanceImportReferences(ctx context.Context, tx *sql.Tx, pro
 
 func validateAppointmentImportReferences(ctx context.Context, tx *sql.Tx, projectID int64, rows []importValidatedRow) error {
 	checkedAppointments := make(map[string]bool)
+	appointmentStores := make(map[string]int64)
+	appointmentTypes := make(map[string]string)
+	appointmentResourceTypes := make(map[string]map[string]bool)
 	for index := range rows {
 		if rows[index].issue != nil {
 			continue
@@ -174,6 +177,8 @@ func validateAppointmentImportReferences(ctx context.Context, tx *sql.Tx, projec
 		appointmentNo := importString(rows[index].data, "appointment_no")
 		if !checkedAppointments[appointmentNo] {
 			checkedAppointments[appointmentNo] = true
+			appointmentTypes[appointmentNo] = defaultImportString(rows[index].data, "appointment_type", "CONSULTATION")
+			appointmentResourceTypes[appointmentNo] = make(map[string]bool)
 			var found int
 			err := tx.QueryRowContext(ctx, `SELECT 1 FROM appointments WHERE project_id=? AND appointment_no=? LIMIT 1`, projectID, appointmentNo).Scan(&found)
 			if err == nil {
@@ -202,26 +207,61 @@ func validateAppointmentImportReferences(ctx context.Context, tx *sql.Tx, projec
 		if err != nil {
 			return err
 		}
+		resourceType = normalizeStatus(resourceType, "")
 		if resourceType != importString(rows[index].data, "resource_type") {
 			setImportIssue(&rows[index], "INVALID", "RESOURCE_TYPE_MISMATCH", "resource_type does not match the referenced resource")
 			continue
 		}
+		if storeID <= 0 {
+			markImportRows(rows, "appointment_no", appointmentNo, "INVALID", "RESOURCE_STORE_REQUIRED", "every appointment resource must belong to a store")
+			continue
+		}
+		if expectedStoreID := appointmentStores[appointmentNo]; expectedStoreID == 0 {
+			appointmentStores[appointmentNo] = storeID
+		} else if expectedStoreID != storeID {
+			markImportRows(rows, "appointment_no", appointmentNo, "INVALID", "APPOINTMENT_STORE_MISMATCH", "all resources for an appointment must belong to the same service store")
+			continue
+		}
+		appointmentResourceTypes[appointmentNo][resourceType] = true
 		requestedDepartmentID, _ := importPositiveInt64(rows[index].data, "department_code")
 		requestedConsultantID, _ := importPositiveInt64(rows[index].data, "consultant_employee_no")
 		if departmentID != 0 && departmentID != requestedDepartmentID {
 			setImportIssue(&rows[index], "INVALID", "RESOURCE_DEPARTMENT_MISMATCH", "resource department does not match department_code")
 			continue
 		}
-		if resourceType == "STAFF" && (externalUserID != requestedConsultantID || departmentID != requestedDepartmentID || storeID <= 0) {
-			setImportIssue(&rows[index], "INVALID", "STAFF_RESOURCE_MISMATCH", "STAFF resource must belong to the consultant, department and an active store schedule")
+		if resourceType == "STAFF" && (externalUserID != requestedConsultantID || departmentID != requestedDepartmentID) {
+			setImportIssue(&rows[index], "INVALID", "STAFF_RESOURCE_MISMATCH", "STAFF resource must belong to the consultant and department")
 			continue
 		}
-		available, err := importResourceAvailable(ctx, tx, projectID, resourceID, start, end)
+		available, err := importResourceAvailable(ctx, tx, projectID, storeID, resourceID, start, end)
 		if err != nil {
 			return err
 		}
 		if !available {
 			setImportIssue(&rows[index], "INVALID", "RESOURCE_SCHEDULE_UNAVAILABLE", "resource has no work schedule covering the appointment")
+		}
+	}
+	for appointmentNo := range checkedAppointments {
+		hasIssue := false
+		for index := range rows {
+			if importString(rows[index].data, "appointment_no") == appointmentNo && rows[index].issue != nil {
+				hasIssue = true
+				break
+			}
+		}
+		if hasIssue {
+			continue
+		}
+		required, err := requiredAppointmentResourceTypes(appointmentTypes[appointmentNo])
+		if err != nil {
+			markImportRows(rows, "appointment_no", appointmentNo, "INVALID", "APPOINTMENT_TYPE_INVALID", "appointment_type must be CONSULTATION, REVIEW or TREATMENT")
+			continue
+		}
+		for resourceType := range required {
+			if !appointmentResourceTypes[appointmentNo][resourceType] {
+				markImportRows(rows, "appointment_no", appointmentNo, "INVALID", "APPOINTMENT_RESOURCE_REQUIRED", "appointment does not include every resource type required for its appointment_type")
+				break
+			}
 		}
 	}
 	return nil
@@ -414,7 +454,7 @@ func parseImportTimeValue(data map[string]any, key string, dateOnly bool) (time.
 	return parseImportTime(value, dateOnly)
 }
 
-func importResourceAvailable(ctx context.Context, queryer rowQueryer, projectID, resourceID int64, start, end time.Time) (bool, error) {
+func importResourceAvailable(ctx context.Context, queryer rowQueryer, projectID, storeID, resourceID int64, start, end time.Time) (bool, error) {
 	location, err := time.LoadLocation(importTimezone)
 	if err != nil {
 		return false, err
@@ -426,8 +466,8 @@ func importResourceAvailable(ctx context.Context, queryer rowQueryer, projectID,
 	var found int
 	err = queryer.QueryRowContext(ctx, `
 		SELECT 1 FROM resource_work_schedules
-		WHERE project_id=? AND resource_id=? AND schedule_date=? AND status='AVAILABLE'
-		  AND start_time<=? AND end_time>=? LIMIT 1`, projectID, resourceID, localStart.Format(time.DateOnly), localStart.Format(time.TimeOnly), localEnd.Format(time.TimeOnly)).Scan(&found)
+		WHERE project_id=? AND aesthetic_store_id=? AND resource_id=? AND schedule_date=? AND status='AVAILABLE'
+		  AND start_time<=? AND end_time>=? LIMIT 1`, projectID, storeID, resourceID, localStart.Format(time.DateOnly), localStart.Format(time.TimeOnly), localEnd.Format(time.TimeOnly)).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

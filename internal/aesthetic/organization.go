@@ -23,17 +23,18 @@ const (
 	EmployeeScheduleStatusCancelled = "CANCELLED"
 )
 
-// AestheticStore is the medical-aesthetic service's local projection of a
-// platform store. External identifiers deliberately have no cross-service FK.
+// AestheticStore is the medical-aesthetic service's local store. Legacy
+// platform identifiers and timezone remain persistence-only details.
 type AestheticStore struct {
 	ID                   int64     `json:"aestheticStoreId"`
 	ProjectID            int64     `json:"projectId"`
+	OrganizationID       int64     `json:"organizationId"`
 	StoreCode            string    `json:"storeCode"`
 	StoreName            string    `json:"storeName"`
-	ExternalStoreID      int64     `json:"externalStoreId"`
-	ExternalOrgID        int64     `json:"externalOrgId,omitempty"`
-	ExternalDepartmentID int64     `json:"externalDepartmentId,omitempty"`
-	Timezone             string    `json:"timezone"`
+	ExternalStoreID      int64     `json:"-"`
+	ExternalOrgID        int64     `json:"-"`
+	ExternalDepartmentID int64     `json:"-"`
+	Timezone             string    `json:"-"`
 	Status               string    `json:"status"`
 	Version              int64     `json:"version"`
 	CreatedAt            time.Time `json:"createdAt"`
@@ -41,12 +42,38 @@ type AestheticStore struct {
 }
 
 type AestheticStoreInput struct {
-	StoreCode            string `json:"storeCode"`
-	StoreName            string `json:"storeName"`
-	ExternalStoreID      int64  `json:"externalStoreId"`
-	ExternalOrgID        int64  `json:"externalOrgId"`
-	ExternalDepartmentID int64  `json:"externalDepartmentId"`
-	Timezone             string `json:"timezone"`
+	OrganizationID int64  `json:"organizationId"`
+	StoreName      string `json:"storeName"`
+	Status         string `json:"status"`
+
+	// Deprecated compatibility fields are deliberately excluded from JSON.
+	// Store identity and timezone are service-owned; platform IDs use the
+	// dedicated platform-store-mappings resource.
+	StoreCode            string `json:"-"`
+	ExternalStoreID      int64  `json:"-"`
+	ExternalOrgID        int64  `json:"-"`
+	ExternalDepartmentID int64  `json:"-"`
+	Timezone             string `json:"-"`
+}
+
+type PlatformStoreMapping struct {
+	ID                   int64     `json:"platformStoreMappingId"`
+	ProjectID            int64     `json:"projectId"`
+	AestheticStoreID     int64     `json:"aestheticStoreId"`
+	PlatformStoreID      int64     `json:"platformStoreId"`
+	PlatformOrgID        int64     `json:"platformOrgId,omitempty"`
+	PlatformDepartmentID int64     `json:"platformDepartmentId,omitempty"`
+	Status               string    `json:"status"`
+	Version              int64     `json:"version"`
+	CreatedAt            time.Time `json:"createdAt"`
+	UpdatedAt            time.Time `json:"updatedAt"`
+}
+
+type PlatformStoreMappingInput struct {
+	AestheticStoreID     int64  `json:"aestheticStoreId"`
+	PlatformStoreID      int64  `json:"platformStoreId"`
+	PlatformOrgID        int64  `json:"platformOrgId"`
+	PlatformDepartmentID int64  `json:"platformDepartmentId"`
 	Status               string `json:"status"`
 }
 
@@ -73,6 +100,18 @@ type CustomerOwnershipInput struct {
 	EffectiveAt      time.Time  `json:"effectiveAt"`
 	EffectiveUntil   *time.Time `json:"effectiveUntil"`
 	Status           string     `json:"status"`
+}
+
+type CustomerOwnershipTransferInput struct {
+	CurrentOwnershipID int64     `json:"currentOwnershipId"`
+	DestinationStoreID int64     `json:"destinationStoreId"`
+	OwnershipType      string    `json:"ownershipType"`
+	EffectiveAt        time.Time `json:"effectiveAt"`
+}
+
+type CustomerOwnershipTransfer struct {
+	Previous CustomerOwnership `json:"previous"`
+	Current  CustomerOwnership `json:"current"`
 }
 
 // CustomerServiceRelation preserves both the ownership-store snapshot and
@@ -117,6 +156,8 @@ type VisitReception struct {
 	CustomerServiceRelationID  int64      `json:"customerServiceRelationId"`
 	ServiceStoreID             int64      `json:"serviceStoreId"`
 	AppointmentID              int64      `json:"appointmentId,omitempty"`
+	ReceptionistEmployeeID     int64      `json:"receptionistEmployeeId,omitempty"`
+	TemporaryStewardEmployeeID int64      `json:"temporaryStewardEmployeeId,omitempty"`
 	ExternalReceptionistUserID int64      `json:"externalReceptionistUserId"`
 	ExternalDepartmentID       int64      `json:"externalDepartmentId,omitempty"`
 	ArrivedAt                  time.Time  `json:"arrivedAt"`
@@ -132,8 +173,12 @@ type VisitReceptionInput struct {
 	ReceptionNo                string     `json:"receptionNo"`
 	CustomerID                 int64      `json:"customerId"`
 	CustomerServiceRelationID  int64      `json:"customerServiceRelationId"`
+	CustomerOwnershipID        int64      `json:"customerOwnershipId"`
+	OwnershipStoreID           int64      `json:"ownershipStoreId"`
 	ServiceStoreID             int64      `json:"serviceStoreId"`
 	AppointmentID              int64      `json:"appointmentId"`
+	ReceptionistEmployeeID     int64      `json:"receptionistEmployeeId"`
+	TemporaryStewardEmployeeID int64      `json:"temporaryStewardEmployeeId"`
 	ExternalReceptionistUserID int64      `json:"externalReceptionistUserId"`
 	ExternalDepartmentID       int64      `json:"externalDepartmentId"`
 	ArrivedAt                  time.Time  `json:"arrivedAt"`
@@ -172,6 +217,7 @@ type EmployeeSchedule struct {
 	ProjectID              int64     `json:"projectId"`
 	AestheticStoreID       int64     `json:"aestheticStoreId"`
 	ShiftDefinitionID      int64     `json:"shiftDefinitionId"`
+	AestheticEmployeeID    int64     `json:"aestheticEmployeeId,omitempty"`
 	ExternalEmployeeUserID int64     `json:"externalEmployeeUserId"`
 	ExternalDepartmentID   int64     `json:"externalDepartmentId,omitempty"`
 	ScheduleDate           string    `json:"scheduleDate"`
@@ -186,6 +232,7 @@ type EmployeeSchedule struct {
 type EmployeeScheduleInput struct {
 	AestheticStoreID       int64     `json:"aestheticStoreId"`
 	ShiftDefinitionID      int64     `json:"shiftDefinitionId"`
+	AestheticEmployeeID    int64     `json:"aestheticEmployeeId"`
 	ExternalEmployeeUserID int64     `json:"externalEmployeeUserId"`
 	ExternalDepartmentID   int64     `json:"externalDepartmentId"`
 	ScheduleDate           string    `json:"scheduleDate"`
@@ -201,13 +248,18 @@ type ResourceScheduleAssociation struct {
 }
 
 func ValidateAestheticStore(input AestheticStoreInput) error {
-	if strings.TrimSpace(input.StoreCode) == "" || strings.TrimSpace(input.StoreName) == "" || input.ExternalStoreID <= 0 || input.ExternalOrgID < 0 || input.ExternalDepartmentID < 0 {
+	if input.OrganizationID <= 0 || strings.TrimSpace(input.StoreName) == "" {
 		return ErrInvalidInput
 	}
-	if input.Timezone != "" {
-		if _, err := time.LoadLocation(input.Timezone); err != nil {
-			return ErrInvalidInput
-		}
+	if !validOptionalStatus(input.Status, StoreStatusActive, StoreStatusInactive) {
+		return ErrInvalidInput
+	}
+	return nil
+}
+
+func ValidatePlatformStoreMapping(input PlatformStoreMappingInput) error {
+	if input.AestheticStoreID <= 0 || input.PlatformStoreID <= 0 || input.PlatformOrgID < 0 || input.PlatformDepartmentID < 0 {
+		return ErrInvalidInput
 	}
 	if !validOptionalStatus(input.Status, StoreStatusActive, StoreStatusInactive) {
 		return ErrInvalidInput
@@ -223,6 +275,13 @@ func ValidateCustomerOwnership(input CustomerOwnershipInput) error {
 		return ErrInvalidInput
 	}
 	if !validOptionalStatus(input.Status, OwnershipStatusActive, OwnershipStatusEnded) || (strings.EqualFold(input.Status, OwnershipStatusEnded) && input.EffectiveUntil == nil) {
+		return ErrInvalidInput
+	}
+	return nil
+}
+
+func ValidateCustomerOwnershipTransfer(input CustomerOwnershipTransferInput) error {
+	if input.CurrentOwnershipID <= 0 || input.DestinationStoreID <= 0 || strings.TrimSpace(input.OwnershipType) == "" || input.EffectiveAt.IsZero() {
 		return ErrInvalidInput
 	}
 	return nil
@@ -250,7 +309,7 @@ func ValidateCustomerServiceRelation(input CustomerServiceRelationInput) error {
 }
 
 func ValidateVisitReception(input VisitReceptionInput) error {
-	if strings.TrimSpace(input.ReceptionNo) == "" || input.CustomerID <= 0 || input.CustomerServiceRelationID <= 0 || input.ServiceStoreID <= 0 || input.AppointmentID < 0 || input.ExternalReceptionistUserID <= 0 || input.ExternalDepartmentID < 0 || input.ArrivedAt.IsZero() {
+	if strings.TrimSpace(input.ReceptionNo) == "" || input.CustomerID <= 0 || input.CustomerServiceRelationID < 0 || input.CustomerOwnershipID < 0 || input.OwnershipStoreID < 0 || (input.CustomerOwnershipID == 0) != (input.OwnershipStoreID == 0) || input.ServiceStoreID <= 0 || input.AppointmentID < 0 || input.ReceptionistEmployeeID < 0 || input.TemporaryStewardEmployeeID < 0 || (input.ReceptionistEmployeeID == 0 && input.ExternalReceptionistUserID <= 0) || input.ExternalReceptionistUserID < 0 || input.ExternalDepartmentID < 0 || input.ArrivedAt.IsZero() {
 		return ErrInvalidInput
 	}
 	if !validOptionalStatus(input.Status, ReceptionStatusWaiting, ReceptionStatusInService, ReceptionStatusCompleted, ReceptionStatusCancelled) {
@@ -291,7 +350,7 @@ func ValidateShiftDefinition(input ShiftDefinitionInput) error {
 }
 
 func ValidateEmployeeSchedule(input EmployeeScheduleInput) error {
-	if input.AestheticStoreID <= 0 || input.ShiftDefinitionID <= 0 || input.ExternalEmployeeUserID <= 0 || input.ExternalDepartmentID < 0 || input.ScheduledStart.IsZero() || !input.ScheduledEnd.After(input.ScheduledStart) {
+	if input.AestheticStoreID <= 0 || input.ShiftDefinitionID <= 0 || input.AestheticEmployeeID < 0 || (input.AestheticEmployeeID == 0 && input.ExternalEmployeeUserID <= 0) || input.ExternalEmployeeUserID < 0 || input.ExternalDepartmentID < 0 || input.ScheduledStart.IsZero() || !input.ScheduledEnd.After(input.ScheduledStart) {
 		return ErrInvalidInput
 	}
 	if _, err := time.Parse("2006-01-02", input.ScheduleDate); err != nil {

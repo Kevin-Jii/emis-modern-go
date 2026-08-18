@@ -47,7 +47,7 @@ func (s *Store) CreateOrder(ctx context.Context, actor aesthetic.Actor, input ae
 		err := tx.QueryRowContext(ctx, `
 			SELECT status
 			FROM treatment_plans
-			WHERE project_id=? AND treatment_plan_id=? AND customer_id=? AND deleted_at IS NULL
+			WHERE project_id=? AND treatment_plan_id=? AND customer_id=?
 			FOR UPDATE`, actor.ProjectID, input.TreatmentPlanID, input.CustomerID).Scan(&planStatus)
 		if errors.Is(err, sql.ErrNoRows) {
 			return aesthetic.Order{}, aesthetic.ErrNotFound

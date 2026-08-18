@@ -2,7 +2,11 @@
 package aesthetic
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -99,7 +103,18 @@ func (s *Service) AttachTreatmentFile(ctx context.Context, actor Actor, treatmen
 }
 
 func (s *Service) CreateConsentTemplate(ctx context.Context, actor Actor, input ConsentTemplateInput) (ConsentTemplate, error) {
-	if s == nil || s.repository == nil || s.files == nil || input.FileID <= 0 || !isSHA256(input.FileSHA256) {
+	if s == nil || s.repository == nil {
+		return ConsentTemplate{}, ErrFileEvidence
+	}
+	if strings.TrimSpace(input.DynamicFormID) != "" {
+		if input.DynamicFormVersion <= 0 || len(input.DefinitionSnapshot) == 0 || !isSHA256(input.DefinitionSHA256) || !strings.EqualFold(rawJSONSHA256(input.DefinitionSnapshot), input.DefinitionSHA256) {
+			return ConsentTemplate{}, ErrSignatureEvidence
+		}
+		input.DynamicFormID = strings.TrimSpace(input.DynamicFormID)
+		input.DefinitionSHA256 = strings.ToLower(input.DefinitionSHA256)
+		return s.repository.CreateConsentTemplate(ctx, actor, input)
+	}
+	if s.files == nil || input.FileID <= 0 || !isSHA256(input.FileSHA256) {
 		return ConsentTemplate{}, ErrFileEvidence
 	}
 	metadata, err := s.files.GetFileMetadata(ctx, actor.ProjectID, input.FileID)
@@ -114,11 +129,21 @@ func (s *Service) CreateConsentTemplate(ctx context.Context, actor Actor, input 
 }
 
 func (s *Service) SignConsent(ctx context.Context, actor Actor, input ConsentSignatureInput) (ConsentSignature, error) {
-	if s == nil || s.repository == nil || s.files == nil || input.FileID <= 0 || !isSHA256(input.FileSHA256) || input.Evidence.SignerUserID != actor.UserID {
+	if s == nil || s.repository == nil || input.Evidence.SignerUserID != actor.UserID {
 		return ConsentSignature{}, ErrFileEvidence
 	}
 	if err := ValidateSignatureEvidence(input.Evidence); err != nil {
 		return ConsentSignature{}, err
+	}
+	if len(input.FormData) > 0 {
+		if !isSHA256(input.FormDataSHA256) || !strings.EqualFold(rawJSONSHA256(input.FormData), input.FormDataSHA256) {
+			return ConsentSignature{}, ErrSignatureEvidence
+		}
+		input.FormDataSHA256 = strings.ToLower(input.FormDataSHA256)
+		return s.repository.SignConsent(ctx, actor, input)
+	}
+	if s.files == nil || input.FileID <= 0 || !isSHA256(input.FileSHA256) {
+		return ConsentSignature{}, ErrFileEvidence
 	}
 	metadata, err := s.files.GetFileMetadata(ctx, actor.ProjectID, input.FileID)
 	if err != nil {
@@ -129,6 +154,15 @@ func (s *Service) SignConsent(ctx context.Context, actor Actor, input ConsentSig
 	}
 	input.FileSHA256 = strings.ToLower(input.FileSHA256)
 	return s.repository.SignConsent(ctx, actor, input)
+}
+
+func rawJSONSHA256(value json.RawMessage) string {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, value); err != nil {
+		return ""
+	}
+	digest := sha256.Sum256(compact.Bytes())
+	return hex.EncodeToString(digest[:])
 }
 
 func (s *Service) PreviewImport(ctx context.Context, actor Actor, input ImportJobInput) (ImportJob, error) {

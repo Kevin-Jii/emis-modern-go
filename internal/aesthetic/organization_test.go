@@ -43,20 +43,42 @@ func TestCustomerServiceRelationRequiresCompleteOwnershipReference(t *testing.T)
 	}
 }
 
-func TestValidateAestheticStoreExternalIDs(t *testing.T) {
-	valid := AestheticStoreInput{
-		StoreCode:       "SH-001",
-		StoreName:       "Shanghai Clinic",
-		ExternalStoreID: 501,
-		ExternalOrgID:   601,
-		Timezone:        "Asia/Shanghai",
-	}
+func TestValidateAestheticStoreAndPlatformMapping(t *testing.T) {
+	valid := AestheticStoreInput{OrganizationID: 1, StoreName: "Shanghai Clinic"}
 	if err := ValidateAestheticStore(valid); err != nil {
 		t.Fatalf("valid store rejected: %v", err)
 	}
-	valid.ExternalStoreID = 0
+	valid.StoreName = ""
 	if err := ValidateAestheticStore(valid); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected missing store name to fail, got %v", err)
+	}
+	mapping := PlatformStoreMappingInput{AestheticStoreID: 1, PlatformStoreID: 501, PlatformOrgID: 601}
+	if err := ValidatePlatformStoreMapping(mapping); err != nil {
+		t.Fatalf("valid platform mapping rejected: %v", err)
+	}
+	mapping.PlatformStoreID = 0
+	if err := ValidatePlatformStoreMapping(mapping); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected missing platform store ID to fail, got %v", err)
+	}
+}
+
+func TestAestheticStoreJSONKeepsPlatformMappingAndTimezoneSeparate(t *testing.T) {
+	encoded, err := json.Marshal(AestheticStore{
+		ID: 1, ProjectID: 12, StoreCode: "MS-001122334455", StoreName: "Shanghai Clinic",
+		ExternalStoreID: 501, ExternalOrgID: 601, ExternalDepartmentID: 701, Timezone: "Asia/Shanghai",
+		Status: StoreStatusActive, Version: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(encoded)
+	for _, forbidden := range []string{"externalStoreId", "externalOrgId", "externalDepartmentId", "timezone"} {
+		if strings.Contains(text, forbidden) {
+			t.Fatalf("store response leaked %s: %s", forbidden, text)
+		}
+	}
+	if !strings.Contains(text, `"storeCode":"MS-001122334455"`) {
+		t.Fatalf("generated store code missing from response: %s", text)
 	}
 }
 

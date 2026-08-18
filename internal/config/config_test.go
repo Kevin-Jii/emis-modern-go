@@ -103,6 +103,51 @@ func TestLoadForServiceAppliesPortAndDSNOverrides(t *testing.T) {
 	}
 }
 
+func TestLoadForServiceAppliesConfiguredDatabase(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "config.yaml")
+	contents := "mysql:\n  dsn: user:password@tcp(127.0.0.1:3306)/emis_auth?parseTime=true\n  service_databases:\n    aesthetic: emis_aesthetic\n"
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+
+	cfg, err := LoadForService("aesthetic", 8924)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MySQL.DSN != "user:password@tcp(127.0.0.1:3306)/emis_aesthetic?parseTime=true" {
+		t.Fatalf("configured service database was not applied: %q", cfg.MySQL.DSN)
+	}
+}
+
+func TestLoadForServiceDatabaseEnvironmentOverride(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "config.yaml")
+	contents := "mysql:\n  dsn: user:password@tcp(127.0.0.1:3306)/emis_auth\n  service_databases:\n    aesthetic: emis_aesthetic\n"
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+	t.Setenv("EMIS_AESTHETIC_MYSQL_DATABASE", "emis_aesthetic_test")
+
+	cfg, err := LoadForService("aesthetic", 8924)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MySQL.DSN != "user:password@tcp(127.0.0.1:3306)/emis_aesthetic_test" {
+		t.Fatalf("database environment override was not applied: %q", cfg.MySQL.DSN)
+	}
+}
+
 // TestLoadForServiceRejectsInvalidPort 验证服务端口环境变量不会接受越界配置。
 func TestLoadForServiceRejectsInvalidPort(t *testing.T) {
 	dir := t.TempDir()

@@ -74,7 +74,7 @@ const paymentListJSON = `JSON_OBJECT(
 	'referenceNo',COALESCE(provider_transaction_no,''),
 	'status',status,
 	'version',version,
-	'confirmedAt',DATE_FORMAT(paid_at,'%Y-%m-%dT%H:%i:%sZ')
+	'confirmedAt',DATE_FORMAT(CONVERT_TZ(paid_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ')
 )`
 
 const treatmentListJSON = `JSON_OBJECT(
@@ -89,11 +89,11 @@ const treatmentListJSON = `JSON_OBJECT(
 	'catalogItemId',catalog_item_id,
 	'procedureName',procedure_name,
 	'performedBy',practitioner_user_id,
-	'performedAt',DATE_FORMAT(treatment_started_at,'%Y-%m-%dT%H:%i:%sZ'),
-	'treatmentEndedAt',IF(treatment_ended_at IS NULL,NULL,DATE_FORMAT(treatment_ended_at,'%Y-%m-%dT%H:%i:%sZ')),
+	'performedAt',DATE_FORMAT(CONVERT_TZ(treatment_started_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),
+	'treatmentEndedAt',IF(treatment_ended_at IS NULL,NULL,DATE_FORMAT(CONVERT_TZ(treatment_ended_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ')),
 	'treatmentSite',treatment_site,
 	'clinicalNotes',COALESCE(procedure_notes,''),
-	'signedAt',IF(signed_at IS NULL,NULL,DATE_FORMAT(signed_at,'%Y-%m-%dT%H:%i:%sZ')),
+	'signedAt',IF(signed_at IS NULL,NULL,DATE_FORMAT(CONVERT_TZ(signed_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ')),
 	'status',status,
 	'version',version
 )`
@@ -106,37 +106,43 @@ const dailyCloseReopenRequestListJSON = `JSON_OBJECT(
 	'reason',reason,
 	'status',status,
 	'requestedBy',requested_by,
-	'requestedAt',DATE_FORMAT(requested_at,'%Y-%m-%dT%H:%i:%sZ'),
+	'requestedAt',DATE_FORMAT(CONVERT_TZ(requested_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),
 	'approvedBy',approved_by,
-	'approvedAt',IF(approved_at IS NULL,NULL,DATE_FORMAT(approved_at,'%Y-%m-%dT%H:%i:%sZ')),
+	'approvedAt',IF(approved_at IS NULL,NULL,DATE_FORMAT(CONVERT_TZ(approved_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ')),
 	'approvalReason',approval_reason,
 	'version',version
 )`
 
 var listDefinitions = map[string]listDefinition{
-	"customers":                   {"customers", `JSON_OBJECT('customerId',customer_id,'customerNo',customer_no,'fullName',full_name,'mobile',CASE WHEN mobile='' THEN '' WHEN CHAR_LENGTH(mobile)<=7 THEN REPEAT('*',CHAR_LENGTH(mobile)) ELSE CONCAT(LEFT(mobile,3),'****',RIGHT(mobile,4)) END,'gender',gender,'source',source,'status',status,'version',version)`, "CONCAT(customer_no,' ',full_name,' ',mobile)", "status", "customer_id DESC"},
-	"catalog":                     {"catalog_items", `JSON_OBJECT('catalogItemId',catalog_item_id,'itemCode',item_code,'name',item_name,'category',category_code,'price',CAST(price AS CHAR),'durationMinutes',duration_minutes,'status',status,'version',version)`, "CONCAT(item_code,' ',item_name)", "status", "catalog_item_id DESC"},
-	"packages":                    {"packages", `JSON_OBJECT('packageId',package_id,'packageCode',package_code,'name',package_name,'price',CAST(price AS CHAR),'status',status,'version',version,'items',(SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('catalogItemId',pi.catalog_item_id,'quantity',pi.quantity,'unitPrice',CAST(pi.unit_price AS CHAR))),JSON_ARRAY()) FROM package_items pi WHERE pi.project_id=packages.project_id AND pi.package_id=packages.package_id))`, "CONCAT(package_code,' ',package_name)", "status", "package_id DESC"},
-	"customer-packages":           {"customer_packages", `JSON_OBJECT('customerPackageId',customer_package_id,'customerId',customer_id,'packageId',package_id,'packageCode',(SELECT p.package_code FROM packages p WHERE p.project_id=customer_packages.project_id AND p.package_id=customer_packages.package_id),'packageName',(SELECT p.package_name FROM packages p WHERE p.project_id=customer_packages.project_id AND p.package_id=customer_packages.package_id),'sourceOrderId',COALESCE(source_order_id,0),'purchasedQuantity',CAST(purchased_quantity AS CHAR),'remainingQuantity',CAST(remaining_quantity AS CHAR),'validFrom',DATE_FORMAT(valid_from,'%Y-%m-%d'),'validUntil',IF(valid_until IS NULL,NULL,DATE_FORMAT(valid_until,'%Y-%m-%d')),'status',status,'version',version)`, "customer_package_id", "status", "customer_package_id DESC"},
-	"resources":                   {"resources", `JSON_OBJECT('resourceId',resource_id,'resourceCode',resource_code,'type',resource_type,'name',resource_name,'slotMinutes',slot_minutes,'externalUserId',external_user_id,'departmentId',department_id,'aestheticStoreId',COALESCE(aesthetic_store_id,0),'status',status,'version',version)`, "CONCAT(resource_code,' ',resource_name)", "status", "resource_id DESC"},
-	"work-schedules":              {"resource_work_schedules", `JSON_OBJECT('workScheduleId',work_schedule_id,'resourceId',resource_id,'aestheticStoreId',COALESCE(aesthetic_store_id,0),'shiftDefinitionId',COALESCE(shift_definition_id,0),'employeeScheduleId',COALESCE(employee_schedule_id,0),'scheduleDate',CAST(schedule_date AS CHAR),'startTime',CAST(start_time AS CHAR),'endTime',CAST(end_time AS CHAR),'capacity',capacity,'status',status,'version',version)`, "schedule_date", "status", "work_schedule_id DESC"},
-	"appointments":                {"appointments", `JSON_OBJECT('appointmentId',appointment_id,'appointmentNo',appointment_no,'customerId',customer_id,'consultantUserId',COALESCE(consultant_user_id,0),'departmentId',COALESCE(department_id,0),'scheduledStart',DATE_FORMAT(scheduled_start,'%Y-%m-%dT%H:%i:%sZ'),'scheduledEnd',DATE_FORMAT(scheduled_end,'%Y-%m-%dT%H:%i:%sZ'),'status',status,'version',version)`, "appointment_no", "status", "scheduled_start DESC"},
-	"consultations":               {"consultations", `JSON_OBJECT('consultationId',consultation_id,'consultationNo',consultation_no,'customerId',customer_id,'appointmentId',COALESCE(appointment_id,0),'consultantUserId',COALESCE(consultant_user_id,0),'needsSummary',COALESCE(needs_summary,''),'contraindications',COALESCE(contraindications,''),'recommendation',COALESCE(recommendation,''),'status',status,'version',version)`, "CONCAT(consultation_no,' ',needs_summary)", "status", "consultation_id DESC"},
-	"treatment-plans":             {"treatment_plans", treatmentPlanListJSON, "CONCAT(plan_no,' ',title)", "status", "treatment_plan_id DESC"},
-	"orders":                      {"orders", orderListJSON, "order_no", "status", "order_id DESC"},
-	"payments":                    {"payments", paymentListJSON, "payment_no", "status", "payment_id DESC"},
-	"treatments":                  {"treatment_records", treatmentListJSON, "record_no", "status", "treatment_record_id DESC"},
-	"consent-templates":           {"consent_templates", `JSON_OBJECT('consentTemplateId',consent_template_id,'templateCode',template_code,'templateName',template_name,'templateRevision',template_revision,'fileId',file_id,'fileSha256',file_sha256,'status',status,'version',version)`, "CONCAT(template_code,' ',template_name)", "status", "consent_template_id DESC"},
-	"consents":                    {"consent_signatures", `JSON_OBJECT('consentSignatureId',consent_signature_id,'consentTemplateId',consent_template_id,'customerId',customer_id,'treatmentRecordId',COALESCE(treatment_record_id,0),'fileId',file_id,'fileSha256',file_sha256,'signerName',signer_name,'status',status,'version',version)`, "signer_name", "status", "consent_signature_id DESC"},
-	"followups":                   {"follow_ups", `JSON_OBJECT('followUpId',follow_up_id,'customerId',customer_id,'treatmentRecordId',COALESCE(treatment_record_id,0),'scheduledAt',DATE_FORMAT(due_at,'%Y-%m-%dT%H:%i:%sZ'),'channel',channel,'assigneeUserId',assignee_user_id,'status',status,'outcome',outcome,'version',version)`, "channel", "status", "follow_up_id DESC"},
-	"imports":                     {"import_jobs", `JSON_OBJECT('importJobId',import_job_id,'importType',source_type,'fileName',source_file_name,'status',status,'totalRows',total_rows,'succeededRows',succeeded_rows,'failedRows',failed_rows,'createdBy',created_by,'createdAt',DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%sZ'),'version',version)`, "source_file_name", "status", "import_job_id DESC"},
-	"stores":                      {"aesthetic_stores", `JSON_OBJECT('aestheticStoreId',aesthetic_store_id,'storeCode',store_code,'storeName',store_name,'externalStoreId',external_store_id,'externalOrgId',external_org_id,'externalDepartmentId',external_department_id,'timezone',timezone,'status',status,'version',version)`, "CONCAT(store_code,' ',store_name,' ',external_store_id)", "status", "aesthetic_store_id DESC"},
-	"customer-ownerships":         {"customer_ownerships", `JSON_OBJECT('customerOwnershipId',customer_ownership_id,'customerId',customer_id,'aestheticStoreId',aesthetic_store_id,'ownershipType',ownership_type,'effectiveAt',DATE_FORMAT(effective_at,'%Y-%m-%dT%H:%i:%sZ'),'effectiveUntil',IF(effective_until IS NULL,NULL,DATE_FORMAT(effective_until,'%Y-%m-%dT%H:%i:%sZ')),'status',status,'version',version)`, "CONCAT(customer_id,' ',aesthetic_store_id,' ',ownership_type)", "status", "effective_at DESC"},
-	"customer-service-relations":  {"customer_service_relations", `JSON_OBJECT('customerServiceRelationId',customer_service_relation_id,'customerId',customer_id,'customerOwnershipId',COALESCE(customer_ownership_id,0),'ownershipStoreId',COALESCE(ownership_store_id,0),'serviceStoreId',service_store_id,'businessType',business_type,'businessId',business_id,'externalServedByUserId',external_served_by_user_id,'servedAt',DATE_FORMAT(served_at,'%Y-%m-%dT%H:%i:%sZ'),'endedAt',IF(ended_at IS NULL,NULL,DATE_FORMAT(ended_at,'%Y-%m-%dT%H:%i:%sZ')),'status',status,'version',version)`, "CONCAT(customer_id,' ',business_type,' ',business_id)", "status", "served_at DESC"},
-	"visit-receptions":            {"visit_receptions", `JSON_OBJECT('visitReceptionId',visit_reception_id,'receptionNo',reception_no,'customerId',customer_id,'customerServiceRelationId',customer_service_relation_id,'serviceStoreId',service_store_id,'appointmentId',COALESCE(appointment_id,0),'externalReceptionistUserId',external_receptionist_user_id,'externalDepartmentId',external_department_id,'arrivedAt',DATE_FORMAT(arrived_at,'%Y-%m-%dT%H:%i:%sZ'),'completedAt',IF(completed_at IS NULL,NULL,DATE_FORMAT(completed_at,'%Y-%m-%dT%H:%i:%sZ')),'status',status,'notes',notes,'version',version)`, "CONCAT(reception_no,' ',customer_id)", "status", "arrived_at DESC"},
-	"shift-definitions":           {"shift_definitions", `JSON_OBJECT('shiftDefinitionId',shift_definition_id,'aestheticStoreId',aesthetic_store_id,'shiftCode',shift_code,'shiftName',shift_name,'startTime',CAST(start_time AS CHAR),'endTime',CAST(end_time AS CHAR),'spansNextDay',spans_next_day,'status',status,'version',version)`, "CONCAT(shift_code,' ',shift_name,' ',aesthetic_store_id)", "status", "shift_definition_id DESC"},
-	"employee-schedules":          {"employee_schedules", `JSON_OBJECT('employeeScheduleId',employee_schedule_id,'aestheticStoreId',aesthetic_store_id,'shiftDefinitionId',shift_definition_id,'externalEmployeeUserId',external_employee_user_id,'externalDepartmentId',external_department_id,'scheduleDate',CAST(schedule_date AS CHAR),'scheduledStart',DATE_FORMAT(scheduled_start,'%Y-%m-%dT%H:%i:%sZ'),'scheduledEnd',DATE_FORMAT(scheduled_end,'%Y-%m-%dT%H:%i:%sZ'),'status',status,'version',version)`, "CONCAT(external_employee_user_id,' ',schedule_date)", "status", "scheduled_start DESC"},
-	"daily-close-reopen-requests": {"daily_closure_reopen_requests", dailyCloseReopenRequestListJSON, "reason", "status", "requested_at DESC"},
+	"customers":                    {"customers", `JSON_OBJECT('customerId',customer_id,'customerNo',customer_no,'fullName',full_name,'mobile',CASE WHEN mobile='' THEN '' WHEN CHAR_LENGTH(mobile)<=7 THEN REPEAT('*',CHAR_LENGTH(mobile)) ELSE CONCAT(LEFT(mobile,3),'****',RIGHT(mobile,4)) END,'gender',gender,'source',source,'status',status,'version',version)`, "CONCAT(customer_no,' ',full_name,' ',mobile)", "status", "customer_id DESC"},
+	"catalog":                      {"catalog_items", `JSON_OBJECT('catalogItemId',catalog_item_id,'itemCode',item_code,'name',item_name,'category',category_code,'price',CAST(price AS CHAR),'durationMinutes',duration_minutes,'status',status,'version',version)`, "CONCAT(item_code,' ',item_name)", "status", "catalog_item_id DESC"},
+	"packages":                     {"packages", `JSON_OBJECT('packageId',package_id,'packageCode',package_code,'name',package_name,'price',CAST(price AS CHAR),'status',status,'version',version,'items',(SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('catalogItemId',pi.catalog_item_id,'quantity',pi.quantity,'unitPrice',CAST(pi.unit_price AS CHAR))),JSON_ARRAY()) FROM package_items pi WHERE pi.project_id=packages.project_id AND pi.package_id=packages.package_id))`, "CONCAT(package_code,' ',package_name)", "status", "package_id DESC"},
+	"customer-packages":            {"customer_packages", `JSON_OBJECT('customerPackageId',customer_package_id,'customerId',customer_id,'packageId',package_id,'packageCode',(SELECT p.package_code FROM packages p WHERE p.project_id=customer_packages.project_id AND p.package_id=customer_packages.package_id),'packageName',(SELECT p.package_name FROM packages p WHERE p.project_id=customer_packages.project_id AND p.package_id=customer_packages.package_id),'sourceOrderId',COALESCE(source_order_id,0),'purchasedQuantity',CAST(purchased_quantity AS CHAR),'remainingQuantity',CAST(remaining_quantity AS CHAR),'validFrom',DATE_FORMAT(valid_from,'%Y-%m-%d'),'validUntil',IF(valid_until IS NULL,NULL,DATE_FORMAT(valid_until,'%Y-%m-%d')),'status',status,'version',version)`, "customer_package_id", "status", "customer_package_id DESC"},
+	"resources":                    {"resources", `JSON_OBJECT('resourceId',resource_id,'resourceCode',resource_code,'type',resource_type,'name',resource_name,'slotMinutes',slot_minutes,'externalUserId',external_user_id,'departmentId',department_id,'aestheticStoreId',COALESCE(aesthetic_store_id,0),'status',status,'version',version)`, "CONCAT(resource_code,' ',resource_name)", "status", "resource_id DESC"},
+	"work-schedules":               {"resource_work_schedules", `JSON_OBJECT('workScheduleId',work_schedule_id,'resourceId',resource_id,'aestheticStoreId',COALESCE(aesthetic_store_id,0),'shiftDefinitionId',COALESCE(shift_definition_id,0),'employeeScheduleId',COALESCE(employee_schedule_id,0),'scheduleDate',CAST(schedule_date AS CHAR),'startTime',CAST(start_time AS CHAR),'endTime',CAST(end_time AS CHAR),'capacity',capacity,'status',status,'version',version)`, "schedule_date", "status", "work_schedule_id DESC"},
+	"appointments":                 {"appointments", `JSON_OBJECT('appointmentId',appointment_id,'appointmentNo',appointment_no,'customerId',customer_id,'serviceStoreId',service_store_id,'appointmentType',appointment_type,'consultantUserId',COALESCE(consultant_user_id,0),'departmentId',COALESCE(department_id,0),'scheduledStart',DATE_FORMAT(CONVERT_TZ(scheduled_start,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),'scheduledEnd',DATE_FORMAT(CONVERT_TZ(scheduled_end,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),'status',status,'version',version)`, "appointment_no", "status", "scheduled_start DESC"},
+	"consultations":                {"consultations", `JSON_OBJECT('consultationId',consultation_id,'consultationNo',consultation_no,'customerId',customer_id,'appointmentId',COALESCE(appointment_id,0),'consultantUserId',COALESCE(consultant_user_id,0),'needsSummary',COALESCE(needs_summary,''),'contraindications',COALESCE(contraindications,''),'recommendation',COALESCE(recommendation,''),'status',status,'version',version)`, "CONCAT(consultation_no,' ',needs_summary)", "status", "consultation_id DESC"},
+	"treatment-plans":              {"treatment_plans", treatmentPlanListJSON, "CONCAT(plan_no,' ',title)", "status", "treatment_plan_id DESC"},
+	"orders":                       {"orders", orderListJSON, "order_no", "status", "order_id DESC"},
+	"payments":                     {"payments", paymentListJSON, "payment_no", "status", "payment_id DESC"},
+	"treatments":                   {"treatment_records", treatmentListJSON, "record_no", "status", "treatment_record_id DESC"},
+	"consent-templates":            {"consent_templates", `JSON_OBJECT('consentTemplateId',consent_template_id,'templateCode',template_code,'templateName',template_name,'templateRevision',template_revision,'fileId',COALESCE(file_id,0),'fileSha256',COALESCE(file_sha256,''),'dynamicFormId',COALESCE(dynamic_form_id,''),'dynamicFormVersion',COALESCE(dynamic_form_version,0),'definitionSnapshot',definition_snapshot,'definitionSha256',COALESCE(definition_sha256,''),'status',status,'version',version)`, "CONCAT(template_code,' ',template_name,' ',COALESCE(dynamic_form_id,''))", "status", "consent_template_id DESC"},
+	"consents":                     {"consent_signatures", `JSON_OBJECT('consentSignatureId',consent_signature_id,'consentTemplateId',consent_template_id,'customerId',customer_id,'treatmentRecordId',COALESCE(treatment_record_id,0),'fileId',COALESCE(file_id,0),'fileSha256',COALESCE(file_sha256,''),'dynamicFormId',COALESCE(dynamic_form_id,''),'dynamicFormVersion',COALESCE(dynamic_form_version,0),'definitionSnapshot',definition_snapshot,'definitionSha256',COALESCE(definition_sha256,''),'formData',form_data,'formDataSha256',COALESCE(form_data_sha256,''),'signerUserId',signer_user_id,'signerName',signer_name,'signerRole',signer_role,'signatureMethod',signature_method,'signatureDigest',signature_digest,'signedContentHash',signed_content_hash,'signedAt',DATE_FORMAT(CONVERT_TZ(signed_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),'status',status,'version',version)`, "signer_name", "status", "consent_signature_id DESC"},
+	"followups":                    {"follow_ups", `JSON_OBJECT('followUpId',follow_up_id,'customerId',customer_id,'treatmentRecordId',COALESCE(treatment_record_id,0),'scheduledAt',DATE_FORMAT(CONVERT_TZ(due_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),'channel',channel,'assigneeUserId',assignee_user_id,'status',status,'outcome',outcome,'version',version)`, "channel", "status", "follow_up_id DESC"},
+	"imports":                      {"import_jobs", `JSON_OBJECT('importJobId',import_job_id,'importType',source_type,'fileName',source_file_name,'status',status,'totalRows',total_rows,'succeededRows',succeeded_rows,'failedRows',failed_rows,'createdBy',created_by,'createdAt',DATE_FORMAT(CONVERT_TZ(created_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),'version',version)`, "source_file_name", "status", "import_job_id DESC"},
+	"organizations":                {"aesthetic_organizations", `JSON_OBJECT('organizationId',organization_id,'parentOrganizationId',COALESCE(parent_organization_id,0),'organizationCode',organization_code,'organizationName',organization_name,'organizationType',organization_type,'status',status,'version',version)`, "CONCAT(organization_code,' ',organization_name)", "status", "organization_id DESC"},
+	"stores":                       {"aesthetic_stores", `JSON_OBJECT('aestheticStoreId',aesthetic_store_id,'organizationId',organization_id,'storeCode',store_code,'storeName',store_name,'status',status,'version',version)`, "CONCAT(store_code,' ',store_name)", "status", "aesthetic_store_id DESC"},
+	"platform-store-mappings":      {"aesthetic_store_platform_mappings", `JSON_OBJECT('platformStoreMappingId',platform_store_mapping_id,'aestheticStoreId',aesthetic_store_id,'platformStoreId',platform_store_id,'platformOrgId',platform_org_id,'platformDepartmentId',platform_department_id,'status',status,'version',version)`, "CONCAT(aesthetic_store_id,' ',platform_store_id,' ',platform_org_id,' ',platform_department_id)", "status", "platform_store_mapping_id DESC"},
+	"departments":                  {"aesthetic_departments", `JSON_OBJECT('aestheticDepartmentId',aesthetic_department_id,'organizationId',organization_id,'aestheticStoreId',aesthetic_store_id,'parentDepartmentId',COALESCE(parent_department_id,0),'departmentCode',department_code,'departmentName',department_name,'departmentType',department_type,'platformDepartmentId',platform_department_id,'status',status,'version',version)`, "CONCAT(department_code,' ',department_name)", "status", "aesthetic_department_id DESC"},
+	"employees":                    {"aesthetic_employees", `JSON_OBJECT('aestheticEmployeeId',aesthetic_employee_id,'organizationId',organization_id,'aestheticStoreId',aesthetic_store_id,'aestheticDepartmentId',aesthetic_department_id,'platformUserId',platform_user_id,'employeeNo',employee_no,'employeeName',employee_name,'positionType',position_type,'status',status,'version',version)`, "CONCAT(employee_no,' ',employee_name,' ',platform_user_id)", "status", "aesthetic_employee_id DESC"},
+	"customer-service-assignments": {"customer_service_assignments", `JSON_OBJECT('customerServiceAssignmentId',customer_service_assignment_id,'customerId',customer_id,'customerOwnershipId',customer_ownership_id,'ownershipStoreId',ownership_store_id,'aestheticEmployeeId',aesthetic_employee_id,'serviceRole',service_role,'isPrimary',is_primary,'effectiveAt',DATE_FORMAT(CONVERT_TZ(effective_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),'effectiveUntil',IF(effective_until IS NULL,NULL,DATE_FORMAT(CONVERT_TZ(effective_until,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ')),'status',status,'version',version)`, "CONCAT(customer_id,' ',aesthetic_employee_id,' ',service_role)", "status", "effective_at DESC"},
+	"department-schedules":         {"department_schedules", `JSON_OBJECT('departmentScheduleId',department_schedule_id,'aestheticStoreId',aesthetic_store_id,'aestheticDepartmentId',aesthetic_department_id,'shiftDefinitionId',shift_definition_id,'scheduleDate',CAST(schedule_date AS CHAR),'requiredStaffCount',required_staff_count,'notes',notes,'status',status,'version',version)`, "CONCAT(aesthetic_department_id,' ',schedule_date)", "status", "schedule_date DESC,department_schedule_id DESC"},
+	"customer-ownerships":          {"customer_ownerships", `JSON_OBJECT('customerOwnershipId',customer_ownership_id,'customerId',customer_id,'aestheticStoreId',aesthetic_store_id,'ownershipType',ownership_type,'effectiveAt',DATE_FORMAT(CONVERT_TZ(effective_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),'effectiveUntil',IF(effective_until IS NULL,NULL,DATE_FORMAT(CONVERT_TZ(effective_until,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ')),'status',status,'version',version)`, "CONCAT(customer_id,' ',aesthetic_store_id,' ',ownership_type)", "status", "effective_at DESC"},
+	"customer-service-relations":   {"customer_service_relations", `JSON_OBJECT('customerServiceRelationId',customer_service_relation_id,'customerId',customer_id,'customerOwnershipId',COALESCE(customer_ownership_id,0),'ownershipStoreId',COALESCE(ownership_store_id,0),'serviceStoreId',service_store_id,'businessType',business_type,'businessId',business_id,'externalServedByUserId',external_served_by_user_id,'servedAt',DATE_FORMAT(CONVERT_TZ(served_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),'endedAt',IF(ended_at IS NULL,NULL,DATE_FORMAT(CONVERT_TZ(ended_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ')),'status',status,'version',version)`, "CONCAT(customer_id,' ',business_type,' ',business_id)", "status", "served_at DESC"},
+	"visit-receptions":             {"visit_receptions", `JSON_OBJECT('visitReceptionId',visit_reception_id,'receptionNo',reception_no,'customerId',customer_id,'customerServiceRelationId',customer_service_relation_id,'serviceStoreId',service_store_id,'appointmentId',COALESCE(appointment_id,0),'receptionistEmployeeId',COALESCE(receptionist_employee_id,0),'temporaryStewardEmployeeId',COALESCE(temporary_steward_employee_id,0),'externalReceptionistUserId',external_receptionist_user_id,'externalDepartmentId',external_department_id,'arrivedAt',DATE_FORMAT(CONVERT_TZ(arrived_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),'completedAt',IF(completed_at IS NULL,NULL,DATE_FORMAT(CONVERT_TZ(completed_at,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ')),'status',status,'notes',notes,'version',version)`, "CONCAT(reception_no,' ',customer_id)", "status", "arrived_at DESC"},
+	"shift-definitions":            {"shift_definitions", `JSON_OBJECT('shiftDefinitionId',shift_definition_id,'aestheticStoreId',aesthetic_store_id,'shiftCode',shift_code,'shiftName',shift_name,'startTime',CAST(start_time AS CHAR),'endTime',CAST(end_time AS CHAR),'spansNextDay',spans_next_day,'status',status,'version',version)`, "CONCAT(shift_code,' ',shift_name,' ',aesthetic_store_id)", "status", "shift_definition_id DESC"},
+	"employee-schedules":           {"employee_schedules", `JSON_OBJECT('employeeScheduleId',employee_schedule_id,'aestheticStoreId',aesthetic_store_id,'shiftDefinitionId',shift_definition_id,'aestheticEmployeeId',COALESCE(aesthetic_employee_id,0),'externalEmployeeUserId',external_employee_user_id,'externalDepartmentId',external_department_id,'scheduleDate',CAST(schedule_date AS CHAR),'scheduledStart',DATE_FORMAT(CONVERT_TZ(scheduled_start,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),'scheduledEnd',DATE_FORMAT(CONVERT_TZ(scheduled_end,'+08:00','+00:00'),'%Y-%m-%dT%H:%i:%sZ'),'status',status,'version',version)`, "CONCAT(external_employee_user_id,' ',schedule_date)", "status", "scheduled_start DESC"},
+	"daily-close-reopen-requests":  {"daily_closure_reopen_requests", dailyCloseReopenRequestListJSON, "reason", "status", "requested_at DESC"},
 }
 
 func (s *Store) List(ctx context.Context, projectID int64, resource string, query aesthetic.PageQuery) (aesthetic.Page, error) {
@@ -176,6 +182,12 @@ func (s *Store) List(ctx context.Context, projectID int64, resource string, quer
 		}
 		where = append(where, "customer_id=?")
 		args = append(args, query.CustomerID)
+	}
+	if err := appendOrganizationFilters(resource, query, &where, &args); err != nil {
+		return aesthetic.Page{}, err
+	}
+	if query.StoreScope != nil {
+		appendStoreScope(resource, query.StoreScope.StoreIDs, &where, &args)
 	}
 	if strings.TrimSpace(query.StartDate) != "" || strings.TrimSpace(query.EndDate) != "" {
 		if resource != "appointments" || strings.TrimSpace(query.StartDate) == "" || strings.TrimSpace(query.EndDate) == "" {
@@ -223,10 +235,68 @@ func (s *Store) List(ctx context.Context, projectID int64, resource string, quer
 
 func supportsCustomerIDFilter(resource string) bool {
 	switch resource {
-	case "customer-packages", "customer-ownerships", "customer-service-relations", "visit-receptions":
+	case "customer-packages", "customer-ownerships", "customer-service-relations", "customer-service-assignments", "visit-receptions":
 		return true
 	default:
 		return false
+	}
+}
+
+func appendOrganizationFilters(resource string, query aesthetic.PageQuery, where *[]string, args *[]any) error {
+	if query.AestheticStoreID > 0 {
+		field := map[string]string{"stores": "aesthetic_store_id", "platform-store-mappings": "aesthetic_store_id", "departments": "aesthetic_store_id", "employees": "aesthetic_store_id", "customer-ownerships": "aesthetic_store_id", "customer-service-relations": "service_store_id", "customer-service-assignments": "ownership_store_id", "visit-receptions": "service_store_id", "shift-definitions": "aesthetic_store_id", "employee-schedules": "aesthetic_store_id", "department-schedules": "aesthetic_store_id", "resources": "aesthetic_store_id", "work-schedules": "aesthetic_store_id", "appointments": "service_store_id"}[resource]
+		if field == "" {
+			return aesthetic.ErrInvalidInput
+		}
+		*where = append(*where, field+"=?")
+		*args = append(*args, query.AestheticStoreID)
+	}
+	if query.AestheticDepartmentID > 0 {
+		field := map[string]string{"departments": "aesthetic_department_id", "employees": "aesthetic_department_id", "department-schedules": "aesthetic_department_id"}[resource]
+		if field == "" {
+			return aesthetic.ErrInvalidInput
+		}
+		*where = append(*where, field+"=?")
+		*args = append(*args, query.AestheticDepartmentID)
+	}
+	if query.AestheticEmployeeID > 0 {
+		field := map[string]string{"employees": "aesthetic_employee_id", "customer-service-assignments": "aesthetic_employee_id", "employee-schedules": "aesthetic_employee_id", "visit-receptions": "temporary_steward_employee_id"}[resource]
+		if field == "" {
+			return aesthetic.ErrInvalidInput
+		}
+		*where = append(*where, field+"=?")
+		*args = append(*args, query.AestheticEmployeeID)
+	}
+	if query.OrganizationID > 0 {
+		field := map[string]string{"organizations": "organization_id", "stores": "organization_id", "departments": "organization_id", "employees": "organization_id"}[resource]
+		if field == "" {
+			return aesthetic.ErrInvalidInput
+		}
+		*where = append(*where, field+"=?")
+		*args = append(*args, query.OrganizationID)
+	}
+	return nil
+}
+
+func appendStoreScope(resource string, storeIDs []int64, where *[]string, args *[]any) {
+	if len(storeIDs) == 0 {
+		*where = append(*where, "1=0")
+		return
+	}
+	marks := placeholders(len(storeIDs))
+	field := map[string]string{"stores": "aesthetic_store_id", "platform-store-mappings": "aesthetic_store_id", "departments": "aesthetic_store_id", "employees": "aesthetic_store_id", "customer-ownerships": "aesthetic_store_id", "customer-service-relations": "service_store_id", "customer-service-assignments": "ownership_store_id", "visit-receptions": "service_store_id", "shift-definitions": "aesthetic_store_id", "employee-schedules": "aesthetic_store_id", "department-schedules": "aesthetic_store_id", "resources": "aesthetic_store_id", "work-schedules": "aesthetic_store_id", "appointments": "service_store_id"}[resource]
+	if resource == "organizations" {
+		*where = append(*where, "organization_id IN (SELECT organization_id FROM aesthetic_stores scoped_store WHERE scoped_store.project_id=aesthetic_organizations.project_id AND scoped_store.aesthetic_store_id IN ("+marks+"))")
+	} else if resource == "customers" {
+		*where = append(*where, "customer_id IN (SELECT customer_id FROM customer_ownerships scoped_ownership WHERE scoped_ownership.project_id=customers.project_id AND scoped_ownership.status='ACTIVE' AND scoped_ownership.aesthetic_store_id IN ("+marks+"))")
+	} else if field != "" {
+		*where = append(*where, field+" IN ("+marks+")")
+	} else {
+		*where = append(*where, "1=0")
+		return
+	}
+	for _, id := range storeIDs {
+		*args = append(*args, id)
 	}
 }
 

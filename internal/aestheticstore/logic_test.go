@@ -39,6 +39,64 @@ func TestAppointmentSlotsDetectOverlappingDiscreteBookings(t *testing.T) {
 	}
 }
 
+func TestAppointmentResourceRequirementsFollowAppointmentType(t *testing.T) {
+	tests := []struct {
+		appointmentType string
+		want            []string
+	}{
+		{appointmentType: "CONSULTATION", want: []string{"STAFF", "ROOM"}},
+		{appointmentType: "REVIEW", want: []string{"STAFF", "ROOM"}},
+		{appointmentType: "TREATMENT", want: []string{"STAFF", "ROOM", "EQUIPMENT"}},
+	}
+	for _, test := range tests {
+		required, err := requiredAppointmentResourceTypes(test.appointmentType)
+		if err != nil {
+			t.Fatalf("%s requirements error: %v", test.appointmentType, err)
+		}
+		if len(required) != len(test.want) {
+			t.Fatalf("%s requirements = %#v, want %#v", test.appointmentType, required, test.want)
+		}
+		for _, resourceType := range test.want {
+			if _, ok := required[resourceType]; !ok {
+				t.Errorf("%s is missing %s", test.appointmentType, resourceType)
+			}
+		}
+	}
+	if _, err := requiredAppointmentResourceTypes("OTHER"); !errors.Is(err, aesthetic.ErrInvalidInput) {
+		t.Fatalf("unknown appointment type error = %v", err)
+	}
+}
+
+func TestAppendStoreScopeUsesAppointmentServiceStore(t *testing.T) {
+	where := []string{"project_id=?"}
+	args := []any{int64(12)}
+
+	appendStoreScope("appointments", []int64{3, 5}, &where, &args)
+
+	if got := where[len(where)-1]; got != "service_store_id IN (?,?)" {
+		t.Fatalf("appointment store scope=%q", got)
+	}
+	if len(args) != 3 || args[1] != int64(3) || args[2] != int64(5) {
+		t.Fatalf("appointment store scope args=%v", args)
+	}
+}
+
+func TestAppointmentStoreFilterUsesServiceStore(t *testing.T) {
+	where := []string{"project_id=?"}
+	args := []any{int64(12)}
+
+	err := appendOrganizationFilters("appointments", aesthetic.PageQuery{AestheticStoreID: 5}, &where, &args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := where[len(where)-1]; got != "service_store_id=?" {
+		t.Fatalf("appointment store filter=%q", got)
+	}
+	if len(args) != 2 || args[1] != int64(5) {
+		t.Fatalf("appointment store filter args=%v", args)
+	}
+}
+
 func TestPaymentIdempotencyHashIsStableAndPayloadSensitive(t *testing.T) {
 	request := struct {
 		OrderID int64

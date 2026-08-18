@@ -2,6 +2,7 @@
 package aestheticapi
 
 import (
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -63,11 +64,13 @@ func NewWithRuntime(service *aesthetic.Service, verifier identity.Verifier, opti
 	mux.HandleFunc("GET /api/v1/projects/{projectId}/aesthetic/bootstrap", server.bootstrap)
 	mux.HandleFunc("GET /api/v1/projects/{projectId}/aesthetic/dashboard", server.dashboard)
 	mux.HandleFunc("GET /api/v1/projects/{projectId}/aesthetic/reports/summary", server.reportSummary)
-	for _, resource := range []string{"customers", "catalog", "packages", "customer-packages", "resources", "work-schedules", "appointments", "consultations", "treatment-plans", "orders", "payments", "treatments", "consent-templates", "consents", "followups", "imports", "stores", "customer-ownerships", "customer-service-relations", "visit-receptions", "shift-definitions", "employee-schedules", "daily-close-reopen-requests"} {
+	for _, resource := range []string{"customers", "catalog", "packages", "customer-packages", "resources", "work-schedules", "appointments", "consultations", "treatment-plans", "orders", "payments", "treatments", "consent-templates", "consents", "followups", "imports", "organizations", "stores", "platform-store-mappings", "departments", "employees", "customer-ownerships", "customer-service-relations", "customer-service-assignments", "visit-receptions", "shift-definitions", "employee-schedules", "department-schedules", "daily-close-reopen-requests"} {
 		mux.HandleFunc("GET /api/v1/projects/{projectId}/aesthetic/"+resource, server.list(resource))
 	}
 	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/stores", server.createOrganizationResource("stores"))
 	mux.HandleFunc("PUT /api/v1/projects/{projectId}/aesthetic/stores/{storeId}", server.updateOrganizationResource("stores", "storeId"))
+	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/platform-store-mappings", server.createOrganizationResource("platform-store-mappings"))
+	mux.HandleFunc("PUT /api/v1/projects/{projectId}/aesthetic/platform-store-mappings/{mappingId}", server.updateOrganizationResource("platform-store-mappings", "mappingId"))
 	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/customer-ownerships", server.createOrganizationResource("customer-ownerships"))
 	mux.HandleFunc("PUT /api/v1/projects/{projectId}/aesthetic/customer-ownerships/{ownershipId}", server.updateOrganizationResource("customer-ownerships", "ownershipId"))
 	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/customer-service-relations", server.createOrganizationResource("customer-service-relations"))
@@ -78,6 +81,18 @@ func NewWithRuntime(service *aesthetic.Service, verifier identity.Verifier, opti
 	mux.HandleFunc("PUT /api/v1/projects/{projectId}/aesthetic/shift-definitions/{shiftDefinitionId}", server.updateOrganizationResource("shift-definitions", "shiftDefinitionId"))
 	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/employee-schedules", server.createOrganizationResource("employee-schedules"))
 	mux.HandleFunc("PUT /api/v1/projects/{projectId}/aesthetic/employee-schedules/{employeeScheduleId}", server.updateOrganizationResource("employee-schedules", "employeeScheduleId"))
+	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/organizations", server.createOrganizationResource("organizations"))
+	mux.HandleFunc("PUT /api/v1/projects/{projectId}/aesthetic/organizations/{organizationId}", server.updateOrganizationResource("organizations", "organizationId"))
+	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/departments", server.createOrganizationResource("departments"))
+	mux.HandleFunc("PUT /api/v1/projects/{projectId}/aesthetic/departments/{departmentId}", server.updateOrganizationResource("departments", "departmentId"))
+	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/employees", server.createOrganizationResource("employees"))
+	mux.HandleFunc("PUT /api/v1/projects/{projectId}/aesthetic/employees/{employeeId}", server.updateOrganizationResource("employees", "employeeId"))
+	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/customer-service-assignments", server.createOrganizationResource("customer-service-assignments"))
+	mux.HandleFunc("PUT /api/v1/projects/{projectId}/aesthetic/customer-service-assignments/{assignmentId}", server.updateOrganizationResource("customer-service-assignments", "assignmentId"))
+	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/department-schedules", server.createOrganizationResource("department-schedules"))
+	mux.HandleFunc("PUT /api/v1/projects/{projectId}/aesthetic/department-schedules/{departmentScheduleId}", server.updateOrganizationResource("department-schedules", "departmentScheduleId"))
+	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/customer-ownerships/transfers", server.transferCustomerOwnership)
+	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/customer-service-assignments/transfers", server.transferCustomerServiceAssignments)
 	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/customers", server.createCustomer)
 	mux.HandleFunc("GET /api/v1/projects/{projectId}/aesthetic/customers/{customerId}", server.getCustomer)
 	mux.HandleFunc("GET /api/v1/projects/{projectId}/aesthetic/customers/{customerId}/timeline", server.customerTimeline)
@@ -123,9 +138,24 @@ func (s *Server) list(resource string) http.HandlerFunc {
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		pageSize, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
 		customerID, _ := strconv.ParseInt(r.URL.Query().Get("customerId"), 10, 64)
+		storeID, _ := strconv.ParseInt(r.URL.Query().Get("aestheticStoreId"), 10, 64)
+		departmentID, _ := strconv.ParseInt(r.URL.Query().Get("aestheticDepartmentId"), 10, 64)
+		employeeID, _ := strconv.ParseInt(r.URL.Query().Get("aestheticEmployeeId"), 10, 64)
+		organizationID, _ := strconv.ParseInt(r.URL.Query().Get("organizationId"), 10, 64)
+		var storeScope *aesthetic.StoreAccessScope
+		if organizationScopedResource(resource) {
+			scope, allowed := s.storeAccessScope(w, r.Context(), principal)
+			if !allowed {
+				return
+			}
+			if !scope.Unrestricted() {
+				storeScope = &scope
+			}
+		}
 		value, err := s.service.ListOrganization(r.Context(), principal.projectID, resource, aesthetic.PageQuery{
 			Page: page, PageSize: pageSize, Query: r.URL.Query().Get("q"), Status: r.URL.Query().Get("status"),
 			Source: r.URL.Query().Get("source"), StartDate: r.URL.Query().Get("startDate"), EndDate: r.URL.Query().Get("endDate"), CustomerID: customerID,
+			AestheticStoreID: storeID, AestheticDepartmentID: departmentID, AestheticEmployeeID: employeeID, OrganizationID: organizationID, StoreScope: storeScope,
 		})
 		value.Permissions = permissionsForModule(principal.user, principal.projectID, moduleForResource(resource), false)
 		s.writeResult(w, http.StatusOK, value, 0, err)
@@ -134,21 +164,48 @@ func (s *Server) list(resource string) http.HandlerFunc {
 
 func (s *Server) createOrganizationResource(resource string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		_, actor, _, ok := s.requestActor(w, r)
+		principal, ok := s.requestPrincipal(w, r)
 		if !ok || !s.repositoryAvailable(w) {
 			return
 		}
+		actor := principal.actor
 		switch resource {
+		case "organizations":
+			if !s.authorizeOrganizationWrite(w, r.Context(), principal) {
+				return
+			}
+			var input aesthetic.OrganizationInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			value, err := s.service.CreateOrganization(r.Context(), actor, input)
+			s.writeResult(w, http.StatusCreated, value, value.Version, err)
 		case "stores":
 			var input aesthetic.AestheticStoreInput
 			if !decodeRequest(w, r, &input) {
 				return
 			}
+			if !s.authorizeOrganizationWrite(w, r.Context(), principal) {
+				return
+			}
 			value, err := s.service.CreateAestheticStore(r.Context(), actor, input)
+			s.writeResult(w, http.StatusCreated, value, value.Version, err)
+		case "platform-store-mappings":
+			var input aesthetic.PlatformStoreMappingInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
+			value, err := s.service.CreatePlatformStoreMapping(r.Context(), actor, input)
 			s.writeResult(w, http.StatusCreated, value, value.Version, err)
 		case "customer-ownerships":
 			var input aesthetic.CustomerOwnershipInput
 			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
 				return
 			}
 			value, err := s.service.CreateCustomerOwnership(r.Context(), actor, input)
@@ -158,11 +215,17 @@ func (s *Server) createOrganizationResource(resource string) http.HandlerFunc {
 			if !decodeRequest(w, r, &input) {
 				return
 			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.ServiceStoreID, input.OwnershipStoreID) {
+				return
+			}
 			value, err := s.service.CreateCustomerServiceRelation(r.Context(), actor, input)
 			s.writeResult(w, http.StatusCreated, value, value.Version, err)
 		case "visit-receptions":
 			var input aesthetic.VisitReceptionInput
 			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.ServiceStoreID) {
 				return
 			}
 			value, err := s.service.CreateVisitReception(r.Context(), actor, input)
@@ -172,6 +235,9 @@ func (s *Server) createOrganizationResource(resource string) http.HandlerFunc {
 			if !decodeRequest(w, r, &input) {
 				return
 			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
 			value, err := s.service.CreateShiftDefinition(r.Context(), actor, input)
 			s.writeResult(w, http.StatusCreated, value, value.Version, err)
 		case "employee-schedules":
@@ -179,7 +245,50 @@ func (s *Server) createOrganizationResource(resource string) http.HandlerFunc {
 			if !decodeRequest(w, r, &input) {
 				return
 			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
 			value, err := s.service.CreateEmployeeSchedule(r.Context(), actor, input)
+			s.writeResult(w, http.StatusCreated, value, value.Version, err)
+		case "departments":
+			var input aesthetic.AestheticDepartmentInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
+			value, err := s.service.CreateAestheticDepartment(r.Context(), actor, input)
+			s.writeResult(w, http.StatusCreated, value, value.Version, err)
+		case "employees":
+			var input aesthetic.AestheticEmployeeInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
+			value, err := s.service.CreateAestheticEmployee(r.Context(), actor, input)
+			s.writeResult(w, http.StatusCreated, value, value.Version, err)
+		case "customer-service-assignments":
+			var input aesthetic.CustomerServiceAssignmentInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.OwnershipStoreID) {
+				return
+			}
+			value, err := s.service.CreateCustomerServiceAssignment(r.Context(), actor, input)
+			s.writeResult(w, http.StatusCreated, value, value.Version, err)
+		case "department-schedules":
+			var input aesthetic.DepartmentScheduleInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
+			value, err := s.service.CreateDepartmentSchedule(r.Context(), actor, input)
 			s.writeResult(w, http.StatusCreated, value, value.Version, err)
 		default:
 			writeError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "资源不存在")
@@ -189,10 +298,11 @@ func (s *Server) createOrganizationResource(resource string) http.HandlerFunc {
 
 func (s *Server) updateOrganizationResource(resource, idKey string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		_, actor, _, ok := s.requestActor(w, r)
+		principal, ok := s.requestPrincipal(w, r)
 		if !ok || !s.repositoryAvailable(w) {
 			return
 		}
+		actor := principal.actor
 		id, ok := pathID(w, r, idKey)
 		if !ok {
 			return
@@ -202,16 +312,42 @@ func (s *Server) updateOrganizationResource(resource, idKey string) http.Handler
 			return
 		}
 		switch resource {
+		case "organizations":
+			if !s.authorizeOrganizationWrite(w, r.Context(), principal) {
+				return
+			}
+			var input aesthetic.OrganizationInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			value, err := s.service.UpdateOrganization(r.Context(), actor, id, version, input)
+			s.writeResult(w, http.StatusOK, value, value.Version, err)
 		case "stores":
+			if !s.authorizeStoreWrite(w, r.Context(), principal, id) {
+				return
+			}
 			var input aesthetic.AestheticStoreInput
 			if !decodeRequest(w, r, &input) {
 				return
 			}
 			value, err := s.service.UpdateAestheticStore(r.Context(), actor, id, version, input)
 			s.writeResult(w, http.StatusOK, value, value.Version, err)
+		case "platform-store-mappings":
+			var input aesthetic.PlatformStoreMappingInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
+			value, err := s.service.UpdatePlatformStoreMapping(r.Context(), actor, id, version, input)
+			s.writeResult(w, http.StatusOK, value, value.Version, err)
 		case "customer-ownerships":
 			var input aesthetic.CustomerOwnershipInput
 			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
 				return
 			}
 			value, err := s.service.UpdateCustomerOwnership(r.Context(), actor, id, version, input)
@@ -221,11 +357,17 @@ func (s *Server) updateOrganizationResource(resource, idKey string) http.Handler
 			if !decodeRequest(w, r, &input) {
 				return
 			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.ServiceStoreID, input.OwnershipStoreID) {
+				return
+			}
 			value, err := s.service.UpdateCustomerServiceRelation(r.Context(), actor, id, version, input)
 			s.writeResult(w, http.StatusOK, value, value.Version, err)
 		case "visit-receptions":
 			var input aesthetic.VisitReceptionInput
 			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.ServiceStoreID) {
 				return
 			}
 			value, err := s.service.UpdateVisitReception(r.Context(), actor, id, version, input)
@@ -235,6 +377,9 @@ func (s *Server) updateOrganizationResource(resource, idKey string) http.Handler
 			if !decodeRequest(w, r, &input) {
 				return
 			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
 			value, err := s.service.UpdateShiftDefinition(r.Context(), actor, id, version, input)
 			s.writeResult(w, http.StatusOK, value, value.Version, err)
 		case "employee-schedules":
@@ -242,12 +387,202 @@ func (s *Server) updateOrganizationResource(resource, idKey string) http.Handler
 			if !decodeRequest(w, r, &input) {
 				return
 			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
 			value, err := s.service.UpdateEmployeeSchedule(r.Context(), actor, id, version, input)
+			s.writeResult(w, http.StatusOK, value, value.Version, err)
+		case "departments":
+			var input aesthetic.AestheticDepartmentInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
+			value, err := s.service.UpdateAestheticDepartment(r.Context(), actor, id, version, input)
+			s.writeResult(w, http.StatusOK, value, value.Version, err)
+		case "employees":
+			var input aesthetic.AestheticEmployeeInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
+			value, err := s.service.UpdateAestheticEmployee(r.Context(), actor, id, version, input)
+			s.writeResult(w, http.StatusOK, value, value.Version, err)
+		case "customer-service-assignments":
+			var input aesthetic.CustomerServiceAssignmentInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.OwnershipStoreID) {
+				return
+			}
+			value, err := s.service.UpdateCustomerServiceAssignment(r.Context(), actor, id, version, input)
+			s.writeResult(w, http.StatusOK, value, value.Version, err)
+		case "department-schedules":
+			var input aesthetic.DepartmentScheduleInput
+			if !decodeRequest(w, r, &input) {
+				return
+			}
+			if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+				return
+			}
+			value, err := s.service.UpdateDepartmentSchedule(r.Context(), actor, id, version, input)
 			s.writeResult(w, http.StatusOK, value, value.Version, err)
 		default:
 			writeError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "资源不存在")
 		}
 	}
+}
+
+func (s *Server) transferCustomerOwnership(w http.ResponseWriter, r *http.Request) {
+	principal, ok := s.requestPrincipal(w, r)
+	if !ok || !s.repositoryAvailable(w) {
+		return
+	}
+	var input aesthetic.CustomerOwnershipTransferInput
+	if !decodeRequest(w, r, &input) {
+		return
+	}
+	resolver, ok := s.service.Repository().(aesthetic.CustomerOwnershipStoreResolver)
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "SCOPE_RESOLVER_UNAVAILABLE", "客户归属范围服务暂时不可用")
+		return
+	}
+	sourceStoreID, err := resolver.ResolveCustomerOwnershipStore(r.Context(), principal.projectID, input.CurrentOwnershipID)
+	if err != nil {
+		s.handleError(w, err)
+		return
+	}
+	if !s.authorizeStoreWrite(w, r.Context(), principal, sourceStoreID, input.DestinationStoreID) {
+		return
+	}
+	value, err := s.service.TransferCustomerOwnership(r.Context(), principal.actor, input)
+	s.writeResult(w, http.StatusCreated, value, value.Current.Version, err)
+}
+
+func (s *Server) transferCustomerServiceAssignments(w http.ResponseWriter, r *http.Request) {
+	principal, ok := s.requestPrincipal(w, r)
+	if !ok || !s.repositoryAvailable(w) {
+		return
+	}
+	key, ok := idempotencyKey(w, r)
+	if !ok {
+		return
+	}
+	var input aesthetic.CustomerServiceAssignmentTransferInput
+	if !decodeRequest(w, r, &input) {
+		return
+	}
+	if !s.authorizeStoreWrite(w, r.Context(), principal, input.OwnershipStoreID) {
+		return
+	}
+	value, err := s.service.TransferCustomerServiceAssignments(r.Context(), principal.actor, key, input)
+	status := http.StatusCreated
+	if value.IdempotentReplay {
+		status = http.StatusOK
+	}
+	s.writeResult(w, status, value, value.Version, err)
+}
+
+func organizationScopedResource(resource string) bool {
+	switch resource {
+	case "customers", "organizations", "stores", "platform-store-mappings", "departments", "employees", "customer-ownerships", "customer-service-relations", "customer-service-assignments", "visit-receptions", "shift-definitions", "employee-schedules", "department-schedules", "resources", "work-schedules", "appointments":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Server) storeAccessScope(w http.ResponseWriter, ctx context.Context, principal requestPrincipal) (aesthetic.StoreAccessScope, bool) {
+	if principal.user.ProjectAdmins[0] || principal.user.ProjectAdmins[principal.projectID] {
+		return aesthetic.StoreAccessScope{}, true
+	}
+	// Older platform tokens did not carry data-scope claims. Preserve their
+	// existing project-level behavior; once the claim map is present, even an
+	// empty project grant is intentionally deny-by-default.
+	if principal.user.ProjectDataScopes == nil {
+		return aesthetic.StoreAccessScope{}, true
+	}
+	lookup := aesthetic.StoreScopeLookup{PlatformUserID: principal.user.ID}
+	for _, grant := range principal.user.ProjectDataScopes[principal.projectID] {
+		switch strings.ToUpper(strings.TrimSpace(grant.Scope)) {
+		case "ALL":
+			return aesthetic.StoreAccessScope{}, true
+		case "SELF":
+			lookup.IncludeSelf = true
+		case "DEPARTMENT", "DEPARTMENT_TREE", "CUSTOM":
+			lookup.PlatformDepartmentIDs = append(lookup.PlatformDepartmentIDs, grant.DepartmentIDs...)
+			if len(grant.DepartmentIDs) == 0 && principal.user.DeptID > 0 {
+				lookup.PlatformDepartmentIDs = append(lookup.PlatformDepartmentIDs, principal.user.DeptID)
+			}
+		}
+	}
+	resolver, ok := s.service.Repository().(aesthetic.StoreScopeResolver)
+	if !ok {
+		writeError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "无法解析当前用户的门店数据范围")
+		return aesthetic.StoreAccessScope{}, false
+	}
+	scope, err := resolver.ResolveStoreAccessScope(ctx, principal.projectID, lookup)
+	if err != nil {
+		s.handleError(w, err)
+		return aesthetic.StoreAccessScope{}, false
+	}
+	return scope, true
+}
+
+func (s *Server) authorizeOrganizationWrite(w http.ResponseWriter, ctx context.Context, principal requestPrincipal) bool {
+	scope, ok := s.storeAccessScope(w, ctx, principal)
+	if !ok {
+		return false
+	}
+	if !scope.Unrestricted() {
+		writeError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "当前数据范围不能维护机构或新增门店")
+		return false
+	}
+	return true
+}
+
+func (s *Server) authorizeStoreWrite(w http.ResponseWriter, ctx context.Context, principal requestPrincipal, storeIDs ...int64) bool {
+	scope, ok := s.storeAccessScope(w, ctx, principal)
+	if !ok {
+		return false
+	}
+	for _, storeID := range storeIDs {
+		if storeID > 0 && !scope.Allows(storeID) {
+			writeError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "目标门店不在当前数据权限范围内")
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) authorizeAppointmentWrite(w http.ResponseWriter, ctx context.Context, principal requestPrincipal, appointmentID int64) bool {
+	scope, ok := s.storeAccessScope(w, ctx, principal)
+	if !ok {
+		return false
+	}
+	if scope.Unrestricted() {
+		return true
+	}
+	resolver, ok := s.service.Repository().(aesthetic.AppointmentStoreResolver)
+	if !ok {
+		writeError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "无法解析预约所属门店")
+		return false
+	}
+	storeID, err := resolver.ResolveAppointmentStore(ctx, principal.projectID, appointmentID)
+	if err != nil {
+		s.handleError(w, err)
+		return false
+	}
+	if !scope.Allows(storeID) {
+		writeError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "预约不在当前门店数据权限范围内")
+		return false
+	}
+	return true
 }
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -377,7 +712,7 @@ func (s *Server) createPackage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createResource(w http.ResponseWriter, r *http.Request) {
-	_, actor, _, ok := s.requestActor(w, r)
+	principal, ok := s.requestPrincipal(w, r)
 	if !ok || !s.repositoryAvailable(w) {
 		return
 	}
@@ -385,12 +720,15 @@ func (s *Server) createResource(w http.ResponseWriter, r *http.Request) {
 	if !decodeRequest(w, r, &input) {
 		return
 	}
-	value, err := s.service.Repository().CreateResource(r.Context(), actor, input)
+	if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+		return
+	}
+	value, err := s.service.Repository().CreateResource(r.Context(), principal.actor, input)
 	s.writeResult(w, http.StatusCreated, value, value.Version, err)
 }
 
 func (s *Server) createWorkSchedule(w http.ResponseWriter, r *http.Request) {
-	_, actor, _, ok := s.requestActor(w, r)
+	principal, ok := s.requestPrincipal(w, r)
 	if !ok || !s.repositoryAvailable(w) {
 		return
 	}
@@ -398,12 +736,15 @@ func (s *Server) createWorkSchedule(w http.ResponseWriter, r *http.Request) {
 	if !decodeRequest(w, r, &input) {
 		return
 	}
-	value, err := s.service.Repository().CreateWorkSchedule(r.Context(), actor, input)
+	if !s.authorizeStoreWrite(w, r.Context(), principal, input.AestheticStoreID) {
+		return
+	}
+	value, err := s.service.Repository().CreateWorkSchedule(r.Context(), principal.actor, input)
 	s.writeResult(w, http.StatusCreated, value, value.Version, err)
 }
 
 func (s *Server) createAppointment(w http.ResponseWriter, r *http.Request) {
-	_, actor, _, ok := s.requestActor(w, r)
+	principal, ok := s.requestPrincipal(w, r)
 	if !ok || !s.repositoryAvailable(w) {
 		return
 	}
@@ -411,12 +752,15 @@ func (s *Server) createAppointment(w http.ResponseWriter, r *http.Request) {
 	if !decodeRequest(w, r, &input) {
 		return
 	}
-	value, err := s.service.Repository().CreateAppointment(r.Context(), actor, input)
+	if !s.authorizeStoreWrite(w, r.Context(), principal, input.ServiceStoreID) {
+		return
+	}
+	value, err := s.service.Repository().CreateAppointment(r.Context(), principal.actor, input)
 	s.writeResult(w, http.StatusCreated, value, value.Version, err)
 }
 
 func (s *Server) transitionAppointment(w http.ResponseWriter, r *http.Request) {
-	_, actor, _, ok := s.requestActor(w, r)
+	principal, ok := s.requestPrincipal(w, r)
 	if !ok || !s.repositoryAvailable(w) {
 		return
 	}
@@ -432,7 +776,10 @@ func (s *Server) transitionAppointment(w http.ResponseWriter, r *http.Request) {
 	if !decodeRequest(w, r, &input) {
 		return
 	}
-	value, err := s.service.Repository().TransitionAppointment(r.Context(), actor, id, version, input.Status)
+	if !s.authorizeAppointmentWrite(w, r.Context(), principal, id) {
+		return
+	}
+	value, err := s.service.Repository().TransitionAppointment(r.Context(), principal.actor, id, version, input.Status)
 	s.writeResult(w, http.StatusOK, value, value.Version, err)
 }
 
@@ -769,6 +1116,10 @@ func (s *Server) getDailyClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	value, err := s.service.Repository().GetDailyClose(r.Context(), projectID, r.PathValue("businessDate"))
+	if errors.Is(err, aesthetic.ErrNotFound) && r.URL.Query().Get("allowMissing") == "true" {
+		writeJSON(w, http.StatusOK, responseEnvelope{Data: nil})
+		return
+	}
 	s.writeResult(w, http.StatusOK, value, value.Version, err)
 }
 
@@ -1008,9 +1359,9 @@ func routePermission(r *http.Request) (string, uint64) {
 		module = "AESTHETIC_CASHIER"
 	case strings.Contains(path, "/consent-templates"):
 		module = "AESTHETIC_TREATMENT"
-	case strings.Contains(path, "/stores") || strings.Contains(path, "/customer-ownerships") || strings.Contains(path, "/customer-service-relations"):
+	case strings.Contains(path, "/organizations") || strings.Contains(path, "/stores") || strings.Contains(path, "/platform-store-mappings") || strings.Contains(path, "/departments") || strings.Contains(path, "/employees") || strings.Contains(path, "/customer-ownerships") || strings.Contains(path, "/customer-service-relations") || strings.Contains(path, "/customer-service-assignments"):
 		module = "AESTHETIC_CUSTOMER"
-	case strings.Contains(path, "/visit-receptions") || strings.Contains(path, "/shift-definitions") || strings.Contains(path, "/employee-schedules"):
+	case strings.Contains(path, "/visit-receptions") || strings.Contains(path, "/shift-definitions") || strings.Contains(path, "/employee-schedules") || strings.Contains(path, "/department-schedules"):
 		module = "AESTHETIC_APPOINTMENT"
 	case strings.Contains(path, "/customers"):
 		module = "AESTHETIC_CUSTOMER"
@@ -1068,11 +1419,11 @@ func routePermission(r *http.Request) (string, uint64) {
 
 func moduleForResource(resource string) string {
 	switch resource {
-	case "customers", "stores", "customer-ownerships", "customer-service-relations":
+	case "customers", "organizations", "stores", "platform-store-mappings", "departments", "employees", "customer-ownerships", "customer-service-relations", "customer-service-assignments":
 		return "AESTHETIC_CUSTOMER"
 	case "catalog", "packages", "customer-packages", "resources":
 		return "AESTHETIC_CATALOG"
-	case "work-schedules", "appointments", "visit-receptions", "shift-definitions", "employee-schedules":
+	case "work-schedules", "appointments", "visit-receptions", "shift-definitions", "employee-schedules", "department-schedules":
 		return "AESTHETIC_APPOINTMENT"
 	case "consultations", "treatment-plans":
 		return "AESTHETIC_CONSULTATION"

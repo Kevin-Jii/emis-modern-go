@@ -66,6 +66,7 @@ Git 用户：Sigma <jeckwell@126.com>
 - 导航组件改为显式注册，未登记组件进入明确的缺少路由状态页。
 - AST 契约生成器已覆盖请求、调用位置、表单字段、响应字段、院区条件线索和人工确认项。
 - 新业务路由由 Chi 注册，原认证、Templ 管理端和兼容接口继续通过 monolith fallback 提供。
+- 业务中心配置支持按名称、标识、院区和项目跨院区搜索应用模板；目标项目 Create 权限校验、重复标识提示以及应用/菜单树/按钮权限单事务复制均已接入 Templ 管理端和 OpenAPI，患者与用户数据未放宽项目隔离。
 - Goose 已统一维护 `goose_db_version`；旧 `schema_migrations` 仍用于历史文件 SHA-256 校验，并会在首次运行时安全导入已执行版本，避免重复执行。
 - MPI、HIS、LIS、PACS、CA 和打印已建立类型安全接口；未配置时返回 `503 EXTERNAL_SYSTEM_UNAVAILABLE`，生产代码不再返回 CA/MPI 假数据。
 - 挂号表单列表统一使用 `data.rows/total/pageNum/pageSize`，更新使用 `version` 乐观锁并在冲突时返回 `409 CONCURRENT_MODIFICATION`。

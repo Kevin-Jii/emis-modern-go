@@ -9,6 +9,8 @@ server:
 
 mysql:
   dsn: "root:change-me@tcp(127.0.0.1:3306)/emis_auth?charset=utf8mb4&parseTime=true&loc=Local"
+  service_databases:
+    aesthetic: emis_aesthetic
   migration_dir: migrations
   auto_migrate: true
   max_open_conns: 20

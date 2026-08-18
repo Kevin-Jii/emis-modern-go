@@ -66,6 +66,31 @@ type BusinessApplicationMenuButtonPermission struct {
 	CreatedAt string `json:"createdAt"`
 }
 
+// BusinessApplicationCatalogItem describes a reusable application template from another project/campus.
+// It contains configuration metadata only; no patient, user, or other business records are exposed.
+type BusinessApplicationCatalogItem struct {
+	SourceProjectID       int64               `json:"sourceProjectId"`
+	SourceProjectCode     string              `json:"sourceProjectCode"`
+	SourceProjectName     string              `json:"sourceProjectName"`
+	SourceCampusID        int64               `json:"sourceCampusId"`
+	SourceCampusCode      string              `json:"sourceCampusCode"`
+	SourceCampusName      string              `json:"sourceCampusName"`
+	Application           BusinessApplication `json:"application"`
+	MenuCount             int                 `json:"menuCount"`
+	ButtonPermissionCount int                 `json:"buttonPermissionCount"`
+	AlreadyAdded          bool                `json:"alreadyAdded"`
+}
+
+// BusinessApplicationCopyInput copies an application template into the project identified by the REST path.
+// Source IDs are read-only references; Application fields are editable target metadata and CopyMenus controls
+// whether the source menu tree and custom button permissions are cloned in the same transaction.
+type BusinessApplicationCopyInput struct {
+	SourceProjectID     int64               `json:"sourceProjectId"`
+	SourceApplicationID int64               `json:"sourceApplicationId"`
+	CopyMenus           bool                `json:"copyMenus"`
+	Application         BusinessApplication `json:"application"`
+}
+
 // BusinessApplicationMenuReorderItem 定义业务应用菜单使用的数据结构。
 type BusinessApplicationMenuReorderItem struct {
 	MenuID       int64  `json:"menuId"`
@@ -74,6 +99,7 @@ type BusinessApplicationMenuReorderItem struct {
 	Version      int64  `json:"version"`
 }
 
+// BusinessApplicationMenuReorderInput defines a complete set of menu position changes submitted atomically.
 type BusinessApplicationMenuReorderInput struct {
 	Menus []BusinessApplicationMenuReorderItem `json:"menus"`
 }

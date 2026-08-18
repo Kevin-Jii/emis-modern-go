@@ -13,10 +13,11 @@ import (
 
 type businessRouteRepository struct {
 	aesthetic.Repository
-	commitCalls  int
-	approveCalls int
-	listResource string
-	listQuery    aesthetic.PageQuery
+	commitCalls   int
+	approveCalls  int
+	listResource  string
+	listQuery     aesthetic.PageQuery
+	dailyCloseErr error
 }
 
 func (r *businessRouteRepository) List(_ context.Context, _ int64, resource string, query aesthetic.PageQuery) (aesthetic.Page, error) {
@@ -43,6 +44,10 @@ func (r *businessRouteRepository) ListImportErrors(_ context.Context, projectID,
 func (r *businessRouteRepository) ApproveDailyCloseReopen(_ context.Context, actor aesthetic.Actor, requestID, version int64, input aesthetic.DailyCloseReopenApprovalInput) (aesthetic.DailyCloseReopenRequest, error) {
 	r.approveCalls++
 	return aesthetic.DailyCloseReopenRequest{ID: requestID, ProjectID: actor.ProjectID, DailyClosureID: 5, Status: "APPROVED", ApprovalReason: input.Reason, Version: version + 1}, nil
+}
+
+func (r *businessRouteRepository) GetDailyClose(_ context.Context, _ int64, _ string) (aesthetic.DailyClose, error) {
+	return aesthetic.DailyClose{}, r.dailyCloseErr
 }
 
 func adminVerifier(projectID int64) *fakeVerifier {
@@ -98,6 +103,34 @@ func TestDailyCloseReopenApprovalUsesIfMatch(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || repository.approveCalls != 1 || response.Header().Get("ETag") != `"5"` {
 		t.Fatalf("status=%d calls=%d etag=%q body=%s", response.Code, repository.approveCalls, response.Header().Get("ETag"), response.Body.String())
+	}
+}
+
+func TestDailyCloseOptionalLookupReturnsNullOnlyForMissingRecord(t *testing.T) {
+	repository := &businessRouteRepository{dailyCloseErr: aesthetic.ErrNotFound}
+	handler := New(aesthetic.NewService(repository), adminVerifier(12))
+
+	optionalRequest := httptest.NewRequest(http.MethodGet, "/api/v1/projects/12/aesthetic/daily-closes/2026-08-16?allowMissing=true", nil)
+	optionalRequest.Header.Set("Authorization", "Bearer valid")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, optionalRequest)
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != `{"data":null}` {
+		t.Fatalf("optional lookup: status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	strictRequest := httptest.NewRequest(http.MethodGet, "/api/v1/projects/12/aesthetic/daily-closes/2026-08-16", nil)
+	strictRequest.Header.Set("Authorization", "Bearer valid")
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, strictRequest)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("strict lookup: status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	repository.dailyCloseErr = aesthetic.ErrInvalidInput
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, optionalRequest)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("optional non-404 error: status=%d body=%s", response.Code, response.Body.String())
 	}
 }
 

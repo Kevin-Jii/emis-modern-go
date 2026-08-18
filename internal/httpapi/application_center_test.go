@@ -72,6 +72,8 @@ func TestApplicationCenterRoutesRequireAuthentication(t *testing.T) {
 		{http.MethodGet, "/api/v1/projects/12/application-center"},
 		{http.MethodGet, "/api/v1/projects/12/application-center/applications"},
 		{http.MethodPost, "/api/v1/projects/12/application-center/applications"},
+		{http.MethodGet, "/api/v1/projects/12/application-center/application-catalog"},
+		{http.MethodPost, "/api/v1/projects/12/application-center/application-copies"},
 		{http.MethodPut, "/api/v1/projects/12/application-center/applications/1"},
 		{http.MethodPut, "/api/v1/projects/12/application-center/applications/1/menus/reorder"},
 		{http.MethodDelete, "/api/v1/projects/12/application-center/applications/1/menus/1"},
@@ -81,6 +83,33 @@ func TestApplicationCenterRoutesRequireAuthentication(t *testing.T) {
 		if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), "AUTHENTICATION_REQUIRED") {
 			t.Fatalf("%s %s: expected authentication error, status=%d body=%s", request.method, request.path, response.Code, response.Body.String())
 		}
+	}
+}
+
+// TestBusinessApplicationCopyValidationRequiresSourceAndTargetMetadata verifies that copy requests cannot
+// omit their cross-campus source reference or submit an invalid editable target application.
+func TestBusinessApplicationCopyValidationRequiresSourceAndTargetMetadata(t *testing.T) {
+	input := model.BusinessApplicationCopyInput{
+		SourceProjectID:     21,
+		SourceApplicationID: 9,
+		CopyMenus:           true,
+		Application: model.BusinessApplication{
+			Key: "nurse-workstation", Name: "护士工作站", IconKey: "user-filled",
+			Color: "#16856F", SoftColor: "#E8F6F2", OrderNum: 20, Enabled: true,
+			DefaultPath: "/nurse/orders",
+		},
+	}
+	if err := validateBusinessApplicationCopyInput(input); err != nil {
+		t.Fatalf("valid cross-campus copy input was rejected: %v", err)
+	}
+	input.SourceProjectID = 0
+	if err := validateBusinessApplicationCopyInput(input); err == nil {
+		t.Fatal("copy input without a source project must be rejected")
+	}
+	input.SourceProjectID = 21
+	input.Application.Key = "INVALID_KEY"
+	if err := validateBusinessApplicationCopyInput(input); err == nil {
+		t.Fatal("copy input with an invalid application key must be rejected")
 	}
 }
 

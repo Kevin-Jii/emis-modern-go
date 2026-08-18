@@ -33,7 +33,7 @@ func (s *Store) CreateCustomer(ctx context.Context, actor aesthetic.Actor, input
 	now := s.now()
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO customers(project_id, customer_no, mpi_patient_id, full_name, preferred_name, mobile, wechat_id, gender, birth_date, source, allergy_notes, status, version, created_by, updated_by, created_at, updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?)`, actor.ProjectID, input.CustomerNo, nullString(input.MPIPatientID), input.FullName, input.PreferredName, input.Mobile, input.WechatID, input.Gender, input.BirthDate, input.Source, input.AllergyNotes, status, actor.UserID, actor.UserID, now, now)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`, actor.ProjectID, input.CustomerNo, nullString(input.MPIPatientID), input.FullName, input.PreferredName, input.Mobile, input.WechatID, input.Gender, input.BirthDate, input.Source, input.AllergyNotes, status, actor.UserID, actor.UserID, now, now)
 	if err != nil {
 		if isDuplicate(err) {
 			return aesthetic.Customer{}, aesthetic.ErrConflict
@@ -236,7 +236,7 @@ func (s *Store) CreateResource(ctx context.Context, actor aesthetic.Actor, input
 	if resourceType != "STAFF" && resourceType != "ROOM" && resourceType != "EQUIPMENT" {
 		return aesthetic.Resource{}, aesthetic.ErrInvalidInput
 	}
-	if resourceType == "STAFF" && (input.ExternalUserID <= 0 || input.DepartmentID <= 0 || input.AestheticStoreID <= 0) {
+	if input.AestheticStoreID <= 0 || (resourceType == "STAFF" && (input.ExternalUserID <= 0 || input.DepartmentID <= 0)) {
 		return aesthetic.Resource{}, aesthetic.ErrInvalidInput
 	}
 	status := normalizeStatus(input.Status, "ACTIVE")
@@ -245,10 +245,13 @@ func (s *Store) CreateResource(ctx context.Context, actor aesthetic.Actor, input
 		return aesthetic.Resource{}, err
 	}
 	defer tx.Rollback()
+	if err := ensureActiveStore(ctx, tx, actor.ProjectID, input.AestheticStoreID); err != nil {
+		return aesthetic.Resource{}, err
+	}
 	now := s.now()
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO resources(project_id,resource_code,resource_type,resource_name,slot_minutes,external_user_id,department_id,aesthetic_store_id,status,version,created_by,updated_by,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?)`, actor.ProjectID, input.ResourceCode, resourceType, input.Name, input.SlotMinutes, input.ExternalUserID, input.DepartmentID, nullableID(input.AestheticStoreID), status, actor.UserID, actor.UserID, now, now)
+		VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?)`, actor.ProjectID, input.ResourceCode, resourceType, input.Name, input.SlotMinutes, input.ExternalUserID, input.DepartmentID, input.AestheticStoreID, status, actor.UserID, actor.UserID, now, now)
 	if err != nil {
 		if isDuplicate(err) {
 			return aesthetic.Resource{}, aesthetic.ErrConflict

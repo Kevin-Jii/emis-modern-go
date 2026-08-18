@@ -46,6 +46,28 @@ func TestMenuDialogIgnoresBubbledChildHideEvents(t *testing.T) {
 	}
 }
 
+// TestApplicationSettingsSupportsCurrentProjectFilteringAndCrossCampusCopies 验证当前项目筛选与跨院区模板复制互不混淆。
+func TestApplicationSettingsSupportsCurrentProjectFilteringAndCrossCampusCopies(t *testing.T) {
+	script, err := Assets.ReadFile("static/application-settings.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(script)
+	for _, expected := range []string{
+		"get filteredApplications()", "data-application-filter", "未找到匹配应用",
+		"筛选到 ${rows.length} / ${this.applications.length} 个应用",
+		"/application-catalog?query=", "sourceProjectId", "sourceApplicationId",
+		"/application-copies", "copyMenus: form.elements.copyMenus.checked", "当前院区已存在该应用标识",
+	} {
+		if !strings.Contains(content, expected) {
+			t.Fatalf("application settings filter script is missing %q", expected)
+		}
+	}
+	if strings.Contains(content, "/api/v1/projects?") {
+		t.Fatal("cross-campus application search must use its scoped catalog endpoint, not the platform project list")
+	}
+}
+
 // TestLoginCredentialsUseNativeBrowserPasswordManager 验证登录页保留原生表单提交供 Chrome 识别，且不自行存储密码。
 func TestLoginCredentialsUseNativeBrowserPasswordManager(t *testing.T) {
 	script, err := Assets.ReadFile("static/login.js")

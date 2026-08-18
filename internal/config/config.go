@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-sql-driver/mysql"
 	"gopkg.in/yaml.v3"
 
 	"emis-unified-go/internal/platformauth"
@@ -41,8 +42,9 @@ type ServerConfig struct {
 }
 
 type MySQLConfig struct {
-	DSN          string `yaml:"dsn"`
-	MigrationDir string `yaml:"migration_dir"`
+	DSN              string            `yaml:"dsn"`
+	ServiceDatabases map[string]string `yaml:"service_databases"`
+	MigrationDir     string            `yaml:"migration_dir"`
 	// SchemaFile 表示数据库结构文件，具体取值受所属结构的业务规则约束。
 	SchemaFile      string `yaml:"schema_file"`
 	AutoMigrate     bool   `yaml:"auto_migrate"`
@@ -236,6 +238,19 @@ func LoadForService(serviceName string, defaultPort int) (Config, error) {
 	}
 	if value := os.Getenv(prefix + "_MYSQL_DSN"); value != "" {
 		cfg.MySQL.DSN = value
+		return cfg, nil
+	}
+	databaseName := strings.TrimSpace(cfg.MySQL.ServiceDatabases[serviceName])
+	if value := strings.TrimSpace(os.Getenv(prefix + "_MYSQL_DATABASE")); value != "" {
+		databaseName = value
+	}
+	if databaseName != "" {
+		dsn, parseErr := mysql.ParseDSN(cfg.MySQL.DSN)
+		if parseErr != nil {
+			return Config{}, fmt.Errorf("configure %s database: %w", serviceName, parseErr)
+		}
+		dsn.DBName = databaseName
+		cfg.MySQL.DSN = dsn.FormatDSN()
 	}
 	return cfg, nil
 }

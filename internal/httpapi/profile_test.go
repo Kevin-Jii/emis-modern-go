@@ -119,6 +119,8 @@ func TestServiceForPath(t *testing.T) {
 		{path: "/api/v1/projects/12/application-center", want: ProfileEmergency},
 		{path: "/api/v1/projects/12/application-center/applications", want: ProfilePlatform},
 		{path: "/api/v1/projects/12/application-center/applications/7/menus", want: ProfilePlatform},
+		{path: "/api/v1/projects/12/application-center/application-catalog", want: ProfilePlatform},
+		{path: "/api/v1/projects/12/application-center/application-copies", want: ProfilePlatform},
 		{path: "/api/v1/projects/12/patients", want: ProfileEmergency},
 		{path: "/api/v1/projects/12/triage/mass-casualty-events/3", want: ProfileEmergency},
 		{path: "/emis/ca/sign/createAuth.json", want: ProfileEmergency},
@@ -185,12 +187,56 @@ func TestPlatformProfileProxiesBusinessRoutes(t *testing.T) {
 	}
 }
 
+func TestUnifiedCompatibilityProfileProxiesAestheticRoutes(t *testing.T) {
+	const path = "/api/v1/projects/12/aesthetic/customers?page=2&pageSize=20"
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RequestURI() != path {
+			t.Errorf("proxy changed request target: got %q want %q", r.URL.RequestURI(), path)
+		}
+		w.Header().Set("X-Upstream-Service", "aesthetic")
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer upstream.Close()
+
+	cfg := config.Config{Services: config.ServicesConfig{AestheticURL: upstream.URL}}
+	handler := newProfileTestHandler(cfg, ProfileUnified, nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+
+	if response.Code != http.StatusAccepted || response.Header().Get("X-Upstream-Service") != "aesthetic" {
+		t.Fatalf("unified compatibility route was not proxied to aesthetic: status=%d headers=%v body=%s", response.Code, response.Header(), response.Body.String())
+	}
+}
+
+func TestUnifiedCompatibilityProfileKeepsLegacyBusinessRoutesLocal(t *testing.T) {
+	upstreamCalled := false
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamCalled = true
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer upstream.Close()
+
+	cfg := config.Config{Services: config.ServicesConfig{EmergencyURL: upstream.URL}}
+	handler := newProfileTestHandler(cfg, ProfileUnified, nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/projects/12/patients", nil))
+
+	if upstreamCalled {
+		t.Fatal("unified compatibility profile unexpectedly proxied a legacy emergency route")
+	}
+	if response.Code == http.StatusAccepted {
+		t.Fatalf("legacy emergency route returned upstream status: body=%s", response.Body.String())
+	}
+}
+
 // TestPlatformProfileKeepsApplicationConfigurationLocal 防止应用配置接口被误转发到未启动的急诊服务。
 func TestPlatformProfileKeepsApplicationConfigurationLocal(t *testing.T) {
 	handler := newProfileTestHandler(config.Config{}, ProfilePlatform, nil)
 	for _, path := range []string{
 		"/api/v1/projects/12/application-center/applications",
 		"/api/v1/projects/12/application-center/applications/7/menus",
+		"/api/v1/projects/12/application-center/application-catalog",
+		"/api/v1/projects/12/application-center/application-copies",
 	} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))

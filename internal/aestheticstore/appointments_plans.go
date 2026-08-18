@@ -25,6 +25,17 @@ type materializedSlot struct {
 	End   time.Time
 }
 
+func requiredAppointmentResourceTypes(appointmentType string) (map[string]bool, error) {
+	switch normalizeStatus(appointmentType, "") {
+	case "CONSULTATION", "REVIEW":
+		return map[string]bool{"STAFF": false, "ROOM": false}, nil
+	case "TREATMENT":
+		return map[string]bool{"STAFF": false, "ROOM": false, "EQUIPMENT": false}, nil
+	default:
+		return nil, aesthetic.ErrInvalidInput
+	}
+}
+
 func materializeSlots(start, end time.Time, slotMinutes int) []materializedSlot {
 	if slotMinutes <= 0 || !end.After(start) {
 		return nil
@@ -56,6 +67,9 @@ func (s *Store) CreateAppointment(ctx context.Context, actor aesthetic.Actor, in
 		return aesthetic.Appointment{}, err
 	}
 	defer tx.Rollback()
+	if err := ensureActiveStore(ctx, tx, actor.ProjectID, input.ServiceStoreID); err != nil {
+		return aesthetic.Appointment{}, err
+	}
 	resourceIDs := slices.Clone(input.ResourceIDs)
 	slices.Sort(resourceIDs)
 	args := make([]any, 0, len(resourceIDs)+1)
@@ -82,10 +96,17 @@ func (s *Store) CreateAppointment(ctx context.Context, actor aesthetic.Actor, in
 	if len(resources) != len(resourceIDs) {
 		return aesthetic.Appointment{}, aesthetic.ErrNotFound
 	}
-	requiredTypes := map[string]bool{"STAFF": false, "ROOM": false, "EQUIPMENT": false}
+	appointmentType := normalizeStatus(input.AppointmentType, "")
+	requiredTypes, err := requiredAppointmentResourceTypes(appointmentType)
+	if err != nil {
+		return aesthetic.Appointment{}, err
+	}
 	consultantMatched := false
 	for _, resource := range resources {
 		resourceType := normalizeStatus(resource.resourceType, "")
+		if resource.aestheticStoreID != input.ServiceStoreID {
+			return aesthetic.Appointment{}, aesthetic.ErrInvalidInput
+		}
 		if _, required := requiredTypes[resourceType]; required {
 			requiredTypes[resourceType] = true
 		}
@@ -93,7 +114,7 @@ func (s *Store) CreateAppointment(ctx context.Context, actor aesthetic.Actor, in
 			return aesthetic.Appointment{}, aesthetic.ErrInvalidInput
 		}
 		if resourceType == "STAFF" {
-			if resource.externalUserID <= 0 || resource.departmentID != input.DepartmentID || resource.aestheticStoreID <= 0 {
+			if resource.externalUserID <= 0 || resource.departmentID != input.DepartmentID {
 				return aesthetic.Appointment{}, aesthetic.ErrInvalidInput
 			}
 			if resource.externalUserID == input.ConsultantUserID {
@@ -141,15 +162,16 @@ func (s *Store) CreateAppointment(ctx context.Context, actor aesthetic.Actor, in
 				  AND es.external_employee_user_id=? AND es.external_department_id=? AND es.status='SCHEDULED'
 				  AND es.scheduled_start<=? AND es.scheduled_end>=?
 				ORDER BY ws.start_time LIMIT 1 FOR UPDATE`
-			scheduleArgs = []any{actor.ProjectID, resource.id, localStart.Format(time.DateOnly), resource.aestheticStoreID, localStart.Format(time.TimeOnly), localEnd.Format(time.TimeOnly), resource.externalUserID, resource.departmentID, input.ScheduledStart.UTC(), input.ScheduledEnd.UTC()}
+			scheduleArgs = []any{actor.ProjectID, resource.id, localStart.Format(time.DateOnly), input.ServiceStoreID, localStart.Format(time.TimeOnly), localEnd.Format(time.TimeOnly), resource.externalUserID, resource.departmentID, input.ScheduledStart.UTC(), input.ScheduledEnd.UTC()}
 		} else {
 			scheduleQuery = `
 				SELECT work_schedule_id
 				FROM resource_work_schedules
 				WHERE project_id=? AND resource_id=? AND schedule_date=? AND status='AVAILABLE'
+				  AND aesthetic_store_id=?
 				  AND start_time<=? AND end_time>=?
 				ORDER BY start_time LIMIT 1 FOR UPDATE`
-			scheduleArgs = []any{actor.ProjectID, resource.id, localStart.Format(time.DateOnly), localStart.Format(time.TimeOnly), localEnd.Format(time.TimeOnly)}
+			scheduleArgs = []any{actor.ProjectID, resource.id, localStart.Format(time.DateOnly), input.ServiceStoreID, localStart.Format(time.TimeOnly), localEnd.Format(time.TimeOnly)}
 		}
 		err := tx.QueryRowContext(ctx, scheduleQuery, scheduleArgs...).Scan(&scheduleID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -160,10 +182,9 @@ func (s *Store) CreateAppointment(ctx context.Context, actor aesthetic.Actor, in
 		}
 	}
 	now := s.now()
-	appointmentType := normalizeStatus(input.AppointmentType, "CONSULTATION")
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO appointments(project_id,customer_id,appointment_no,appointment_type,scheduled_start,scheduled_end,provider_user_id,consultant_user_id,department_id,status,notes,version,created_by,updated_by,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,'REQUESTED',?,1,?,?,?,?)`, actor.ProjectID, input.CustomerID, input.AppointmentNo, appointmentType, input.ScheduledStart.UTC(), input.ScheduledEnd.UTC(), input.ConsultantUserID, input.ConsultantUserID, input.DepartmentID, input.Notes, actor.UserID, actor.UserID, now, now)
+		INSERT INTO appointments(project_id,customer_id,service_store_id,appointment_no,appointment_type,scheduled_start,scheduled_end,provider_user_id,consultant_user_id,department_id,status,notes,version,created_by,updated_by,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,'REQUESTED',?,1,?,?,?,?)`, actor.ProjectID, input.CustomerID, input.ServiceStoreID, input.AppointmentNo, appointmentType, input.ScheduledStart.UTC(), input.ScheduledEnd.UTC(), input.ConsultantUserID, input.ConsultantUserID, input.DepartmentID, input.Notes, actor.UserID, actor.UserID, now, now)
 	if err != nil {
 		if isDuplicate(err) {
 			return aesthetic.Appointment{}, aesthetic.ErrConflict
@@ -173,8 +194,8 @@ func (s *Store) CreateAppointment(ctx context.Context, actor aesthetic.Actor, in
 	appointmentID, _ := result.LastInsertId()
 	for _, resource := range resources {
 		binding, err := tx.ExecContext(ctx, `
-			INSERT INTO appointment_resources(project_id,appointment_id,resource_id,reservation_status,version,created_by,updated_by,created_at,updated_at)
-			VALUES(?,?,?,'BOOKED',1,?,?,?,?)`, actor.ProjectID, appointmentID, resource.id, actor.UserID, actor.UserID, now, now)
+			INSERT INTO appointment_resources(project_id,appointment_id,service_store_id,resource_id,reservation_status,version,created_by,updated_by,created_at,updated_at)
+			VALUES(?,?,?,?,'BOOKED',1,?,?,?,?)`, actor.ProjectID, appointmentID, input.ServiceStoreID, resource.id, actor.UserID, actor.UserID, now, now)
 		if err != nil {
 			return aesthetic.Appointment{}, err
 		}
@@ -191,7 +212,7 @@ func (s *Store) CreateAppointment(ctx context.Context, actor aesthetic.Actor, in
 			}
 		}
 	}
-	value := aesthetic.Appointment{ID: appointmentID, ProjectID: actor.ProjectID, CustomerID: input.CustomerID, AppointmentNo: input.AppointmentNo, AppointmentType: appointmentType, ScheduledStart: input.ScheduledStart.UTC(), ScheduledEnd: input.ScheduledEnd.UTC(), ConsultantUserID: input.ConsultantUserID, DepartmentID: input.DepartmentID, Status: "REQUESTED", Notes: input.Notes, ResourceIDs: resourceIDs, Version: 1, CreatedAt: now, UpdatedAt: now}
+	value := aesthetic.Appointment{ID: appointmentID, ProjectID: actor.ProjectID, CustomerID: input.CustomerID, ServiceStoreID: input.ServiceStoreID, AppointmentNo: input.AppointmentNo, AppointmentType: appointmentType, ScheduledStart: input.ScheduledStart.UTC(), ScheduledEnd: input.ScheduledEnd.UTC(), ConsultantUserID: input.ConsultantUserID, DepartmentID: input.DepartmentID, Status: "REQUESTED", Notes: input.Notes, ResourceIDs: resourceIDs, Version: 1, CreatedAt: now, UpdatedAt: now}
 	if err := s.writeChange(ctx, tx, actor, "appointment", appointmentID, "created", nil, value); err != nil {
 		return aesthetic.Appointment{}, err
 	}
@@ -214,7 +235,7 @@ func (s *Store) TransitionAppointment(ctx context.Context, actor aesthetic.Actor
 	}
 	defer tx.Rollback()
 	before, err := scanAppointment(tx.QueryRowContext(ctx, `
-		SELECT appointment_id,project_id,customer_id,appointment_no,appointment_type,scheduled_start,scheduled_end,consultant_user_id,department_id,status,notes,version,created_at,updated_at
+		SELECT appointment_id,project_id,customer_id,service_store_id,appointment_no,appointment_type,scheduled_start,scheduled_end,consultant_user_id,department_id,status,notes,version,created_at,updated_at
 		FROM appointments WHERE project_id=? AND appointment_id=? FOR UPDATE`, actor.ProjectID, appointmentID))
 	if err != nil {
 		return aesthetic.Appointment{}, err
@@ -253,7 +274,7 @@ func (s *Store) TransitionAppointment(ctx context.Context, actor aesthetic.Actor
 
 func scanAppointment(row *sql.Row) (aesthetic.Appointment, error) {
 	var value aesthetic.Appointment
-	err := row.Scan(&value.ID, &value.ProjectID, &value.CustomerID, &value.AppointmentNo, &value.AppointmentType, &value.ScheduledStart, &value.ScheduledEnd, &value.ConsultantUserID, &value.DepartmentID, &value.Status, &value.Notes, &value.Version, &value.CreatedAt, &value.UpdatedAt)
+	err := row.Scan(&value.ID, &value.ProjectID, &value.CustomerID, &value.ServiceStoreID, &value.AppointmentNo, &value.AppointmentType, &value.ScheduledStart, &value.ScheduledEnd, &value.ConsultantUserID, &value.DepartmentID, &value.Status, &value.Notes, &value.Version, &value.CreatedAt, &value.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return aesthetic.Appointment{}, aesthetic.ErrNotFound
 	}
@@ -298,7 +319,7 @@ func (s *Store) CreateConsultationPlan(ctx context.Context, actor aesthetic.Acto
 		owner = actor.UserID
 	}
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO treatment_plans(project_id,customer_id,consultation_id,appointment_id,plan_no,title,summary,status,owner_user_id,consultant_user_id,version,created_by,updated_by,create_time,update_time)
+		INSERT INTO treatment_plans(project_id,customer_id,consultation_id,appointment_id,plan_no,title,summary,status,owner_user_id,consultant_user_id,version,created_by,updated_by,created_at,updated_at)
 		VALUES(?,?,?,?,?,?,?,'DRAFT',?,?,1,?,?,?,?)`, actor.ProjectID, input.CustomerID, nullableID(input.ConsultationID), nullableID(input.AppointmentID), input.PlanNo, input.Title, input.Summary, owner, owner, actor.UserID, actor.UserID, now, now)
 	if err != nil {
 		if isDuplicate(err) {
@@ -336,7 +357,7 @@ func (s *Store) TransitionConsultationPlan(ctx context.Context, actor aesthetic.
 	}
 	defer tx.Rollback()
 	var before aesthetic.ConsultationPlan
-	err = tx.QueryRowContext(ctx, `SELECT treatment_plan_id,project_id,COALESCE(consultation_id,0),COALESCE(appointment_id,0),customer_id,plan_no,title,COALESCE(summary,''),owner_user_id,status,version,create_time,update_time FROM treatment_plans WHERE project_id=? AND treatment_plan_id=? AND deleted_at IS NULL FOR UPDATE`, actor.ProjectID, planID).Scan(&before.ID, &before.ProjectID, &before.ConsultationID, &before.AppointmentID, &before.CustomerID, &before.PlanNo, &before.Title, &before.Summary, &before.OwnerUserID, &before.Status, &before.Version, &before.CreatedAt, &before.UpdatedAt)
+	err = tx.QueryRowContext(ctx, `SELECT treatment_plan_id,project_id,COALESCE(consultation_id,0),COALESCE(appointment_id,0),customer_id,plan_no,title,COALESCE(summary,''),owner_user_id,status,version,created_at,updated_at FROM treatment_plans WHERE project_id=? AND treatment_plan_id=? FOR UPDATE`, actor.ProjectID, planID).Scan(&before.ID, &before.ProjectID, &before.ConsultationID, &before.AppointmentID, &before.CustomerID, &before.PlanNo, &before.Title, &before.Summary, &before.OwnerUserID, &before.Status, &before.Version, &before.CreatedAt, &before.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return aesthetic.ConsultationPlan{}, aesthetic.ErrNotFound
 	}
@@ -355,7 +376,7 @@ func (s *Store) TransitionConsultationPlan(ctx context.Context, actor aesthetic.
 	if next == "APPROVED" {
 		approved = now
 	}
-	err = rowsAffectedOne(tx.ExecContext(ctx, `UPDATE treatment_plans SET status=?,approved_at=COALESCE(?,approved_at),version=version+1,updated_by=?,update_time=? WHERE project_id=? AND treatment_plan_id=? AND version=?`, next, approved, actor.UserID, now, actor.ProjectID, planID, version))
+	err = rowsAffectedOne(tx.ExecContext(ctx, `UPDATE treatment_plans SET status=?,approved_at=COALESCE(?,approved_at),version=version+1,updated_by=?,updated_at=? WHERE project_id=? AND treatment_plan_id=? AND version=?`, next, approved, actor.UserID, now, actor.ProjectID, planID, version))
 	if err != nil {
 		return aesthetic.ConsultationPlan{}, err
 	}
