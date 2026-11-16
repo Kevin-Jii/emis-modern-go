@@ -57,7 +57,7 @@ make services-logs
 make services-down
 ~~~
 
-只需要数据库时，平台库可执行 `docker compose up -d mysql`；四套库一起启动可执行 `docker compose --profile databases up -d`。不使用容器运行 Go 进程时，分别执行 `make run-platform`、`make run-emergency`、`make run-firstaid` 和 `make run-aesthetic`，并先配置各服务的 DSN、introspection 地址和服务凭据。
+只需要数据库时，平台库可执行 `docker compose up -d mysql`；四套库一起启动可执行 `docker compose --profile databases up -d`。不使用容器运行 Go 进程时，可执行 `make run-all` 或 `./scripts/start-services.sh` 一键启动四个服务，按 Ctrl+C 或 `make stop-all` 停止；也可以继续分别执行 `make run-platform`、`make run-emergency`、`make run-firstaid` 和 `make run-aesthetic`。启动前请先配置各服务的 DSN、introspection 地址和服务凭据。
 
 开发热更新：
 

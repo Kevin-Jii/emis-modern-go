@@ -33,7 +33,13 @@ make services-logs
 
 ## 独立进程
 
-不使用 Compose 运行 Go 服务时，开四个终端执行：
+不使用 Compose 运行 Go 服务时，可一键启动四个进程：
+
+```bash
+make run-all
+```
+
+或执行 `./scripts/start-services.sh`。启动后进程会以前台方式运行，按 Ctrl+C 或执行 `make stop-all` 停止。日志写在 `tmp/services/`。若要分别启动，开四个终端执行：
 
 ```bash
 make run-platform

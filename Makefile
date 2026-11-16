@@ -4,7 +4,7 @@
 # 记录时间：2026-07-29 03:22:48 +0800
 
 .PHONY: migrate-up migrate-up-one migrate-up-to migrate-status migrate-version migrate-validate migrate-down migrate-down-to migrate-redo migrate-create \
-	aesthetic-migrate-up aesthetic-migrate-status emergency-migrate-up emergency-migrate-status firstaid-migrate-up firstaid-migrate-status split-shared-db run-platform run-emergency run-firstaid run-aesthetic services-up services-down services-logs
+	aesthetic-migrate-up aesthetic-migrate-status emergency-migrate-up emergency-migrate-status firstaid-migrate-up firstaid-migrate-status split-shared-db run-platform run-emergency run-firstaid run-aesthetic run-all stop-all services-status services-up services-down services-logs
 
 migrate-up:
 	go run ./cmd/migrate up
@@ -75,6 +75,15 @@ run-firstaid:
 
 run-aesthetic:
 	go run ./cmd/aesthetic
+
+run-all:
+	./scripts/start-services.sh
+
+stop-all:
+	./scripts/start-services.sh stop
+
+services-status:
+	./scripts/start-services.sh status
 
 services-up:
 	docker compose --profile services up -d
