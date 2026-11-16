@@ -90,6 +90,62 @@ npm run css:build
 
 `frontend` 不是 Vue SPA，只保留 Templ 页面、Tailwind 样式和 Go embed 静态资源。独立 Vue 3 业务前端位于其他工作区，通过 JSON API 接入。
 
+平台的项目文件服务由 `files` 配置段控制：
+
+```yaml
+files:
+  storage_dir: var/platform-files
+  max_upload_bytes: 26214400
+  upload_ttl_minutes: 15
+```
+
+`storage_dir` 是文件内容的本地存储目录，已被 `.gitignore` 排除；Compose 中挂载为 `emis-platform-files` 卷。`max_upload_bytes` 限制单文件大小（默认 25 MB），`upload_ttl_minutes` 是上传意图的有效期。当前只有本地磁盘实现，正式对象存储仍待接入。
+
+## 桌面客户端
+
+`desktop/` 是身份平台的原生桌面客户端。它是独立的 Go module（`emis-desktop`），与根模块没有 `go.work` 关联：
+
+| 项 | 值 |
+| --- | --- |
+| Go 工具链 | 1.27.4（根模块为 1.26；Go 会按 `desktop/go.mod` 自动下载对应工具链） |
+| UI 框架 | MyGo `v0.9.0`，纯原生 UI，无 WebView；通过 `go tool mygo` 调用，无需全局安装 |
+| 应用标识 | `cn.emis.identity.desktop`，版本 `0.1.0`（`desktop/mygo.json`） |
+| 平台地址 | 环境变量 `EMIS_PLATFORM_URL`，默认 `http://127.0.0.1:8921` |
+
+所有命令都在 `desktop/` 目录下执行，并需要平台服务已启动：
+
+```bash
+cd desktop
+go tool mygo doctor          # 检查开发环境
+go tool mygo dev             # 开发构建，改动后自动重建
+go test -race ./...          # 单元、交互和视觉基线测试
+go tool mygo build -platform darwin/arm64
+go tool mygo build -platform windows/amd64 -skip-installer
+go tool mygo build -platform linux/amd64
+```
+
+构建产物写入 `desktop/build/<平台>/`：macOS 为 `.app` 和 `.dmg`，Windows 为 `.exe`，Linux 为可执行文件、`tar.gz`、`deb`、`rpm` 和 `PKGBUILD`。Windows 安装包依赖 NSIS，非 Windows 机器上用 `-skip-installer` 跳过。产物可重复生成，目前没有被 `.gitignore` 排除，提交前注意不要把它们加入版本库。
+
+客户端的安全与边界约定：
+
+- 只调用平台 HTTP API，不连接数据库，不导入服务端 `internal` 包，不复制权限算法。
+- 登录 Token 只保存在系统安全存储（macOS Keychain、Windows Credential Manager、Linux Secret Service）；安全存储不可用时拒绝持久登录。密码不落盘，只在用户数据目录的 `login-preferences.json` 中记住工号。
+- 平台管理菜单在客户端内原生渲染，不打开浏览器。只有业务项目入口通过系统浏览器打开，目前沿用 URL 携带 `access_token` 的兼容方式，集中在 `desktop/launcher.go`；待服务端提供一次性 launch code 后在该文件替换。
+- 通知使用用户级 SSE `/api/v1/notifications/stream`，断线后回退为 REST 同步并在 60 秒后重连。
+
+视觉基线保存在 `desktop/testdata/`，覆盖登录和工作台在 `1440×900`、`1024×768` 两个视口下的截图，布局约定见 [视觉契约](../desktop/docs/visual-contract.md)。测试默认与基线比对，确认界面变更后用 `UPDATE_VISUAL_BASELINES=1 go test ./...` 更新；日常验证时不得设置该变量。
+
+迁移进度（截至 2026-11-16）：
+
+| 范围 | 状态 |
+| --- | --- |
+| 登录、会话恢复与退出、工作台六边形项目入口、账户资料与修改密码、通知中心 | 已完成 |
+| 项目管理、院区配置、数据字典与字典项、配置管理、系统日志 | 已完成原生页面 |
+| 用户与工号、部门管理、角色权限、项目菜单、业务中心、药品管理 | 迁移中 |
+| 知识库、手术字典、疾病字典、文件管理 | 待补平台 JSON API 后迁移 |
+
+未迁移的管理页面在客户端内显示迁移状态，不回退到浏览器。迁移完成前 Templ 管理端继续保留，是这些页面的可用入口。
+
 ## 结构化日志
 
 服务端和迁移命令统一使用 Zap。默认配置输出 JSON 到标准输出，错误输出通道使用标准错误：

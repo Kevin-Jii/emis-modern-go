@@ -97,11 +97,19 @@ type UserAdminOptions struct {
 	Permissions AdminPermissions   `json:"permissions"`
 }
 
+// DepartmentAdminOptions 是部门树展示选项与当前项目写权限。
+type DepartmentAdminOptions struct {
+	Departments []DepartmentOption `json:"departments"`
+	Permissions AdminPermissions   `json:"permissions"`
+}
+
 type DepartmentOption struct {
-	ID       int64  `json:"deptId"`
-	ParentID int64  `json:"parentId"`
-	Name     string `json:"deptName"`
-	Status   string `json:"status"`
+	ID        int64  `json:"deptId"`
+	ProjectID int64  `json:"projectId"`
+	ParentID  int64  `json:"parentId"`
+	Name      string `json:"deptName"`
+	Order     int    `json:"orderNum"`
+	Status    string `json:"status"`
 }
 
 type RoleOption struct {
@@ -109,6 +117,95 @@ type RoleOption struct {
 	Name   string `json:"roleName"`
 	Key    string `json:"roleKey"`
 	Status string `json:"status"`
+}
+
+// ProjectMenuAdminOptions 是项目菜单管理页所需的完整菜单和服务端能力。
+type ProjectMenuAdminOptions struct {
+	Menus                  []ProjectMenu              `json:"menus"`
+	Permissions            AdminPermissions           `json:"permissions"`
+	StandardPermissionBits []ProjectMenuPermissionBit `json:"standardPermissionBits"`
+	StandardPermissionMask uint64                     `json:"standardPermissionMask"`
+}
+
+type ProjectMenu struct {
+	ID           int64  `json:"menuId"`
+	ProjectID    int64  `json:"projectId"`
+	ParentID     int64  `json:"parentId"`
+	Name         string `json:"menuName"`
+	Path         string `json:"path"`
+	Component    string `json:"component"`
+	MenuType     string `json:"menuType"`
+	ModuleCode   string `json:"moduleCode"`
+	CustomAction string `json:"customAction"`
+	Permission   string `json:"perms"`
+	Icon         string `json:"icon"`
+	Order        int    `json:"orderNum"`
+	Visible      string `json:"visible"`
+	Status       string `json:"status"`
+}
+
+type ProjectMenuPermissionBit struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Mask  uint64 `json:"mask"`
+}
+
+// RoleAdminOptions 是服务端按委托链过滤后的角色策略选项。
+type RoleAdminOptions struct {
+	ManageableRoles   []RolePolicyRole       `json:"manageableRoles"`
+	ParentRoles       []RolePolicyRole       `json:"parentRoles"`
+	MenuTree          []RoleMenuOption       `json:"menuTree"`
+	Departments       []RoleDepartmentOption `json:"departments"`
+	AllowedDataScopes []string               `json:"allowedDataScopes"`
+	Permissions       AdminPermissions       `json:"permissions"`
+}
+
+type RolePolicyRole struct {
+	ID           int64  `json:"roleId"`
+	ProjectID    int64  `json:"projectId"`
+	ParentRoleID int64  `json:"parentRoleId"`
+	Name         string `json:"roleName"`
+	Key          string `json:"roleKey"`
+	IsAdmin      bool   `json:"isAdmin"`
+	RoleLevel    int    `json:"roleLevel"`
+	CanDelegate  bool   `json:"canDelegate"`
+	DataScope    string `json:"dataScope"`
+	ValidFrom    string `json:"validFrom"`
+	ValidUntil   string `json:"validUntil"`
+	Status       string `json:"status"`
+	Remark       string `json:"remark"`
+}
+
+type RoleMenu struct {
+	ID       int64  `json:"menuId"`
+	ParentID int64  `json:"parentId"`
+	Name     string `json:"menuName"`
+	MenuType string `json:"menuType"`
+	Order    int    `json:"orderNum"`
+}
+
+type RoleMenuOption struct {
+	Menu          RoleMenu         `json:"menu"`
+	Grantable     bool             `json:"grantable"`
+	AvailableMask uint64           `json:"availableMask"`
+	Children      []RoleMenuOption `json:"children"`
+}
+
+type RoleDepartmentOption struct {
+	Department DepartmentOption       `json:"department"`
+	Available  bool                   `json:"available"`
+	Children   []RoleDepartmentOption `json:"children"`
+}
+
+type RoleMenuGrant struct {
+	MenuID         int64  `json:"menuId"`
+	PermissionMask uint64 `json:"permissionMask"`
+}
+
+type RolePolicyDetail struct {
+	Role          RolePolicyRole  `json:"role"`
+	MenuGrants    []RoleMenuGrant `json:"menuGrants"`
+	DepartmentIDs []int64         `json:"departmentIds"`
 }
 
 // Project 是服务端授权后的工作台项目入口。

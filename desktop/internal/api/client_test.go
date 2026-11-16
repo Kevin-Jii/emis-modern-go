@@ -11,7 +11,7 @@ import (
 )
 
 func TestLoginAndAuthenticatedRequests(t *testing.T) {
-	var sawProjects, sawProjectCreate, sawProjectUpdate, sawProjectDelete, sawMenus, sawAdminResources, sawAdminRows, sawUserOptions, sawAdminCreate, sawAdminUpdate, sawAdminDelete, sawNotifications, sawRead, sawReadAll, sawProfile, sawPassword, sawLogout bool
+	var sawProjects, sawProjectCreate, sawProjectUpdate, sawProjectDelete, sawMenus, sawProjectMenuOptions, sawProjectMenuCreate, sawProjectMenuUpdate, sawProjectMenuDelete, sawAdminResources, sawAdminRows, sawUserOptions, sawDepartmentOptions, sawRoleOptions, sawRolePolicy, sawAdminCreate, sawAdminUpdate, sawAdminDelete, sawNotifications, sawRead, sawReadAll, sawProfile, sawPassword, sawLogout bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -41,6 +41,25 @@ func TestLoginAndAuthenticatedRequests(t *testing.T) {
 		case "/api/v1/portal/menus":
 			sawMenus = true
 			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":[{"groupKey":"assets","groupName":"平台资产","items":[{"menuId":9,"menuName":"项目管理","path":"/projects"}]}]}`))
+		case "/api/v1/projects/2/menus/options":
+			sawProjectMenuOptions = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"menus":[{"menuId":11,"projectId":2,"parentId":0,"menuName":"急诊工作台","path":"workbench","menuType":"M","moduleCode":"ER_HOME","perms":"2:ER_HOME:0000","orderNum":3,"visible":"1","status":"1"}],"permissions":{"read":true,"create":true,"update":true,"delete":false},"standardPermissionBits":[{"key":"query","label":"查询","mask":1},{"key":"approve","label":"审核","mask":64}],"standardPermissionMask":127}}`))
+		case "/api/v1/projects/2/menus":
+			if r.Method != http.MethodPost {
+				t.Fatalf("菜单创建方法错误: %s", r.Method)
+			}
+			sawProjectMenuCreate = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"创建成功","data":{"menuId":12,"projectId":2,"menuName":"患者列表","menuType":"C"}}`))
+		case "/api/v1/projects/2/menus/12":
+			switch r.Method {
+			case http.MethodPut:
+				sawProjectMenuUpdate = true
+			case http.MethodDelete:
+				sawProjectMenuDelete = true
+			default:
+				t.Fatalf("菜单 mutation 方法错误: %s", r.Method)
+			}
+			_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
 		case "/api/v1/admin/resources":
 			sawAdminResources = true
 			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":[{"key":"configs","label":"配置管理","permissions":{"read":true,"create":true,"update":true,"delete":true}}]}`))
@@ -50,6 +69,18 @@ func TestLoginAndAuthenticatedRequests(t *testing.T) {
 				t.Errorf("用户选项项目参数错误: %s %q", r.Method, r.URL.RawQuery)
 			}
 			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"departments":[{"deptId":6,"deptName":"急诊科","status":"0"}],"roles":[{"roleId":9,"roleName":"护士","roleKey":"nurse","status":"0"}],"permissions":{"read":true,"create":false,"update":true,"delete":false}}}`))
+		case "/api/v1/admin/departments/options":
+			sawDepartmentOptions = true
+			if r.Method != http.MethodGet || r.URL.Query().Get("project_id") != "2" {
+				t.Errorf("部门选项项目参数错误: %s %q", r.Method, r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"departments":[{"deptId":6,"projectId":2,"parentId":0,"deptName":"急诊科","orderNum":3,"status":"0"}],"permissions":{"read":true,"create":true,"update":true,"delete":false}}}`))
+		case "/api/v1/admin/roles/options":
+			sawRoleOptions = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"manageableRoles":[{"roleId":8,"roleName":"护士","roleKey":"nurse"}],"parentRoles":[{"roleId":7,"roleName":"主管","roleKey":"manager"}],"menuTree":[{"menu":{"menuId":3,"menuName":"患者"},"grantable":true,"availableMask":7}],"departments":[{"department":{"deptId":6,"deptName":"急诊科"},"available":true}],"allowedDataScopes":["DEPARTMENT_TREE","DEPARTMENT","CUSTOM","SELF"],"permissions":{"read":true,"create":true,"update":true,"delete":true}}}`))
+		case "/api/v1/admin/roles/8/policy":
+			sawRolePolicy = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"role":{"roleId":8,"parentRoleId":7,"roleName":"护士","roleKey":"nurse","dataScope":"DEPARTMENT"},"menuGrants":[{"menuId":3,"permissionMask":5}],"departmentIds":[6]}}`))
 		case "/api/v1/admin/configs":
 			switch r.Method {
 			case http.MethodGet:
@@ -126,6 +157,20 @@ func TestLoginAndAuthenticatedRequests(t *testing.T) {
 	if resolved, err := client.ResolveURL("/projects"); err != nil || resolved != server.URL+"/projects" {
 		t.Fatalf("菜单 URL 错误: %q, %v", resolved, err)
 	}
+	menuOptions, err := client.ProjectMenuAdminOptions(context.Background(), login.AccessToken, 2)
+	if err != nil || len(menuOptions.Menus) != 1 || menuOptions.Menus[0].Visible != "1" || menuOptions.Menus[0].Status != "1" || !menuOptions.Permissions.Create || menuOptions.Permissions.Delete || len(menuOptions.StandardPermissionBits) != 2 || menuOptions.StandardPermissionMask != 127 {
+		t.Fatalf("项目菜单管理选项错误: %#v, %v", menuOptions, err)
+	}
+	createdMenu, err := client.CreateProjectMenu(context.Background(), login.AccessToken, 2, ProjectMenu{Name: "患者列表", MenuType: "C"})
+	if err != nil || createdMenu.ID != 12 {
+		t.Fatalf("创建项目菜单错误: %#v, %v", createdMenu, err)
+	}
+	if err := client.UpdateProjectMenu(context.Background(), login.AccessToken, 2, createdMenu); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.DeleteProjectMenu(context.Background(), login.AccessToken, 2, createdMenu.ID); err != nil {
+		t.Fatal(err)
+	}
 	resources, err := client.AdminResources(context.Background(), login.AccessToken)
 	if err != nil || len(resources) != 1 || !resources[0].Permissions.Create {
 		t.Fatalf("管理资源能力错误: %#v, %v", resources, err)
@@ -137,6 +182,18 @@ func TestLoginAndAuthenticatedRequests(t *testing.T) {
 	options, err := client.UserAdminOptions(context.Background(), login.AccessToken, 2)
 	if err != nil || len(options.Departments) != 1 || options.Departments[0].Name != "急诊科" || options.Roles[0].Key != "nurse" || !options.Permissions.Read || !options.Permissions.Update || options.Permissions.Create || options.Permissions.Delete {
 		t.Fatalf("用户选项响应错误: %#v, %v", options, err)
+	}
+	departmentOptions, err := client.DepartmentAdminOptions(context.Background(), login.AccessToken, 2)
+	if err != nil || len(departmentOptions.Departments) != 1 || departmentOptions.Departments[0].ProjectID != 2 || departmentOptions.Departments[0].Order != 3 || !departmentOptions.Permissions.Create || departmentOptions.Permissions.Delete {
+		t.Fatalf("部门选项响应错误: %#v, %v", departmentOptions, err)
+	}
+	roleOptions, err := client.RoleAdminOptions(context.Background(), login.AccessToken, 2)
+	if err != nil || len(roleOptions.ManageableRoles) != 1 || !roleOptions.MenuTree[0].Grantable || roleOptions.MenuTree[0].AvailableMask != 7 || !roleOptions.Departments[0].Available || len(roleOptions.AllowedDataScopes) != 4 || roleOptions.AllowedDataScopes[0] != "DEPARTMENT_TREE" || roleOptions.AllowedDataScopes[3] != "SELF" {
+		t.Fatalf("角色选项响应错误: %#v, %v", roleOptions, err)
+	}
+	policy, err := client.RolePolicy(context.Background(), login.AccessToken, 2, 8)
+	if err != nil || policy.Role.ParentRoleID != 7 || policy.MenuGrants[0].PermissionMask != 5 || policy.DepartmentIDs[0] != 6 {
+		t.Fatalf("角色策略响应错误: %#v, %v", policy, err)
 	}
 	if err := client.CreateAdminRow(context.Background(), login.AccessToken, "configs", map[string]string{"configName": "主题"}); err != nil {
 		t.Fatal(err)
@@ -167,7 +224,7 @@ func TestLoginAndAuthenticatedRequests(t *testing.T) {
 	if err := client.Logout(context.Background(), login.AccessToken); err != nil {
 		t.Fatal(err)
 	}
-	if !sawProjects || !sawProjectCreate || !sawProjectUpdate || !sawProjectDelete || !sawMenus || !sawAdminResources || !sawAdminRows || !sawUserOptions || !sawAdminCreate || !sawAdminUpdate || !sawAdminDelete || !sawNotifications || !sawRead || !sawReadAll || !sawProfile || !sawPassword || !sawLogout {
+	if !sawProjects || !sawProjectCreate || !sawProjectUpdate || !sawProjectDelete || !sawMenus || !sawProjectMenuOptions || !sawProjectMenuCreate || !sawProjectMenuUpdate || !sawProjectMenuDelete || !sawAdminResources || !sawAdminRows || !sawUserOptions || !sawDepartmentOptions || !sawRoleOptions || !sawRolePolicy || !sawAdminCreate || !sawAdminUpdate || !sawAdminDelete || !sawNotifications || !sawRead || !sawReadAll || !sawProfile || !sawPassword || !sawLogout {
 		t.Fatal("未完成认证请求")
 	}
 }

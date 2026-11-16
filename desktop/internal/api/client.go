@@ -129,6 +129,67 @@ func (c *Client) UserAdminOptions(ctx context.Context, token string, projectID i
 	return result.Data, err
 }
 
+func (c *Client) DepartmentAdminOptions(ctx context.Context, token string, projectID int64) (DepartmentAdminOptions, error) {
+	if projectID <= 0 {
+		return DepartmentAdminOptions{}, fmt.Errorf("项目 ID 无效")
+	}
+	var result envelope[DepartmentAdminOptions]
+	err := c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/admin/departments/options?project_id=%d", projectID), token, nil, &result)
+	return result.Data, err
+}
+
+func (c *Client) ProjectMenuAdminOptions(ctx context.Context, token string, projectID int64) (ProjectMenuAdminOptions, error) {
+	if projectID <= 0 {
+		return ProjectMenuAdminOptions{}, fmt.Errorf("项目 ID 无效")
+	}
+	var result envelope[ProjectMenuAdminOptions]
+	err := c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/menus/options", projectID), token, nil, &result)
+	return result.Data, err
+}
+
+func (c *Client) CreateProjectMenu(ctx context.Context, token string, projectID int64, menu ProjectMenu) (ProjectMenu, error) {
+	if projectID <= 0 {
+		return ProjectMenu{}, fmt.Errorf("项目 ID 无效")
+	}
+	var result envelope[ProjectMenu]
+	err := c.request(ctx, http.MethodPost, fmt.Sprintf("api/v1/projects/%d/menus", projectID), token, menu, &result)
+	return result.Data, err
+}
+
+func (c *Client) UpdateProjectMenu(ctx context.Context, token string, projectID int64, menu ProjectMenu) error {
+	if projectID <= 0 || menu.ID <= 0 {
+		return fmt.Errorf("项目或菜单 ID 无效")
+	}
+	var result envelope[json.RawMessage]
+	return c.request(ctx, http.MethodPut, fmt.Sprintf("api/v1/projects/%d/menus/%d", projectID, menu.ID), token, menu, &result)
+}
+
+func (c *Client) DeleteProjectMenu(ctx context.Context, token string, projectID, menuID int64) error {
+	if projectID <= 0 || menuID <= 0 {
+		return fmt.Errorf("项目或菜单 ID 无效")
+	}
+	var result envelope[json.RawMessage]
+	return c.request(ctx, http.MethodDelete, fmt.Sprintf("api/v1/projects/%d/menus/%d", projectID, menuID), token, nil, &result)
+}
+
+func (c *Client) RoleAdminOptions(ctx context.Context, token string, projectID int64) (RoleAdminOptions, error) {
+	if projectID <= 0 {
+		return RoleAdminOptions{}, fmt.Errorf("项目 ID 无效")
+	}
+	var result envelope[RoleAdminOptions]
+	err := c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/admin/roles/options?project_id=%d", projectID), token, nil, &result)
+	return result.Data, err
+}
+
+func (c *Client) RolePolicy(ctx context.Context, token string, projectID, roleID int64) (RolePolicyDetail, error) {
+	if projectID <= 0 || roleID <= 0 {
+		return RolePolicyDetail{}, fmt.Errorf("项目或角色 ID 无效")
+	}
+	var result envelope[RolePolicyDetail]
+	err := c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/admin/roles/%d/policy?project_id=%d", roleID, projectID), token, nil, &result)
+	return result.Data, err
+}
+
 func (c *Client) CreateAdminRow(ctx context.Context, token, resource string, values map[string]string) error {
 	if !validAdminResource(resource) {
 		return fmt.Errorf("管理资源无效")

@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"sort"
+	"strconv"
 	"strings"
 
 	"emis-desktop/internal/api"
@@ -34,12 +36,237 @@ func (a *app) platformAdminView(c *ui.Context) {
 				})
 				if a.activeMenu.Path == "/projects" {
 					a.projectsAdminView(c)
+				} else if a.activeMenu.Path == "/project-menus" {
+					a.projectMenusAdminView(c)
 				} else if a.activeMenu.Path == "/users" {
 					a.usersAdminView(c)
+				} else if a.activeMenu.Path == "/departments" {
+					a.departmentsAdminView(c)
+				} else if a.activeMenu.Path == "/roles" {
+					a.rolesAdminView(c)
 				} else if resource := adminResourceForPath(a.activeMenu.Path); resource != "" {
 					a.adminResourceView(c, resource)
 				} else {
 					a.adminMigrationPlaceholder(c)
+				}
+			})
+		})
+	})
+}
+
+type projectMenuTreeNode struct {
+	Menu  api.ProjectMenu
+	Depth int
+}
+
+func projectMenuTree(menus []api.ProjectMenu) []projectMenuTreeNode {
+	byParent := make(map[int64][]api.ProjectMenu)
+	known := make(map[int64]bool, len(menus))
+	for _, menu := range menus {
+		known[menu.ID] = true
+	}
+	for _, menu := range menus {
+		parentID := menu.ParentID
+		if parentID == menu.ID || (parentID > 0 && !known[parentID]) {
+			parentID = 0
+		}
+		byParent[parentID] = append(byParent[parentID], menu)
+	}
+	for parentID := range byParent {
+		sort.SliceStable(byParent[parentID], func(i, j int) bool {
+			if byParent[parentID][i].Order != byParent[parentID][j].Order {
+				return byParent[parentID][i].Order < byParent[parentID][j].Order
+			}
+			return byParent[parentID][i].ID < byParent[parentID][j].ID
+		})
+	}
+	result := make([]projectMenuTreeNode, 0, len(menus))
+	visited := make(map[int64]bool, len(menus))
+	var walk func(int64, int)
+	walk = func(parentID int64, depth int) {
+		for _, menu := range byParent[parentID] {
+			if visited[menu.ID] {
+				continue
+			}
+			visited[menu.ID] = true
+			result = append(result, projectMenuTreeNode{Menu: menu, Depth: depth})
+			walk(menu.ID, depth+1)
+		}
+	}
+	walk(0, 0)
+	// 防御历史循环数据：仍展示未遍历节点，但绝不递归死循环。
+	remaining := append([]api.ProjectMenu(nil), menus...)
+	sort.SliceStable(remaining, func(i, j int) bool { return remaining[i].ID < remaining[j].ID })
+	for _, menu := range remaining {
+		if !visited[menu.ID] {
+			walk(menu.ParentID, 0)
+			if !visited[menu.ID] {
+				result = append(result, projectMenuTreeNode{Menu: menu})
+				visited[menu.ID] = true
+				walk(menu.ID, 1)
+			}
+		}
+	}
+	return result
+}
+
+func projectMenuParentCandidates(menus []api.ProjectMenu, editingID int64) []projectMenuTreeNode {
+	excluded := map[int64]bool{}
+	if editingID > 0 {
+		excluded = projectMenuDescendants(menus, editingID)
+	}
+	result := make([]projectMenuTreeNode, 0, len(menus))
+	for _, node := range projectMenuTree(menus) {
+		if !excluded[node.Menu.ID] && node.Menu.MenuType != "F" {
+			result = append(result, node)
+		}
+	}
+	return result
+}
+
+func projectMenuDescendants(menus []api.ProjectMenu, menuID int64) map[int64]bool {
+	children := make(map[int64][]int64)
+	for _, menu := range menus {
+		children[menu.ParentID] = append(children[menu.ParentID], menu.ID)
+	}
+	result := map[int64]bool{menuID: true}
+	queue := append([]int64(nil), children[menuID]...)
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		if result[id] {
+			continue
+		}
+		result[id] = true
+		queue = append(queue, children[id]...)
+	}
+	return result
+}
+
+func (a *app) projectMenusAdminView(c *ui.Context) {
+	labels := make([]string, 0, len(a.projects))
+	for _, project := range a.projects {
+		labels = append(labels, strconv.FormatInt(project.ID, 10)+"  "+project.Name)
+	}
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		if len(labels) > 0 {
+			ui.Select(c.Key("menu-project"), &a.menuProjectSelection, labels).Label("所属项目").Width(280)
+		}
+		if ui.Button(c, "刷新").Disabled(a.menuLoading).Clicked() {
+			a.loadProjectMenusAdmin()
+		}
+		ui.Text(c, fmt.Sprintf("共 %d 个节点", len(a.menuOptions.Menus))).FontSize(11).TextColor(portalMuted)
+		ui.Spacer(c)
+		if a.menuOptions.Permissions.Create && a.menuProjectID > 0 && ui.PrimaryButton(c, "新增菜单").Clicked() {
+			a.openProjectMenuForm(nil)
+		}
+	})
+	a.projectMenuDialog(c)
+	a.projectMenuDeleteDialog(c)
+	if a.menuProjectSelection != "" && a.menuProjectID > 0 {
+		a.selectMenuProject(a.menuProjectSelection)
+	}
+	if a.menuLoading {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载项目菜单…").TextColor(portalMuted) })
+		return
+	}
+	if a.menuError != "" {
+		ui.Text(c, a.menuError).TextColor(loginDanger)
+		return
+	}
+	if len(a.menuOptions.Menus) == 0 {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "暂无项目菜单").FontSize(18).Bold() })
+		return
+	}
+	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+		a.adminRow(c, []string{"菜单名称", "类型", "模块", "路径", "状态", "操作"}, true)
+		for _, node := range projectMenuTree(a.menuOptions.Menus) {
+			menu := node.Menu
+			indent := strings.Repeat("　", node.Depth)
+			if node.Depth > 0 {
+				indent += "└ "
+			}
+			ui.Row(c).FillWidth().Padding(9, 12).Gap(12).Background(portalBG).Children(func() {
+				ui.Text(c, indent+menu.Name).Width(180).SingleLine()
+				ui.Text(c, menu.MenuType).Width(50)
+				ui.Text(c, menu.ModuleCode).Width(130).SingleLine()
+				ui.Text(c, menu.Path).Width(180).SingleLine()
+				ui.Text(c, menu.Status+" / "+menu.Visible).Width(90)
+				ui.Row(c).Gap(6).Children(func() {
+					if a.menuOptions.Permissions.Update && ui.Button(c.Key("menu-edit-"+strconv.FormatInt(menu.ID, 10)), "编辑").Clicked() {
+						a.openProjectMenuForm(&menu)
+					}
+					if a.menuOptions.Permissions.Delete && ui.Button(c.Key("menu-delete-"+strconv.FormatInt(menu.ID, 10)), "删除").Clicked() {
+						a.requestProjectMenuDelete(menu)
+					}
+				})
+			})
+		}
+	})
+}
+
+func (a *app) projectMenuDialog(c *ui.Context) {
+	ui.Modal(c, &a.menuFormOpen, func() {
+		ui.Column(c).Width(620).Gap(10).Children(func() {
+			title := "新增菜单"
+			if a.menuEditingID > 0 {
+				title = "编辑菜单"
+			}
+			ui.Text(c, title).FontSize(20).Bold()
+			ui.TextInput(c.Key("menu-name"), &a.menuName).Label("菜单名称").FillWidth()
+			parents := []string{"无（根节点）"}
+			for _, node := range projectMenuParentCandidates(a.menuOptions.Menus, a.menuEditingID) {
+				parents = append(parents, strings.Repeat("　", node.Depth)+menuFormParentLabel(node.Menu))
+			}
+			ui.Select(c.Key("menu-parent"), &a.menuParent, parents).Label("上级菜单").FillWidth()
+			ui.Row(c).Gap(10).Children(func() {
+				ui.Select(c.Key("menu-type"), &a.menuType, []string{"M", "C", "F"}).Label("类型").Grow(1)
+				ui.TextInput(c.Key("menu-module"), &a.menuModule).Label("模块编码").Grow(1)
+			})
+			if a.menuType == "F" {
+				ui.TextInput(c.Key("menu-action"), &a.menuAction).Label("自定义动作编码").FillWidth()
+			}
+			ui.Row(c).Gap(10).Children(func() {
+				ui.TextInput(c.Key("menu-path"), &a.menuPath).Label("路径").Grow(1)
+				ui.TextInput(c.Key("menu-component"), &a.menuComponent).Label("组件").Grow(1)
+			})
+			ui.Row(c).Gap(10).Children(func() {
+				ui.TextInput(c.Key("menu-icon"), &a.menuIcon).Label("图标").Grow(1)
+				ui.TextInput(c.Key("menu-order"), &a.menuOrder).Label("排序").Grow(1)
+			})
+			ui.Row(c).Gap(10).Children(func() {
+				ui.Select(c.Key("menu-visible"), &a.menuVisible, []string{"显示", "隐藏"}).Label("可见性").Grow(1)
+				ui.Select(c.Key("menu-status"), &a.menuStatus, []string{"正常", "停用"}).Label("状态").Grow(1)
+			})
+			if a.menuError != "" {
+				ui.Text(c, a.menuError).TextColor(loginDanger)
+			}
+			ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+				if ui.Button(c, "取消").Clicked() {
+					a.menuFormOpen = false
+				}
+				if ui.PrimaryButton(c, "保存菜单").Disabled(a.menuLoading).Clicked() {
+					a.submitProjectMenu()
+				}
+			})
+		})
+	})
+}
+
+func (a *app) projectMenuDeleteDialog(c *ui.Context) {
+	ui.Modal(c, &a.menuDeleteOpen, func() {
+		ui.Column(c).Width(440).Gap(12).Children(func() {
+			ui.Text(c, "删除菜单").FontSize(20).Bold()
+			ui.Text(c, "确认删除“"+a.menuDeleteLabel+"”？含子节点的菜单将被服务端拒绝。").TextColor(portalMuted)
+			if a.menuError != "" {
+				ui.Text(c, a.menuError).TextColor(loginDanger)
+			}
+			ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+				if ui.Button(c, "取消").Clicked() {
+					a.menuDeleteOpen = false
+				}
+				if ui.PrimaryButton(c, "确认删除").Disabled(a.menuLoading).Clicked() {
+					a.confirmProjectMenuDelete()
 				}
 			})
 		})
@@ -433,6 +660,349 @@ func (a *app) userDialog(c *ui.Context) {
 				}
 				if ui.PrimaryButton(c, "保存用户").Disabled(a.adminLoading).Clicked() {
 					a.submitUser()
+				}
+			})
+		})
+	})
+}
+
+type roleMenuNode struct {
+	Option api.RoleMenuOption
+	Depth  int
+}
+
+type roleDepartmentNode struct {
+	Option api.RoleDepartmentOption
+	Depth  int
+}
+
+func (a *app) rolesAdminView(c *ui.Context) {
+	permission := a.adminResources["roles"]
+	if a.roleProjectID > 0 {
+		permission.Permissions = a.roleOptions.Permissions
+	}
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		labels := make([]string, 0, len(a.projects))
+		for _, project := range a.projects {
+			labels = append(labels, project.Name+"（"+project.Code+"）")
+		}
+		ui.Select(c.Key("role-project"), &a.roleProjectSelection, labels).Label("所属项目").Width(250)
+		for _, project := range a.projects {
+			if a.roleProjectSelection == project.Name+"（"+project.Code+"）" && project.ID != a.roleProjectID {
+				a.selectRoleProject(project.ID)
+			}
+		}
+		ui.TextInput(c.Key("role-search"), &a.adminSearch).Placeholder("搜索角色名称、标识或数据范围").Width(300)
+		if ui.Button(c, "刷新").Disabled(a.adminLoading).Clicked() {
+			a.loadRolesAdmin()
+		}
+		ui.Text(c, fmt.Sprintf("共 %d 个可管理角色", a.adminTotal)).FontSize(11).TextColor(portalMuted)
+		ui.Spacer(c)
+		if permission.Permissions.Create && a.roleProjectID > 0 && ui.PrimaryButton(c, "新增角色").Clicked() {
+			a.openRoleForm(0)
+		}
+	})
+	a.roleDialog(c)
+	a.deleteConfirmDialog(c)
+	if a.adminLoading && !a.roleFormOpen {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载角色授权…").TextColor(portalMuted) })
+		return
+	}
+	if a.adminError != "" && !a.roleFormOpen {
+		ui.Text(c, a.adminError).TextColor(loginDanger)
+		return
+	}
+	roles := make([]api.RolePolicyRole, 0)
+	needle := strings.ToLower(strings.TrimSpace(a.adminSearch))
+	for _, role := range a.roleOptions.ManageableRoles {
+		if needle == "" || strings.Contains(strings.ToLower(role.Name+" "+role.Key+" "+role.DataScope), needle) {
+			roles = append(roles, role)
+		}
+	}
+	if len(roles) == 0 {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "当前委托链下暂无可管理角色").FontSize(18).Bold() })
+		return
+	}
+	pageRoles, pages := paginateAdminRows(roles, a.adminPage, a.adminPageSize)
+	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+		a.adminRow(c, []string{"角色名称", "角色标识", "数据范围", "委托/有效期", "状态", "操作"}, true)
+		for _, role := range pageRoles {
+			value := role
+			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+				ui.Text(c, value.Name).Width(180).SingleLine()
+				ui.Text(c, value.Key).Width(180).SingleLine()
+				ui.Text(c, roleDataScopeLabel(value.DataScope)).Width(180)
+				validity := "长期有效"
+				if value.ValidFrom != "" || value.ValidUntil != "" {
+					validity = value.ValidFrom + " 至 " + value.ValidUntil
+				}
+				if value.CanDelegate {
+					validity = "可委托 · " + validity
+				}
+				ui.Text(c, validity).Width(180).SingleLine()
+				ui.Text(c, dictionaryStatusLabel(value.Status)).Width(180)
+				ui.Row(c).Width(180).Gap(6).Children(func() {
+					if permission.Permissions.Update && ui.Button(c.Key(fmt.Sprintf("role-edit-%d", value.ID)), "编辑").Clicked() {
+						a.openRoleForm(value.ID)
+					}
+					if permission.Permissions.Delete && ui.Button(c.Key(fmt.Sprintf("role-delete-%d", value.ID)), "删除").Clicked() {
+						a.requestDelete("roles", value.ID, value.Name)
+					}
+				})
+			})
+		}
+	})
+	a.adminPagination(c, pages)
+}
+
+func (a *app) roleDialog(c *ui.Context) {
+	ui.Modal(c, &a.roleFormOpen, func() {
+		ui.Column(c).Width(760).Gap(10).Children(func() {
+			title := "新增角色"
+			if a.adminEditingID > 0 {
+				title = "编辑角色"
+			}
+			ui.Text(c, title).FontSize(20).Bold()
+			ui.Text(c, "所属项目："+a.userProjectLabel(a.roleProjectID)).FontSize(11).TextColor(portalCyan)
+			ui.Row(c).Gap(10).Children(func() {
+				ui.TextInput(c.Key("role-name"), &a.roleName).Label("角色名称").Grow(1)
+				ui.TextInput(c.Key("role-key"), &a.roleKey).Label("角色标识（新增可留空自动生成）").Disabled(a.adminEditingID > 0).Grow(1)
+			})
+			parentLabels := make([]string, 0, len(a.roleOptions.ParentRoles))
+			for _, role := range a.roleOptions.ParentRoles {
+				if role.ID != a.adminEditingID {
+					parentLabels = append(parentLabels, roleParentLabel(role))
+				}
+			}
+			ui.Select(c.Key("role-parent"), &a.roleParent, parentLabels).Label("委托来源角色").FillWidth()
+			dataScopeLabels := make([]string, 0, len(a.roleOptions.AllowedDataScopes))
+			for _, scope := range a.roleOptions.AllowedDataScopes {
+				dataScopeLabels = append(dataScopeLabels, roleDataScopeLabel(scope))
+			}
+			ui.Row(c).Gap(10).Children(func() {
+				ui.Select(c.Key("role-data-scope"), &a.roleDataScope, dataScopeLabels).Label("数据范围").Grow(1)
+				ui.Select(c.Key("role-status"), &a.roleStatus, []string{"正常", "停用"}).Label("状态").Grow(1)
+			})
+			ui.Checkbox(c.Key("role-can-delegate"), &a.roleCanDelegate, "允许继续委托下级角色")
+			ui.Row(c).Gap(10).Children(func() {
+				ui.TextInput(c.Key("role-valid-from"), &a.roleValidFrom).Label("生效时间（YYYY-MM-DDTHH:MM）").Grow(1)
+				ui.TextInput(c.Key("role-valid-until"), &a.roleValidUntil).Label("失效时间（YYYY-MM-DDTHH:MM）").Grow(1)
+			})
+			ui.TextInput(c.Key("role-remark"), &a.roleRemark).Label("备注").FillWidth()
+			menus := []roleMenuNode{}
+			flattenRoleMenus(a.roleOptions.MenuTree, 0, &menus)
+			ui.Text(c, "菜单权限（查 / 增 / 改 / 删 / 导出 / 导入 / 审核）").FontSize(12).TextColor(portalMuted)
+			if len(menus) == 0 {
+				ui.Text(c, "当前委托链暂无可分配菜单权限").TextColor(portalMuted)
+			} else {
+				ui.Column(c).Gap(5).Padding(8, 10).Border(1, ui.Hex("#355273")).Radius(5).Children(func() {
+					for index, node := range menus {
+						rowIndex, item := index, node
+						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+							ui.Checkbox(c.Key(fmt.Sprintf("role-menu-node-%d", item.Option.Menu.ID)), &a.roleMenuSelected[rowIndex], strings.Repeat("　", item.Depth)+item.Option.Menu.Name).Disabled(!item.Option.Grantable).Width(210)
+							for bit, label := range []string{"查", "增", "改", "删", "出", "入", "审"} {
+								available := item.Option.Grantable && item.Option.Menu.MenuType != "M" && item.Option.Menu.MenuType != "F" && item.Option.AvailableMask&(1<<bit) != 0
+								ui.Checkbox(c.Key(fmt.Sprintf("role-menu-%d-%d", item.Option.Menu.ID, bit)), &a.roleMenuChecks[rowIndex][bit], label).Disabled(!available)
+								if a.roleMenuChecks[rowIndex][bit] {
+									a.roleMenuSelected[rowIndex] = true
+								}
+							}
+						})
+					}
+				})
+			}
+			if a.roleDataScope == "自定义部门" {
+				departments := []roleDepartmentNode{}
+				flattenRoleDepartments(a.roleOptions.Departments, 0, &departments)
+				ui.Text(c, "部门范围").FontSize(12).TextColor(portalMuted)
+				ui.Column(c).Gap(5).Padding(8, 10).Border(1, ui.Hex("#355273")).Radius(5).Children(func() {
+					for index, node := range departments {
+						label := strings.Repeat("　", node.Depth) + node.Option.Department.Name
+						if !node.Option.Available {
+							label += "（仅路径可见）"
+						}
+						ui.Checkbox(c.Key(fmt.Sprintf("role-department-%d", node.Option.Department.ID)), &a.roleDepartmentChecks[index], label).Disabled(!node.Option.Available)
+					}
+				})
+			}
+			if a.adminLoading {
+				ui.Text(c, "正在加载角色策略…").TextColor(portalMuted)
+			}
+			if a.adminError != "" {
+				ui.Text(c, a.adminError).TextColor(loginDanger)
+			}
+			ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+				if ui.Button(c, "取消").Clicked() {
+					a.roleFormOpen = false
+				}
+				if ui.PrimaryButton(c, "保存角色").Disabled(a.adminLoading).Clicked() {
+					a.submitRole()
+				}
+			})
+		})
+	})
+}
+
+type departmentTreeNode struct {
+	Department api.DepartmentOption
+	Depth      int
+	Manageable bool
+}
+
+func buildDepartmentTree(options []api.DepartmentOption, writableRows []map[string]any, query string) []departmentTreeNode {
+	writable := make(map[int64]bool, len(writableRows))
+	for _, row := range writableRows {
+		writable[adminInt64(row["dept_id"])] = true
+	}
+	byParent := make(map[int64][]api.DepartmentOption)
+	byID := make(map[int64]api.DepartmentOption, len(options))
+	for _, department := range options {
+		byID[department.ID] = department
+		byParent[department.ParentID] = append(byParent[department.ParentID], department)
+	}
+	for parentID := range byParent {
+		sort.SliceStable(byParent[parentID], func(i, j int) bool {
+			if byParent[parentID][i].Order == byParent[parentID][j].Order {
+				return byParent[parentID][i].ID < byParent[parentID][j].ID
+			}
+			return byParent[parentID][i].Order < byParent[parentID][j].Order
+		})
+	}
+	needle := strings.ToLower(strings.TrimSpace(query))
+	include := make(map[int64]bool, len(options))
+	if needle == "" {
+		for id := range byID {
+			include[id] = true
+		}
+	} else {
+		for _, department := range options {
+			if !strings.Contains(strings.ToLower(department.Name), needle) {
+				continue
+			}
+			for current := department; current.ID > 0 && !include[current.ID]; current = byID[current.ParentID] {
+				include[current.ID] = true
+			}
+		}
+	}
+	result := make([]departmentTreeNode, 0, len(include))
+	visited := make(map[int64]bool)
+	var walk func(int64, int)
+	walk = func(parentID int64, depth int) {
+		for _, department := range byParent[parentID] {
+			if visited[department.ID] {
+				continue
+			}
+			visited[department.ID] = true
+			if include[department.ID] {
+				result = append(result, departmentTreeNode{Department: department, Depth: depth, Manageable: writable[department.ID]})
+			}
+			walk(department.ID, depth+1)
+		}
+	}
+	walk(0, 0)
+	return result
+}
+
+func (a *app) departmentsAdminView(c *ui.Context) {
+	permission := a.adminResources["departments"]
+	if a.departmentProjectID > 0 {
+		permission.Permissions = a.departmentOptions.Permissions
+	}
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		labels := make([]string, 0, len(a.projects))
+		for _, project := range a.projects {
+			labels = append(labels, project.Name+"（"+project.Code+"）")
+		}
+		ui.Select(c.Key("department-project"), &a.departmentProjectSelection, labels).Label("所属项目").Width(250)
+		for _, project := range a.projects {
+			if a.departmentProjectSelection == project.Name+"（"+project.Code+"）" && project.ID != a.departmentProjectID {
+				a.selectDepartmentProject(project.ID)
+			}
+		}
+		ui.TextInput(c.Key("department-search"), &a.adminSearch).Placeholder("搜索部门名称（保留上级路径）").Width(300)
+		if ui.Button(c, "刷新").Disabled(a.adminLoading).Clicked() {
+			a.loadDepartmentsAdmin()
+		}
+		ui.Text(c, fmt.Sprintf("共 %d 个可管理部门", a.adminTotal)).FontSize(11).TextColor(portalMuted)
+		ui.Spacer(c)
+		if permission.Permissions.Create && a.departmentProjectID > 0 && ui.PrimaryButton(c, "新增部门").Clicked() {
+			a.openDepartmentForm(nil)
+		}
+	})
+	a.departmentDialog(c)
+	a.deleteConfirmDialog(c)
+	if a.adminLoading {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载部门树…").TextColor(portalMuted) })
+		return
+	}
+	if a.adminError != "" {
+		ui.Text(c, a.adminError).TextColor(loginDanger)
+		return
+	}
+	nodes := buildDepartmentTree(a.departmentOptions.Departments, a.adminRows, a.adminSearch)
+	if len(nodes) == 0 {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "当前项目暂无部门").FontSize(18).Bold() })
+		return
+	}
+	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+		a.adminRow(c, []string{"部门层级", "排序", "状态", "操作"}, true)
+		for _, node := range nodes {
+			value := node
+			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+				prefix := strings.Repeat("　", value.Depth)
+				if value.Depth > 0 {
+					prefix += "└ "
+				}
+				ui.Text(c, prefix+value.Department.Name).Width(180).SingleLine()
+				ui.Text(c, strconv.Itoa(value.Department.Order)).Width(180)
+				ui.Text(c, dictionaryStatusLabel(value.Department.Status)).Width(180)
+				ui.Row(c).Width(180).Gap(6).Children(func() {
+					if !value.Manageable {
+						ui.Text(c, "仅路径可见").FontSize(11).TextColor(portalMuted)
+						return
+					}
+					row := map[string]any{"dept_id": value.Department.ID, "parent_id": value.Department.ParentID, "dept_name": value.Department.Name, "order_num": value.Department.Order, "status": value.Department.Status}
+					if permission.Permissions.Update && ui.Button(c.Key(fmt.Sprintf("department-edit-%d", value.Department.ID)), "编辑").Clicked() {
+						a.openDepartmentForm(row)
+					}
+					if permission.Permissions.Delete && ui.Button(c.Key(fmt.Sprintf("department-delete-%d", value.Department.ID)), "删除").Clicked() {
+						a.requestDelete("departments", value.Department.ID, value.Department.Name)
+					}
+				})
+			})
+		}
+	})
+}
+
+func (a *app) departmentDialog(c *ui.Context) {
+	ui.Modal(c, &a.departmentFormOpen, func() {
+		ui.Column(c).Width(520).Gap(12).Children(func() {
+			title := "新增部门"
+			if a.adminEditingID > 0 {
+				title = "编辑部门"
+			}
+			ui.Text(c, title).FontSize(20).Bold()
+			ui.Text(c, "所属项目："+a.userProjectLabel(a.departmentProjectID)).FontSize(11).TextColor(portalCyan)
+			ui.TextInput(c.Key("department-name"), &a.departmentName).Label("部门名称").FillWidth()
+			parents := []string{"无（一级部门）"}
+			for _, node := range buildDepartmentTree(a.departmentOptions.Departments, a.adminRows, "") {
+				currentParent := node.Department.ID > 0 && departmentOptionLabel(node.Department, node.Depth) == a.departmentParent
+				if (node.Manageable || currentParent) && node.Department.ID != a.adminEditingID && node.Depth < 2 {
+					parents = append(parents, departmentOptionLabel(node.Department, node.Depth))
+				}
+			}
+			ui.Select(c.Key("department-parent"), &a.departmentParent, parents).Label("上级部门").FillWidth()
+			ui.TextInput(c.Key("department-order"), &a.departmentOrder).Label("排序").FillWidth()
+			ui.Select(c.Key("department-status"), &a.departmentStatus, []string{"正常", "停用"}).Label("状态")
+			if a.adminError != "" {
+				ui.Text(c, a.adminError).TextColor(loginDanger)
+			}
+			ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+				if ui.Button(c, "取消").Clicked() {
+					a.departmentFormOpen = false
+				}
+				if ui.PrimaryButton(c, "保存部门").Disabled(a.adminLoading).Clicked() {
+					a.submitDepartment()
 				}
 			})
 		})

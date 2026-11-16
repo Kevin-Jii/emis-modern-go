@@ -27,6 +27,13 @@ type platformAPI interface {
 	AdminResources(context.Context, string) ([]api.AdminResource, error)
 	AdminRows(context.Context, string, string, int64) (api.AdminRows, error)
 	UserAdminOptions(context.Context, string, int64) (api.UserAdminOptions, error)
+	DepartmentAdminOptions(context.Context, string, int64) (api.DepartmentAdminOptions, error)
+	RoleAdminOptions(context.Context, string, int64) (api.RoleAdminOptions, error)
+	RolePolicy(context.Context, string, int64, int64) (api.RolePolicyDetail, error)
+	ProjectMenuAdminOptions(context.Context, string, int64) (api.ProjectMenuAdminOptions, error)
+	CreateProjectMenu(context.Context, string, int64, api.ProjectMenu) (api.ProjectMenu, error)
+	UpdateProjectMenu(context.Context, string, int64, api.ProjectMenu) error
+	DeleteProjectMenu(context.Context, string, int64, int64) error
 	CreateAdminRow(context.Context, string, string, map[string]string) error
 	UpdateAdminRow(context.Context, string, string, int64, map[string]string) error
 	DeleteAdminRow(context.Context, string, string, int64, int64) error
@@ -84,66 +91,112 @@ type app struct {
 	verified     bool
 	errorMessage string
 
-	token                  string
-	user                   api.User
-	projects               []api.Project
-	menuGroups             []api.PortalMenuGroup
-	projectPage            int
-	activeMenu             api.PortalMenu
-	adminResources         map[string]api.AdminResource
-	adminRows              []map[string]any
-	adminTotal             int
-	adminSearch            string
-	adminLoading           bool
-	adminLoadID            uint64
-	adminError             string
-	adminFormOpen          bool
-	adminEditingID         int64
-	adminPage              int
-	adminPageSize          int
-	deleteConfirmOpen      bool
-	deleteResource         string
-	deleteID               int64
-	deleteLabel            string
-	configName             string
-	configKey              string
-	configValue            string
-	configType             string
-	configRemark           string
-	projectFormOpen        bool
-	projectEditingID       int64
-	projectName            string
-	projectDescription     string
-	projectBaseURL         string
-	projectEnabled         bool
-	campusFormOpen         bool
-	campusName             string
-	campusDescription      string
-	campusEnabled          bool
-	campusProjectIDs       map[int64]bool
-	campusProjectChecks    []bool
-	dictionaryResource     string
-	dictionarySelectedType string
-	dictionaryFormOpen     bool
-	dictionaryName         string
-	dictionaryType         string
-	dictionaryStatus       string
-	dictionaryRemark       string
-	dictionarySort         string
-	dictionaryLabel        string
-	dictionaryValue        string
-	userProjectID          int64
-	userProjectSelection   string
-	userOptions            api.UserAdminOptions
-	userFormOpen           bool
-	userEmployeeNo         string
-	userRealName           string
-	userDepartment         string
-	userRoleChecks         []bool
-	userPhone              string
-	userEmail              string
-	userStatus             string
-	userPassword           string
+	token                      string
+	user                       api.User
+	projects                   []api.Project
+	menuGroups                 []api.PortalMenuGroup
+	projectPage                int
+	activeMenu                 api.PortalMenu
+	adminResources             map[string]api.AdminResource
+	adminRows                  []map[string]any
+	adminTotal                 int
+	adminSearch                string
+	adminLoading               bool
+	adminLoadID                uint64
+	adminError                 string
+	adminFormOpen              bool
+	adminEditingID             int64
+	adminPage                  int
+	adminPageSize              int
+	deleteConfirmOpen          bool
+	deleteResource             string
+	deleteID                   int64
+	deleteLabel                string
+	configName                 string
+	configKey                  string
+	configValue                string
+	configType                 string
+	configRemark               string
+	projectFormOpen            bool
+	projectEditingID           int64
+	projectName                string
+	projectDescription         string
+	projectBaseURL             string
+	projectEnabled             bool
+	campusFormOpen             bool
+	campusName                 string
+	campusDescription          string
+	campusEnabled              bool
+	campusProjectIDs           map[int64]bool
+	campusProjectChecks        []bool
+	dictionaryResource         string
+	dictionarySelectedType     string
+	dictionaryFormOpen         bool
+	dictionaryName             string
+	dictionaryType             string
+	dictionaryStatus           string
+	dictionaryRemark           string
+	dictionarySort             string
+	dictionaryLabel            string
+	dictionaryValue            string
+	userProjectID              int64
+	userProjectSelection       string
+	userOptions                api.UserAdminOptions
+	userFormOpen               bool
+	userEmployeeNo             string
+	userRealName               string
+	userDepartment             string
+	userRoleChecks             []bool
+	userPhone                  string
+	userEmail                  string
+	userStatus                 string
+	userPassword               string
+	departmentProjectID        int64
+	departmentProjectSelection string
+	departmentOptions          api.DepartmentAdminOptions
+	departmentFormOpen         bool
+	departmentName             string
+	departmentParent           string
+	departmentOrder            string
+	departmentStatus           string
+	roleProjectID              int64
+	roleProjectSelection       string
+	roleOptions                api.RoleAdminOptions
+	roleFormOpen               bool
+	roleName                   string
+	roleKey                    string
+	roleParent                 string
+	roleCanDelegate            bool
+	roleDataScope              string
+	roleValidFrom              string
+	roleValidUntil             string
+	roleStatus                 string
+	roleRemark                 string
+	roleMenuSelected           []bool
+	roleMenuChecks             [][]bool
+	roleDepartmentChecks       []bool
+	menuProjectID              int64
+	menuProjectSelection       string
+	menuOptions                api.ProjectMenuAdminOptions
+	menuFormOpen               bool
+	menuEditingID              int64
+	menuName                   string
+	menuParent                 string
+	menuType                   string
+	menuModule                 string
+	menuAction                 string
+	menuPath                   string
+	menuComponent              string
+	menuIcon                   string
+	menuOrder                  string
+	menuVisible                string
+	menuStatus                 string
+	menuDeleteOpen             bool
+	menuDeleteID               int64
+	menuDeleteLabel            string
+	menuLoading                bool
+	menuError                  string
+	menuGeneration             uint64
 
 	accountMenuOpen bool
 	profileOpen     bool
@@ -413,6 +466,18 @@ func (a *app) openPlatformMenu(menu api.PortalMenu) {
 		a.loadUsersAdmin()
 		return
 	}
+	if menu.Path == "/departments" {
+		a.loadDepartmentsAdmin()
+		return
+	}
+	if menu.Path == "/roles" {
+		a.loadRolesAdmin()
+		return
+	}
+	if menu.Path == "/project-menus" {
+		a.loadProjectMenusAdmin()
+		return
+	}
 	if resource := adminResourceForPath(menu.Path); resource != "" {
 		a.loadAdminResource(resource)
 	}
@@ -441,6 +506,171 @@ func adminResourceForPath(path string) string {
 	default:
 		return ""
 	}
+}
+
+func (a *app) loadProjectMenusAdmin() {
+	a.menuGeneration++
+	generation := a.menuGeneration
+	a.menuLoading, a.menuError = true, ""
+	projectID := a.menuProjectID
+	if projectID <= 0 && len(a.projects) > 0 {
+		projectID = a.projects[0].ID
+		a.menuProjectID = projectID
+		a.menuProjectSelection = strconv.FormatInt(projectID, 10) + "  " + a.projects[0].Name
+	}
+	if projectID <= 0 {
+		a.menuLoading = false
+		a.menuError = "暂无可管理项目"
+		return
+	}
+	token, path := a.token, a.activeMenu.Path
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		options, err := a.api.ProjectMenuAdminOptions(ctx, token, projectID)
+		a.post(func() {
+			if generation != a.menuGeneration || path != a.activeMenu.Path || projectID != a.menuProjectID {
+				return
+			}
+			a.menuLoading = false
+			if err != nil {
+				a.menuError = err.Error()
+				return
+			}
+			a.menuOptions = options
+		})
+	})
+}
+
+func (a *app) selectMenuProject(value string) {
+	idValue := strings.TrimSpace(strings.SplitN(value, "  ", 2)[0])
+	id, err := strconv.ParseInt(idValue, 10, 64)
+	if err != nil || id <= 0 || id == a.menuProjectID {
+		return
+	}
+	a.menuProjectID, a.menuProjectSelection = id, value
+	a.menuOptions = api.ProjectMenuAdminOptions{}
+	a.menuFormOpen, a.menuDeleteOpen = false, false
+	a.menuDeleteID = 0
+	a.loadProjectMenusAdmin()
+}
+
+func menuFormParentLabel(menu api.ProjectMenu) string {
+	return fmt.Sprintf("%s（#%d）", menu.Name, menu.ID)
+}
+
+func (a *app) openProjectMenuForm(menu *api.ProjectMenu) {
+	a.menuGeneration++
+	a.menuFormOpen, a.menuEditingID = true, 0
+	a.menuName, a.menuParent, a.menuType = "", "无（根节点）", "C"
+	a.menuModule, a.menuAction, a.menuPath, a.menuComponent, a.menuIcon = "", "", "", "", ""
+	a.menuOrder, a.menuVisible, a.menuStatus, a.menuError = "0", "显示", "正常", ""
+	if menu == nil {
+		return
+	}
+	a.menuEditingID = menu.ID
+	a.menuName, a.menuType, a.menuModule, a.menuAction = menu.Name, menu.MenuType, menu.ModuleCode, menu.CustomAction
+	a.menuPath, a.menuComponent, a.menuIcon, a.menuOrder = menu.Path, menu.Component, menu.Icon, strconv.Itoa(menu.Order)
+	if menu.Visible == "1" {
+		a.menuVisible = "隐藏"
+	}
+	if menu.Status == "1" {
+		a.menuStatus = "停用"
+	}
+	for _, node := range projectMenuTree(a.menuOptions.Menus) {
+		if node.Menu.ID == menu.ParentID {
+			a.menuParent = strings.Repeat("　", node.Depth) + menuFormParentLabel(node.Menu)
+		}
+	}
+}
+
+func (a *app) submitProjectMenu() {
+	name, module := strings.TrimSpace(a.menuName), strings.TrimSpace(a.menuModule)
+	order, err := strconv.Atoi(strings.TrimSpace(a.menuOrder))
+	if name == "" || module == "" {
+		a.menuError = "菜单名称和模块编码不能为空"
+		return
+	}
+	if err != nil || order < 0 {
+		a.menuError = "排序必须是非负整数"
+		return
+	}
+	if a.menuType == "F" && strings.TrimSpace(a.menuAction) == "" {
+		a.menuError = "按钮菜单必须填写自定义动作编码"
+		return
+	}
+	parentID := int64(0)
+	for _, parent := range a.menuOptions.Menus {
+		if strings.HasSuffix(a.menuParent, menuFormParentLabel(parent)) {
+			parentID = parent.ID
+		}
+	}
+	action := ""
+	if a.menuType == "F" {
+		action = strings.TrimSpace(a.menuAction)
+	}
+	menu := api.ProjectMenu{ID: a.menuEditingID, ProjectID: a.menuProjectID, ParentID: parentID, Name: name, MenuType: a.menuType, ModuleCode: module, CustomAction: action, Path: strings.TrimSpace(a.menuPath), Component: strings.TrimSpace(a.menuComponent), Icon: strings.TrimSpace(a.menuIcon), Order: order, Visible: "0", Status: "0"}
+	if a.menuVisible == "隐藏" {
+		menu.Visible = "1"
+	}
+	if a.menuStatus == "停用" {
+		menu.Status = "1"
+	}
+	a.menuGeneration++
+	generation, token, projectID, path := a.menuGeneration, a.token, a.menuProjectID, a.activeMenu.Path
+	a.menuLoading, a.menuError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		var err error
+		if menu.ID > 0 {
+			err = a.api.UpdateProjectMenu(ctx, token, projectID, menu)
+		} else {
+			_, err = a.api.CreateProjectMenu(ctx, token, projectID, menu)
+		}
+		a.post(func() {
+			if generation != a.menuGeneration || projectID != a.menuProjectID || path != a.activeMenu.Path {
+				return
+			}
+			a.menuLoading = false
+			if err != nil {
+				a.menuError = err.Error()
+				return
+			}
+			a.menuFormOpen = false
+			a.loadProjectMenusAdmin()
+		})
+	})
+}
+
+func (a *app) requestProjectMenuDelete(menu api.ProjectMenu) {
+	a.menuDeleteOpen, a.menuDeleteID, a.menuDeleteLabel = true, menu.ID, menu.Name
+}
+
+func (a *app) confirmProjectMenuDelete() {
+	if a.menuDeleteID <= 0 || a.menuLoading {
+		return
+	}
+	a.menuGeneration++
+	generation, token, projectID, menuID, path := a.menuGeneration, a.token, a.menuProjectID, a.menuDeleteID, a.activeMenu.Path
+	a.menuLoading, a.menuError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		err := a.api.DeleteProjectMenu(ctx, token, projectID, menuID)
+		a.post(func() {
+			if generation != a.menuGeneration || projectID != a.menuProjectID || path != a.activeMenu.Path {
+				return
+			}
+			a.menuLoading = false
+			if err != nil {
+				a.menuError = err.Error()
+				return
+			}
+			a.menuDeleteOpen, a.menuDeleteID = false, 0
+			a.loadProjectMenusAdmin()
+		})
+	})
 }
 
 func (a *app) loadAdminResource(resource string) {
@@ -541,6 +771,60 @@ func (a *app) userProjectLabel(id int64) string {
 	return ""
 }
 
+func (a *app) loadDepartmentsAdmin() {
+	a.adminLoadID++
+	loadID := a.adminLoadID
+	a.adminLoading, a.adminError = true, ""
+	token, selectedID := a.token, a.departmentProjectID
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		resources, err := a.api.AdminResources(ctx, token)
+		var projects []api.Project
+		if err == nil {
+			projects, err = a.api.Projects(ctx, token)
+		}
+		if selectedID <= 0 && len(projects) > 0 {
+			selectedID = projects[0].ID
+		}
+		var rows api.AdminRows
+		var options api.DepartmentAdminOptions
+		if err == nil && selectedID > 0 {
+			rows, err = a.api.AdminRows(ctx, token, "departments", selectedID)
+		}
+		if err == nil && selectedID > 0 {
+			options, err = a.api.DepartmentAdminOptions(ctx, token, selectedID)
+		}
+		a.post(func() {
+			if loadID != a.adminLoadID || a.activeMenu.Path != "/departments" || (a.departmentProjectID > 0 && selectedID != a.departmentProjectID) {
+				return
+			}
+			a.adminLoading = false
+			if err != nil {
+				a.adminError = err.Error()
+				return
+			}
+			a.adminResources = make(map[string]api.AdminResource, len(resources))
+			for _, item := range resources {
+				a.adminResources[item.Key] = item
+			}
+			a.projects, a.departmentProjectID, a.departmentOptions = projects, selectedID, options
+			a.departmentProjectSelection = a.userProjectLabel(selectedID)
+			a.adminRows, a.adminTotal = rows.Rows, rows.Total
+		})
+	})
+}
+
+func (a *app) selectDepartmentProject(id int64) {
+	if id <= 0 || id == a.departmentProjectID {
+		return
+	}
+	a.departmentProjectID, a.departmentProjectSelection, a.adminPage = id, a.userProjectLabel(id), 0
+	a.departmentFormOpen, a.deleteConfirmOpen, a.adminEditingID = false, false, 0
+	a.departmentName, a.departmentParent, a.departmentOrder, a.departmentStatus = "", "", "", ""
+	a.loadDepartmentsAdmin()
+}
+
 func userDepartmentLabel(department api.DepartmentOption) string {
 	return fmt.Sprintf("%s（#%d）", department.Name, department.ID)
 }
@@ -551,6 +835,249 @@ func (a *app) selectUserProject(id int64) {
 	}
 	a.userProjectID, a.userProjectSelection, a.adminPage = id, a.userProjectLabel(id), 0
 	a.loadUsersAdmin()
+}
+
+func (a *app) loadRolesAdmin() {
+	a.adminLoadID++
+	loadID := a.adminLoadID
+	a.adminLoading, a.adminError = true, ""
+	token, selectedID := a.token, a.roleProjectID
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		resources, err := a.api.AdminResources(ctx, token)
+		var projects []api.Project
+		if err == nil {
+			projects, err = a.api.Projects(ctx, token)
+		}
+		if selectedID <= 0 && len(projects) > 0 {
+			selectedID = projects[0].ID
+		}
+		var options api.RoleAdminOptions
+		if err == nil && selectedID > 0 {
+			options, err = a.api.RoleAdminOptions(ctx, token, selectedID)
+		}
+		a.post(func() {
+			if loadID != a.adminLoadID || a.activeMenu.Path != "/roles" || (a.roleProjectID > 0 && selectedID != a.roleProjectID) {
+				return
+			}
+			a.adminLoading = false
+			if err != nil {
+				a.adminError = err.Error()
+				return
+			}
+			a.adminResources = make(map[string]api.AdminResource, len(resources))
+			for _, item := range resources {
+				a.adminResources[item.Key] = item
+			}
+			a.projects, a.roleProjectID, a.roleOptions = projects, selectedID, options
+			a.roleProjectSelection = a.userProjectLabel(selectedID)
+			a.adminTotal = len(options.ManageableRoles)
+		})
+	})
+}
+
+func (a *app) selectRoleProject(id int64) {
+	if id <= 0 || id == a.roleProjectID {
+		return
+	}
+	a.roleProjectID, a.roleProjectSelection, a.adminPage = id, a.userProjectLabel(id), 0
+	a.roleFormOpen, a.deleteConfirmOpen, a.adminEditingID = false, false, 0
+	a.loadRolesAdmin()
+}
+
+func flattenRoleMenus(nodes []api.RoleMenuOption, depth int, result *[]roleMenuNode) {
+	for _, node := range nodes {
+		*result = append(*result, roleMenuNode{Option: node, Depth: depth})
+		flattenRoleMenus(node.Children, depth+1, result)
+	}
+}
+
+func flattenRoleDepartments(nodes []api.RoleDepartmentOption, depth int, result *[]roleDepartmentNode) {
+	for _, node := range nodes {
+		*result = append(*result, roleDepartmentNode{Option: node, Depth: depth})
+		flattenRoleDepartments(node.Children, depth+1, result)
+	}
+}
+
+func roleParentLabel(role api.RolePolicyRole) string {
+	return fmt.Sprintf("%s（%s / #%d）", role.Name, role.Key, role.ID)
+}
+
+func (a *app) resetRoleForm() {
+	a.adminEditingID = 0
+	a.roleName, a.roleKey, a.roleParent = "", "", ""
+	a.roleCanDelegate, a.roleDataScope = false, "本部门"
+	a.roleValidFrom, a.roleValidUntil, a.roleStatus, a.roleRemark = "", "", "正常", ""
+	menus := []roleMenuNode{}
+	flattenRoleMenus(a.roleOptions.MenuTree, 0, &menus)
+	a.roleMenuSelected = make([]bool, len(menus))
+	a.roleMenuChecks = make([][]bool, len(menus))
+	for index := range menus {
+		a.roleMenuChecks[index] = make([]bool, 7)
+	}
+	departments := []roleDepartmentNode{}
+	flattenRoleDepartments(a.roleOptions.Departments, 0, &departments)
+	a.roleDepartmentChecks = make([]bool, len(departments))
+}
+
+func (a *app) openRoleForm(roleID int64) {
+	a.adminLoadID++
+	a.resetRoleForm()
+	a.roleFormOpen = true
+	if roleID <= 0 {
+		return
+	}
+	loadID, token, projectID, path := a.adminLoadID, a.token, a.roleProjectID, a.activeMenu.Path
+	a.adminLoading, a.adminError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		policy, err := a.api.RolePolicy(ctx, token, projectID, roleID)
+		a.post(func() {
+			if loadID != a.adminLoadID || path != a.activeMenu.Path || projectID != a.roleProjectID || !a.roleFormOpen {
+				return
+			}
+			a.adminLoading = false
+			if err != nil {
+				a.adminError = err.Error()
+				return
+			}
+			a.adminEditingID = policy.Role.ID
+			a.roleName, a.roleKey = policy.Role.Name, policy.Role.Key
+			a.roleCanDelegate, a.roleDataScope = policy.Role.CanDelegate, roleDataScopeLabel(policy.Role.DataScope)
+			a.roleValidFrom, a.roleValidUntil = policy.Role.ValidFrom, policy.Role.ValidUntil
+			a.roleStatus, a.roleRemark = dictionaryStatusLabel(policy.Role.Status), policy.Role.Remark
+			for _, parent := range a.roleOptions.ParentRoles {
+				if parent.ID == policy.Role.ParentRoleID {
+					a.roleParent = roleParentLabel(parent)
+				}
+			}
+			grants := map[int64]uint64{}
+			for _, grant := range policy.MenuGrants {
+				grants[grant.MenuID] = grant.PermissionMask
+			}
+			menus := []roleMenuNode{}
+			flattenRoleMenus(a.roleOptions.MenuTree, 0, &menus)
+			for index, node := range menus {
+				mask, selected := grants[node.Option.Menu.ID]
+				a.roleMenuSelected[index] = selected
+				for bit := range 7 {
+					a.roleMenuChecks[index][bit] = mask&(1<<bit) != 0
+				}
+			}
+			selectedDepartments := map[int64]bool{}
+			for _, id := range policy.DepartmentIDs {
+				selectedDepartments[id] = true
+			}
+			departments := []roleDepartmentNode{}
+			flattenRoleDepartments(a.roleOptions.Departments, 0, &departments)
+			for index, node := range departments {
+				a.roleDepartmentChecks[index] = selectedDepartments[node.Option.Department.ID]
+			}
+		})
+	})
+}
+
+func roleDataScopeLabel(scope string) string {
+	switch scope {
+	case "SELF":
+		return "仅本人"
+	case "ALL":
+		return "全部数据"
+	case "DEPARTMENT_TREE":
+		return "部门及下级"
+	case "CUSTOM":
+		return "自定义部门"
+	default:
+		return "本部门"
+	}
+}
+
+func roleDataScopeValue(label string) string {
+	switch label {
+	case "仅本人":
+		return "SELF"
+	case "全部数据":
+		return "ALL"
+	case "部门及下级":
+		return "DEPARTMENT_TREE"
+	case "自定义部门":
+		return "CUSTOM"
+	default:
+		return "DEPARTMENT"
+	}
+}
+
+func (a *app) submitRole() {
+	if a.adminLoading {
+		return
+	}
+	name := strings.TrimSpace(a.roleName)
+	if a.roleProjectID <= 0 || name == "" {
+		a.adminError = "项目和角色名称不能为空"
+		return
+	}
+	parentID := int64(0)
+	for _, parent := range a.roleOptions.ParentRoles {
+		if roleParentLabel(parent) == a.roleParent {
+			parentID = parent.ID
+		}
+	}
+	menus := []roleMenuNode{}
+	flattenRoleMenus(a.roleOptions.MenuTree, 0, &menus)
+	menuGrants := make([]string, 0)
+	for index, node := range menus {
+		mask := uint64(0)
+		for bit := range 7 {
+			if index < len(a.roleMenuChecks) && bit < len(a.roleMenuChecks[index]) && a.roleMenuChecks[index][bit] {
+				mask |= 1 << bit
+			}
+		}
+		if index < len(a.roleMenuSelected) && a.roleMenuSelected[index] {
+			menuGrants = append(menuGrants, fmt.Sprintf("%d|%d", node.Option.Menu.ID, mask))
+		}
+	}
+	departments := []roleDepartmentNode{}
+	flattenRoleDepartments(a.roleOptions.Departments, 0, &departments)
+	departmentIDs := make([]string, 0)
+	for index, node := range departments {
+		if index < len(a.roleDepartmentChecks) && a.roleDepartmentChecks[index] && node.Option.Available {
+			departmentIDs = append(departmentIDs, strconv.FormatInt(node.Option.Department.ID, 10))
+		}
+	}
+	dataScope := roleDataScopeValue(a.roleDataScope)
+	status := "0"
+	if a.roleStatus == "停用" {
+		status = "1"
+	}
+	values := map[string]string{"projectId": strconv.FormatInt(a.roleProjectID, 10), "roleName": name, "roleKey": strings.TrimSpace(a.roleKey), "parentRoleId": strconv.FormatInt(parentID, 10), "canDelegate": strconv.FormatBool(a.roleCanDelegate), "dataScope": dataScope, "validFrom": strings.TrimSpace(a.roleValidFrom), "validUntil": strings.TrimSpace(a.roleValidUntil), "status": status, "remark": strings.TrimSpace(a.roleRemark), "menuGrants": strings.Join(menuGrants, ","), "departmentIds": strings.Join(departmentIDs, ",")}
+	id, token, projectID := a.adminEditingID, a.token, a.roleProjectID
+	a.adminLoadID++
+	mutationID, path := a.adminLoadID, a.activeMenu.Path
+	a.adminLoading, a.adminError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		var err error
+		if id > 0 {
+			err = a.api.UpdateAdminRow(ctx, token, "roles", id, values)
+		} else {
+			err = a.api.CreateAdminRow(ctx, token, "roles", values)
+		}
+		a.post(func() {
+			if mutationID != a.adminLoadID || path != a.activeMenu.Path || projectID != a.roleProjectID {
+				return
+			}
+			a.adminLoading = false
+			if err != nil {
+				a.adminError = err.Error()
+				return
+			}
+			a.roleFormOpen = false
+			a.loadRolesAdmin()
+		})
+	})
 }
 
 func (a *app) loadProjectsAdmin() {
@@ -645,6 +1172,10 @@ func (a *app) confirmDelete() {
 	projectID := int64(0)
 	if resource == "users" {
 		projectID = a.userProjectID
+	} else if resource == "departments" {
+		projectID = a.departmentProjectID
+	} else if resource == "roles" {
+		projectID = a.roleProjectID
 	}
 	a.adminLoadID++
 	mutationID, path := a.adminLoadID, a.activeMenu.Path
@@ -659,7 +1190,7 @@ func (a *app) confirmDelete() {
 			err = a.api.DeleteAdminRow(ctx, token, resource, id, projectID)
 		}
 		a.post(func() {
-			if mutationID != a.adminLoadID || path != a.activeMenu.Path || (resource == "users" && projectID != a.userProjectID) {
+			if mutationID != a.adminLoadID || path != a.activeMenu.Path || (resource == "users" && projectID != a.userProjectID) || (resource == "departments" && projectID != a.departmentProjectID) || (resource == "roles" && projectID != a.roleProjectID) {
 				return
 			}
 			a.adminLoading = false
@@ -672,6 +1203,10 @@ func (a *app) confirmDelete() {
 				a.loadProjectsAdmin()
 			} else if resource == "users" {
 				a.loadUsersAdmin()
+			} else if resource == "departments" {
+				a.loadDepartmentsAdmin()
+			} else if resource == "roles" {
+				a.loadRolesAdmin()
 			} else {
 				a.loadAdminResource(resource)
 			}
@@ -762,6 +1297,94 @@ func (a *app) submitUser() {
 			}
 			a.userPassword, a.userFormOpen = "", false
 			a.loadUsersAdmin()
+		})
+	})
+}
+
+func departmentOptionLabel(department api.DepartmentOption, depth int) string {
+	return strings.Repeat("　", depth) + department.Name + fmt.Sprintf("（#%d）", department.ID)
+}
+
+func (a *app) departmentDepth(id int64) int {
+	byID := make(map[int64]api.DepartmentOption, len(a.departmentOptions.Departments))
+	for _, department := range a.departmentOptions.Departments {
+		byID[department.ID] = department
+	}
+	depth, seen := 0, map[int64]bool{}
+	for current := byID[id]; current.ParentID > 0 && !seen[current.ParentID] && depth < 2; {
+		seen[current.ParentID] = true
+		parent, ok := byID[current.ParentID]
+		if !ok {
+			break
+		}
+		depth++
+		current = parent
+	}
+	return depth
+}
+
+func (a *app) openDepartmentForm(row map[string]any) {
+	a.departmentFormOpen, a.adminEditingID = true, 0
+	a.departmentName, a.departmentParent, a.departmentOrder, a.departmentStatus = "", "无（一级部门）", "0", "正常"
+	if row == nil {
+		return
+	}
+	a.adminEditingID = adminInt64(row["dept_id"])
+	a.departmentName, a.departmentOrder = adminString(row["dept_name"]), adminString(row["order_num"])
+	a.departmentStatus = dictionaryStatusLabel(row["status"])
+	parentID := adminInt64(row["parent_id"])
+	for _, department := range a.departmentOptions.Departments {
+		if department.ID == parentID {
+			a.departmentParent = departmentOptionLabel(department, a.departmentDepth(department.ID))
+		}
+	}
+}
+
+func (a *app) submitDepartment() {
+	if a.adminLoading {
+		return
+	}
+	name := strings.TrimSpace(a.departmentName)
+	order, err := strconv.Atoi(strings.TrimSpace(a.departmentOrder))
+	if a.departmentProjectID <= 0 || name == "" || err != nil || order < 0 {
+		a.adminError = "项目、部门名称和非负排序值不能为空"
+		return
+	}
+	parentID := int64(0)
+	for _, department := range a.departmentOptions.Departments {
+		if departmentOptionLabel(department, a.departmentDepth(department.ID)) == a.departmentParent {
+			parentID = department.ID
+		}
+	}
+	status := "0"
+	if a.departmentStatus == "停用" {
+		status = "1"
+	}
+	values := map[string]string{"projectId": strconv.FormatInt(a.departmentProjectID, 10), "deptName": name, "parentId": strconv.FormatInt(parentID, 10), "orderNum": strconv.Itoa(order), "status": status}
+	id, token, projectID := a.adminEditingID, a.token, a.departmentProjectID
+	a.adminLoadID++
+	mutationID, path := a.adminLoadID, a.activeMenu.Path
+	a.adminLoading, a.adminError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		var mutationErr error
+		if id > 0 {
+			mutationErr = a.api.UpdateAdminRow(ctx, token, "departments", id, values)
+		} else {
+			mutationErr = a.api.CreateAdminRow(ctx, token, "departments", values)
+		}
+		a.post(func() {
+			if mutationID != a.adminLoadID || path != a.activeMenu.Path || projectID != a.departmentProjectID {
+				return
+			}
+			a.adminLoading = false
+			if mutationErr != nil {
+				a.adminError = mutationErr.Error()
+				return
+			}
+			a.departmentFormOpen = false
+			a.loadDepartmentsAdmin()
 		})
 	})
 }

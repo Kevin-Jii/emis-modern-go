@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -30,6 +31,12 @@ type fakeAPI struct {
 	adminResources               []api.AdminResource
 	userOptions                  api.UserAdminOptions
 	userOptionsByProject         map[int64]api.UserAdminOptions
+	departmentOptions            api.DepartmentAdminOptions
+	departmentOptionsByProject   map[int64]api.DepartmentAdminOptions
+	roleOptions                  api.RoleAdminOptions
+	roleOptionsByProject         map[int64]api.RoleAdminOptions
+	rolePolicies                 map[int64]api.RolePolicyDetail
+	projectMenuOptions           map[int64]api.ProjectMenuAdminOptions
 	lastAdminProjectID           int64
 	adminCreateCalls             int
 	adminUpdateCalls             int
@@ -40,6 +47,10 @@ type fakeAPI struct {
 	projectCreateCalls           int
 	projectUpdateCalls           int
 	projectDeleteCalls           int
+	projectMenuCreateCalls       int
+	projectMenuUpdateCalls       int
+	projectMenuDeleteCalls       int
+	lastProjectMenu              api.ProjectMenu
 	logoutCalls                  int
 }
 
@@ -71,7 +82,7 @@ func (f *fakeAPI) AdminResources(context.Context, string) ([]api.AdminResource, 
 }
 func (f *fakeAPI) AdminRows(_ context.Context, _ string, resource string, projectID int64) (api.AdminRows, error) {
 	f.lastAdminProjectID = projectID
-	if rows, ok := f.adminRowsByProject[projectID]; ok && resource == "users" {
+	if rows, ok := f.adminRowsByProject[projectID]; ok && (resource == "users" || resource == "departments") {
 		return rows, nil
 	}
 	if rows, ok := f.adminRowsByResource[resource]; ok {
@@ -85,6 +96,46 @@ func (f *fakeAPI) UserAdminOptions(_ context.Context, _ string, projectID int64)
 		return options, nil
 	}
 	return f.userOptions, nil
+}
+func (f *fakeAPI) DepartmentAdminOptions(_ context.Context, _ string, projectID int64) (api.DepartmentAdminOptions, error) {
+	f.lastAdminProjectID = projectID
+	if options, ok := f.departmentOptionsByProject[projectID]; ok {
+		return options, nil
+	}
+	return f.departmentOptions, nil
+}
+func (f *fakeAPI) RoleAdminOptions(_ context.Context, _ string, projectID int64) (api.RoleAdminOptions, error) {
+	f.lastAdminProjectID = projectID
+	if options, ok := f.roleOptionsByProject[projectID]; ok {
+		return options, nil
+	}
+	return f.roleOptions, nil
+}
+func (f *fakeAPI) RolePolicy(_ context.Context, _ string, projectID, roleID int64) (api.RolePolicyDetail, error) {
+	f.lastAdminProjectID, f.lastAdminID = projectID, roleID
+	return f.rolePolicies[roleID], nil
+}
+func (f *fakeAPI) ProjectMenuAdminOptions(_ context.Context, _ string, projectID int64) (api.ProjectMenuAdminOptions, error) {
+	if options, ok := f.projectMenuOptions[projectID]; ok {
+		return options, nil
+	}
+	return api.ProjectMenuAdminOptions{}, nil
+}
+func (f *fakeAPI) CreateProjectMenu(_ context.Context, _ string, projectID int64, menu api.ProjectMenu) (api.ProjectMenu, error) {
+	f.projectMenuCreateCalls++
+	f.lastAdminProjectID, f.lastProjectMenu = projectID, menu
+	menu.ID = 99
+	return menu, nil
+}
+func (f *fakeAPI) UpdateProjectMenu(_ context.Context, _ string, projectID int64, menu api.ProjectMenu) error {
+	f.projectMenuUpdateCalls++
+	f.lastAdminProjectID, f.lastProjectMenu = projectID, menu
+	return nil
+}
+func (f *fakeAPI) DeleteProjectMenu(_ context.Context, _ string, projectID, menuID int64) error {
+	f.projectMenuDeleteCalls++
+	f.lastAdminProjectID, f.lastAdminID = projectID, menuID
+	return nil
 }
 func (f *fakeAPI) CreateAdminRow(_ context.Context, _ string, resource string, values map[string]string) error {
 	f.adminCreateCalls++
@@ -461,6 +512,281 @@ func TestNativeUserManagementProjectScopeAndPasswordSemantics(t *testing.T) {
 	}
 }
 
+func TestNativeRolePolicyCRUDAndScopedPayload(t *testing.T) {
+	permissions := api.AdminPermissions{Read: true, Create: true, Update: true, Delete: true}
+	role := api.RolePolicyRole{ID: 8, ProjectID: 2, ParentRoleID: 7, Name: "急诊护士", Key: "nurse", CanDelegate: true, DataScope: "DEPARTMENT", ValidFrom: "2026-01-01T08:00", ValidUntil: "2026-12-31T18:00", Status: "0"}
+	service := &fakeAPI{
+		projects:       []api.Project{{ID: 2, Code: "ER", Name: "急诊系统"}, {ID: 3, Code: "EMR", Name: "病历系统"}},
+		adminResources: []api.AdminResource{{Key: "roles", Label: "角色权限", Permissions: permissions}},
+		roleOptions: api.RoleAdminOptions{
+			ManageableRoles:   []api.RolePolicyRole{role},
+			ParentRoles:       []api.RolePolicyRole{{ID: 7, Name: "护理主管", Key: "manager"}},
+			MenuTree:          []api.RoleMenuOption{{Menu: api.RoleMenu{ID: 1, Name: "急诊工作台", MenuType: "M"}, Grantable: true, AvailableMask: 3, Children: []api.RoleMenuOption{{Menu: api.RoleMenu{ID: 2, ParentID: 1, Name: "患者列表", MenuType: "C"}, Grantable: true, AvailableMask: 5}}}},
+			Departments:       []api.RoleDepartmentOption{{Department: api.DepartmentOption{ID: 1, Name: "全院"}, Available: false, Children: []api.RoleDepartmentOption{{Department: api.DepartmentOption{ID: 6, ParentID: 1, Name: "急诊科"}, Available: true}}}},
+			AllowedDataScopes: []string{"ALL", "DEPARTMENT_TREE", "DEPARTMENT", "CUSTOM", "SELF"},
+			Permissions:       permissions,
+		},
+		rolePolicies: map[int64]api.RolePolicyDetail{8: {Role: role, MenuGrants: []api.RoleMenuGrant{{MenuID: 1, PermissionMask: 0}, {MenuID: 2, PermissionMask: 5}}, DepartmentIDs: []int64{6}}},
+	}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.showWorkbench("token", api.User{EmployeeNo: "A001"}, nil, nil)
+	a.openPlatformMenu(api.PortalMenu{GroupName: "权限治理", Name: "角色权限", Path: "/roles"})
+	if a.roleProjectID != 2 || service.lastAdminProjectID != 2 {
+		t.Fatalf("角色列表未按默认项目加载: project=%d request=%d", a.roleProjectID, service.lastAdminProjectID)
+	}
+	tt := ui.NewTester(a.view, 1400, 1000)
+	if !tt.HasText("急诊护士") || !tt.HasText("本部门") || !tt.HasText("新增角色") {
+		t.Fatalf("角色原生列表缺失: %q", tt.Texts())
+	}
+	a.openRoleForm(8)
+	if a.adminEditingID != 8 || a.roleParent != "护理主管（manager / #7）" || !a.roleCanDelegate || !a.roleMenuSelected[0] || a.roleMenuChecks[0][0] || !a.roleMenuSelected[1] || !a.roleMenuChecks[1][0] || !a.roleMenuChecks[1][2] || !a.roleDepartmentChecks[1] {
+		t.Fatalf("角色策略初始化错误: edit=%d parent=%q menu=%v departments=%v", a.adminEditingID, a.roleParent, a.roleMenuChecks, a.roleDepartmentChecks)
+	}
+	a.roleName, a.roleRemark = "急诊护理", "夜班权限"
+	a.submitRole()
+	if service.adminUpdateCalls != 1 || service.lastAdminResource != "roles" || service.lastAdminID != 8 {
+		t.Fatalf("角色更新错误: calls=%d resource=%q id=%d", service.adminUpdateCalls, service.lastAdminResource, service.lastAdminID)
+	}
+	values := service.lastAdminValues
+	if values["projectId"] != "2" || values["parentRoleId"] != "7" || values["dataScope"] != "DEPARTMENT" || values["menuGrants"] != "1|0,2|5" || values["departmentIds"] != "6" || values["validUntil"] != "2026-12-31T18:00" {
+		t.Fatalf("角色策略 payload 错误: %v", values)
+	}
+	a.openRoleForm(0)
+	a.roleName, a.roleParent = "留观护士", "护理主管（manager / #7）"
+	a.roleMenuSelected[0] = true
+	a.roleDataScope = "自定义部门"
+	a.roleDepartmentChecks[1] = true
+	customForm := ui.NewTester(a.view, 1400, 1000)
+	if !customForm.HasText("部门范围") || !customForm.HasText("急诊科") {
+		t.Fatalf("自定义部门范围未显示部门选择器: %q", customForm.Texts())
+	}
+	a.submitRole()
+	if service.adminCreateCalls != 1 || service.lastAdminValues["dataScope"] != "CUSTOM" || service.lastAdminValues["departmentIds"] != "6" {
+		t.Fatalf("角色创建或自定义部门范围语义错误: calls=%d values=%v", service.adminCreateCalls, service.lastAdminValues)
+	}
+	a.requestDelete("roles", 8, "急诊护士")
+	a.confirmDelete()
+	if service.adminDeleteCalls != 1 || service.lastAdminResource != "roles" || service.lastAdminProjectID != 2 {
+		t.Fatalf("角色 scoped 删除错误: calls=%d resource=%q project=%d", service.adminDeleteCalls, service.lastAdminResource, service.lastAdminProjectID)
+	}
+}
+
+func TestRoleDataScopeRoundTripsWithoutDowngrade(t *testing.T) {
+	for value, label := range map[string]string{"ALL": "全部数据", "DEPARTMENT_TREE": "部门及下级", "DEPARTMENT": "本部门", "CUSTOM": "自定义部门", "SELF": "仅本人"} {
+		if got := roleDataScopeLabel(value); got != label {
+			t.Fatalf("数据范围 %s 标签错误: %s", value, got)
+		}
+		if got := roleDataScopeValue(label); got != value {
+			t.Fatalf("数据范围 %s 被降级为 %s", value, got)
+		}
+	}
+}
+
+func TestRoleProjectSwitchDiscardsStalePolicy(t *testing.T) {
+	permissions := api.AdminPermissions{Read: true, Create: true, Update: true, Delete: true}
+	service := &fakeAPI{
+		projects:       []api.Project{{ID: 2, Code: "ER", Name: "急诊系统"}, {ID: 3, Code: "EMR", Name: "病历系统"}},
+		adminResources: []api.AdminResource{{Key: "roles", Permissions: permissions}},
+		roleOptionsByProject: map[int64]api.RoleAdminOptions{
+			2: {ManageableRoles: []api.RolePolicyRole{{ID: 8, Name: "急诊护士"}}, Permissions: permissions},
+			3: {ManageableRoles: []api.RolePolicyRole{{ID: 9, Name: "病案员"}}, Permissions: permissions},
+		},
+		rolePolicies: map[int64]api.RolePolicyDetail{8: {Role: api.RolePolicyRole{ID: 8, Name: "旧策略"}}},
+	}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.showWorkbench("token", api.User{EmployeeNo: "A001"}, nil, nil)
+	a.openPlatformMenu(api.PortalMenu{Name: "角色权限", Path: "/roles"})
+	var queued []func()
+	a.async = func(fn func()) { queued = append(queued, fn) }
+	a.openRoleForm(8)
+	a.selectRoleProject(3)
+	queued[1]()
+	queued[0]()
+	if a.roleProjectID != 3 || a.roleFormOpen || a.adminEditingID != 0 || len(a.roleOptions.ManageableRoles) != 1 || a.roleOptions.ManageableRoles[0].Name != "病案员" {
+		t.Fatalf("旧角色策略污染新项目: project=%d form=%v edit=%d options=%#v", a.roleProjectID, a.roleFormOpen, a.adminEditingID, a.roleOptions)
+	}
+}
+
+func TestOpeningNewRoleFormDiscardsStaleEditPolicy(t *testing.T) {
+	permissions := api.AdminPermissions{Read: true, Create: true, Update: true}
+	service := &fakeAPI{
+		projects:       []api.Project{{ID: 2, Code: "ER", Name: "急诊系统"}},
+		adminResources: []api.AdminResource{{Key: "roles", Permissions: permissions}},
+		roleOptions:    api.RoleAdminOptions{ManageableRoles: []api.RolePolicyRole{{ID: 8, Name: "急诊护士"}}, Permissions: permissions},
+		rolePolicies:   map[int64]api.RolePolicyDetail{8: {Role: api.RolePolicyRole{ID: 8, Name: "旧编辑策略"}}},
+	}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.showWorkbench("token", api.User{EmployeeNo: "A001"}, nil, nil)
+	a.openPlatformMenu(api.PortalMenu{Name: "角色权限", Path: "/roles"})
+	var queued []func()
+	a.async = func(fn func()) { queued = append(queued, fn) }
+	a.openRoleForm(8)
+	a.openRoleForm(0)
+	a.roleName = "新建角色"
+	queued[0]()
+	if !a.roleFormOpen || a.adminEditingID != 0 || a.roleName != "新建角色" {
+		t.Fatalf("旧编辑策略污染新建表单: open=%v edit=%d name=%q", a.roleFormOpen, a.adminEditingID, a.roleName)
+	}
+}
+
+func TestRoleProjectSwitchDiscardsStaleMutationAndClosesDeleteConfirm(t *testing.T) {
+	permissions := api.AdminPermissions{Read: true, Create: true, Update: true, Delete: true}
+	service := &fakeAPI{
+		projects:       []api.Project{{ID: 2, Code: "ER", Name: "急诊系统"}, {ID: 3, Code: "EMR", Name: "病历系统"}},
+		adminResources: []api.AdminResource{{Key: "roles", Permissions: permissions}},
+		roleOptionsByProject: map[int64]api.RoleAdminOptions{
+			2: {ManageableRoles: []api.RolePolicyRole{{ID: 8, Name: "急诊护士"}}, Permissions: permissions},
+			3: {ManageableRoles: []api.RolePolicyRole{{ID: 9, Name: "病案员"}}, Permissions: permissions},
+		},
+	}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.showWorkbench("token", api.User{EmployeeNo: "A001"}, nil, nil)
+	a.openPlatformMenu(api.PortalMenu{Name: "角色权限", Path: "/roles"})
+	var queued []func()
+	a.async = func(fn func()) { queued = append(queued, fn) }
+
+	a.requestDelete("roles", 8, "急诊护士")
+	a.selectRoleProject(3)
+	if a.deleteConfirmOpen {
+		t.Fatal("角色项目切换后仍显示旧项目删除确认")
+	}
+	queued[0]()
+	queued = queued[:0]
+
+	a.openRoleForm(0)
+	a.roleName = "病案审核员"
+	a.submitRole()
+	a.selectRoleProject(2)
+	if len(queued) != 2 {
+		t.Fatalf("异步任务数量错误: %d", len(queued))
+	}
+	queued[1]()
+	a.openRoleForm(0)
+	a.roleName = "新项目表单"
+	queued[0]()
+	if a.roleProjectID != 2 || !a.roleFormOpen || a.roleName != "新项目表单" || a.adminError != "" || len(a.roleOptions.ManageableRoles) != 1 || a.roleOptions.ManageableRoles[0].Name != "急诊护士" {
+		t.Fatalf("旧角色 mutation 回调污染新项目: project=%d form=%v name=%q error=%q options=%#v", a.roleProjectID, a.roleFormOpen, a.roleName, a.adminError, a.roleOptions)
+	}
+}
+
+func TestNativeDepartmentTreeCRUDAndProjectScope(t *testing.T) {
+	permissions := api.AdminPermissions{Read: true, Create: true, Update: true, Delete: true}
+	rows := []map[string]any{
+		{"dept_id": float64(2), "parent_id": float64(1), "dept_name": "急诊中心", "order_num": float64(2), "status": "0"},
+		{"dept_id": float64(3), "parent_id": float64(2), "dept_name": "急诊科", "order_num": float64(1), "status": "0"},
+	}
+	service := &fakeAPI{
+		projects:       []api.Project{{ID: 2, Code: "ER", Name: "急诊系统"}, {ID: 3, Code: "EMR", Name: "病历系统"}},
+		adminResources: []api.AdminResource{{Key: "departments", Label: "部门管理", Permissions: permissions}},
+		adminRows:      api.AdminRows{Rows: rows, Total: 2},
+		departmentOptions: api.DepartmentAdminOptions{
+			Departments: []api.DepartmentOption{
+				{ID: 3, ProjectID: 2, ParentID: 2, Name: "急诊科", Order: 1, Status: "0"},
+				{ID: 1, ProjectID: 2, Name: "全院", Order: 1, Status: "0"},
+				{ID: 2, ProjectID: 2, ParentID: 1, Name: "急诊中心", Order: 2, Status: "0"},
+			},
+			Permissions: permissions,
+		},
+	}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.showWorkbench("token", api.User{EmployeeNo: "A001"}, nil, nil)
+	a.openPlatformMenu(api.PortalMenu{GroupName: "权限治理", Name: "部门管理", Path: "/departments"})
+	if a.departmentProjectID != 2 || service.lastAdminProjectID != 2 {
+		t.Fatalf("部门列表未按默认项目加载: selected=%d request=%d", a.departmentProjectID, service.lastAdminProjectID)
+	}
+	nodes := buildDepartmentTree(a.departmentOptions.Departments, a.adminRows, "急诊科")
+	if len(nodes) != 3 || nodes[0].Department.Name != "全院" || nodes[0].Manageable || nodes[1].Depth != 1 || !nodes[2].Manageable || nodes[2].Depth != 2 {
+		t.Fatalf("乱序部门未生成三级树或搜索未保留祖先: %#v", nodes)
+	}
+	tt := ui.NewTester(a.view, 1280, 900)
+	if !tt.HasText("全院") || !tt.HasText("└ 急诊中心") || !tt.HasText("　　└ 急诊科") || !tt.HasText("仅路径可见") || !tt.HasText("新增部门") {
+		t.Fatalf("部门原生树缺失: %q", tt.Texts())
+	}
+
+	a.openDepartmentForm(nil)
+	a.departmentName, a.departmentParent, a.departmentOrder = "留观区", "　急诊中心（#2）", "4"
+	a.submitDepartment()
+	if service.adminCreateCalls != 1 || service.lastAdminResource != "departments" || service.lastAdminValues["projectId"] != "2" || service.lastAdminValues["parentId"] != "2" || service.lastAdminValues["orderNum"] != "4" {
+		t.Fatalf("部门创建参数错误: calls=%d resource=%q values=%v", service.adminCreateCalls, service.lastAdminResource, service.lastAdminValues)
+	}
+	a.openDepartmentForm(rows[1])
+	a.departmentName = "急诊诊区"
+	a.submitDepartment()
+	if service.adminUpdateCalls != 1 || service.lastAdminID != 3 || service.lastAdminValues["deptName"] != "急诊诊区" || service.lastAdminValues["parentId"] != "2" {
+		t.Fatalf("部门更新错误: calls=%d id=%d values=%v", service.adminUpdateCalls, service.lastAdminID, service.lastAdminValues)
+	}
+	a.selectDepartmentProject(3)
+	a.requestDelete("departments", 3, "急诊科")
+	a.confirmDelete()
+	if service.adminDeleteCalls != 1 || service.lastAdminResource != "departments" || service.lastAdminProjectID != 3 {
+		t.Fatalf("部门 scoped 删除错误: calls=%d resource=%q project=%d", service.adminDeleteCalls, service.lastAdminResource, service.lastAdminProjectID)
+	}
+}
+
+func TestDepartmentProjectAsyncResultsKeepLatestSelection(t *testing.T) {
+	service := &fakeAPI{
+		projects:       []api.Project{{ID: 2, Code: "ER", Name: "急诊系统"}, {ID: 3, Code: "EMR", Name: "病历系统"}},
+		adminResources: []api.AdminResource{{Key: "departments", Permissions: api.AdminPermissions{Read: true}}},
+		adminRowsByProject: map[int64]api.AdminRows{
+			2: {Rows: []map[string]any{{"dept_id": float64(2), "dept_name": "急诊科"}}, Total: 1},
+			3: {Rows: []map[string]any{{"dept_id": float64(3), "dept_name": "病案科"}}, Total: 1},
+		},
+		departmentOptionsByProject: map[int64]api.DepartmentAdminOptions{
+			2: {Departments: []api.DepartmentOption{{ID: 2, ProjectID: 2, Name: "急诊科"}}},
+			3: {Departments: []api.DepartmentOption{{ID: 3, ProjectID: 3, Name: "病案科"}}},
+		},
+	}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.showWorkbench("token", api.User{EmployeeNo: "A001"}, nil, nil)
+	a.openPlatformMenu(api.PortalMenu{Name: "部门管理", Path: "/departments"})
+	var queued []func()
+	a.async = func(fn func()) { queued = append(queued, fn) }
+	a.selectDepartmentProject(3)
+	a.selectDepartmentProject(2)
+	queued[1]()
+	queued[0]()
+	if a.departmentProjectID != 2 || len(a.adminRows) != 1 || a.adminRows[0]["dept_name"] != "急诊科" || a.departmentOptions.Departments[0].Name != "急诊科" {
+		t.Fatalf("旧部门项目结果覆盖最新选择: project=%d rows=%#v options=%#v", a.departmentProjectID, a.adminRows, a.departmentOptions)
+	}
+}
+
+func TestDepartmentMutationCallbackDoesNotPolluteNewProject(t *testing.T) {
+	permissions := api.AdminPermissions{Read: true, Create: true, Update: true, Delete: true}
+	service := &fakeAPI{
+		projects:           []api.Project{{ID: 2, Code: "ER", Name: "急诊系统"}, {ID: 3, Code: "EMR", Name: "病历系统"}},
+		adminResources:     []api.AdminResource{{Key: "departments", Permissions: permissions}},
+		adminRowsByProject: map[int64]api.AdminRows{3: {Rows: []map[string]any{{"dept_id": float64(30), "dept_name": "病案科"}}, Total: 1}},
+		departmentOptionsByProject: map[int64]api.DepartmentAdminOptions{
+			2: {Departments: []api.DepartmentOption{{ID: 2, ProjectID: 2, Name: "急诊科"}}, Permissions: permissions},
+			3: {Departments: []api.DepartmentOption{{ID: 30, ProjectID: 3, Name: "病案科"}}, Permissions: permissions},
+		},
+	}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.showWorkbench("token", api.User{EmployeeNo: "A001"}, nil, nil)
+	a.openPlatformMenu(api.PortalMenu{Name: "部门管理", Path: "/departments"})
+	var queued []func()
+	a.async = func(fn func()) { queued = append(queued, fn) }
+	a.openDepartmentForm(nil)
+	a.departmentName, a.departmentParent, a.departmentOrder = "留观区", "急诊科（#2）", "1"
+	a.submitDepartment()
+	a.selectDepartmentProject(3)
+	if len(queued) != 2 {
+		t.Fatalf("预期部门提交和项目加载两个任务，实际 %d", len(queued))
+	}
+	queued[1]()
+	queued[0]()
+	if a.departmentProjectID != 3 || len(a.adminRows) != 1 || a.adminRows[0]["dept_name"] != "病案科" || a.departmentFormOpen || a.adminEditingID != 0 || a.adminError != "" {
+		t.Fatalf("旧部门提交回调污染新项目或旧表单未关闭: project=%d rows=%#v form=%v edit=%d error=%q", a.departmentProjectID, a.adminRows, a.departmentFormOpen, a.adminEditingID, a.adminError)
+	}
+}
+
 func TestAdminAsyncResultsDoNotOverwriteNewerMenu(t *testing.T) {
 	service := &fakeAPI{
 		adminResources: []api.AdminResource{
@@ -653,6 +979,121 @@ func TestAdminPagination(t *testing.T) {
 	page, pages = paginateAdminRows(rows, 99, 10)
 	if pages != 3 || len(page) != 3 || page[0] != 21 {
 		t.Fatalf("尾页分页错误: page=%v pages=%d", page, pages)
+	}
+}
+
+func TestProjectMenuCreateUpdateAndDeleteState(t *testing.T) {
+	service := &fakeAPI{}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.activeMenu = api.PortalMenu{Path: "/project-menus"}
+	a.menuProjectID = 7
+	a.menuOptions = api.ProjectMenuAdminOptions{Menus: []api.ProjectMenu{{ID: 3, Name: "父菜单", MenuType: "M"}}}
+	a.openProjectMenuForm(nil)
+	a.menuName, a.menuModule, a.menuType, a.menuParent = "导出", "patient", "F", "父菜单（#3）"
+	a.menuAction, a.menuOrder, a.menuVisible, a.menuStatus = "export", "2", "隐藏", "停用"
+	a.submitProjectMenu()
+	eventually(t, func() bool { return service.projectMenuCreateCalls == 1 })
+	if service.lastAdminProjectID != 7 || service.lastProjectMenu.ParentID != 3 || service.lastProjectMenu.CustomAction != "export" || service.lastProjectMenu.Visible != "1" || service.lastProjectMenu.Status != "1" {
+		t.Fatalf("项目菜单创建 payload 错误: project=%d menu=%#v", service.lastAdminProjectID, service.lastProjectMenu)
+	}
+	menu := api.ProjectMenu{ID: 8, ProjectID: 7, Name: "患者", MenuType: "C", ModuleCode: "PATIENT", Order: 1, Visible: "0", Status: "0"}
+	a.openProjectMenuForm(&menu)
+	a.menuName = "患者列表"
+	a.submitProjectMenu()
+	eventually(t, func() bool { return service.projectMenuUpdateCalls == 1 })
+	if service.lastProjectMenu.ID != 8 || service.lastProjectMenu.Name != "患者列表" {
+		t.Fatalf("项目菜单更新错误: %#v", service.lastProjectMenu)
+	}
+	a.requestProjectMenuDelete(menu)
+	a.confirmProjectMenuDelete()
+	eventually(t, func() bool { return service.projectMenuDeleteCalls == 1 })
+	if service.lastAdminID != 8 {
+		t.Fatalf("项目菜单删除 ID 错误: %d", service.lastAdminID)
+	}
+}
+
+func TestProjectMenuFormValidation(t *testing.T) {
+	a := newApp(&fakeAPI{}, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.menuProjectID = 7
+	a.openProjectMenuForm(nil)
+	a.menuName, a.menuModule, a.menuType, a.menuOrder = "按钮", "PATIENT", "F", "-1"
+	a.submitProjectMenu()
+	if a.menuError == "" {
+		t.Fatal("负排序必须在客户端被拒绝")
+	}
+	a.menuOrder, a.menuAction = "0", ""
+	a.submitProjectMenu()
+	if !strings.Contains(a.menuError, "动作") {
+		t.Fatalf("按钮动作应必填: %q", a.menuError)
+	}
+}
+
+func TestProjectMenuProjectSwitchDiscardsOldLoadAndMutation(t *testing.T) {
+	service := &fakeAPI{projectMenuOptions: map[int64]api.ProjectMenuAdminOptions{
+		2: {Menus: []api.ProjectMenu{{ID: 2, Name: "旧项目菜单"}}},
+		3: {Menus: []api.ProjectMenu{{ID: 3, Name: "新项目菜单"}}},
+	}}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.activeMenu = api.PortalMenu{Path: "/project-menus"}
+	a.projects = []api.Project{{ID: 2, Name: "急诊"}, {ID: 3, Name: "病历"}}
+	a.menuProjectID, a.menuProjectSelection = 2, "2  急诊"
+	var queued []func()
+	a.async = func(fn func()) { queued = append(queued, fn) }
+	a.loadProjectMenusAdmin()
+	a.selectMenuProject("3  病历")
+	if len(queued) != 2 {
+		t.Fatalf("预期两个菜单加载任务，实际 %d", len(queued))
+	}
+	queued[1]()
+	queued[0]()
+	if a.menuProjectID != 3 || len(a.menuOptions.Menus) != 1 || a.menuOptions.Menus[0].Name != "新项目菜单" {
+		t.Fatalf("旧项目加载污染当前状态: project=%d options=%#v", a.menuProjectID, a.menuOptions)
+	}
+
+	queued = nil
+	a.openProjectMenuForm(nil)
+	a.menuName, a.menuModule, a.menuType, a.menuOrder = "新菜单", "NEW", "C", "0"
+	a.submitProjectMenu()
+	a.selectMenuProject("2  急诊")
+	if len(queued) != 2 {
+		t.Fatalf("预期菜单提交和切换加载任务，实际 %d", len(queued))
+	}
+	queued[1]()
+	queued[0]()
+	if a.menuProjectID != 2 || a.menuFormOpen || len(a.menuOptions.Menus) != 1 || a.menuOptions.Menus[0].Name != "旧项目菜单" || a.menuError != "" {
+		t.Fatalf("旧 mutation 回调污染新项目: project=%d form=%v options=%#v error=%q", a.menuProjectID, a.menuFormOpen, a.menuOptions, a.menuError)
+	}
+}
+
+func TestProjectMenuTreeBuildsDepthFirstHierarchy(t *testing.T) {
+	menus := []api.ProjectMenu{
+		{ID: 3, ParentID: 10, Order: 2}, {ID: 2, ParentID: 0, Order: 2},
+		{ID: 10, ParentID: 0, Order: 1}, {ID: 4, ParentID: 10, Order: 1}, {ID: 5, ParentID: 4, Order: 1},
+	}
+	got := projectMenuTree(menus)
+	wantIDs, wantDepths := []int64{10, 4, 5, 3, 2}, []int{0, 1, 2, 1, 0}
+	for i, id := range wantIDs {
+		if got[i].Menu.ID != id || got[i].Depth != wantDepths[i] {
+			t.Fatalf("菜单 DFS 层级错误: got=%v", got)
+		}
+	}
+	if descendants := projectMenuDescendants(menus, 10); !descendants[10] || !descendants[4] || !descendants[5] || !descendants[3] || descendants[2] {
+		t.Fatalf("后代集合错误: %v", descendants)
+	}
+	if got := projectMenuParentCandidates(menus, 0); len(got) != len(menus) {
+		t.Fatalf("新增菜单应允许选择所有非按钮父级: %#v", got)
+	}
+	if got := projectMenuParentCandidates(menus, 10); len(got) != 1 || got[0].Menu.ID != 2 {
+		t.Fatalf("编辑菜单必须排除自身及全部后代: %#v", got)
+	}
+}
+
+func TestProjectMenuTreeDefendsAgainstOrphansAndCycles(t *testing.T) {
+	got := projectMenuTree([]api.ProjectMenu{{ID: 1, ParentID: 2}, {ID: 2, ParentID: 1}, {ID: 3, ParentID: 99}})
+	if len(got) != 3 {
+		t.Fatalf("孤儿或循环节点不应消失: %#v", got)
 	}
 }
 
