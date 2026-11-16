@@ -378,35 +378,9 @@ func (s *Server) pageResourceAction(w http.ResponseWriter, r *http.Request, reso
 		return
 	}
 	if resource == "roles" {
-		values["actorIsSuperAdmin"] = "0"
-		if isSuperAdmin(user) {
-			values["actorIsSuperAdmin"] = "1"
-		}
-		if action == "create" {
-			allowed, manageErr := s.store.CanDelegateFromRole(r.Context(), user, projectID, int64Value(values["parentRoleId"]))
-			if manageErr != nil || !allowed {
-				http.Error(w, "只能在自己的有效委托链下创建角色", http.StatusForbidden)
-				return
-			}
-		} else {
-			allowed, manageErr := s.store.CanManageRole(r.Context(), user, projectID, id)
-			if manageErr != nil || !allowed {
-				http.Error(w, "不能管理当前委托层级之外的角色", http.StatusForbidden)
-				return
-			}
-			if action == "update" {
-				allowed, manageErr = s.store.CanDelegateFromRole(r.Context(), user, projectID, int64Value(values["parentRoleId"]))
-				if manageErr != nil || !allowed {
-					http.Error(w, "上级角色不在当前账号的委托范围内", http.StatusForbidden)
-					return
-				}
-			}
-		}
-		if action != "delete" {
-			if err := s.store.ValidateDelegatedRolePolicy(r.Context(), user, projectID, values); err != nil {
-				s.renderResourceActionError(w, r, user, resource, action, id, projectID, stringValuesToURLValues(values), mutationFailureMessage(action, err))
-				return
-			}
+		if err := s.prepareRoleMutation(r.Context(), user, projectID, action, id, values); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
 		}
 	}
 
@@ -920,6 +894,10 @@ func isSuperAdmin(user model.User) bool {
 	return user.ProjectAdmins[0] || slices.Contains(user.Roles, "admin")
 }
 
+func roleMutationAllowed(role model.Role, superAdmin bool) bool {
+	return superAdmin || !role.IsAdmin
+}
+
 // prepareRoleMutation 准备角色变更，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) prepareRoleMutation(ctx context.Context, user model.User, projectID int64, action string, roleID int64, values map[string]string) error {
 	values["actorIsSuperAdmin"] = "0"
@@ -935,6 +913,17 @@ func (s *Server) prepareRoleMutation(ctx context.Context, user model.User, proje
 		allowed, err := s.store.CanManageRole(ctx, user, projectID, roleID)
 		if err != nil || !allowed {
 			return fmt.Errorf("不能管理当前委托层级之外的角色")
+		}
+		if !isSuperAdmin(user) {
+			roles, listErr := s.store.ListRoles(ctx, projectID)
+			if listErr != nil {
+				return fmt.Errorf("角色策略加载失败")
+			}
+			for _, role := range roles {
+				if role.ID == roleID && !roleMutationAllowed(role, false) {
+					return fmt.Errorf("项目管理员角色只能由平台管理员维护")
+				}
+			}
 		}
 		if action == "update" {
 			allowed, err = s.store.CanDelegateFromRole(ctx, user, projectID, int64Value(values["parentRoleId"]))
@@ -1085,7 +1074,61 @@ func menusAssignableByUser(user model.User, projectID int64, menus []model.Menu)
 	return filtered
 }
 
-// departmentsAssignableByUser 执行部门用户，并保持调用方约定的输入、输出和错误边界。
+// departmentRowsAccessibleByUser 只保留用户按数据范围可直接访问的部门行。
+// 与 options 树不同，这里不补齐祖先，避免把仅用于展示的祖先误认为可读写目标。
+func departmentRowsAccessibleByUser(user model.User, projectID int64, rows []map[string]any) []map[string]any {
+	filtered := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		departmentID := int64Value(fmt.Sprint(row["dept_id"]))
+		if departmentID > 0 && authz.CanAccessRow(user, projectID, departmentID, 0) {
+			filtered = append(filtered, row)
+		}
+	}
+	return filtered
+}
+
+// validateDepartmentMutation 校验部门写入边界，确保仅用于树展示的祖先不会获得写权限。
+// departments 必须是 projectID 下的权威部门集合，因此也会拒绝跨项目目标。
+func validateDepartmentMutation(user model.User, projectID int64, action string, targetID, parentID int64, departments []model.Department) error {
+	if projectID <= 0 {
+		return fmt.Errorf("项目 ID 无效")
+	}
+	byID := make(map[int64]model.Department, len(departments))
+	for _, department := range departments {
+		if department.ProjectID == projectID {
+			byID[department.ID] = department
+		}
+	}
+	var target model.Department
+	if action != "create" {
+		var exists bool
+		target, exists = byID[targetID]
+		if targetID <= 0 || !exists || !authz.CanAccessRow(user, projectID, targetID, 0) {
+			return fmt.Errorf("不能管理当前数据范围或项目之外的部门")
+		}
+	}
+	if action == "create" || action == "update" {
+		unchangedParent := action == "update" && target.ParentID == parentID
+		if parentID > 0 {
+			if _, exists := byID[parentID]; !exists || (!unchangedParent && !authz.CanAccessRow(user, projectID, parentID, 0)) {
+				return fmt.Errorf("上级部门不在当前数据范围或项目内")
+			}
+		} else if !unchangedParent && !authz.CanAccessRow(user, projectID, 0, 0) {
+			return fmt.Errorf("只有全项目数据范围可以维护根部门")
+		}
+	}
+	return nil
+}
+
+func (s *Server) authorizeDepartmentMutation(ctx context.Context, user model.User, projectID int64, action string, targetID, parentID int64) error {
+	departments, err := s.store.ListDepartments(ctx, projectID)
+	if err != nil {
+		return fmt.Errorf("部门数据范围加载失败")
+	}
+	return validateDepartmentMutation(user, projectID, action, targetID, parentID, departments)
+}
+
+// departmentsAssignableByUser 返回可访问部门，并补齐祖先供树形选项展示。
 func departmentsAssignableByUser(user model.User, projectID int64, departments []model.Department) []model.Department {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return departments

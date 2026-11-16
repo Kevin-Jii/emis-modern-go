@@ -19,6 +19,16 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+func TestRoleMutationAllowedProtectsAdministratorRole(t *testing.T) {
+	administrator := model.Role{ID: 1, IsAdmin: true}
+	if roleMutationAllowed(administrator, false) {
+		t.Fatal("项目管理员不得通过服务端页面或 API 维护管理员角色")
+	}
+	if !roleMutationAllowed(administrator, true) || !roleMutationAllowed(model.Role{ID: 2}, false) {
+		t.Fatal("平台管理员或普通角色被错误拒绝")
+	}
+}
+
 // TestPortalProjectPagesKeepEightSlotsAndTwoRows 验证门户页面的预期行为、异常边界和回归约束。
 func TestPortalProjectPagesKeepEightSlotsAndTwoRows(t *testing.T) {
 	pages := portalProjectPages([]views.ProjectCard{{Name: "急诊综合系统"}, {Name: "项目管理平台"}})
@@ -107,6 +117,59 @@ func TestDepartmentsAssignableByUserKeepsScopedAncestors(t *testing.T) {
 	administrator := model.User{ProjectAdmins: map[int64]bool{101: true}}
 	if got := departmentsAssignableByUser(administrator, 101, departments); len(got) != len(departments) {
 		t.Fatalf("项目管理员应可分配全部部门: %#v", got)
+	}
+}
+
+func TestDepartmentRowsExcludeDisplayOnlyAncestors(t *testing.T) {
+	user := model.User{ProjectDataScopes: map[int64][]model.DataScopeGrant{
+		101: {{Scope: "CUSTOM", DepartmentIDs: []int64{3}}},
+	}}
+	rows := []map[string]any{
+		{"dept_id": int64(1), "dept_name": "全院"},
+		{"dept_id": int64(2), "dept_name": "急诊中心"},
+		{"dept_id": int64(3), "dept_name": "急诊科"},
+		{"dept_id": int64(4), "dept_name": "门诊部"},
+	}
+	filtered := departmentRowsAccessibleByUser(user, 101, rows)
+	if len(filtered) != 1 || filtered[0]["dept_id"] != int64(3) {
+		t.Fatalf("列表只能包含直接可访问部门，不能包含树展示祖先: %#v", filtered)
+	}
+	if got := departmentRowsAccessibleByUser(user, 202, rows); len(got) != 0 {
+		t.Fatalf("不得泄漏其他项目部门: %#v", got)
+	}
+}
+
+func TestDepartmentMutationRejectsDisplayAncestorsAndCrossProjectTargets(t *testing.T) {
+	departments := []model.Department{
+		{ID: 1, ProjectID: 101, Name: "全院"},
+		{ID: 2, ProjectID: 101, ParentID: 1, Name: "急诊中心"},
+		{ID: 3, ProjectID: 101, ParentID: 2, Name: "急诊科"},
+		{ID: 9, ProjectID: 202, Name: "其他项目"},
+	}
+	user := model.User{ProjectDataScopes: map[int64][]model.DataScopeGrant{
+		101: {{Scope: "CUSTOM", DepartmentIDs: []int64{3}}},
+	}}
+	if err := validateDepartmentMutation(user, 101, "update", 3, 2, departments); err != nil {
+		t.Fatalf("仅展示的现有上级不应阻止名称或排序更新: %v", err)
+	}
+	if err := validateDepartmentMutation(user, 101, "delete", 2, 0, departments); err == nil {
+		t.Fatal("options 中保留的祖先不得成为可删除目标")
+	}
+	if err := validateDepartmentMutation(user, 101, "update", 3, 1, departments); err == nil {
+		t.Fatal("options 中保留的祖先不得成为新的可写上级")
+	}
+	if err := validateDepartmentMutation(user, 101, "update", 9, 3, departments); err == nil {
+		t.Fatal("不得修改其他项目部门")
+	}
+	if err := validateDepartmentMutation(user, 101, "create", 0, 9, departments); err == nil {
+		t.Fatal("不得将其他项目部门设为上级")
+	}
+	if err := validateDepartmentMutation(user, 101, "create", 0, 0, departments); err == nil {
+		t.Fatal("受限数据范围不得创建根部门")
+	}
+	administrator := model.User{ProjectAdmins: map[int64]bool{101: true}}
+	if err := validateDepartmentMutation(administrator, 101, "create", 0, 0, departments); err != nil {
+		t.Fatalf("项目管理员应可创建根部门: %v", err)
 	}
 }
 

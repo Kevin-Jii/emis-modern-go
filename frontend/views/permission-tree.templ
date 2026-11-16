@@ -186,6 +186,18 @@ templ departmentPermissionTreeNode(node DepartmentPermissionNode, data Departmen
 	</li>
 }
 
+func canDelegateDepartmentTree(data ResourcePageData) bool {
+	if data.IsSuperAdmin || data.User.ProjectAdmins[data.ProjectID] {
+		return true
+	}
+	for _, grant := range data.User.ProjectDataScopes[data.ProjectID] {
+		if grant.Scope == "ALL" || grant.Scope == "DEPARTMENT_TREE" {
+			return true
+		}
+	}
+	return false
+}
+
 // RoleAuthorizationFields 渲染角色授权组件，并根据输入数据输出对应的服务端页面结构。
 templ RoleAuthorizationFields(data ResourcePageData) {
 	<div class="role-authorization-fields" x-data={ roleAuthorizationAlpineData(data) }>
@@ -219,7 +231,9 @@ templ RoleAuthorizationFields(data ResourcePageData) {
 				<select id="role-data-scope" name="dataScope">
 					<option value="SELF" selected?={ data.FormValues["dataScope"] == "SELF" }>仅本人数据</option>
 					<option value="DEPARTMENT" selected?={ data.FormValues["dataScope"] == "DEPARTMENT" }>所选部门</option>
-					<option value="DEPARTMENT_TREE" selected?={ data.FormValues["dataScope"] == "DEPARTMENT_TREE" }>所选部门及下级</option>
+					if canDelegateDepartmentTree(data) {
+						<option value="DEPARTMENT_TREE" selected?={ data.FormValues["dataScope"] == "DEPARTMENT_TREE" }>所选部门及下级</option>
+					}
 					<option value="CUSTOM" selected?={ data.FormValues["dataScope"] == "CUSTOM" }>自定义部门集合</option>
 					if data.IsSuperAdmin || data.User.ProjectAdmins[data.ProjectID] {
 						<option value="ALL" selected?={ data.FormValues["dataScope"] == "ALL" }>项目全部数据</option>

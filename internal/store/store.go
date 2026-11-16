@@ -840,77 +840,142 @@ func (s *Store) DeleteProject(ctx context.Context, id int64) error {
 	return tx.Commit()
 }
 
-// CreateMenu 创建菜单，并保持调用方约定的输入、输出和错误边界。
+// CreateMenu 创建菜单，并在同一事务内校验项目、父级和写入，避免并发产生孤儿节点。
 func (s *Store) CreateMenu(ctx context.Context, menu model.Menu) (model.Menu, error) {
-	if err := s.validateMenuScope(ctx, menu.ProjectID, menu.ParentID); err != nil {
-		return model.Menu{}, err
-	}
 	if err := prepareMenuPermission(&menu); err != nil {
 		return model.Menu{}, err
 	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO project_menus(project_id, parent_id, menu_name, path, component, menu_type, module_code, custom_action, permission_code, icon, order_num, visible, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, menu.ProjectID, menu.ParentID, menu.Name, menu.Path, menu.Component, defaultValue(menu.MenuType, "C"), menu.ModuleCode, nullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, defaultValue(menu.Visible, "0"), defaultValue(menu.Status, "0"))
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.Menu{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := validateMenuProjectTx(ctx, tx, menu.ProjectID); err != nil {
+		return model.Menu{}, err
+	}
+	if err := validateMenuParentTx(ctx, tx, menu.ProjectID, menu.ParentID); err != nil {
+		return model.Menu{}, err
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO project_menus(project_id, parent_id, menu_name, path, component, menu_type, module_code, custom_action, permission_code, icon, order_num, visible, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, menu.ProjectID, menu.ParentID, menu.Name, menu.Path, menu.Component, menu.MenuType, menu.ModuleCode, nullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, menu.Visible, menu.Status)
 	if err != nil {
 		return model.Menu{}, err
 	}
 	menu.ID, err = result.LastInsertId()
-	return menu, err
+	if err != nil {
+		return model.Menu{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return model.Menu{}, err
+	}
+	return menu, nil
 }
 
-// UpdateMenu 更新菜单，并保持调用方约定的输入、输出和错误边界。
+// UpdateMenu 更新菜单，并在同一事务内校验层级不变量。
 func (s *Store) UpdateMenu(ctx context.Context, menu model.Menu) error {
-	if err := s.validateMenuScope(ctx, menu.ProjectID, menu.ParentID); err != nil {
-		return err
-	}
 	if err := prepareMenuPermission(&menu); err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE project_menus SET parent_id=?, menu_name=?, path=?, component=?, menu_type=?, module_code=?, custom_action=?, permission_code=?, icon=?, order_num=?, visible=?, status=? WHERE menu_id=? AND project_id=?`, menu.ParentID, menu.Name, menu.Path, menu.Component, defaultValue(menu.MenuType, "C"), menu.ModuleCode, nullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, defaultValue(menu.Visible, "0"), defaultValue(menu.Status, "0"), menu.ID, menu.ProjectID)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if affected, err := result.RowsAffected(); err != nil {
+	defer func() { _ = tx.Rollback() }()
+	if err := validateMenuProjectTx(ctx, tx, menu.ProjectID); err != nil {
 		return err
-	} else if affected == 0 {
-		var exists int
-		if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM project_menus WHERE menu_id=? AND project_id=? LIMIT 1`, menu.ID, menu.ProjectID).Scan(&exists); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrNotFound
-			}
+	}
+	var currentParent int64
+	if err := tx.QueryRowContext(ctx, `SELECT parent_id FROM project_menus WHERE menu_id=? AND project_id=? FOR UPDATE`, menu.ID, menu.ProjectID).Scan(&currentParent); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if menu.ParentID == menu.ID {
+		return ErrConflict
+	}
+	if err := validateMenuParentTx(ctx, tx, menu.ProjectID, menu.ParentID); err != nil {
+		return err
+	}
+	if menu.MenuType == "F" {
+		var children int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_menus WHERE project_id=? AND parent_id=?`, menu.ProjectID, menu.ID).Scan(&children); err != nil {
 			return err
 		}
+		if children > 0 {
+			return ErrConflict
+		}
 	}
-	return nil
+	if menu.ParentID > 0 {
+		contains, err := menuParentContainsTx(ctx, tx, menu.ProjectID, menu.ParentID, menu.ID)
+		if err != nil {
+			return err
+		}
+		if contains {
+			return ErrConflict
+		}
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE project_menus SET parent_id=?, menu_name=?, path=?, component=?, menu_type=?, module_code=?, custom_action=?, permission_code=?, icon=?, order_num=?, visible=?, status=? WHERE menu_id=? AND project_id=?`, menu.ParentID, menu.Name, menu.Path, menu.Component, menu.MenuType, menu.ModuleCode, nullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, menu.Visible, menu.Status, menu.ID, menu.ProjectID)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// DeleteMenu 删除菜单，并保持调用方约定的输入、输出和错误边界。
+// DeleteMenu 仅允许删除叶子菜单，并在事务内保持授权与菜单的一致性。
 func (s *Store) DeleteMenu(ctx context.Context, projectID, id int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM project_menus WHERE menu_id=? AND project_id=? FOR UPDATE`, id, projectID).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	var children int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_menus WHERE project_id=? AND parent_id=?`, projectID, id).Scan(&children); err != nil {
+		return err
+	}
+	if children > 0 {
+		return ErrConflict
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE rmp FROM role_menu_permissions rmp JOIN project_menus pm ON pm.menu_id=rmp.menu_id WHERE pm.menu_id=? AND pm.project_id=?`, id, projectID); err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `DELETE FROM project_menus WHERE menu_id=? AND project_id=?`, id, projectID)
-	if err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM project_menus WHERE menu_id=? AND project_id=?`, id, projectID); err != nil {
 		return err
-	}
-	if affected, err := result.RowsAffected(); err != nil {
-		return err
-	} else if affected == 0 {
-		return ErrNotFound
 	}
 	return tx.Commit()
 }
 
-// prepareMenuPermission 准备菜单权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
+// prepareMenuPermission 校验菜单输入并生成服务端权限编码。
 func prepareMenuPermission(menu *model.Menu) error {
 	menu.MenuType = strings.ToUpper(defaultValue(menu.MenuType, "C"))
+	if menu.MenuType != "M" && menu.MenuType != "C" && menu.MenuType != "F" {
+		return errors.New("invalid menu type")
+	}
+	menu.Name = strings.TrimSpace(menu.Name)
+	if menu.Name == "" {
+		return errors.New("menu name is required")
+	}
 	menu.ModuleCode = authz.NormalizeBusinessCode(menu.ModuleCode)
 	if menu.ModuleCode == "" {
 		return errors.New("module code is required")
 	}
+	if menu.OrderNum < 0 {
+		return errors.New("order number must not be negative")
+	}
+	if menu.Visible != "" && menu.Visible != "0" && menu.Visible != "1" {
+		return errors.New("invalid visible value")
+	}
+	if menu.Status != "" && menu.Status != "0" && menu.Status != "1" {
+		return errors.New("invalid status value")
+	}
+	menu.Visible = defaultValue(menu.Visible, "0")
+	menu.Status = defaultValue(menu.Status, "0")
 	menu.CustomAction = authz.NormalizeBusinessCode(menu.CustomAction)
 	actionCode := authz.MenuOnlyMask
 	if menu.MenuType == "F" {
@@ -925,7 +990,57 @@ func prepareMenuPermission(menu *model.Menu) error {
 	return nil
 }
 
-// validateMenuScope 校验菜单数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
+// validateMenuProjectTx 锁定并验证启用项目。
+func validateMenuProjectTx(ctx context.Context, tx *sql.Tx, projectID int64) error {
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM projects WHERE project_id=? AND enabled=1 FOR UPDATE`, projectID).Scan(&exists); err != nil {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// validateMenuParentTx 验证父级同项目且不是按钮节点。
+func validateMenuParentTx(ctx context.Context, tx *sql.Tx, projectID, parentID int64) error {
+	if parentID <= 0 {
+		return nil
+	}
+	var menuType string
+	if err := tx.QueryRowContext(ctx, `SELECT menu_type FROM project_menus WHERE menu_id=? AND project_id=? FOR UPDATE`, parentID, projectID).Scan(&menuType); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if strings.EqualFold(menuType, "F") {
+		return ErrConflict
+	}
+	return nil
+}
+
+// menuParentContainsTx 判断候选父级是否位于目标节点的子树中。
+func menuParentContainsTx(ctx context.Context, tx *sql.Tx, projectID, candidateParentID, targetID int64) (bool, error) {
+	seen := map[int64]bool{}
+	for current := candidateParentID; current > 0; {
+		if current == targetID {
+			return true, nil
+		}
+		if seen[current] {
+			return false, ErrConflict
+		}
+		seen[current] = true
+		var parentID int64
+		if err := tx.QueryRowContext(ctx, `SELECT parent_id FROM project_menus WHERE menu_id=? AND project_id=?`, current, projectID).Scan(&parentID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return false, ErrNotFound
+			}
+			return false, err
+		}
+		current = parentID
+	}
+	return false, nil
+}
+
+// validateMenuScope 保留给其他调用方的项目/父级范围校验。
 func (s *Store) validateMenuScope(ctx context.Context, projectID, parentID int64) error {
 	if projectID <= 0 {
 		return ErrNotFound
@@ -1422,6 +1537,9 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
+		if err := validateExistingRoleDescendantValidity(ctx, tx, projectID, id, values["validFrom"], values["validUntil"]); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(ctx, `UPDATE roles SET parent_role_id=?, role_name=?, is_admin=?, role_level=?, can_delegate=?, data_scope=?, valid_from=?, valid_until=?, status=?, remark=? WHERE role_id=? AND project_id=?`, parentRoleID, values["roleName"], isAdmin, roleLevel, canDelegate, dataScope, validFrom, validUntil, defaultValue(values["status"], "0"), values["remark"], id, projectID)
 		if err != nil {
 			return err
@@ -1924,6 +2042,74 @@ func normalizedDataScope(value string, administrator bool) (string, error) {
 	}
 }
 
+type roleValidityNode struct {
+	id, parentID          int64
+	validFrom, validUntil string
+}
+
+func roleValidityContains(parentFromValue, parentUntilValue, childFromValue, childUntilValue string) error {
+	parentFrom, err := parsePolicyTime(parentFromValue)
+	if err != nil {
+		return err
+	}
+	parentUntil, err := parsePolicyTime(parentUntilValue)
+	if err != nil {
+		return err
+	}
+	childFrom, err := parsePolicyTime(childFromValue)
+	if err != nil {
+		return err
+	}
+	childUntil, err := parsePolicyTime(childUntilValue)
+	if err != nil {
+		return err
+	}
+	if parentFrom != nil && (childFrom == nil || childFrom.Before(*parentFrom)) {
+		return errors.New("role validity cannot exclude an existing delegated child")
+	}
+	if parentUntil != nil && (childUntil == nil || childUntil.After(*parentUntil)) {
+		return errors.New("role validity cannot exclude an existing delegated child")
+	}
+	return nil
+}
+
+func roleDescendantValidityError(roleID int64, parentFrom, parentUntil string, roles []roleValidityNode) error {
+	children := make(map[int64][]roleValidityNode)
+	for _, role := range roles {
+		children[role.parentID] = append(children[role.parentID], role)
+	}
+	queue := append([]roleValidityNode(nil), children[roleID]...)
+	for len(queue) > 0 {
+		child := queue[0]
+		queue = queue[1:]
+		if err := roleValidityContains(parentFrom, parentUntil, child.validFrom, child.validUntil); err != nil {
+			return err
+		}
+		queue = append(queue, children[child.id]...)
+	}
+	return nil
+}
+
+func validateExistingRoleDescendantValidity(ctx context.Context, tx *sql.Tx, projectID, roleID int64, validFrom, validUntil string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT role_id, parent_role_id, COALESCE(DATE_FORMAT(valid_from, '%Y-%m-%dT%H:%i'), ''), COALESCE(DATE_FORMAT(valid_until, '%Y-%m-%dT%H:%i'), '') FROM roles WHERE project_id=? FOR UPDATE`, projectID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	roles := make([]roleValidityNode, 0)
+	for rows.Next() {
+		var role roleValidityNode
+		if err := rows.Scan(&role.id, &role.parentID, &role.validFrom, &role.validUntil); err != nil {
+			return err
+		}
+		roles = append(roles, role)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return roleDescendantValidityError(roleID, validFrom, validUntil, roles)
+}
+
 // normalizedTimeRange 解析角色生效与失效时间，校验失效时间严格晚于生效时间，并转换为数据库可写入值。
 func normalizedTimeRange(fromValue, untilValue string) (any, any, error) {
 	from, err := parsePolicyTime(fromValue)
@@ -2166,6 +2352,45 @@ func (s *Store) DelegatableRoles(ctx context.Context, user model.User, projectID
 	return filtered, nil
 }
 
+// ManageableRoles 返回当前操作者委托链内可编辑或删除的角色，不包含操作者自身角色。
+func (s *Store) ManageableRoles(ctx context.Context, user model.User, projectID int64) ([]model.Role, error) {
+	roles, err := s.ListRoles(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if user.ProjectAdmins[0] {
+		return roles, nil
+	}
+	if user.ProjectAdmins[projectID] {
+		return rolesManageableByProjectAdministrator(roles), nil
+	}
+	reachable, err := s.delegatedRoleIDs(ctx, user, projectID)
+	if err != nil {
+		return nil, err
+	}
+	own := make(map[int64]bool, len(user.ProjectRoleIDs[projectID]))
+	for _, roleID := range user.ProjectRoleIDs[projectID] {
+		own[roleID] = true
+	}
+	filtered := make([]model.Role, 0, len(roles))
+	for _, role := range roles {
+		if reachable[role.ID] && !own[role.ID] {
+			filtered = append(filtered, role)
+		}
+	}
+	return filtered, nil
+}
+
+func rolesManageableByProjectAdministrator(roles []model.Role) []model.Role {
+	filtered := make([]model.Role, 0, len(roles))
+	for _, role := range roles {
+		if !role.IsAdmin {
+			filtered = append(filtered, role)
+		}
+	}
+	return filtered
+}
+
 // AssignableRoles 返回当前操作者可以分配给用户的有效项目角色。
 func (s *Store) AssignableRoles(ctx context.Context, user model.User, projectID int64) ([]model.Role, error) {
 	roles, err := s.ListRoles(ctx, projectID)
@@ -2300,9 +2525,63 @@ func (s *Store) ValidateDelegatedRolePolicy(ctx context.Context, user model.User
 	if dataScope == "SELF" {
 		return nil
 	}
+	departmentIDs := make([]int64, 0)
 	for departmentValue := range strings.SplitSeq(values["departmentIds"], ",") {
-		departmentID := intValue(departmentValue)
-		if departmentID > 0 && !authz.CanAccessRow(user, projectID, departmentID, 0) {
+		if departmentID := intValue(departmentValue); departmentID > 0 {
+			departmentIDs = append(departmentIDs, departmentID)
+		}
+	}
+	if dataScope == "DEPARTMENT_TREE" {
+		if !canDelegateDepartmentTree(user, projectID) {
+			return errors.New("cannot delegate department-tree access without owning a tree scope")
+		}
+		expanded, expandErr := s.expandDepartmentIDs(ctx, projectID, departmentIDs)
+		if expandErr != nil {
+			return expandErr
+		}
+		return validateDelegatedDepartmentTreeIDs(user, projectID, expanded)
+	}
+	return validateDelegatedDepartmentIDs(user, projectID, departmentIDs)
+}
+
+func canDelegateDepartmentTree(user model.User, projectID int64) bool {
+	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+		return true
+	}
+	for _, grant := range user.ProjectDataScopes[projectID] {
+		if grant.Scope == "ALL" || grant.Scope == "DEPARTMENT_TREE" {
+			return true
+		}
+	}
+	return false
+}
+
+func validateDelegatedDepartmentTreeIDs(user model.User, projectID int64, departmentIDs []int64) error {
+	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+		return nil
+	}
+	allowed := make(map[int64]bool)
+	for _, grant := range user.ProjectDataScopes[projectID] {
+		if grant.Scope == "ALL" {
+			return nil
+		}
+		if grant.Scope == "DEPARTMENT_TREE" {
+			for _, departmentID := range grant.DepartmentIDs {
+				allowed[departmentID] = true
+			}
+		}
+	}
+	for _, departmentID := range departmentIDs {
+		if !allowed[departmentID] {
+			return errors.New("cannot delegate department-tree access outside an owned tree scope")
+		}
+	}
+	return nil
+}
+
+func validateDelegatedDepartmentIDs(user model.User, projectID int64, departmentIDs []int64) error {
+	for _, departmentID := range departmentIDs {
+		if !authz.CanAccessRow(user, projectID, departmentID, 0) {
 			return errors.New("cannot delegate departments outside the current row scope")
 		}
 	}
@@ -2325,7 +2604,7 @@ func (s *Store) validateDelegatedTimeRange(ctx context.Context, projectID, paren
 	}
 	parentFrom, _ := parsePolicyTime(parentFromValue)
 	parentUntil, _ := parsePolicyTime(parentUntilValue)
-	if parentFrom != nil && childFrom != nil && childFrom.Before(*parentFrom) {
+	if parentFrom != nil && (childFrom == nil || childFrom.Before(*parentFrom)) {
 		return errors.New("delegated role cannot start before its parent role")
 	}
 	if parentUntil != nil && (childUntil == nil || childUntil.After(*parentUntil)) {

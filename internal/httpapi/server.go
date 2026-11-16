@@ -461,6 +461,15 @@ func (s *Server) apiProjectDetail(w http.ResponseWriter, r *http.Request) {
 		if !s.requirePermissionForProject(w, r, user, "menus", actionForMethod(r.Method), projectID) {
 			return
 		}
+		if len(parts) == 3 && parts[2] == "options" && r.Method == http.MethodGet {
+			menus, err := s.store.ListProjectMenus(r.Context(), projectID)
+			if err != nil {
+				s.writeMessage(w, 500, "查询项目菜单管理选项失败")
+				return
+			}
+			s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": projectMenuOptionsContract(user, projectID, menus)})
+			return
+		}
 		if len(parts) == 2 && r.Method == http.MethodGet {
 			menus, err := s.store.ProjectMenus(r.Context(), projectID)
 			if err != nil {
@@ -604,6 +613,22 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 	} else if !s.requirePermission(w, r, user, info.Permission, action) {
 		return
 	}
+	if resource == "departments" && projectID <= 0 {
+		s.writeMessage(w, http.StatusBadRequest, "项目 ID 无效")
+		return
+	}
+	if resource == "departments" && len(parts) == 2 && parts[1] == "options" && r.Method == http.MethodGet {
+		departments, err := s.store.ListDepartments(r.Context(), projectID)
+		if err != nil {
+			s.writeMessage(w, http.StatusInternalServerError, "部门数据加载失败")
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
+			"departments": departmentsAssignableByUser(user, projectID, departments),
+			"permissions": resourcePermissionsForProject(user, "departments", projectID),
+		}})
+		return
+	}
 	if resource == "users" && len(parts) == 2 && parts[1] == "options" && r.Method == http.MethodGet {
 		if projectID <= 0 {
 			s.writeMessage(w, http.StatusBadRequest, "项目 ID 无效")
@@ -621,6 +646,37 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
 			"departments": departments, "roles": roles, "permissions": permissions,
 		}})
+		return
+	}
+	if resource == "roles" && len(parts) == 2 && parts[1] == "options" && r.Method == http.MethodGet {
+		if projectID <= 0 {
+			s.writeMessage(w, http.StatusBadRequest, "项目 ID 无效")
+			return
+		}
+		data, err := s.loadRoleOptions(r.Context(), user, projectID)
+		if err != nil {
+			s.writeMessage(w, http.StatusInternalServerError, "角色授权数据加载失败")
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": data})
+		return
+	}
+	if resource == "roles" && len(parts) == 3 && parts[2] == "policy" && r.Method == http.MethodGet {
+		if projectID <= 0 {
+			s.writeMessage(w, http.StatusBadRequest, "项目 ID 无效")
+			return
+		}
+		roleID, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil || roleID <= 0 {
+			s.writeMessage(w, http.StatusBadRequest, "角色 ID 无效")
+			return
+		}
+		data, err := s.loadNativeRolePolicy(r.Context(), user, projectID, roleID)
+		if err != nil {
+			s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": data})
 		return
 	}
 	if len(parts) == 1 && r.Method == http.MethodGet {
@@ -643,6 +699,8 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			rows = filtered
+		} else if resource == "departments" {
+			rows = departmentRowsAccessibleByUser(user, projectID, rows)
 		}
 		for _, row := range rows {
 			delete(row, "password_hash")
@@ -664,6 +722,12 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		if resource == "roles" {
 			if err := s.prepareRoleMutation(r.Context(), user, projectID, "create", 0, values); err != nil {
+				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
+				return
+			}
+		}
+		if resource == "departments" {
+			if err := s.authorizeDepartmentMutation(r.Context(), user, projectID, "create", 0, int64Value(values["parentId"])); err != nil {
 				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
 				return
 			}
@@ -719,6 +783,10 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 					s.writeMessage(w, http.StatusNotFound, "资源不存在")
 					return
 				}
+				if resource == "departments" && !authz.CanAccessRow(user, projectID, id, 0) {
+					s.writeMessage(w, http.StatusNotFound, "资源不存在")
+					return
+				}
 				delete(row, "password_hash")
 				s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": row})
 				return
@@ -742,6 +810,12 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		if resource == "roles" {
 			if err := s.prepareRoleMutation(r.Context(), user, projectID, "update", id, values); err != nil {
+				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
+				return
+			}
+		}
+		if resource == "departments" {
+			if err := s.authorizeDepartmentMutation(r.Context(), user, projectID, "update", id, int64Value(values["parentId"])); err != nil {
 				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
 				return
 			}
@@ -780,6 +854,10 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 			}
 			deleteErr = s.store.DeleteRole(r.Context(), projectID, id)
 		} else if resource == "departments" {
+			if err := s.authorizeDepartmentMutation(r.Context(), user, projectID, "delete", id, 0); err != nil {
+				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
+				return
+			}
 			deleteErr = s.store.DeleteDepartment(r.Context(), projectID, id)
 		} else if resource == "medications" {
 			deleteErr = s.store.DeleteMedication(r.Context(), projectID, id)

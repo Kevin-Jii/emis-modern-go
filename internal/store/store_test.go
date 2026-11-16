@@ -7,6 +7,7 @@
 package store
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +74,75 @@ func TestFilterProjectRoleIDsKeepsOnlyCurrentProject(t *testing.T) {
 	}
 }
 
+func TestProjectAdministratorCannotManageAdministratorRoles(t *testing.T) {
+	roles := []model.Role{{ID: 1, Name: "项目管理员", IsAdmin: true}, {ID: 2, Name: "普通角色"}}
+	filtered := rolesManageableByProjectAdministrator(roles)
+	if len(filtered) != 1 || filtered[0].ID != 2 {
+		t.Fatalf("项目管理员不得维护管理员角色: %#v", filtered)
+	}
+}
+
+func TestPrepareMenuPermissionValidatesTreeInput(t *testing.T) {
+	base := model.Menu{ProjectID: 7, Name: "患者", ModuleCode: "patient", MenuType: "c", Visible: "0", Status: "1"}
+	if err := prepareMenuPermission(&base); err != nil {
+		t.Fatalf("合法菜单不应被拒绝: %v", err)
+	}
+	if base.Permission == "" || base.CustomAction != "" || base.Visible != "0" || base.Status != "1" {
+		t.Fatalf("菜单标准化结果错误: %#v", base)
+	}
+	for name, mutate := range map[string]func(*model.Menu){
+		"type":          func(m *model.Menu) { m.MenuType = "X" },
+		"name":          func(m *model.Menu) { m.Name = " " },
+		"module":        func(m *model.Menu) { m.ModuleCode = "" },
+		"visible":       func(m *model.Menu) { m.Visible = "2" },
+		"status":        func(m *model.Menu) { m.Status = "2" },
+		"order":         func(m *model.Menu) { m.OrderNum = -1 },
+		"button action": func(m *model.Menu) { m.MenuType, m.CustomAction = "F", "" },
+	} {
+		menu := base
+		mutate(&menu)
+		if err := prepareMenuPermission(&menu); err == nil {
+			t.Errorf("%s 输入应被拒绝", name)
+		}
+	}
+	menu := base
+	menu.MenuType, menu.CustomAction = "F", "export"
+	if err := prepareMenuPermission(&menu); err != nil {
+		t.Fatalf("合法按钮菜单不应被拒绝: %v", err)
+	}
+	menu.MenuType = "M"
+	if err := prepareMenuPermission(&menu); err != nil || menu.CustomAction != "" {
+		t.Fatalf("非按钮菜单必须清空 custom action: err=%v menu=%#v", err, menu)
+	}
+}
+
+func TestMenuMutationsEnforceTransactionalTreeGuards(t *testing.T) {
+	source, err := os.ReadFile("store.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(source)
+	for _, method := range []string{"CreateMenu", "UpdateMenu", "DeleteMenu"} {
+		start := strings.Index(text, "func (s *Store) "+method)
+		if start < 0 {
+			t.Fatalf("missing %s", method)
+		}
+		end := strings.Index(text[start:], "\n}\n")
+		if end < 0 {
+			t.Fatalf("cannot isolate %s", method)
+		}
+		section := text[start : start+end]
+		if !strings.Contains(section, "BeginTx") || !strings.Contains(section, "tx.Commit") {
+			t.Errorf("%s must be transactional", method)
+		}
+	}
+	for _, required := range []string{"validateMenuParentTx", "menuParentContainsTx", "children > 0", "menu.MenuType == \"F\"", "if seen[current] {", "ErrConflict"} {
+		if !strings.Contains(text, required) {
+			t.Errorf("menu invariant implementation missing %q", required)
+		}
+	}
+}
+
 func TestFilterAssignableRolesEnforcesDelegationAndValidity(t *testing.T) {
 	roles := []model.Role{
 		{ID: 1, Name: "本人角色", Status: "0"},
@@ -89,6 +159,72 @@ func TestFilterAssignableRolesEnforcesDelegationAndValidity(t *testing.T) {
 	filtered = filterAssignableRoles(roles, true, nil, nil)
 	if len(filtered) != 3 || filtered[0].ID != 1 || filtered[1].ID != 2 || filtered[2].ID != 3 {
 		t.Fatalf("管理员应看到全部有效角色: %#v", filtered)
+	}
+}
+
+func TestCanDelegateDepartmentTreeRequiresTreeCapability(t *testing.T) {
+	const projectID int64 = 101
+	user := model.User{ProjectDataScopes: map[int64][]model.DataScopeGrant{projectID: {{Scope: "DEPARTMENT", DepartmentIDs: []int64{11}}}}}
+	if canDelegateDepartmentTree(user, projectID) {
+		t.Fatal("仅拥有固定部门的操作者不得授予会自动包含未来下级的部门树范围")
+	}
+	user.ProjectDataScopes[projectID] = []model.DataScopeGrant{{Scope: "DEPARTMENT_TREE", DepartmentIDs: []int64{11}}}
+	if !canDelegateDepartmentTree(user, projectID) {
+		t.Fatal("拥有部门树范围的操作者应可在自身范围内继续委托部门树")
+	}
+}
+
+func TestValidateDelegatedDepartmentTreeIDsRejectsMixedFixedDepartment(t *testing.T) {
+	const projectID int64 = 101
+	user := model.User{ProjectDataScopes: map[int64][]model.DataScopeGrant{projectID: {
+		{Scope: "DEPARTMENT_TREE", DepartmentIDs: []int64{11, 12}},
+		{Scope: "DEPARTMENT", DepartmentIDs: []int64{20}},
+	}}}
+	if err := validateDelegatedDepartmentTreeIDs(user, projectID, []int64{11, 12}); err != nil {
+		t.Fatalf("操作者拥有的部门树被拒绝: %v", err)
+	}
+	if err := validateDelegatedDepartmentTreeIDs(user, projectID, []int64{20}); err == nil {
+		t.Fatal("不得将混合 scope 中的固定部门升级为部门树")
+	}
+}
+
+func TestValidateDelegatedDepartmentIDsRejectsExpandedTreeOutsideActorScope(t *testing.T) {
+	const projectID int64 = 101
+	user := model.User{ProjectDataScopes: map[int64][]model.DataScopeGrant{projectID: {{Scope: "DEPARTMENT", DepartmentIDs: []int64{11}}}}}
+	if err := validateDelegatedDepartmentIDs(user, projectID, []int64{11}); err != nil {
+		t.Fatalf("操作者拥有的部门被拒绝: %v", err)
+	}
+	if err := validateDelegatedDepartmentIDs(user, projectID, []int64{11, 12}); err == nil {
+		t.Fatal("部门树展开到操作者范围外时必须拒绝委托")
+	}
+	user.ProjectDataScopes[projectID] = []model.DataScopeGrant{{Scope: "DEPARTMENT_TREE", DepartmentIDs: []int64{11, 12}}}
+	if err := validateDelegatedDepartmentIDs(user, projectID, []int64{11, 12}); err != nil {
+		t.Fatalf("完整拥有的部门树被错误拒绝: %v", err)
+	}
+}
+
+func TestRoleDescendantValidityRejectsNarrowedParent(t *testing.T) {
+	roles := []roleValidityNode{
+		{id: 2, parentID: 1, validFrom: "2026-02-01T00:00", validUntil: "2026-11-01T00:00"},
+		{id: 3, parentID: 2, validFrom: "2026-03-01T00:00", validUntil: "2026-10-01T00:00"},
+	}
+	if err := roleDescendantValidityError(1, "2026-01-01T00:00", "2026-12-01T00:00", roles); err != nil {
+		t.Fatalf("覆盖全部后代的父角色有效期被拒绝: %v", err)
+	}
+	if err := roleDescendantValidityError(1, "2026-02-15T00:00", "2026-12-01T00:00", roles); err == nil {
+		t.Fatal("父角色生效时间不得晚于现有子角色")
+	}
+	if err := roleDescendantValidityError(1, "2026-01-01T00:00", "2026-09-01T00:00", roles); err == nil {
+		t.Fatal("父角色失效时间不得早于现有后代角色")
+	}
+}
+
+func TestRoleValidityContainsRejectsUnboundedChild(t *testing.T) {
+	if err := roleValidityContains("2026-01-01T00:00", "", "", ""); err == nil {
+		t.Fatal("有生效下界的父角色不得包含无下界子角色")
+	}
+	if err := roleValidityContains("", "2026-12-01T00:00", "2026-02-01T00:00", ""); err == nil {
+		t.Fatal("有失效上界的父角色不得包含无上界子角色")
 	}
 }
 
