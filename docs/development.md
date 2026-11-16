@@ -17,7 +17,7 @@ cp .env.example .env
 make services-up
 ```
 
-`services` profile 启动共享 MySQL、医美独立 MySQL、医美独立迁移作业和四个 Go 进程：
+`services` profile 启动平台 MySQL、急诊/急救/医美三套独立 MySQL、三套业务迁移作业和四个 Go 进程。只启动四套数据库而不启动 Go 进程时，使用 `--profile databases`。
 
 ```bash
 curl http://127.0.0.1:8921/healthz
@@ -27,7 +27,7 @@ curl http://127.0.0.1:8924/healthz
 make services-logs
 ```
 
-平台 `8921` 是浏览器和旧客户端的统一入口，按原路径代理急诊 `8922`、急救 `8923` 和医美 `8924`。只启动原共享数据库仍使用 `docker compose up -d mysql`。
+平台 `8921` 是浏览器和旧客户端的统一入口，按原路径代理急诊 `8922`、急救 `8923` 和医美 `8924`。只启动平台数据库仍使用 `docker compose up -d mysql`。
 
 初始化开发账号为 `admin`。Compose 将 `EMIS_AUTH_DEV_PASSWORD` 写入容器运行配置；直接运行时读取配置文件的 `auth.dev_password`。生产环境不得继续使用开发密码。
 
@@ -73,7 +73,10 @@ npm run css:build
 
 - 配置文件：[config/config.yaml](../config/config.yaml)
 - 配置示例：[config/config.example.yaml](../config/config.example.yaml)
-- 数据库基线：[migrations/001_init.sql](../migrations/001_init.sql)
+- 平台数据库基线：[migrations/001_init.sql](../migrations/001_init.sql)
+- 急诊数据库基线：[migrations/emergency/001_baseline.sql](../migrations/emergency/001_baseline.sql)
+- 急救数据库基线：[migrations/firstaid/001_baseline.sql](../migrations/firstaid/001_baseline.sql)
+- 医美数据库基线：[migrations/aesthetic/001_baseline.sql](../migrations/aesthetic/001_baseline.sql)
 - 页面模板：[frontend/views](../frontend/views)
 - 样式源：[frontend/styles/index.css](../frontend/styles/index.css)
 - 静态资源：[frontend/static](../frontend/static)
@@ -114,7 +117,7 @@ make migrate-up-to version=78
 make migrate-create name=add_example
 ```
 
-共享库迁移命令默认读取 `config/config.yaml` 中的 `mysql.dsn` 和 `mysql.migration_dir`。临时连接其他数据库时可覆盖环境变量：
+平台库迁移命令默认读取 `config/config.yaml` 中的 `mysql.dsn` 和 `mysql.migration_dir`。临时连接其他数据库时可覆盖环境变量：
 
 ```bash
 GOOSE_DBSTRING='user:password@tcp(127.0.0.1:3306)/emis_auth?charset=utf8mb4&parseTime=true&loc=Local' \
@@ -128,17 +131,36 @@ go run ./cmd/migrate status
 
 历史 forward-only 迁移不允许回滚。`make migrate-down`、`make migrate-down-to` 和 `make migrate-redo` 只对包含真实 `Down` 段的新迁移开放。
 
-`auto_migrate: true` 只对平台或 `cmd/server` 生效。急诊和急救通过 `OpenBusiness` 连接过渡共享库，进程启动不会运行迁移、Seed、权限投影或兼容结构写入。生产部署应先执行独立迁移作业，确认完成后再启动或滚动服务。
+`auto_migrate: true` 只对平台或 `cmd/server` 生效。急诊和急救通过 `OpenBusiness` 连接各自的业务库，进程启动不会运行迁移、Seed、权限投影或兼容结构写入。生产部署应先执行对应服务的独立迁移作业，确认完成后再启动或滚动服务。
 
-医美使用独立迁移目录和数据库：
+急诊、急救和医美使用独立迁移目录和数据库：
 
 ```bash
+export GOOSE_DBSTRING='emis_emergency:password@tcp(127.0.0.1:3308)/emis_emergency?charset=utf8mb4&parseTime=true&loc=Local'
+make emergency-migrate-status
+make emergency-migrate-up
+
+export GOOSE_DBSTRING='emis_firstaid:password@tcp(127.0.0.1:3309)/emis_firstaid?charset=utf8mb4&parseTime=true&loc=Local'
+make firstaid-migrate-status
+make firstaid-migrate-up
+
 export GOOSE_DBSTRING='emis_aesthetic:password@tcp(127.0.0.1:3307)/emis_aesthetic?charset=utf8mb4&parseTime=true&loc=Local'
 make aesthetic-migrate-status
 make aesthetic-migrate-up
 ```
 
-医美版本从 `migrations/aesthetic/001_baseline.sql` 独立起步，不与根 `migrations` 的历史版本号或台账混用。应用进程不负责执行这组迁移。
+三个业务库的版本都从各自 `001_baseline.sql` 独立起步，不与根 `migrations` 的历史版本号或台账混用。应用进程不负责执行这组迁移。
+
+将已有共享库中的急诊、急救数据复制到新库（不删除源库）:
+
+```bash
+go run ./cmd/split-shared-db \
+  --source 'user:password@tcp(127.0.0.1:3306)/emis_auth?charset=utf8mb4&parseTime=true&loc=Local' \
+  --emergency 'emis_emergency:password@tcp(127.0.0.1:3308)/emis_emergency?charset=utf8mb4&parseTime=true&loc=Local' \
+  --firstaid 'emis_firstaid:password@tcp(127.0.0.1:3309)/emis_firstaid?charset=utf8mb4&parseTime=true&loc=Local'
+```
+
+目标库必须先完成对应服务的 `make *-migrate-up`。若目标表已有数据，需显式加 `--force` 才会先清空目标表再复制；源库始终保持原样。
 
 ## 生产认证配置
 
@@ -191,6 +213,6 @@ go mod verify
 
 ## 当前范围
 
-已接入认证平台协议、平台代理、急诊与急救独立进程，以及医美服务和独立数据库骨架。急诊/急救完全拆库、患者到院交接事件、医美完整业务、财务报表数据管道、医院 MPI、正式对象存储和正式统一身份源仍属于后续接入范围。
+已接入认证平台协议、平台代理、四个独立进程和四个独立数据库。患者到院交接事件、急诊对平台字典/人员目录的 API 化查询、医美完整业务、财务报表数据管道、医院 MPI、正式对象存储和正式统一身份源仍属于后续接入范围。
 
 生产环境还需要替换开发密码、验证码、Token/Redis 会话、对象存储和医院统一身份源配置。

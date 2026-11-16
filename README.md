@@ -7,16 +7,18 @@ Git 用户：Sigma <jeckwell@126.com>
 
 # EMIS 医疗业务平台与服务
 
-EMIS 正在从模块化单体渐进迁移为粗粒度服务。当前仓库是 monorepo，包含统一身份平台、急诊、院前急救和医美四个独立进程；管理端由 Templ 服务端渲染，业务前端通过 JSON API 接入，旧 EMIS/RuoYi 客户端继续使用原路径。
+EMIS 正在从模块化单体渐进迁移为粗粒度服务。当前仓库是 monorepo，包含统一身份平台、急诊、院前急救和医美四个独立进程，以及一个原生桌面客户端；管理端由 Templ 服务端渲染，业务前端通过 JSON API 接入，旧 EMIS/RuoYi 客户端继续使用原路径。
 
 | 进程 | 入口 | 默认端口 | 当前职责 |
 | --- | --- | ---: | --- |
-| 平台 | `cmd/platform` | 8921 | 登录、用户、组织、项目、角色、权限、菜单、Token、JWKS、introspection 和业务反向代理 |
-| 急诊 | `cmd/emergency` | 8922 | 院内急诊 API |
-| 急救 | `cmd/firstaid` | 8923 | 院前急救 API |
-| 医美 | `cmd/aesthetic` | 8924 | 医美服务骨架和独立数据边界 |
+| 平台 | `cmd/platform` | 8921 | 登录、用户、组织、项目、角色、权限、菜单、Token、JWKS、introspection、项目文件服务和业务反向代理 |
+| 急诊 | `cmd/emergency` | 8922 | 院内急诊 API，独立数据库 `emis_emergency` |
+| 急救 | `cmd/firstaid` | 8923 | 院前急救 API，独立数据库 `emis_firstaid` |
+| 医美 | `cmd/aesthetic` | 8924 | 医美门诊 API（客户、预约、咨询方案、订单收款、治疗、随访、日结和 Excel 导入），独立数据库 `emis_aesthetic` |
 
 `cmd/server` 暂时保留为统一进程兼容入口，不作为新的生产拆分目标。拆分状态和未完成项见 [微服务迁移说明](docs/microservice-migration.md)。
+
+`desktop/` 是身份平台的原生桌面客户端，使用独立 Go module（`emis-desktop`）和 MyGo 原生 UI，不含 WebView。它只通过平台 HTTP API 工作，不连接数据库，也不导入服务端 `internal` 包。登录、工作台、通知和部分平台管理页面已可用，其余管理页面仍在迁移，Templ 管理端继续并行保留。构建、测试和当前进度见 [开发与部署](docs/development.md#桌面客户端)。
 
 ## 项目架构
 
@@ -39,7 +41,7 @@ cp .env.example .env
 make services-up
 ~~~
 
-首次启动会初始化共享开发库、执行平台迁移，并对医美独立数据库执行 `migrations/aesthetic` 基线。检查四个服务：
+首次启动会初始化四套开发库：平台库 `emis_auth` 由平台进程（或平台迁移）执行根目录 `migrations/`；急诊、急救、医美分别由独立迁移作业执行 `migrations/emergency`、`migrations/firstaid`、`migrations/aesthetic`。检查四个服务：
 
 ~~~bash
 curl http://127.0.0.1:8921/healthz
@@ -55,7 +57,7 @@ make services-logs
 make services-down
 ~~~
 
-只需要数据库时仍可执行 `docker compose up -d mysql`。不使用容器运行 Go 进程时，分别执行 `make run-platform`、`make run-emergency`、`make run-firstaid` 和 `make run-aesthetic`，并先配置各服务的 DSN、introspection 地址和服务凭据。
+只需要数据库时，平台库可执行 `docker compose up -d mysql`；四套库一起启动可执行 `docker compose --profile databases up -d`。不使用容器运行 Go 进程时，分别执行 `make run-platform`、`make run-emergency`、`make run-firstaid` 和 `make run-aesthetic`，并先配置各服务的 DSN、introspection 地址和服务凭据。
 
 开发热更新：
 
@@ -72,7 +74,7 @@ make migrate-up
 make migrate-create name=add_example
 ~~~
 
-`auto_migrate: true` 时只有平台进程会调用共享库的 Goose 管理器。急诊和急救业务进程使用 `OpenBusiness`，不会执行平台迁移、Seed 或兼容写入。医美迁移独立位于 `migrations/aesthetic`，使用独立 DSN 和 Goose 台账。
+`auto_migrate: true` 时只有平台进程会调用平台库的 Goose 管理器。急诊和急救业务进程使用 `OpenBusiness`，不会执行平台迁移、Seed 或兼容写入。急诊、急救、医美分别使用 `migrations/emergency`、`migrations/firstaid`、`migrations/aesthetic`，各自拥有独立 DSN 和 Goose 台账。已有共享库数据可用 `go run ./cmd/split-shared-db` 复制到新库，源库不会被删除。
 
 生产环境必须显式配置 `EMIS_AUTH_SIGNING_PRIVATE_KEY`（Base64 编码的 32 字节 Ed25519 seed 或 64 字节私钥）和随机的 `EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN`。未配置私钥时平台生成的临时密钥只适用于本地开发，重启后旧 Token 会失效。
 
@@ -85,19 +87,23 @@ make migrate-create name=add_example
 - Token introspection：POST http://127.0.0.1:8921/oauth2/introspect
 - 四个进程的健康检查：`GET /healthz`
 
-身份门户中的业务项目包含急诊综合系统、急救中心和动态表单平台。急诊与急救通过项目级 `/dynamic-forms` 和 `/dynamic-form-records` 接口复用动态表单能力。
+身份门户中的业务项目包含急诊综合系统、急救中心和动态表单平台；医美门诊作为业务应用注册到每个启用的项目。急诊与急救通过项目级 `/dynamic-forms` 和 `/dynamic-form-records` 接口复用动态表单能力。
 
 初始化开发账号为 admin，密码读取本地配置的 auth.dev_password。生产环境不得继续使用开发密码。
 
 ## 文档
 
 - [项目架构](docs/architecture.md)：运行时分层、接入方向、数据边界和扩展原则。
-- [服务边界](docs/service-boundaries.md)：当前多进程边界、过渡共享库、身份协议和后续拆分条件。
-- [微服务迁移说明](docs/microservice-migration.md)：五阶段执行状态、数据库过渡方案和生产验收门槛。
+- [服务边界](docs/service-boundaries.md)：当前多进程与独立数据库边界、身份协议和后续拆分条件。
+- [微服务迁移说明](docs/microservice-migration.md)：五阶段执行状态、四库拆分、表所有权和存量数据搬迁。
 - [权限模型](docs/permissions.md)：权限域、菜单按钮、业务权限位、行级数据范围和委托授权。
 - [API 与前端接入](docs/api.md)：认证、SSO 项目入口、项目会话、管理资源和兼容接口。
 - [第三方授信与信息交换](docs/third-party-exchange.md)：服务端 token、最小权限授信、幂等交换和安全边界。
-- [开发与部署](docs/development.md)：配置、热更新、工具链、目录和提交前验证。
+- [开发与部署](docs/development.md)：配置、热更新、工具链、桌面客户端、目录和提交前验证。
+- [医美门诊交付契约](docs/aesthetic/README.md)：字段字典、状态机、权限矩阵、财务口径、Excel 导入和切换 Runbook。
+- [桌面客户端视觉契约](desktop/docs/visual-contract.md)：原生登录与工作台的布局、尺寸、颜色和截图验收基线。
+- [消息中心](docs/notification-center.md)：REST 通知列表与已读状态、SSE 更新信号和 60 秒轮询降级。
+- [模拟登录入口](docs/imitate-login.md)与[第三方登录入口](docs/third-login-for-szyyy.md)：旧版入口的 REST 保护边界，校验通过后固定返回 `501`，等待外部契约。
 - [患者列表契约](docs/patient-list.md)：患者查询字段、权限边界和旧接口兼容。
 - [项目业务字典契约](docs/project-dictionaries.md)：系统/院区字典隔离、批量查询、权限和 Vue 兼容结构。
 - [项目人员目录契约](docs/project-users.md)：项目成员检索、真实角色、时间策略和免密登录边界。
@@ -122,10 +128,19 @@ cmd/emergency/    急诊独立进程入口
 cmd/firstaid/     急救独立进程入口
 cmd/aesthetic/    医美独立进程入口
 cmd/server/       统一进程兼容入口
+cmd/migrate/      集中迁移命令入口
+cmd/split-shared-db/ 将共享库中的急诊/急救表复制到独立库（不删除源库）
+desktop/          原生桌面客户端（独立 Go module，MyGo 原生 UI）
 internal/identity/ 业务服务消费的身份验证契约
 internal/platformauth/ Ed25519 Token 与 JWKS
+internal/platformfiles/ 项目级文件元数据、上传意图、校验和隔离
 internal/servicehost/ 平台、急诊和急救的共享启动装配
+internal/aesthetic/ 医美 application service、领域模型和平台文件客户端
 internal/aestheticapi/ 医美服务 HTTP 边界
+internal/aestheticstore/ 医美独立数据库的 repository 实现
+internal/firstaid/ 院前急救 application service 契约
+internal/domainerr/ 与持久化无关的应用边界错误
+internal/architecture/ 架构边界测试
 internal/authz/   Casbin 与业务权限判断
 internal/dictionary/ 项目业务字典 service 与 repository 契约
 internal/equipment/ 设备台账、租借、维修和 MPI 查询 application service
@@ -140,9 +155,11 @@ internal/migration/ Goose 迁移、旧台账接管和并发锁
 frontend/views/   Templ 页面
 frontend/static/  Go embed 静态资源
 docs/             架构、权限、API 和开发文档
-migrations/       数据库初始化与兼容迁移
+docs/aesthetic/   医美门诊交付契约
+migrations/       平台库（emis_auth）的初始化和历史兼容迁移
 migrations/aesthetic/ 医美独立数据库迁移
-cmd/migrate/      集中迁移命令入口
+migrations/emergency/ 急诊独立库迁移（从 001_baseline 起步）
+migrations/firstaid/   急救独立库迁移（从 001_baseline 起步）
 ~~~
 
 ## 提交前验证
@@ -153,5 +170,7 @@ go test ./...
 go vet ./...
 go mod verify
 ~~~
+
+修改 `desktop/` 后另在该目录执行 `go test -race ./...`。桌面模块使用独立的 Go 工具链版本，根目录的 `go test ./...` 不会覆盖它。
 
 旧 Vue 业务接口迁移还需在 `/Volumes/Application projects/project/emis-Unified` 执行 `node --test tools/*.test.mjs` 与 `npm run build`；导航 SQL 只生成供人工审核，不由验证命令执行。

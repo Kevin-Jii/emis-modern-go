@@ -2,16 +2,18 @@
 
 ## 当前形态
 
-仓库采用 monorepo 和渐进拆分策略。平台、急诊、急救、医美已经拥有独立进程和端口，但不把“可独立启动”等同于“迁移已经完成”：急诊与急救仍过渡共享原业务库及部分 Store 实现，医美只完成了独立服务和数据库骨架。
+仓库采用 monorepo 和渐进拆分策略。平台、急诊、急救、医美已经拥有独立进程、端口和独立数据库，但不把“可独立启动、已分库”等同于“微服务迁移已经完成”：急诊与急救仍过渡共享部分 Store 实现；医美已在独立数据库上提供首期门诊 API，存量数据迁移和上线切换的门槛见 [医美切换 Runbook](aesthetic/cutover-runbook.md)。
 
 | 服务 | 入口与端口 | 拥有的能力 | 数据现状 |
 | --- | --- | --- | --- |
-| `emis-platform` | `cmd/platform`，8921 | 登录、Token、用户、组织、项目、角色、权限、菜单、SSO、JWKS、introspection、业务代理 | 读取平台表；过渡期负责共享库迁移和平台 Seed |
-| `emis-emergency` | `cmd/emergency`，8922 | 到院登记、预检分诊、医生/护士工作站、留观、群伤、设备和急诊协同 | 暂时连接共享业务库，不运行迁移或 Seed |
-| `emis-firstaid` | `cmd/firstaid`，8923 | 院前患者、任务、转运和到院交接相关 API | 暂时连接共享业务库，不运行迁移或 Seed |
-| `emis-aesthetic` | `cmd/aesthetic`，8924 | 医美 API 骨架；后续承载客户、预约、疗程和随访 | 独立 `emis_aesthetic` 数据库和 `migrations/aesthetic` 基线 |
+| `emis-platform` | `cmd/platform`，8921 | 登录、Token、用户、组织、项目、角色、权限、菜单、SSO、JWKS、introspection、项目文件服务、业务代理 | 只连接平台库 `emis_auth`；负责平台迁移和平台 Seed |
+| `emis-emergency` | `cmd/emergency`，8922 | 到院登记、预检分诊、医生/护士工作站、留观、群伤、设备和急诊协同 | 独立库 `emis_emergency` 与 `migrations/emergency`；不运行平台迁移或 Seed |
+| `emis-firstaid` | `cmd/firstaid`，8923 | 院前患者、任务、转运和到院交接相关 API | 独立库 `emis_firstaid` 与 `migrations/firstaid`；不运行平台迁移或 Seed |
+| `emis-aesthetic` | `cmd/aesthetic`，8924 | 门店与组织、客户、预约、咨询方案、订单收款与退款、治疗与知情同意、随访、日结、经营报表和 Excel 导入 | 独立 `emis_aesthetic` 数据库和 `migrations/aesthetic` 迁移 |
 
 `cmd/server` 是旧统一进程兼容入口。新能力必须归入明确服务，不再以扩充统一进程为默认方案。
+
+`desktop/` 的原生桌面客户端不是服务，而是平台的另一个前端：它只调用平台 HTTP API，不连接数据库，不导入 `internal/store`，也不复制权限算法。菜单可见性以 `GET /api/v1/portal/menus` 为准，增删改能力以 `GET /api/v1/admin/resources` 和接口鉴权为准。
 
 ## 请求与身份边界
 
@@ -35,7 +37,7 @@ flowchart LR
 
 ## 数据所有权
 
-过渡共享库包含平台表和已有急诊、急救业务表。共享物理数据库不表示共享所有权：平台身份表只能由平台写入；业务表按急诊和急救模块确定负责人；业务服务禁止执行平台迁移、默认管理员 Seed、权限投影或兼容结构修复。
+四个服务各自拥有独立数据库。平台身份表只能由平台写入；急诊和急救业务表分别位于 `emis_emergency` 和 `emis_firstaid`；业务服务禁止执行平台迁移、默认管理员 Seed、权限投影或兼容结构修复，也禁止直接查询平台表或其他服务的表。详细表清单见 [microservice-migration.md](microservice-migration.md) 和 `internal/migration/ownership.go`。
 
 医美从第一天执行以下约束：
 
@@ -43,8 +45,9 @@ flowchart LR
 - 不引用共享库外键，不直接查询平台用户表。
 - `user_id`、`project_id` 和后续 `mpi_patient_id` 只作为外部稳定标识。
 - 身份和项目访问通过 introspection，跨业务交互通过幂等 API 或事件契约。
+- 附件和导入文件走平台项目文件服务，医美库只保存平台 `fileId`、SHA-256、用途和业务关联。
 
-急诊、急救后续拆库也执行相同规则。报表系统应消费 Outbox、CDC 或 ETL 形成只读分析库，不直接跨业务库联表；若承担收费、退款、结算或会计分录，则另建财务交易服务。
+急诊和急救已经按相同规则拆库。报表系统应消费 Outbox、CDC 或 ETL 形成只读分析库，不直接跨业务库联表；若承担收费、退款、结算或会计分录，则另建财务交易服务。
 
 ## 代码依赖规则
 
@@ -53,13 +56,13 @@ flowchart LR
 - `internal/identity` 是业务服务消费平台身份的协议边界；业务包不得反向依赖平台 HTTP 实现。
 - 平台可以代理业务 HTTP，但不得导入业务 application service 来绕过网络边界。
 - 新表、迁移和后台任务必须标明所属服务；禁止从一个服务迁移目录修改其他服务数据库。
+- 桌面客户端缺少 JSON 契约时先补平台 API，不解析 HTML，也不依赖 Templ 页面的重定向行为。
 
 架构边界测试位于 `internal/architecture`，用于阻止入口、身份和 Store 初始化规则回退。它不能代替业务测试和部署验收。
 
 ## 下一步验收条件
 
-- 急诊和急救分别拥有独立迁移目录、数据库账号和数据所有权清单。
-- 共享 Store 中的平台与业务查询迁入各自 repository，实现层不再被所有 Handler 直接调用。
+- 共享 Store 中剩余的跨领域查询继续迁入各自 repository，实现层不再被所有 Handler 直接调用。急诊侧对项目字典、部门目录、人员候选和危急值通知改为平台 API 或事件，而不是降级或空结果。
 - 患者到院交接具有幂等键、状态机、重试和审计，不使用跨服务数据库事务。
 - Token 缓存、超时、重试、日志关联、监控和密钥轮换具备生产方案。
 - 旧 `cmd/server` 和兼容代理有明确下线指标，不永久维护两套内部调用路径。
