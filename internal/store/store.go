@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-sql-driver/mysql"
 	"golang.org/x/crypto/bcrypt"
@@ -90,9 +91,9 @@ func Open(cfg config.Config) (*Store, error) {
 	return open(cfg, true)
 }
 
-// OpenBusiness opens the transitional shared database without running
+// OpenBusiness opens a business service database without running
 // platform migrations, seeds, or compatibility writes from a business
-// service process.
+// service process. The caller must pass a service-owned DSN.
 func OpenBusiness(cfg config.Config) (*Store, error) {
 	cfg.MySQL.AutoMigrate = false
 	return open(cfg, false)
@@ -1028,15 +1029,21 @@ func (s *Store) ListTableForProject(ctx context.Context, table string, projectID
 			}
 			projectRoles[roleID] = true
 		}
-		roleRows.Close()
+		if err := roleRows.Err(); err != nil {
+			roleRows.Close()
+			return nil, err
+		}
+		if err := roleRows.Close(); err != nil {
+			return nil, err
+		}
 		filtered := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
-			for roleID := range strings.SplitSeq(fmt.Sprint(row["role_ids"]), ",") {
-				if projectRoles[strings.TrimSpace(roleID)] {
-					filtered = append(filtered, row)
-					break
-				}
+			roleIDs := filterProjectRoleIDs(fmt.Sprint(row["role_ids"]), projectRoles)
+			if roleIDs == "" {
+				continue
 			}
+			row["role_ids"] = roleIDs
+			filtered = append(filtered, row)
 		}
 		return filtered, nil
 	}
@@ -1047,6 +1054,33 @@ func (s *Store) ListTableForProject(ctx context.Context, table string, projectID
 		}
 	}
 	return filtered, nil
+}
+
+func validateAdminPassword(password string, required bool) error {
+	if password == "" {
+		if required {
+			return errors.New("密码不能为空")
+		}
+		return nil
+	}
+	if utf8.RuneCountInString(password) < 8 {
+		return errors.New("密码至少需要8个字符")
+	}
+	if len([]byte(password)) > 72 {
+		return errors.New("密码不能超过72个字节")
+	}
+	return nil
+}
+
+func filterProjectRoleIDs(roleIDs string, projectRoles map[string]bool) string {
+	filtered := make([]string, 0)
+	for roleID := range strings.SplitSeq(roleIDs, ",") {
+		roleID = strings.TrimSpace(roleID)
+		if roleID != "" && projectRoles[roleID] {
+			filtered = append(filtered, roleID)
+		}
+	}
+	return strings.Join(filtered, ",")
 }
 
 // CreateAdminResource 创建资源，并保持调用方约定的输入、输出和错误边界。
@@ -1090,22 +1124,30 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 			return 0, err
 		}
 		password := values["password"]
-		if password == "" {
-			return 0, errors.New("password is required")
+		if err := validateAdminPassword(password, true); err != nil {
+			return 0, err
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		if err != nil {
 			return 0, err
 		}
-		result, err := s.db.ExecContext(ctx, `INSERT INTO users(user_name, employee_no, password_hash, nick_name, real_name, dept_id, phonenumber, email, avatar, sex, status, hospital_code, hospital_rdn, hospital_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, userValues.employeeNo, userValues.employeeNo, string(hash), userValues.realName, userValues.realName, userValues.departmentID, values["phonenumber"], values["email"], values["avatar"], defaultValue(values["sex"], "0"), defaultValue(values["status"], "0"), values["hospitalCode"], values["hospitalRdn"], values["hospitalName"])
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		result, err := tx.ExecContext(ctx, `INSERT INTO users(user_name, employee_no, password_hash, nick_name, real_name, dept_id, phonenumber, email, avatar, sex, status, hospital_code, hospital_rdn, hospital_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, userValues.employeeNo, userValues.employeeNo, string(hash), userValues.realName, userValues.realName, userValues.departmentID, values["phonenumber"], values["email"], values["avatar"], defaultValue(values["sex"], "0"), defaultValue(values["status"], "0"), values["hospitalCode"], values["hospitalRdn"], values["hospitalName"])
 		if err != nil {
 			return 0, err
 		}
 		id, err := result.LastInsertId()
-		if err == nil {
-			err = s.syncUserRoles(ctx, id, userValues.projectID, userValues.roleIDs)
+		if err != nil {
+			return 0, err
 		}
-		return id, err
+		if err := syncUserRoles(ctx, tx, id, userValues.projectID, userValues.roleIDs); err != nil {
+			return 0, err
+		}
+		return id, tx.Commit()
 	case "roles":
 		projectID := intValue(values["projectId"])
 		if projectID <= 0 {
@@ -1297,7 +1339,11 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		}
 		query := `UPDATE users SET user_name=?, employee_no=?, nick_name=?, real_name=?, dept_id=?, phonenumber=?, email=?, avatar=?, sex=?, status=?, hospital_code=?, hospital_rdn=?, hospital_name=?`
 		args := []any{userValues.employeeNo, userValues.employeeNo, userValues.realName, userValues.realName, userValues.departmentID, values["phonenumber"], values["email"], values["avatar"], defaultValue(values["sex"], "0"), defaultValue(values["status"], "0"), values["hospitalCode"], values["hospitalRdn"], values["hospitalName"]}
-		if values["password"] != "" {
+		passwordChanged := values["password"] != ""
+		if err := validateAdminPassword(values["password"], false); err != nil {
+			return err
+		}
+		if passwordChanged {
 			hash, err := bcrypt.GenerateFromPassword([]byte(values["password"]), bcrypt.DefaultCost)
 			if err != nil {
 				return err
@@ -1307,10 +1353,23 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		}
 		query += ` WHERE user_id=?`
 		args = append(args, id)
-		if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
 			return err
 		}
-		return s.syncUserRoles(ctx, id, userValues.projectID, userValues.roleIDs)
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
+		if err := syncUserRoles(ctx, tx, id, userValues.projectID, userValues.roleIDs); err != nil {
+			return err
+		}
+		if passwordChanged || defaultValue(values["status"], "0") == "1" {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM auth_tokens WHERE user_id=?`, id); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
 	case "roles":
 		projectID := intValue(values["projectId"])
 		var currentAdmin bool
@@ -1677,22 +1736,54 @@ func (s *Store) normalizedAdminUserValues(ctx context.Context, values map[string
 	return result, nil
 }
 
-// syncUserRoles 同步用户角色，并保持调用方约定的输入、输出和错误边界。
-func (s *Store) syncUserRoles(ctx context.Context, userID, projectID int64, roleIDs []int64) error {
+// syncUserRoles 在调用方事务中同步指定项目的用户角色。
+func syncUserRoles(ctx context.Context, executor sqlExecutor, userID, projectID int64, roleIDs []int64) error {
+	if _, err := executor.ExecContext(ctx, `DELETE ur FROM user_roles ur JOIN roles r ON r.role_id=ur.role_id WHERE ur.user_id=? AND r.project_id=?`, userID, projectID); err != nil {
+		return err
+	}
+	for _, roleID := range roleIDs {
+		if _, err := executor.ExecContext(ctx, `INSERT INTO user_roles(user_id, role_id) VALUES (?, ?)`, userID, roleID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// UpdateUserProjectRoles 只同步指定项目的角色，不修改共享平台账号的全局身份字段。
+func (s *Store) UpdateUserProjectRoles(ctx context.Context, userID, projectID int64, roleIDs []int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `DELETE ur FROM user_roles ur JOIN roles r ON r.role_id=ur.role_id WHERE ur.user_id=? AND r.project_id=?`, userID, projectID); err != nil {
+	if err := syncUserRoles(ctx, tx, userID, projectID, roleIDs); err != nil {
 		return err
 	}
-	for _, roleID := range roleIDs {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO user_roles(user_id, role_id) VALUES (?, ?)`, userID, roleID); err != nil {
-			return err
-		}
-	}
 	return tx.Commit()
+}
+
+// UserInProject 判断用户是否通过角色归属于指定项目。
+func (s *Store) UserInProject(ctx context.Context, userID, projectID int64) (bool, error) {
+	var exists int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM user_roles ur JOIN roles r ON r.role_id=ur.role_id WHERE ur.user_id=? AND r.project_id=? LIMIT 1`, userID, projectID).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// RemoveUserFromProject 只移除指定项目角色，不删除平台账号及其他项目身份。
+func (s *Store) RemoveUserFromProject(ctx context.Context, userID, projectID int64) error {
+	result, err := s.db.ExecContext(ctx, `DELETE ur FROM user_roles ur JOIN roles r ON r.role_id=ur.role_id WHERE ur.user_id=? AND r.project_id=?`, userID, projectID)
+	if err != nil {
+		return err
+	}
+	if affected, err := result.RowsAffected(); err != nil {
+		return err
+	} else if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // syncCampusProjects 同步项目，并保持调用方约定的输入、输出和错误边界。
@@ -2065,6 +2156,38 @@ func (s *Store) DelegatableRoles(ctx context.Context, user model.User, projectID
 		}
 	}
 	return filtered, nil
+}
+
+// AssignableRoles 返回当前操作者可以分配给用户的有效项目角色。
+func (s *Store) AssignableRoles(ctx context.Context, user model.User, projectID int64) ([]model.Role, error) {
+	roles, err := s.ListRoles(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	administrator := user.ProjectAdmins[0] || user.ProjectAdmins[projectID]
+	var reachable map[int64]bool
+	if !administrator {
+		reachable, err = s.delegatedRoleIDs(ctx, user, projectID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	own := make(map[int64]bool, len(user.ProjectRoleIDs[projectID]))
+	for _, roleID := range user.ProjectRoleIDs[projectID] {
+		own[roleID] = true
+	}
+	return filterAssignableRoles(roles, administrator, reachable, own), nil
+}
+
+// filterAssignableRoles 过滤停用、失效、委托链外及操作者自身角色，防止用户授权提权。
+func filterAssignableRoles(roles []model.Role, administrator bool, reachable, own map[int64]bool) []model.Role {
+	filtered := make([]model.Role, 0, len(roles))
+	for _, role := range roles {
+		if roleCurrentlyActive(role) && (administrator || (reachable[role.ID] && !own[role.ID])) {
+			filtered = append(filtered, role)
+		}
+	}
+	return filtered
 }
 
 // roleCurrentlyActive 执行角色有效，并保持调用方约定的输入、输出和错误边界。

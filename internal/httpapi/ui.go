@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/a-h/templ"
 	"go.uber.org/zap"
@@ -564,7 +565,7 @@ func (s *Server) resourcePageData(ctx context.Context, user model.User, resource
 	}
 	if resource == "users" && data.ProjectID > 0 {
 		departments, departmentErr := s.store.ListDepartments(ctx, data.ProjectID)
-		roles, roleErr := s.store.ListRoles(ctx, data.ProjectID)
+		roles, roleErr := s.store.AssignableRoles(ctx, user, data.ProjectID)
 		if departmentErr != nil || roleErr != nil {
 			data.Error = "用户部门或角色数据加载失败，请检查数据库连接"
 		} else {
@@ -948,6 +949,92 @@ func (s *Server) prepareRoleMutation(ctx context.Context, user model.User, proje
 		}
 	}
 	return nil
+}
+
+func validateAdminUserPassword(password string, required bool) error {
+	if password == "" {
+		if required {
+			return fmt.Errorf("密码不能为空")
+		}
+		return nil
+	}
+	if utf8.RuneCountInString(password) < 8 {
+		return fmt.Errorf("密码至少需要8个字符")
+	}
+	if len([]byte(password)) > accountPasswordMax {
+		return fmt.Errorf("密码不能超过72个字节")
+	}
+	return nil
+}
+
+func adminRoleIDs(value string) []int64 {
+	result := make([]int64, 0)
+	seen := make(map[int64]bool)
+	for item := range strings.SplitSeq(value, ",") {
+		roleID := int64Value(strings.TrimSpace(item))
+		if roleID > 0 && !seen[roleID] {
+			seen[roleID] = true
+			result = append(result, roleID)
+		}
+	}
+	return result
+}
+
+// validateUserMutation 校验用户目标、部门数据范围和可分配角色，防止跨项目或委托链提权。
+func (s *Server) validateUserMutation(ctx context.Context, user model.User, projectID, targetUserID int64, values map[string]string) error {
+	if targetUserID > 0 {
+		allowed, err := s.userManageableInProject(ctx, user, projectID, targetUserID)
+		if err != nil || !allowed {
+			return fmt.Errorf("不能管理当前数据范围或项目之外的用户")
+		}
+	}
+	departmentID := int64Value(values["deptId"])
+	if departmentID <= 0 || !authz.CanAccessRow(user, projectID, departmentID, targetUserID) {
+		return fmt.Errorf("不能将用户分配到当前数据范围之外的部门")
+	}
+	roles, err := s.store.AssignableRoles(ctx, user, projectID)
+	if err != nil {
+		return fmt.Errorf("用户角色授权范围加载失败")
+	}
+	assignable := make(map[int64]bool, len(roles))
+	for _, role := range roles {
+		assignable[role.ID] = true
+	}
+	selected := 0
+	for item := range strings.SplitSeq(values["roleIds"], ",") {
+		roleID := int64Value(strings.TrimSpace(item))
+		if roleID <= 0 {
+			continue
+		}
+		selected++
+		if !assignable[roleID] {
+			return fmt.Errorf("不能分配当前委托范围之外的角色")
+		}
+	}
+	if selected == 0 {
+		return fmt.Errorf("请至少选择一个可分配角色")
+	}
+	return nil
+}
+
+func (s *Server) userManageableInProject(ctx context.Context, user model.User, projectID, targetUserID int64) (bool, error) {
+	member, err := s.store.UserInProject(ctx, targetUserID, projectID)
+	if err != nil || !member {
+		return false, err
+	}
+	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+		return true, nil
+	}
+	rows, err := s.store.ListTableForProject(ctx, resourceTable("users"), projectID)
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if int64Value(fmt.Sprint(row["user_id"])) == targetUserID {
+			return authz.CanAccessRow(user, projectID, int64Value(fmt.Sprint(row["dept_id"])), targetUserID), nil
+		}
+	}
+	return false, nil
 }
 
 // accessibleProjects 执行项目，并保持调用方约定的输入、输出和错误边界。

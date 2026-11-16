@@ -68,6 +68,48 @@ func TestMenusAssignableByUserKeepsGrantedMenuAncestors(t *testing.T) {
 	}
 }
 
+func TestValidateAdminUserPasswordAndRoleIDs(t *testing.T) {
+	if err := validateAdminUserPassword("", true); err == nil {
+		t.Fatal("创建账号必须要求密码")
+	}
+	if err := validateAdminUserPassword("short", false); err == nil {
+		t.Fatal("重置密码必须至少8个字符")
+	}
+	if err := validateAdminUserPassword(strings.Repeat("密", 25), false); err == nil {
+		t.Fatal("密码不得超过72字节")
+	}
+	if err := validateAdminUserPassword("secure-密码", false); err != nil {
+		t.Fatalf("合法密码被拒绝: %v", err)
+	}
+	if got := adminRoleIDs("9, 10,9,bad"); len(got) != 2 || got[0] != 9 || got[1] != 10 {
+		t.Fatalf("角色解析未去重或过滤非法值: %#v", got)
+	}
+}
+
+func TestDepartmentsAssignableByUserKeepsScopedAncestors(t *testing.T) {
+	departments := []model.Department{
+		{ID: 1, Name: "全院"},
+		{ID: 2, ParentID: 1, Name: "急诊中心"},
+		{ID: 3, ParentID: 2, Name: "急诊科"},
+		{ID: 4, ParentID: 1, Name: "门诊部"},
+	}
+	user := model.User{ProjectDataScopes: map[int64][]model.DataScopeGrant{
+		101: {{Scope: "CUSTOM", DepartmentIDs: []int64{3}}},
+	}}
+	filtered := departmentsAssignableByUser(user, 101, departments)
+	if len(filtered) != 3 || filtered[0].ID != 1 || filtered[1].ID != 2 || filtered[2].ID != 3 {
+		t.Fatalf("部门范围应保留可访问部门及其祖先: %#v", filtered)
+	}
+	if got := departmentsAssignableByUser(user, 202, departments); len(got) != 0 {
+		t.Fatalf("不得泄漏其他项目部门: %#v", got)
+	}
+
+	administrator := model.User{ProjectAdmins: map[int64]bool{101: true}}
+	if got := departmentsAssignableByUser(administrator, 101, departments); len(got) != len(departments) {
+		t.Fatalf("项目管理员应可分配全部部门: %#v", got)
+	}
+}
+
 // TestProjectPermissionCodesUseExtendedMaskAndCustomButtons 验证权限编码的预期行为、异常边界和回归约束。
 func TestProjectPermissionCodesUseExtendedMaskAndCustomButtons(t *testing.T) {
 	menus := []model.Menu{

@@ -604,6 +604,25 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 	} else if !s.requirePermission(w, r, user, info.Permission, action) {
 		return
 	}
+	if resource == "users" && len(parts) == 2 && parts[1] == "options" && r.Method == http.MethodGet {
+		if projectID <= 0 {
+			s.writeMessage(w, http.StatusBadRequest, "项目 ID 无效")
+			return
+		}
+		departments, departmentErr := s.store.ListDepartments(r.Context(), projectID)
+		roles, roleErr := s.store.AssignableRoles(r.Context(), user, projectID)
+		if departmentErr != nil || roleErr != nil {
+			s.writeMessage(w, http.StatusInternalServerError, "用户部门或角色数据加载失败")
+			return
+		}
+		departments = departmentsAssignableByUser(user, projectID, departments)
+		permissions := resourcePermissionsForProject(user, "users", projectID)
+		permissions.Create = permissions.Create && isSuperAdmin(user)
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
+			"departments": departments, "roles": roles, "permissions": permissions,
+		}})
+		return
+	}
 	if len(parts) == 1 && r.Method == http.MethodGet {
 		var rows []map[string]any
 		var err error
@@ -615,6 +634,15 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			s.writeMessage(w, 500, "查询管理资源失败")
 			return
+		}
+		if resource == "users" {
+			filtered := make([]map[string]any, 0, len(rows))
+			for _, row := range rows {
+				if authz.CanAccessRow(user, projectID, int64Value(fmt.Sprint(row["dept_id"])), int64Value(fmt.Sprint(row["user_id"]))) {
+					filtered = append(filtered, row)
+				}
+			}
+			rows = filtered
 		}
 		for _, row := range rows {
 			delete(row, "password_hash")
@@ -636,6 +664,20 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		if resource == "roles" {
 			if err := s.prepareRoleMutation(r.Context(), user, projectID, "create", 0, values); err != nil {
+				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
+				return
+			}
+		}
+		if resource == "users" {
+			if !isSuperAdmin(user) {
+				s.writeMessage(w, http.StatusForbidden, "只有平台管理员可以创建全局账号")
+				return
+			}
+			if err := validateAdminUserPassword(values["password"], true); err != nil {
+				s.writeMessage(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			if err := s.validateUserMutation(r.Context(), user, projectID, 0, values); err != nil {
 				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
 				return
 			}
@@ -673,6 +715,10 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 		key := resourceIDField(resource)
 		for _, row := range rows {
 			if fmt.Sprint(row[key]) == strconv.FormatInt(id, 10) {
+				if resource == "users" && !authz.CanAccessRow(user, projectID, int64Value(fmt.Sprint(row["dept_id"])), id) {
+					s.writeMessage(w, http.StatusNotFound, "资源不存在")
+					return
+				}
 				delete(row, "password_hash")
 				s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": row})
 				return
@@ -700,6 +746,25 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if resource == "users" {
+			if err := validateAdminUserPassword(values["password"], false); err != nil {
+				s.writeMessage(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			if err := s.validateUserMutation(r.Context(), user, projectID, id, values); err != nil {
+				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
+				return
+			}
+			if !isSuperAdmin(user) {
+				if err := s.store.UpdateUserProjectRoles(r.Context(), id, projectID, adminRoleIDs(values["roleIds"])); err != nil {
+					s.writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "项目角色更新失败", "detail": err.Error()})
+					return
+				}
+				s.audit(r, user, resource, "update", fmt.Sprintf("更新用户 %d 的项目角色", id))
+				s.writeMessage(w, http.StatusOK, "项目角色已更新；全局账号资料未修改")
+				return
+			}
+		}
 		if err := s.store.UpdateAdminResource(r.Context(), resource, id, values); err != nil {
 			s.writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "更新失败", "detail": err.Error()})
 			return
@@ -718,6 +783,12 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 			deleteErr = s.store.DeleteDepartment(r.Context(), projectID, id)
 		} else if resource == "medications" {
 			deleteErr = s.store.DeleteMedication(r.Context(), projectID, id)
+		} else if resource == "users" {
+			if allowed, err := s.userManageableInProject(r.Context(), user, projectID, id); err != nil || !allowed {
+				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": "不能移除当前数据范围或项目之外的用户"})
+				return
+			}
+			deleteErr = s.store.RemoveUserFromProject(r.Context(), id, projectID)
 		} else {
 			deleteErr = s.store.DeleteAdminResource(r.Context(), resource, id)
 		}
@@ -735,6 +806,11 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 // apiAdminResources 处理资源接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiAdminResources(w http.ResponseWriter, r *http.Request, user model.User) {
 	resources := make([]map[string]any, 0)
+	projectPermissions := map[string]bool{}
+	for _, action := range []string{"read", "create", "update", "delete"} {
+		projectPermissions[action] = resourcePermissionAllowedForProject(user, "projects", action, 0)
+	}
+	resources = append(resources, map[string]any{"key": "projects", "label": "项目管理", "readOnly": false, "permissions": projectPermissions})
 	for _, key := range []string{"campuses", "users", "roles", "departments", "dictionaries", "dictionary-items", "medications", "files", "configs", "logs"} {
 		info, _ := store.AdminResource(key)
 		read, create, update, remove := false, false, false, false
@@ -747,6 +823,9 @@ func (s *Server) apiAdminResources(w http.ResponseWriter, r *http.Request, user 
 			create, _ = authz.AuthorizeInAnyProject(user, object, "create")
 			update, _ = authz.AuthorizeInAnyProject(user, object, "update")
 			remove, _ = authz.AuthorizeInAnyProject(user, object, "delete")
+			if key == "users" {
+				create = create && isSuperAdmin(user)
+			}
 		} else {
 			object := authorizationObject(key, 0)
 			read, _ = authz.Authorize(user, object, "read")
