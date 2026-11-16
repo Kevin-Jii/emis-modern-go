@@ -10,6 +10,8 @@ server:
 mysql:
   dsn: "wang:wangxuetao1314.!AAbcd@tcp(47.120.27.64:3306)/emis_auth?charset=utf8mb4&parseTime=true&loc=Local"
   service_databases:
+    emergency: emis_emergency
+    firstaid: emis_firstaid
     aesthetic: emis_aesthetic
   migration_dir: migrations
   auto_migrate: true

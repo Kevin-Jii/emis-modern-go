@@ -9,6 +9,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -200,5 +201,48 @@ func TestLoadRejectsInvalidPlatformFileLimit(t *testing.T) {
 	t.Setenv("EMIS_FILES_MAX_UPLOAD_BYTES", "unlimited")
 	if _, err := Load(); err == nil {
 		t.Fatal("invalid file size limit must be rejected")
+	}
+}
+
+func TestLoadForServiceAppliesEmergencyAndFirstAidDatabases(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "config.yaml")
+	contents := "mysql:\n  dsn: user:password@tcp(127.0.0.1:3306)/emis_auth?parseTime=true\n  service_databases:\n    emergency: emis_emergency\n    firstaid: emis_firstaid\n    aesthetic: emis_aesthetic\n"
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+
+	emergency, err := LoadForService("emergency", 8922)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if emergency.MySQL.DSN != "user:password@tcp(127.0.0.1:3306)/emis_emergency?parseTime=true" {
+		t.Fatalf("emergency database was not applied: %q", emergency.MySQL.DSN)
+	}
+
+	firstaid, err := LoadForService("firstaid", 8923)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstaid.MySQL.DSN != "user:password@tcp(127.0.0.1:3306)/emis_firstaid?parseTime=true" {
+		t.Fatalf("first-aid database was not applied: %q", firstaid.MySQL.DSN)
+	}
+}
+
+func TestExampleConfigDeclaresIndependentServiceDatabases(t *testing.T) {
+	t.Setenv("EMIS_AUTH_CONFIG", "../../config/config.example.yaml")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range []string{"emergency", "firstaid", "aesthetic"} {
+		if strings.TrimSpace(cfg.MySQL.ServiceDatabases[service]) == "" {
+			t.Fatalf("example config missing service database for %s: %+v", service, cfg.MySQL.ServiceDatabases)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,5 +35,17 @@ func TestFirstAidHTTPUsesApplicationService(t *testing.T) {
 			}
 			return true
 		})
+	}
+}
+
+func TestIndependentMigrationDirectoriesExist(t *testing.T) {
+	for _, rel := range []string{
+		filepath.Join("..", "..", "migrations", "emergency", "001_baseline.sql"),
+		filepath.Join("..", "..", "migrations", "firstaid", "001_baseline.sql"),
+		filepath.Join("..", "..", "migrations", "aesthetic", "001_baseline.sql"),
+	} {
+		if _, err := os.Stat(rel); err != nil {
+			t.Errorf("missing independent migration baseline %s: %v", rel, err)
+		}
 	}
 }

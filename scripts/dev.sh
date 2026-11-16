@@ -48,7 +48,7 @@ echo "[dev] 监听 Templ 模板"
 templ generate --watch --lazy -path frontend/views --watch-pattern '(.+\.templ$)|(.+_templ\.txt$)' &
 TEMPL_PID=$!
 
-echo "[dev] 启动 Go 热更新服务，地址由 EMIS_AUTH_PORT / config 配置决定"
+echo "[dev] 启动 Go 热更新服务（cmd/server 兼容入口）。多进程开发请分别运行 make run-platform/run-emergency/run-firstaid/run-aesthetic，并为各服务配置独立 DSN。"
 if command -v air >/dev/null 2>&1; then
 	air -c .air.toml
 else

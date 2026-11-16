@@ -4,7 +4,7 @@
 # 记录时间：2026-07-29 03:22:48 +0800
 
 .PHONY: migrate-up migrate-up-one migrate-up-to migrate-status migrate-version migrate-validate migrate-down migrate-down-to migrate-redo migrate-create \
-	aesthetic-migrate-up aesthetic-migrate-status run-platform run-emergency run-firstaid run-aesthetic services-up services-down services-logs
+	aesthetic-migrate-up aesthetic-migrate-status emergency-migrate-up emergency-migrate-status firstaid-migrate-up firstaid-migrate-status split-shared-db run-platform run-emergency run-firstaid run-aesthetic services-up services-down services-logs
 
 migrate-up:
 	go run ./cmd/migrate up
@@ -47,6 +47,23 @@ aesthetic-migrate-status:
 	@test -n "$(GOOSE_DBSTRING)" || (echo "set GOOSE_DBSTRING to the independent aesthetic database DSN" >&2; exit 2)
 	GOOSE_MIGRATION_DIR="$(CURDIR)/migrations/aesthetic" go run ./cmd/migrate status
 
+
+emergency-migrate-up:
+	@test -n "$(GOOSE_DBSTRING)" || (echo "set GOOSE_DBSTRING to the independent emergency database DSN" >&2; exit 2)
+	GOOSE_MIGRATION_DIR="$(CURDIR)/migrations/emergency" go run ./cmd/migrate up
+
+emergency-migrate-status:
+	@test -n "$(GOOSE_DBSTRING)" || (echo "set GOOSE_DBSTRING to the independent emergency database DSN" >&2; exit 2)
+	GOOSE_MIGRATION_DIR="$(CURDIR)/migrations/emergency" go run ./cmd/migrate status
+
+firstaid-migrate-up:
+	@test -n "$(GOOSE_DBSTRING)" || (echo "set GOOSE_DBSTRING to the independent first-aid database DSN" >&2; exit 2)
+	GOOSE_MIGRATION_DIR="$(CURDIR)/migrations/firstaid" go run ./cmd/migrate up
+
+firstaid-migrate-status:
+	@test -n "$(GOOSE_DBSTRING)" || (echo "set GOOSE_DBSTRING to the independent first-aid database DSN" >&2; exit 2)
+	GOOSE_MIGRATION_DIR="$(CURDIR)/migrations/firstaid" go run ./cmd/migrate status
+
 run-platform:
 	go run ./cmd/platform
 
@@ -67,3 +84,7 @@ services-down:
 
 services-logs:
 	docker compose --profile services logs -f platform emergency firstaid aesthetic
+
+split-shared-db:
+	@test -n "$(SOURCE)" || (echo "usage: make split-shared-db SOURCE=shared-dsn EMERGENCY=emergency-dsn FIRSTAID=firstaid-dsn" >&2; exit 2)
+	go run ./cmd/split-shared-db --source "$(SOURCE)" --emergency "$(EMERGENCY)" --firstaid "$(FIRSTAID)" $(SPLIT_FLAGS)
