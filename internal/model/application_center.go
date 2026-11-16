@@ -87,6 +87,7 @@ type BusinessApplicationCatalogItem struct {
 type BusinessApplicationCopyInput struct {
 	SourceProjectID     int64               `json:"sourceProjectId"`
 	SourceApplicationID int64               `json:"sourceApplicationId"`
+	SourceVersion       int64               `json:"sourceVersion"`
 	CopyMenus           bool                `json:"copyMenus"`
 	Application         BusinessApplication `json:"application"`
 }

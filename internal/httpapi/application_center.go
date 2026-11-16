@@ -31,6 +31,8 @@ func (s *Server) registerApplicationCenterRoutes(project chi.Router) {
 	project.Get("/application-center", s.apiProjectApplicationCenter)
 	// GET /application-center/applications：查询业务应用。
 	project.Get("/application-center/applications", s.apiProjectBusinessApplications)
+	// GET /application-center/applications/options：查询原生管理页完整应用与 CRUD 能力。
+	project.Get("/application-center/applications/options", s.apiProjectBusinessApplicationOptions)
 	// POST /application-center/applications：创建或提交业务应用。
 	project.Post("/application-center/applications", s.apiProjectBusinessApplications)
 	// GET /application-center/application-catalog：跨院区查询可复用的业务应用配置。
@@ -124,6 +126,23 @@ func (s *Server) apiProjectApplicationCenter(w http.ResponseWriter, r *http.Requ
 			"canManage":    authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, authz.PermQuery),
 		},
 	})
+}
+
+// apiProjectBusinessApplicationOptions 返回原生管理页所需完整应用事实与服务端能力。
+func (s *Server) apiProjectBusinessApplicationOptions(w http.ResponseWriter, r *http.Request) {
+	projectID, user, ok := s.applicationCenterManager(w, r, authz.PermQuery)
+	if !ok {
+		return
+	}
+	applications, err := s.store.ListBusinessApplications(r.Context(), projectID, true)
+	if err != nil {
+		s.writeApplicationCenterError(w, err, "查询应用配置失败")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
+		"applications": applications,
+		"permissions":  applicationCenterAdminPermissions(user, projectID),
+	}})
 }
 
 // apiProjectBusinessApplications 处理业务应用接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
@@ -355,6 +374,13 @@ func (s *Server) applicationCenterProjectMember(w http.ResponseWriter, r *http.R
 	return projectID, user, true
 }
 
+func applicationCenterAdminPermissions(user model.User, projectID int64) map[string]bool {
+	can := func(permission uint64) bool {
+		return platformCanConfigureProjectApplications(user) || authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, permission)
+	}
+	return map[string]bool{"read": can(authz.PermQuery), "create": can(authz.PermCreate), "update": can(authz.PermUpdate), "delete": can(authz.PermDelete)}
+}
+
 // applicationCenterManager 执行应用中心，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) applicationCenterManager(w http.ResponseWriter, r *http.Request, required uint64) (int64, model.User, bool) {
 	projectID, user, ok := s.applicationCenterProjectMember(w, r)
@@ -477,8 +503,8 @@ func validateBusinessApplication(application model.BusinessApplication, creating
 
 // validateBusinessApplicationCopyInput validates source references and editable target metadata before a copy starts.
 func validateBusinessApplicationCopyInput(input model.BusinessApplicationCopyInput) error {
-	if input.SourceProjectID <= 0 || input.SourceApplicationID <= 0 {
-		return errors.New("sourceProjectId 和 sourceApplicationId 必须大于 0")
+	if input.SourceProjectID <= 0 || input.SourceApplicationID <= 0 || input.SourceVersion <= 0 {
+		return errors.New("sourceProjectId、sourceApplicationId 和 sourceVersion 必须大于 0")
 	}
 	return validateBusinessApplication(input.Application, true)
 }

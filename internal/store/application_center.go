@@ -118,18 +118,19 @@ func (s *Store) CopyBusinessApplication(ctx context.Context, targetProjectID int
 	defer tx.Rollback()
 
 	var sourceKey string
-	err = tx.QueryRowContext(ctx, `SELECT application.application_key
+	var sourceVersion int64
+	err = tx.QueryRowContext(ctx, `SELECT application.application_key, application.version
 		FROM project_business_applications application
 		JOIN projects project ON project.project_id=application.project_id AND project.enabled=1
 		WHERE application.project_id=? AND application.application_id=? AND application.enabled=1`,
-		input.SourceProjectID, input.SourceApplicationID).Scan(&sourceKey)
+		input.SourceProjectID, input.SourceApplicationID).Scan(&sourceKey, &sourceVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.BusinessApplication{}, ErrNotFound
 	}
 	if err != nil {
 		return model.BusinessApplication{}, fmt.Errorf("read source business application: %w", err)
 	}
-	if sourceKey != input.Application.Key {
+	if sourceKey != input.Application.Key || sourceVersion != input.SourceVersion {
 		return model.BusinessApplication{}, ErrBusinessApplicationSourceChanged
 	}
 

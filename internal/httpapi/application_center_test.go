@@ -62,6 +62,19 @@ func TestApplicationCenterConfigurationPermissionUsesCRUDMask(t *testing.T) {
 	}
 }
 
+func TestApplicationCenterAdminPermissionsExposeExactCRUDMask(t *testing.T) {
+	user := model.User{ProjectPermissions: map[int64][]string{12: {
+		authz.BusinessCode(12, model.ApplicationCenterConfigModule, authz.PermissionMaskCode(authz.PermQuery|authz.PermUpdate)),
+	}}}
+	permissions := applicationCenterAdminPermissions(user, 12)
+	if !permissions["read"] || permissions["create"] || !permissions["update"] || permissions["delete"] {
+		t.Fatalf("应用中心 CRUD 能力错误: %#v", permissions)
+	}
+	if other := applicationCenterAdminPermissions(user, 13); other["read"] || other["update"] {
+		t.Fatalf("应用中心能力不得跨项目: %#v", other)
+	}
+}
+
 // TestApplicationCenterRoutesRequireAuthentication 验证应用中心路由认证的预期行为、异常边界和回归约束。
 func TestApplicationCenterRoutesRequireAuthentication(t *testing.T) {
 	server := &Server{}
@@ -71,6 +84,7 @@ func TestApplicationCenterRoutesRequireAuthentication(t *testing.T) {
 	for _, request := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/projects/12/application-center"},
 		{http.MethodGet, "/api/v1/projects/12/application-center/applications"},
+		{http.MethodGet, "/api/v1/projects/12/application-center/applications/options"},
 		{http.MethodPost, "/api/v1/projects/12/application-center/applications"},
 		{http.MethodGet, "/api/v1/projects/12/application-center/application-catalog"},
 		{http.MethodPost, "/api/v1/projects/12/application-center/application-copies"},
@@ -92,6 +106,7 @@ func TestBusinessApplicationCopyValidationRequiresSourceAndTargetMetadata(t *tes
 	input := model.BusinessApplicationCopyInput{
 		SourceProjectID:     21,
 		SourceApplicationID: 9,
+		SourceVersion:       3,
 		CopyMenus:           true,
 		Application: model.BusinessApplication{
 			Key: "nurse-workstation", Name: "护士工作站", IconKey: "user-filled",
@@ -107,6 +122,11 @@ func TestBusinessApplicationCopyValidationRequiresSourceAndTargetMetadata(t *tes
 		t.Fatal("copy input without a source project must be rejected")
 	}
 	input.SourceProjectID = 21
+	input.SourceVersion = 0
+	if err := validateBusinessApplicationCopyInput(input); err == nil {
+		t.Fatal("copy input without a source version must be rejected")
+	}
+	input.SourceVersion = 3
 	input.Application.Key = "INVALID_KEY"
 	if err := validateBusinessApplicationCopyInput(input); err == nil {
 		t.Fatal("copy input with an invalid application key must be rejected")
