@@ -74,7 +74,7 @@ make migrate-up
 make migrate-create name=add_example
 ~~~
 
-`auto_migrate: true` 时只有平台进程会调用平台库的 Goose 管理器。急诊和急救业务进程使用 `OpenBusiness`，不会执行平台迁移、Seed 或兼容写入。急诊、急救、医美分别使用 `migrations/emergency`、`migrations/firstaid`、`migrations/aesthetic`，各自拥有独立 DSN 和 Goose 台账。已有共享库数据可用 `go run ./cmd/split-shared-db` 复制到新库，源库不会被删除。
+`auto_migrate: true` 时，四个进程启动都会自动创建缺失的数据库，并执行各自的迁移目录。业务进程使用 `OpenBusiness`，不会执行平台迁移、Seed 或兼容写入。急诊、急救、医美分别使用 `migrations/emergency`、`migrations/firstaid`、`migrations/aesthetic`。若需要保留旧共享库中的业务数据，仍可用 `go run ./cmd/split-shared-db` 复制到新库，源库不会被删除。
 
 生产环境必须显式配置 `EMIS_AUTH_SIGNING_PRIVATE_KEY`（Base64 编码的 32 字节 Ed25519 seed 或 64 字节私钥）和随机的 `EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN`。未配置私钥时平台生成的临时密钥只适用于本地开发，重启后旧 Token 会失效。
 

@@ -238,21 +238,46 @@ func LoadForService(serviceName string, defaultPort int) (Config, error) {
 	}
 	if value := os.Getenv(prefix + "_MYSQL_DSN"); value != "" {
 		cfg.MySQL.DSN = value
-		return cfg, nil
-	}
-	databaseName := strings.TrimSpace(cfg.MySQL.ServiceDatabases[serviceName])
-	if value := strings.TrimSpace(os.Getenv(prefix + "_MYSQL_DATABASE")); value != "" {
-		databaseName = value
-	}
-	if databaseName != "" {
-		dsn, parseErr := mysql.ParseDSN(cfg.MySQL.DSN)
-		if parseErr != nil {
-			return Config{}, fmt.Errorf("configure %s database: %w", serviceName, parseErr)
+	} else {
+		databaseName := strings.TrimSpace(cfg.MySQL.ServiceDatabases[serviceName])
+		if value := strings.TrimSpace(os.Getenv(prefix + "_MYSQL_DATABASE")); value != "" {
+			databaseName = value
 		}
-		dsn.DBName = databaseName
-		cfg.MySQL.DSN = dsn.FormatDSN()
+		if databaseName != "" {
+			dsn, parseErr := mysql.ParseDSN(cfg.MySQL.DSN)
+			if parseErr != nil {
+				return Config{}, fmt.Errorf("configure %s database: %w", serviceName, parseErr)
+			}
+			dsn.DBName = databaseName
+			cfg.MySQL.DSN = dsn.FormatDSN()
+		}
+	}
+	if err := applyServiceMigrationDir(&cfg, serviceName, prefix); err != nil {
+		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func applyServiceMigrationDir(cfg *Config, serviceName, prefix string) error {
+	switch serviceName {
+	case "emergency", "firstaid", "aesthetic":
+	default:
+		return nil
+	}
+	if value := strings.TrimSpace(os.Getenv(prefix + "_MIGRATION_DIR")); value != "" {
+		if !filepath.IsAbs(value) {
+			value = filepath.Join(filepath.Dir(cfg.MySQL.MigrationDir), value)
+		}
+		cfg.MySQL.MigrationDir = value
+		cfg.MySQL.SchemaFile = value
+		return nil
+	}
+	if filepath.Base(cfg.MySQL.MigrationDir) == serviceName {
+		return nil
+	}
+	cfg.MySQL.MigrationDir = filepath.Join(cfg.MySQL.MigrationDir, serviceName)
+	cfg.MySQL.SchemaFile = cfg.MySQL.MigrationDir
+	return nil
 }
 
 // applyIntegrationDefaults 应用集成，并保持调用方约定的输入、输出和错误边界。

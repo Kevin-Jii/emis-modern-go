@@ -131,7 +131,7 @@ go run ./cmd/migrate status
 
 历史 forward-only 迁移不允许回滚。`make migrate-down`、`make migrate-down-to` 和 `make migrate-redo` 只对包含真实 `Down` 段的新迁移开放。
 
-`auto_migrate: true` 只对平台或 `cmd/server` 生效。急诊和急救通过 `OpenBusiness` 连接各自的业务库，进程启动不会运行迁移、Seed、权限投影或兼容结构写入。生产部署应先执行对应服务的独立迁移作业，确认完成后再启动或滚动服务。
+`auto_migrate: true` 时，平台、急诊、急救和医美在启动时会先确保自己的数据库存在（`CREATE DATABASE IF NOT EXISTS`，字符集 utf8mb4），再执行该服务自己的迁移目录。业务进程不会跑平台迁移、Seed、权限投影或兼容写入。MySQL 账号需要具备 `CREATE` 权限。库已存在且已迁移时，启动只会跳过已执行版本。不需要从旧共享库拷贝数据，空库即可直接启动；也可以继续用 `make *-migrate-up` 单独执行迁移。
 
 急诊、急救和医美使用独立迁移目录和数据库：
 

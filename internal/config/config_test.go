@@ -246,3 +246,47 @@ func TestExampleConfigDeclaresIndependentServiceDatabases(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadForServiceUsesServiceMigrationDirectory(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "config.yaml")
+	contents := "mysql:\n  dsn: user:password@tcp(127.0.0.1:3306)/emis_auth?parseTime=true\n  service_databases:\n    emergency: emis_emergency\n    firstaid: emis_firstaid\n    aesthetic: emis_aesthetic\n"
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+
+	for _, service := range []struct {
+		name string
+		port int
+	}{{"emergency", 8922}, {"firstaid", 8923}, {"aesthetic", 8924}} {
+		cfg, err := LoadForService(service.name, service.port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(cfg.MySQL.MigrationDir) != service.name {
+			t.Fatalf("%s migration dir = %q, want suffix %s", service.name, cfg.MySQL.MigrationDir, service.name)
+		}
+	}
+
+	t.Setenv("EMIS_EMERGENCY_MYSQL_DSN", "user:password@tcp(127.0.0.1:3306)/custom_emergency")
+	cfg, err := LoadForService("emergency", 8922)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(cfg.MySQL.MigrationDir) != "emergency" {
+		t.Fatalf("override DSN should still use emergency migrations, got %q", cfg.MySQL.MigrationDir)
+	}
+
+	platform, err := LoadForService("platform", 8921)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(platform.MySQL.MigrationDir) != "migrations" {
+		t.Fatalf("platform migration dir = %q", platform.MySQL.MigrationDir)
+	}
+}

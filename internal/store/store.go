@@ -93,13 +93,19 @@ func Open(cfg config.Config) (*Store, error) {
 
 // OpenBusiness opens a business service database without running
 // platform migrations, seeds, or compatibility writes from a business
-// service process. The caller must pass a service-owned DSN.
+// service process. The caller must pass a service-owned DSN. When
+// auto_migrate is enabled, the service's own migration directory is applied
+// after the database is created if it does not already exist.
 func OpenBusiness(cfg config.Config) (*Store, error) {
-	cfg.MySQL.AutoMigrate = false
 	return open(cfg, false)
 }
 
 func open(cfg config.Config, initializePlatform bool) (*Store, error) {
+	ctx, cancelStartup := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancelStartup()
+	if err := migration.EnsureDatabase(ctx, cfg.MySQL.DSN); err != nil {
+		return nil, err
+	}
 	db, err := sql.Open("mysql", cfg.MySQL.DSN)
 	if err != nil {
 		return nil, err
@@ -109,36 +115,38 @@ func open(cfg config.Config, initializePlatform bool) (*Store, error) {
 	if cfg.MySQL.ConnMaxLifetime > 0 {
 		db.SetConnMaxLifetime(time.Duration(cfg.MySQL.ConnMaxLifetime) * time.Minute)
 	}
-	pingCtx, cancelPing := context.WithTimeout(context.Background(), 5*time.Second)
+	pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
 	if err := db.PingContext(pingCtx); err != nil {
 		cancelPing()
 		_ = db.Close()
 		return nil, err
 	}
 	cancelPing()
-	ctx, cancelStartup := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancelStartup()
 	s := &Store{db: db}
-	if initializePlatform && cfg.MySQL.AutoMigrate {
-		if err := s.ensureMassCasualtyEventProjectIndex(ctx); err != nil {
-			_ = db.Close()
-			return nil, err
+	if cfg.MySQL.AutoMigrate {
+		if initializePlatform {
+			if err := s.ensureMassCasualtyEventProjectIndex(ctx); err != nil {
+				_ = db.Close()
+				return nil, err
+			}
 		}
 		if err := s.Migrate(ctx, cfg.MySQL.MigrationDir); err != nil {
 			_ = db.Close()
 			return nil, err
 		}
-		if err := s.ensureRoleScopeColumn(ctx); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-		if err := s.ensureRoleScopeIndex(ctx); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-		if err := s.ensureCampusAuthorizationSchema(ctx); err != nil {
-			_ = db.Close()
-			return nil, err
+		if initializePlatform {
+			if err := s.ensureRoleScopeColumn(ctx); err != nil {
+				_ = db.Close()
+				return nil, err
+			}
+			if err := s.ensureRoleScopeIndex(ctx); err != nil {
+				_ = db.Close()
+				return nil, err
+			}
+			if err := s.ensureCampusAuthorizationSchema(ctx); err != nil {
+				_ = db.Close()
+				return nil, err
+			}
 		}
 	}
 	if initializePlatform {

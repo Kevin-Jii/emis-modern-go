@@ -18,6 +18,7 @@ import (
 
 	"emis-unified-go/internal/aesthetic"
 	"emis-unified-go/internal/config"
+	"emis-unified-go/internal/migration"
 )
 
 type Store struct {
@@ -29,6 +30,11 @@ func Open(cfg config.Config) (*Store, error) {
 	if strings.TrimSpace(cfg.MySQL.DSN) == "" {
 		return nil, errors.New("aesthetic MySQL DSN is required")
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := migration.EnsureDatabase(ctx, cfg.MySQL.DSN); err != nil {
+		return nil, err
+	}
 	db, err := sql.Open("mysql", cfg.MySQL.DSN)
 	if err != nil {
 		return nil, fmt.Errorf("open aesthetic database: %w", err)
@@ -38,11 +44,23 @@ func Open(cfg config.Config) (*Store, error) {
 	if cfg.MySQL.ConnMaxLifetime > 0 {
 		db.SetConnMaxLifetime(time.Duration(cfg.MySQL.ConnMaxLifetime) * time.Minute)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := db.PingContext(ctx); err != nil {
+	pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
+	if err := db.PingContext(pingCtx); err != nil {
+		cancelPing()
 		_ = db.Close()
 		return nil, fmt.Errorf("connect aesthetic database: %w", err)
+	}
+	cancelPing()
+	if cfg.MySQL.AutoMigrate {
+		manager, err := migration.New(db, cfg.MySQL.MigrationDir)
+		if err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("prepare aesthetic migrations: %w", err)
+		}
+		if _, err := manager.Up(ctx); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("apply aesthetic migrations: %w", err)
+		}
 	}
 	return New(db), nil
 }
