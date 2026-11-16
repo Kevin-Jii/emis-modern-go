@@ -208,6 +208,67 @@ type RolePolicyDetail struct {
 	DepartmentIDs []int64         `json:"departmentIds"`
 }
 
+type BusinessApplicationAdminOptions struct {
+	Applications []BusinessApplication `json:"applications"`
+	Permissions  AdminPermissions      `json:"permissions"`
+}
+
+type BusinessApplication struct {
+	ID          int64                     `json:"applicationId"`
+	ProjectID   int64                     `json:"projectId"`
+	Key         string                    `json:"applicationKey"`
+	Name        string                    `json:"name"`
+	ShortName   string                    `json:"shortName"`
+	Description string                    `json:"description"`
+	IconKey     string                    `json:"iconKey"`
+	Color       string                    `json:"color"`
+	SoftColor   string                    `json:"softColor"`
+	Order       int                       `json:"orderNum"`
+	Enabled     bool                      `json:"enabled"`
+	DefaultPath string                    `json:"defaultPath"`
+	Version     int64                     `json:"version"`
+	Menus       []BusinessApplicationMenu `json:"menus"`
+}
+
+type BusinessApplicationMenu struct {
+	ID                int64  `json:"menuId"`
+	ApplicationID     int64  `json:"applicationId"`
+	ParentMenuID      *int64 `json:"parentMenuId"`
+	NodeType          string `json:"nodeType"`
+	Key               string `json:"menuKey"`
+	Title             string `json:"title"`
+	Path              string `json:"path"`
+	ComponentKey      string `json:"componentKey"`
+	IconKey           string `json:"iconKey"`
+	PermissionModule  string `json:"permissionModule"`
+	PermissionMask    uint64 `json:"permissionMask"`
+	Order             int    `json:"orderNum"`
+	Enabled           bool   `json:"enabled"`
+	NavigationVisible bool   `json:"navigationVisible"`
+	Version           int64  `json:"version"`
+}
+
+type BusinessApplicationCatalogItem struct {
+	SourceProjectID       int64               `json:"sourceProjectId"`
+	SourceProjectCode     string              `json:"sourceProjectCode"`
+	SourceProjectName     string              `json:"sourceProjectName"`
+	SourceCampusID        int64               `json:"sourceCampusId"`
+	SourceCampusCode      string              `json:"sourceCampusCode"`
+	SourceCampusName      string              `json:"sourceCampusName"`
+	Application           BusinessApplication `json:"application"`
+	MenuCount             int                 `json:"menuCount"`
+	ButtonPermissionCount int                 `json:"buttonPermissionCount"`
+	AlreadyAdded          bool                `json:"alreadyAdded"`
+}
+
+type BusinessApplicationCopyInput struct {
+	SourceProjectID     int64               `json:"sourceProjectId"`
+	SourceApplicationID int64               `json:"sourceApplicationId"`
+	SourceVersion       int64               `json:"sourceVersion"`
+	CopyMenus           bool                `json:"copyMenus"`
+	Application         BusinessApplication `json:"application"`
+}
+
 // Project 是服务端授权后的工作台项目入口。
 type Project struct {
 	ID          int64  `json:"id"`

@@ -37,6 +37,14 @@ type fakeAPI struct {
 	roleOptionsByProject         map[int64]api.RoleAdminOptions
 	rolePolicies                 map[int64]api.RolePolicyDetail
 	projectMenuOptions           map[int64]api.ProjectMenuAdminOptions
+	applicationOptions           api.BusinessApplicationAdminOptions
+	applicationCreateCalls       int
+	applicationUpdateCalls       int
+	applicationDeleteCalls       int
+	applicationCopyCalls         int
+	applicationCatalog           []api.BusinessApplicationCatalogItem
+	lastApplication              api.BusinessApplication
+	lastApplicationCopy          api.BusinessApplicationCopyInput
 	lastAdminProjectID           int64
 	adminCreateCalls             int
 	adminUpdateCalls             int
@@ -82,7 +90,7 @@ func (f *fakeAPI) AdminResources(context.Context, string) ([]api.AdminResource, 
 }
 func (f *fakeAPI) AdminRows(_ context.Context, _ string, resource string, projectID int64) (api.AdminRows, error) {
 	f.lastAdminProjectID = projectID
-	if rows, ok := f.adminRowsByProject[projectID]; ok && (resource == "users" || resource == "departments") {
+	if rows, ok := f.adminRowsByProject[projectID]; ok && (resource == "users" || resource == "departments" || resource == "medications") {
 		return rows, nil
 	}
 	if rows, ok := f.adminRowsByResource[resource]; ok {
@@ -136,6 +144,33 @@ func (f *fakeAPI) DeleteProjectMenu(_ context.Context, _ string, projectID, menu
 	f.projectMenuDeleteCalls++
 	f.lastAdminProjectID, f.lastAdminID = projectID, menuID
 	return nil
+}
+func (f *fakeAPI) BusinessApplicationAdminOptions(context.Context, string, int64) (api.BusinessApplicationAdminOptions, error) {
+	return f.applicationOptions, nil
+}
+func (f *fakeAPI) CreateBusinessApplication(_ context.Context, _ string, projectID int64, application api.BusinessApplication) (api.BusinessApplication, error) {
+	f.applicationCreateCalls++
+	f.lastAdminProjectID, f.lastApplication = projectID, application
+	application.ID = 99
+	return application, nil
+}
+func (f *fakeAPI) UpdateBusinessApplication(_ context.Context, _ string, projectID int64, application api.BusinessApplication) (api.BusinessApplication, error) {
+	f.applicationUpdateCalls++
+	f.lastAdminProjectID, f.lastApplication = projectID, application
+	return application, nil
+}
+func (f *fakeAPI) DeleteBusinessApplication(_ context.Context, _ string, projectID, applicationID int64) error {
+	f.applicationDeleteCalls++
+	f.lastAdminProjectID, f.lastAdminID = projectID, applicationID
+	return nil
+}
+func (f *fakeAPI) BusinessApplicationCatalog(context.Context, string, int64, string) ([]api.BusinessApplicationCatalogItem, error) {
+	return f.applicationCatalog, nil
+}
+func (f *fakeAPI) CopyBusinessApplication(_ context.Context, _ string, projectID int64, input api.BusinessApplicationCopyInput) (api.BusinessApplication, error) {
+	f.applicationCopyCalls++
+	f.lastAdminProjectID, f.lastApplicationCopy = projectID, input
+	return input.Application, nil
 }
 func (f *fakeAPI) CreateAdminRow(_ context.Context, _ string, resource string, values map[string]string) error {
 	f.adminCreateCalls++
@@ -376,9 +411,20 @@ func TestNativeProjectManagementAndDeleteConfirmation(t *testing.T) {
 	a.showWorkbench("token", api.User{EmployeeNo: "A001"}, nil, nil)
 	a.openPlatformMenu(api.PortalMenu{ID: 9, GroupName: "项目资产", Name: "项目管理", Path: "/projects"})
 	tt := ui.NewTester(a.view, 1200, 800)
-	if !tt.HasText("急诊系统") || !tt.HasText("PRJ-7") || !tt.HasText("新增项目") {
+	if !tt.HasText("急诊系统") || !tt.HasText("PRJ-7") || !tt.HasText("新增项目") || !tt.HasText("业务中心") {
 		t.Fatalf("项目原生列表缺失: %q", tt.Texts())
 	}
+	if err := tt.Click("业务中心"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.applicationCenterOpen || !tt.HasText("业务中心配置 · 急诊系统") || !tt.HasText("当前项目暂无业务应用") {
+		t.Fatalf("业务中心原生子页未打开: open=%v texts=%q", a.applicationCenterOpen, tt.Texts())
+	}
+	if err := tt.Click("返回项目列表"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("新增项目"); err != nil {
 		t.Fatal(err)
 	}
@@ -982,6 +1028,113 @@ func TestAdminPagination(t *testing.T) {
 	}
 }
 
+func TestBusinessApplicationCreateAndUpdatePayload(t *testing.T) {
+	service := &fakeAPI{}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.activeMenu = api.PortalMenu{Path: "/projects"}
+	a.applicationCenterOpen, a.applicationProjectID = true, 7
+	a.openBusinessApplicationForm(nil)
+	a.applicationKey, a.applicationName, a.applicationIcon = "nurse-workstation", "护士工作站", "user-filled"
+	a.applicationColor, a.applicationSoftColor, a.applicationOrder, a.applicationDefaultPath = "#16856f", "#e8f6f2", "20", "/nurse/orders"
+	a.submitBusinessApplication()
+	eventually(t, func() bool { return service.applicationCreateCalls == 1 })
+	if service.lastAdminProjectID != 7 || service.lastApplication.Color != "#16856F" || service.lastApplication.Order != 20 || !service.lastApplication.Enabled {
+		t.Fatalf("应用创建 payload 错误: project=%d app=%#v", service.lastAdminProjectID, service.lastApplication)
+	}
+
+	application := api.BusinessApplication{ID: 8, ProjectID: 7, Key: "doctor", Name: "医生站", IconKey: "first-aid-kit", Color: "#2878D0", SoftColor: "#EAF3FC", Version: 3, Enabled: true}
+	a.openBusinessApplicationForm(&application)
+	a.applicationName = "医生工作站"
+	a.submitBusinessApplication()
+	eventually(t, func() bool { return service.applicationUpdateCalls == 1 })
+	if service.lastApplication.ID != 8 || service.lastApplication.Key != "doctor" || service.lastApplication.Version != 3 || service.lastApplication.Name != "医生工作站" {
+		t.Fatalf("应用更新 payload 错误: %#v", service.lastApplication)
+	}
+}
+
+func TestBusinessApplicationDeleteAndCrossCampusCopy(t *testing.T) {
+	catalog := []api.BusinessApplicationCatalogItem{
+		{SourceProjectID: 9, SourceProjectName: "护理项目", SourceCampusName: "东院", Application: api.BusinessApplication{ID: 8, Key: "nursing", Name: "护理工作站", IconKey: "user-filled", Color: "#16856F", SoftColor: "#E8F6F2", Order: 20, Enabled: true, Version: 6}, MenuCount: 3},
+		{SourceProjectID: 10, Application: api.BusinessApplication{ID: 10, Key: "existing", Name: "已存在"}, AlreadyAdded: true},
+	}
+	service := &fakeAPI{applicationCatalog: catalog}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.activeMenu = api.PortalMenu{Path: "/projects"}
+	a.applicationCenterOpen, a.applicationProjectID = true, 7
+	a.requestBusinessApplicationDelete(api.BusinessApplication{ID: 4, Name: "旧应用"})
+	a.confirmBusinessApplicationDelete()
+	eventually(t, func() bool { return service.applicationDeleteCalls == 1 })
+	if service.lastAdminProjectID != 7 || service.lastAdminID != 4 || a.applicationDeleteOpen {
+		t.Fatalf("应用删除错误: project=%d id=%d open=%v", service.lastAdminProjectID, service.lastAdminID, a.applicationDeleteOpen)
+	}
+
+	a.openBusinessApplicationCatalog()
+	if len(a.applicationCatalog) != 2 {
+		t.Fatalf("跨院区目录未加载: %#v", a.applicationCatalog)
+	}
+	a.selectBusinessApplicationCatalog(1)
+	if a.applicationCatalogSelected != -1 {
+		t.Fatal("已添加模板不得选择")
+	}
+	a.selectBusinessApplicationCatalog(0)
+	if a.applicationKey != "nursing" || a.applicationName != "护理工作站" {
+		t.Fatalf("模板未填入表单: key=%q name=%q", a.applicationKey, a.applicationName)
+	}
+	a.applicationKey, a.applicationName = "nursing-copy", "护理工作站副本"
+	a.copyBusinessApplication()
+	eventually(t, func() bool { return service.applicationCopyCalls == 1 })
+	input := service.lastApplicationCopy
+	if service.lastAdminProjectID != 7 || input.SourceProjectID != 9 || input.SourceApplicationID != 8 || input.SourceVersion != 6 || !input.CopyMenus || input.Application.Key != "nursing-copy" || input.Application.ID != 0 || input.Application.Version != 0 {
+		t.Fatalf("跨院区复制 payload 错误: project=%d input=%#v", service.lastAdminProjectID, input)
+	}
+}
+
+func TestBusinessApplicationCatalogOldLoadIsDiscardedAfterClose(t *testing.T) {
+	service := &fakeAPI{applicationCatalog: []api.BusinessApplicationCatalogItem{{SourceProjectID: 9, Application: api.BusinessApplication{ID: 8, Name: "旧目录"}}}}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.activeMenu = api.PortalMenu{Path: "/projects"}
+	a.applicationCenterOpen, a.applicationProjectID = true, 7
+	var queued []func()
+	a.async = func(fn func()) { queued = append(queued, fn) }
+	a.openBusinessApplicationCatalog()
+	a.applicationCatalogOpen = false
+	a.applicationGeneration++
+	queued[0]()
+	if len(a.applicationCatalog) != 0 {
+		t.Fatalf("关闭后的旧目录结果不应回写: %#v", a.applicationCatalog)
+	}
+}
+
+func TestBusinessApplicationOldLoadDoesNotReopenClosedCenter(t *testing.T) {
+	service := &fakeAPI{applicationOptions: api.BusinessApplicationAdminOptions{Applications: []api.BusinessApplication{{ID: 1, Name: "旧结果"}}}}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.activeMenu = api.PortalMenu{Path: "/projects"}
+	var queued []func()
+	a.async = func(fn func()) { queued = append(queued, fn) }
+	a.openApplicationCenter(api.Project{ID: 7, Name: "急诊"})
+	a.closeApplicationCenter()
+	if len(queued) != 1 {
+		t.Fatalf("预期一个加载任务，实际 %d", len(queued))
+	}
+	queued[0]()
+	if a.applicationCenterOpen || len(a.applicationOptions.Applications) != 0 {
+		t.Fatalf("关闭后的旧加载结果不应回写: open=%v options=%#v", a.applicationCenterOpen, a.applicationOptions)
+	}
+}
+
+func TestBusinessApplicationFormValidation(t *testing.T) {
+	a := newApp(&fakeAPI{}, &memorySecrets{}, &memoryPrefs{})
+	a.applicationCenterOpen, a.applicationProjectID = true, 7
+	a.openBusinessApplicationForm(nil)
+	a.applicationName, a.applicationKey, a.applicationIcon, a.applicationOrder = "应用", "demo", "icon", "10000"
+	a.submitBusinessApplication()
+	if !strings.Contains(a.applicationError, "9999") {
+		t.Fatalf("非法排序应被拒绝: %q", a.applicationError)
+	}
+}
+
 func TestProjectMenuCreateUpdateAndDeleteState(t *testing.T) {
 	service := &fakeAPI{}
 	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
@@ -1220,5 +1373,87 @@ func TestLoginRejectsUnavailableCredentialStore(t *testing.T) {
 	eventually(t, func() bool { return !a.pending })
 	if a.errorMessage != "系统安全凭据存储不可用，无法安全保存登录状态" {
 		t.Fatalf("安全存储错误不正确: %q", a.errorMessage)
+	}
+}
+
+func TestMedicationAdminCRUDAndProjectSwitch(t *testing.T) {
+	service := &fakeAPI{
+		projects:       []api.Project{{ID: 2, Code: "ER", Name: "急诊"}, {ID: 3, Code: "FA", Name: "急救"}},
+		adminResources: []api.AdminResource{{Key: "medications", Permissions: api.AdminPermissions{Read: true, Create: true, Update: true, Delete: true}}},
+		adminRowsByProject: map[int64]api.AdminRows{
+			2: {Rows: []map[string]any{{"medication_id": 5, "drug_code": "A001", "drug_name": "阿莫西林", "generic_name": "阿莫西林", "specification": "0.25g", "dosage_form": "胶囊", "manufacturer": "示例药厂", "status": "0"}}, Total: 1},
+			3: {Rows: []map[string]any{{"medication_id": 8, "drug_code": "B002", "drug_name": "头孢克肟", "status": "0"}}, Total: 1},
+		},
+	}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.openPlatformMenu(api.PortalMenu{Path: "/medications", Name: "药品管理"})
+	if a.medicationProjectID != 2 || service.lastAdminProjectID != 2 || a.adminTotal != 1 {
+		t.Fatalf("药品列表未按默认项目加载: selected=%d request=%d total=%d", a.medicationProjectID, service.lastAdminProjectID, a.adminTotal)
+	}
+	a.openMedicationForm(nil)
+	a.medicationCode, a.medicationName, a.medicationGenericName, a.medicationSpecification = "C003", "布洛芬", "布洛芬", "0.2g"
+	a.medicationDosageForm, a.medicationUnit, a.medicationManufacturer, a.medicationCategory = "片剂", "片", "示例药厂", "解热镇痛"
+	a.submitMedication()
+	eventually(t, func() bool { return service.adminCreateCalls == 1 })
+	if service.lastAdminResource != "medications" || service.lastAdminValues["projectId"] != "2" || service.lastAdminValues["drugCode"] != "C003" || service.lastAdminValues["drugName"] != "布洛芬" || service.lastAdminValues["status"] != "0" || a.medicationFormOpen {
+		t.Fatalf("药品创建错误: resource=%q values=%v open=%v", service.lastAdminResource, service.lastAdminValues, a.medicationFormOpen)
+	}
+	a.openMedicationForm(map[string]any{"medication_id": 5, "drug_code": "A001", "drug_name": "阿莫西林", "status": "0", "remark": "旧说明"})
+	a.medicationName, a.medicationStatus, a.medicationRemark = "阿莫西林胶囊", "停用", "已停用"
+	a.submitMedication()
+	eventually(t, func() bool { return service.adminUpdateCalls == 1 })
+	if service.lastAdminID != 5 || service.lastAdminValues["drugName"] != "阿莫西林胶囊" || service.lastAdminValues["status"] != "1" || service.lastAdminValues["projectId"] != "2" {
+		t.Fatalf("药品更新错误: id=%d values=%v", service.lastAdminID, service.lastAdminValues)
+	}
+	a.openMedicationForm(map[string]any{"medication_id": 5, "drug_code": "A001", "drug_name": "阿莫西林"})
+	a.selectMedicationProject(3)
+	if a.medicationProjectID != 3 || service.lastAdminProjectID != 3 || a.medicationFormOpen || a.adminPage != 0 || a.adminTotal != 1 {
+		t.Fatalf("药品项目切换错误: selected=%d request=%d open=%v page=%d total=%d", a.medicationProjectID, service.lastAdminProjectID, a.medicationFormOpen, a.adminPage, a.adminTotal)
+	}
+	a.requestDelete("medications", 8, "头孢克肟（B002）")
+	a.confirmDelete()
+	eventually(t, func() bool { return service.adminDeleteCalls == 1 })
+	if service.lastAdminResource != "medications" || service.lastAdminID != 8 || service.lastAdminProjectID != 3 {
+		t.Fatalf("药品 scoped 删除错误: resource=%q id=%d project=%d", service.lastAdminResource, service.lastAdminID, service.lastAdminProjectID)
+	}
+}
+
+func TestMedicationFormValidationAndStaleLoad(t *testing.T) {
+	a := newApp(&fakeAPI{projects: []api.Project{{ID: 2, Code: "ER", Name: "急诊"}}}, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.openPlatformMenu(api.PortalMenu{Path: "/medications", Name: "药品管理"})
+	a.openMedicationForm(nil)
+	a.submitMedication()
+	if !strings.Contains(a.adminError, "药品编码") {
+		t.Fatalf("空编码应被拒绝: %q", a.adminError)
+	}
+
+	service := &fakeAPI{
+		projects:       []api.Project{{ID: 2, Code: "ER", Name: "急诊"}, {ID: 3, Code: "FA", Name: "急救"}},
+		adminResources: []api.AdminResource{{Key: "medications", Permissions: api.AdminPermissions{Read: true}}},
+		adminRowsByProject: map[int64]api.AdminRows{
+			2: {Rows: []map[string]any{{"medication_id": 5, "drug_name": "旧项目药品"}}, Total: 1},
+			3: {Rows: []map[string]any{{"medication_id": 8, "drug_name": "新项目药品"}}, Total: 1},
+		},
+	}
+	a = newApp(service, &memorySecrets{}, &memoryPrefs{})
+	var queued []func()
+	a.async = func(fn func()) { queued = append(queued, fn) }
+	a.openPlatformMenu(api.PortalMenu{Path: "/medications", Name: "药品管理"})
+	if len(queued) != 1 {
+		t.Fatalf("预期一个加载任务，实际 %d", len(queued))
+	}
+	a.selectMedicationProject(3)
+	if len(queued) != 2 {
+		t.Fatalf("项目切换后应追加加载任务，实际 %d", len(queued))
+	}
+	queued[0]()
+	if a.medicationProjectID != 3 || a.adminTotal != 0 {
+		t.Fatalf("过期加载结果不应回写: project=%d total=%d rows=%v", a.medicationProjectID, a.adminTotal, a.adminRows)
+	}
+	queued[1]()
+	if a.medicationProjectID != 3 || a.adminTotal != 1 || adminString(a.adminRows[0]["drug_name"]) != "新项目药品" {
+		t.Fatalf("最新项目结果未写入: project=%d total=%d rows=%v", a.medicationProjectID, a.adminTotal, a.adminRows)
 	}
 }

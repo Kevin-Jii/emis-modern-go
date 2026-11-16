@@ -44,6 +44,8 @@ func (a *app) platformAdminView(c *ui.Context) {
 					a.departmentsAdminView(c)
 				} else if a.activeMenu.Path == "/roles" {
 					a.rolesAdminView(c)
+				} else if a.activeMenu.Path == "/medications" {
+					a.medicationsAdminView(c)
 				} else if resource := adminResourceForPath(a.activeMenu.Path); resource != "" {
 					a.adminResourceView(c, resource)
 				} else {
@@ -676,6 +678,122 @@ type roleDepartmentNode struct {
 	Depth  int
 }
 
+func (a *app) medicationsAdminView(c *ui.Context) {
+	permission := a.adminResources["medications"]
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		labels := make([]string, 0, len(a.projects))
+		for _, project := range a.projects {
+			labels = append(labels, project.Name+"（"+project.Code+"）")
+		}
+		ui.Select(c.Key("medication-project"), &a.medicationProjectSelection, labels).Label("所属项目").Width(250)
+		for _, project := range a.projects {
+			if a.medicationProjectSelection == project.Name+"（"+project.Code+"）" && project.ID != a.medicationProjectID {
+				a.selectMedicationProject(project.ID)
+			}
+		}
+		ui.TextInput(c.Key("medication-search"), &a.adminSearch).Placeholder("搜索药品编码、名称、通用名或厂家").Width(300)
+		if ui.Button(c, "刷新").Disabled(a.adminLoading).Clicked() {
+			a.loadMedicationsAdmin()
+		}
+		ui.Text(c, fmt.Sprintf("共 %d 条药品", a.adminTotal)).FontSize(11).TextColor(portalMuted)
+		ui.Spacer(c)
+		if permission.Permissions.Create && a.medicationProjectID > 0 && ui.PrimaryButton(c, "新增药品").Clicked() {
+			a.openMedicationForm(nil)
+		}
+	})
+	a.medicationDialog(c)
+	a.deleteConfirmDialog(c)
+	if a.adminLoading {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载药品数据…").TextColor(portalMuted) })
+		return
+	}
+	if a.adminError != "" && !a.medicationFormOpen {
+		ui.Text(c, a.adminError).TextColor(loginDanger)
+		return
+	}
+	rows := filterAdminRows(a.adminRows, a.adminSearch)
+	if len(a.projects) == 0 {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "暂无可管理项目").FontSize(18).Bold() })
+		return
+	}
+	if len(rows) == 0 {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "当前项目暂无药品").FontSize(18).Bold() })
+		return
+	}
+	pageRows, pages := paginateAdminRows(rows, a.adminPage, a.adminPageSize)
+	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+		a.adminRow(c, []string{"药品编码", "药品名称", "通用名", "规格", "剂型", "生产厂家", "状态", "操作"}, true)
+		for _, row := range pageRows {
+			value := row
+			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+				ui.Text(c, adminString(value["drug_code"])).Width(140).SingleLine()
+				ui.Text(c, adminString(value["drug_name"])).Width(160).SingleLine()
+				ui.Text(c, adminString(value["generic_name"])).Width(140).SingleLine()
+				ui.Text(c, adminString(value["specification"])).Width(120).SingleLine()
+				ui.Text(c, adminString(value["dosage_form"])).Width(100).SingleLine()
+				ui.Text(c, adminString(value["manufacturer"])).Width(160).SingleLine()
+				ui.Text(c, dictionaryStatusLabel(value["status"])).Width(80)
+				id := adminInt64(value["medication_id"])
+				ui.Row(c).Width(160).Gap(6).Children(func() {
+					if permission.Permissions.Update && ui.Button(c.Key(fmt.Sprintf("medication-edit-%d", id)), "编辑").Clicked() {
+						a.openMedicationForm(value)
+					}
+					if permission.Permissions.Delete && ui.Button(c.Key(fmt.Sprintf("medication-delete-%d", id)), "删除").Clicked() {
+						a.requestDelete("medications", id, adminString(value["drug_name"])+"（"+adminString(value["drug_code"])+"）")
+					}
+				})
+			})
+		}
+	})
+	a.adminPagination(c, pages)
+}
+
+func (a *app) medicationDialog(c *ui.Context) {
+	ui.Modal(c, &a.medicationFormOpen, func() {
+		ui.Column(c).Width(620).Gap(12).Children(func() {
+			title := "新增药品"
+			if a.adminEditingID > 0 {
+				title = "编辑药品"
+			}
+			ui.Text(c, title).FontSize(20).Bold()
+			ui.Text(c, "所属项目："+a.medicationProjectLabel(a.medicationProjectID)).FontSize(11).TextColor(portalCyan)
+			ui.Row(c).Gap(12).Children(func() {
+				ui.TextInput(c.Key("medication-code"), &a.medicationCode).Label("药品编码").Placeholder("请输入院内药品编码").Grow(1)
+				ui.TextInput(c.Key("medication-name"), &a.medicationName).Label("药品名称").Grow(1)
+			})
+			ui.Row(c).Gap(12).Children(func() {
+				ui.TextInput(c.Key("medication-generic"), &a.medicationGenericName).Label("通用名").Grow(1)
+				ui.TextInput(c.Key("medication-pinyin"), &a.medicationPinyin).Label("拼音码").Grow(1)
+			})
+			ui.Row(c).Gap(12).Children(func() {
+				ui.TextInput(c.Key("medication-spec"), &a.medicationSpecification).Label("规格").Grow(1)
+				ui.TextInput(c.Key("medication-form"), &a.medicationDosageForm).Label("剂型").Grow(1)
+				ui.TextInput(c.Key("medication-unit"), &a.medicationUnit).Label("单位").Grow(1)
+			})
+			ui.Row(c).Gap(12).Children(func() {
+				ui.TextInput(c.Key("medication-manufacturer"), &a.medicationManufacturer).Label("生产厂家").Grow(1)
+				ui.TextInput(c.Key("medication-approval"), &a.medicationApprovalNumber).Label("批准文号").Grow(1)
+			})
+			ui.Row(c).Gap(12).Children(func() {
+				ui.TextInput(c.Key("medication-category"), &a.medicationCategory).Label("药品类别").Grow(1)
+				ui.Select(c.Key("medication-status"), &a.medicationStatus, []string{"正常", "停用"}).Label("状态").Width(140)
+			})
+			ui.TextInput(c.Key("medication-remark"), &a.medicationRemark).Label("备注").FillWidth()
+			if a.adminError != "" {
+				ui.Text(c, a.adminError).TextColor(loginDanger)
+			}
+			ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+				if ui.Button(c, "取消").Clicked() {
+					a.medicationFormOpen = false
+				}
+				if ui.PrimaryButton(c, "保存药品").Disabled(a.adminLoading).Clicked() {
+					a.submitMedication()
+				}
+			})
+		})
+	})
+}
+
 func (a *app) rolesAdminView(c *ui.Context) {
 	permission := a.adminResources["roles"]
 	if a.roleProjectID > 0 {
@@ -1010,6 +1128,10 @@ func (a *app) departmentDialog(c *ui.Context) {
 }
 
 func (a *app) projectsAdminView(c *ui.Context) {
+	if a.applicationCenterOpen {
+		a.businessApplicationsView(c)
+		return
+	}
 	permission := a.adminResources["projects"]
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 		ui.TextInput(c.Key("project-search"), &a.adminSearch).Placeholder("搜索项目名称、编码或地址").Width(320)
@@ -1047,7 +1169,10 @@ func (a *app) projectsAdminView(c *ui.Context) {
 						status = "正常"
 					}
 					ui.Text(c, status).Width(180)
-					ui.Row(c).Width(180).Gap(5).Children(func() {
+					ui.Row(c).Width(180).Gap(4).Children(func() {
+						if permission.Permissions.Read && ui.Button(c.Key(fmt.Sprintf("project-apps-%d", project.ID)), "业务中心").Clicked() {
+							a.openApplicationCenter(project)
+						}
 						if permission.Permissions.Update && ui.Button(c.Key(fmt.Sprintf("project-edit-%d", project.ID)), "编辑").Clicked() {
 							a.openProjectForm(&project)
 						}
@@ -1062,6 +1187,176 @@ func (a *app) projectsAdminView(c *ui.Context) {
 	}
 	a.projectDialog(c)
 	a.deleteConfirmDialog(c)
+}
+
+func (a *app) businessApplicationsView(c *ui.Context) {
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		if ui.Button(c, "返回项目列表").Clicked() {
+			a.closeApplicationCenter()
+		}
+		ui.Text(c, "业务中心配置 · "+a.userProjectLabel(a.applicationProjectID)).Bold()
+		if ui.Button(c, "刷新").Disabled(a.applicationLoading).Clicked() {
+			a.loadBusinessApplications()
+		}
+		ui.Spacer(c)
+		if a.applicationOptions.Permissions.Create && ui.Button(c, "跨院区复制").Disabled(a.applicationLoading).Clicked() {
+			a.openBusinessApplicationCatalog()
+		}
+		if a.applicationOptions.Permissions.Create && ui.PrimaryButton(c, "新增业务应用").Disabled(a.applicationLoading).Clicked() {
+			a.openBusinessApplicationForm(nil)
+		}
+	})
+	a.businessApplicationDialog(c)
+	a.businessApplicationDeleteDialog(c)
+	a.businessApplicationCatalogDialog(c)
+	if a.applicationLoading {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载业务应用…").TextColor(portalMuted) })
+		return
+	}
+	if a.applicationError != "" {
+		ui.Text(c, a.applicationError).TextColor(loginDanger)
+		return
+	}
+	if len(a.applicationOptions.Applications) == 0 {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "当前项目暂无业务应用").FontSize(18).Bold() })
+		return
+	}
+	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+		a.adminRow(c, []string{"应用名称", "标识", "默认路径", "菜单数", "状态", "操作"}, true)
+		for _, item := range a.applicationOptions.Applications {
+			application := item
+			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+				ui.Text(c, application.Name).Width(180).SingleLine()
+				ui.Text(c, application.Key).Width(140).SingleLine()
+				ui.Text(c, application.DefaultPath).Width(180).SingleLine()
+				ui.Text(c, strconv.Itoa(len(application.Menus))).Width(80)
+				status := "停用"
+				if application.Enabled {
+					status = "正常"
+				}
+				ui.Text(c, status).Width(80)
+				ui.Row(c).Gap(5).Children(func() {
+					if a.applicationOptions.Permissions.Update && ui.Button(c.Key(fmt.Sprintf("application-edit-%d", application.ID)), "编辑").Clicked() {
+						a.openBusinessApplicationForm(&application)
+					}
+					if a.applicationOptions.Permissions.Delete && ui.Button(c.Key(fmt.Sprintf("application-delete-%d", application.ID)), "删除").Clicked() {
+						a.requestBusinessApplicationDelete(application)
+					}
+				})
+			})
+		}
+	})
+}
+
+func (a *app) businessApplicationDialog(c *ui.Context) {
+	ui.Modal(c, &a.applicationFormOpen, func() {
+		ui.Column(c).Width(620).Gap(10).Children(func() {
+			title := "新增业务应用"
+			if a.applicationEditingID > 0 {
+				title = "编辑业务应用"
+			}
+			ui.Text(c, title).FontSize(20).Bold()
+			ui.Row(c).Gap(10).Children(func() {
+				ui.TextInput(c.Key("application-name"), &a.applicationName).Label("应用名称").Grow(1)
+				ui.TextInput(c.Key("application-key"), &a.applicationKey).Label("应用标识").Disabled(a.applicationEditingID > 0).Grow(1)
+			})
+			ui.Row(c).Gap(10).Children(func() {
+				ui.TextInput(c.Key("application-short"), &a.applicationShortName).Label("应用简称").Grow(1)
+				ui.TextInput(c.Key("application-icon"), &a.applicationIcon).Label("图标编码").Grow(1)
+			})
+			ui.TextInput(c.Key("application-description"), &a.applicationDescription).Label("应用说明").FillWidth()
+			ui.Row(c).Gap(10).Children(func() {
+				ui.TextInput(c.Key("application-color"), &a.applicationColor).Label("主题色").Grow(1)
+				ui.TextInput(c.Key("application-soft-color"), &a.applicationSoftColor).Label("浅色背景").Grow(1)
+			})
+			ui.Row(c).Gap(10).Children(func() {
+				ui.TextInput(c.Key("application-path"), &a.applicationDefaultPath).Label("默认路径").Grow(1)
+				ui.TextInput(c.Key("application-order"), &a.applicationOrder).Label("排序").Grow(1)
+			})
+			ui.Checkbox(c, &a.applicationEnabled, "启用应用")
+			if a.applicationError != "" {
+				ui.Text(c, a.applicationError).TextColor(loginDanger)
+			}
+			ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+				if ui.Button(c, "取消").Clicked() {
+					a.applicationFormOpen = false
+				}
+				if ui.PrimaryButton(c, "保存应用").Disabled(a.applicationLoading).Clicked() {
+					a.submitBusinessApplication()
+				}
+			})
+		})
+	})
+}
+
+func (a *app) businessApplicationDeleteDialog(c *ui.Context) {
+	ui.Modal(c, &a.applicationDeleteOpen, func() {
+		ui.Column(c).Width(440).Gap(12).Children(func() {
+			ui.Text(c, "删除业务应用").FontSize(20).Bold()
+			ui.Text(c, "确认删除“"+a.applicationDeleteLabel+"”？应用菜单和按钮权限将一并删除。").TextColor(portalMuted)
+			if a.applicationError != "" {
+				ui.Text(c, a.applicationError).TextColor(loginDanger)
+			}
+			ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+				if ui.Button(c, "取消").Clicked() {
+					a.applicationDeleteOpen = false
+				}
+				if ui.PrimaryButton(c, "确认删除").Disabled(a.applicationLoading).Clicked() {
+					a.confirmBusinessApplicationDelete()
+				}
+			})
+		})
+	})
+}
+
+func (a *app) businessApplicationCatalogDialog(c *ui.Context) {
+	ui.Modal(c, &a.applicationCatalogOpen, func() {
+		ui.Column(c).Width(700).Gap(10).Children(func() {
+			ui.Text(c, "跨院区应用库").FontSize(20).Bold()
+			ui.Row(c).Gap(8).Children(func() {
+				ui.TextInput(c.Key("application-catalog-query"), &a.applicationCatalogQuery).Placeholder("搜索应用、院区或项目").Grow(1)
+				if ui.Button(c, "搜索").Disabled(a.applicationCatalogLoading).Clicked() {
+					a.searchBusinessApplicationCatalog()
+				}
+			})
+			if a.applicationCatalogLoading {
+				ui.Text(c, "正在读取跨院区应用…").TextColor(portalMuted)
+			}
+			if a.applicationCatalogError != "" {
+				ui.Text(c, a.applicationCatalogError).TextColor(loginDanger)
+			}
+			for index, item := range a.applicationCatalog {
+				index, item := index, item
+				label := item.Application.Name + " · " + item.SourceCampusName + " / " + item.SourceProjectName
+				if item.AlreadyAdded {
+					label += "（已添加）"
+				}
+				if ui.Button(c.Key(fmt.Sprintf("catalog-%d-%d", item.SourceProjectID, item.Application.ID)), label).Disabled(item.AlreadyAdded).FillWidth().Clicked() {
+					a.selectBusinessApplicationCatalog(index)
+				}
+			}
+			if a.applicationCatalogSelected >= 0 {
+				ui.Text(c, "复制后应用信息").Bold()
+				ui.Row(c).Gap(8).Children(func() {
+					ui.TextInput(c.Key("copy-application-name"), &a.applicationName).Label("应用名称").Grow(1)
+					ui.TextInput(c.Key("copy-application-key"), &a.applicationKey).Label("应用标识（沿用来源）").Disabled(true).Grow(1)
+				})
+				ui.Row(c).Gap(8).Children(func() {
+					ui.TextInput(c.Key("copy-application-icon"), &a.applicationIcon).Label("图标编码").Grow(1)
+					ui.TextInput(c.Key("copy-application-order"), &a.applicationOrder).Label("排序").Grow(1)
+				})
+				ui.Checkbox(c, &a.applicationCopyMenus, "复制菜单树和按钮权限")
+			}
+			ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+				if ui.Button(c, "取消").Clicked() {
+					a.closeBusinessApplicationCatalog()
+				}
+				if ui.PrimaryButton(c, "复制应用").Disabled(a.applicationCatalogSelected < 0 || a.applicationLoading).Clicked() {
+					a.copyBusinessApplication()
+				}
+			})
+		})
+	})
 }
 
 func filterProjects(projects []api.Project, query string) []api.Project {

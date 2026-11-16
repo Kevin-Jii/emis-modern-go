@@ -172,6 +172,60 @@ func (c *Client) DeleteProjectMenu(ctx context.Context, token string, projectID,
 	return c.request(ctx, http.MethodDelete, fmt.Sprintf("api/v1/projects/%d/menus/%d", projectID, menuID), token, nil, &result)
 }
 
+func (c *Client) BusinessApplicationAdminOptions(ctx context.Context, token string, projectID int64) (BusinessApplicationAdminOptions, error) {
+	if projectID <= 0 {
+		return BusinessApplicationAdminOptions{}, fmt.Errorf("项目 ID 无效")
+	}
+	var result envelope[BusinessApplicationAdminOptions]
+	err := c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/application-center/applications/options", projectID), token, nil, &result)
+	return result.Data, err
+}
+
+func (c *Client) CreateBusinessApplication(ctx context.Context, token string, projectID int64, application BusinessApplication) (BusinessApplication, error) {
+	if projectID <= 0 {
+		return BusinessApplication{}, fmt.Errorf("项目 ID 无效")
+	}
+	var result envelope[BusinessApplication]
+	err := c.request(ctx, http.MethodPost, fmt.Sprintf("api/v1/projects/%d/application-center/applications", projectID), token, application, &result)
+	return result.Data, err
+}
+
+func (c *Client) UpdateBusinessApplication(ctx context.Context, token string, projectID int64, application BusinessApplication) (BusinessApplication, error) {
+	if projectID <= 0 || application.ID <= 0 {
+		return BusinessApplication{}, fmt.Errorf("项目或应用 ID 无效")
+	}
+	var result envelope[BusinessApplication]
+	err := c.request(ctx, http.MethodPut, fmt.Sprintf("api/v1/projects/%d/application-center/applications/%d", projectID, application.ID), token, application, &result)
+	return result.Data, err
+}
+
+func (c *Client) DeleteBusinessApplication(ctx context.Context, token string, projectID, applicationID int64) error {
+	if projectID <= 0 || applicationID <= 0 {
+		return fmt.Errorf("项目或应用 ID 无效")
+	}
+	var result envelope[json.RawMessage]
+	return c.request(ctx, http.MethodDelete, fmt.Sprintf("api/v1/projects/%d/application-center/applications/%d", projectID, applicationID), token, nil, &result)
+}
+
+func (c *Client) BusinessApplicationCatalog(ctx context.Context, token string, projectID int64, query string) ([]BusinessApplicationCatalogItem, error) {
+	if projectID <= 0 {
+		return nil, fmt.Errorf("项目 ID 无效")
+	}
+	var result envelope[[]BusinessApplicationCatalogItem]
+	path := fmt.Sprintf("api/v1/projects/%d/application-center/application-catalog?query=%s", projectID, url.QueryEscape(strings.TrimSpace(query)))
+	err := c.request(ctx, http.MethodGet, path, token, nil, &result)
+	return result.Data, err
+}
+
+func (c *Client) CopyBusinessApplication(ctx context.Context, token string, projectID int64, input BusinessApplicationCopyInput) (BusinessApplication, error) {
+	if projectID <= 0 {
+		return BusinessApplication{}, fmt.Errorf("项目 ID 无效")
+	}
+	var result envelope[BusinessApplication]
+	err := c.request(ctx, http.MethodPost, fmt.Sprintf("api/v1/projects/%d/application-center/application-copies", projectID), token, input, &result)
+	return result.Data, err
+}
+
 func (c *Client) RoleAdminOptions(ctx context.Context, token string, projectID int64) (RoleAdminOptions, error) {
 	if projectID <= 0 {
 		return RoleAdminOptions{}, fmt.Errorf("项目 ID 无效")

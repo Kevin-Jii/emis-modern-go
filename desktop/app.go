@@ -34,6 +34,12 @@ type platformAPI interface {
 	CreateProjectMenu(context.Context, string, int64, api.ProjectMenu) (api.ProjectMenu, error)
 	UpdateProjectMenu(context.Context, string, int64, api.ProjectMenu) error
 	DeleteProjectMenu(context.Context, string, int64, int64) error
+	BusinessApplicationAdminOptions(context.Context, string, int64) (api.BusinessApplicationAdminOptions, error)
+	CreateBusinessApplication(context.Context, string, int64, api.BusinessApplication) (api.BusinessApplication, error)
+	UpdateBusinessApplication(context.Context, string, int64, api.BusinessApplication) (api.BusinessApplication, error)
+	DeleteBusinessApplication(context.Context, string, int64, int64) error
+	BusinessApplicationCatalog(context.Context, string, int64, string) ([]api.BusinessApplicationCatalogItem, error)
+	CopyBusinessApplication(context.Context, string, int64, api.BusinessApplicationCopyInput) (api.BusinessApplication, error)
 	CreateAdminRow(context.Context, string, string, map[string]string) error
 	UpdateAdminRow(context.Context, string, string, int64, map[string]string) error
 	DeleteAdminRow(context.Context, string, string, int64, int64) error
@@ -123,6 +129,35 @@ type app struct {
 	projectDescription         string
 	projectBaseURL             string
 	projectEnabled             bool
+	applicationCenterOpen      bool
+	applicationProjectID       int64
+	applicationOptions         api.BusinessApplicationAdminOptions
+	applicationGeneration      uint64
+	applicationLoading         bool
+	applicationError           string
+	applicationFormOpen        bool
+	applicationEditingID       int64
+	applicationKey             string
+	applicationName            string
+	applicationShortName       string
+	applicationDescription     string
+	applicationIcon            string
+	applicationColor           string
+	applicationSoftColor       string
+	applicationOrder           string
+	applicationEnabled         bool
+	applicationDefaultPath     string
+	applicationVersion         int64
+	applicationDeleteOpen      bool
+	applicationDeleteID        int64
+	applicationDeleteLabel     string
+	applicationCatalogOpen     bool
+	applicationCatalogQuery    string
+	applicationCatalog         []api.BusinessApplicationCatalogItem
+	applicationCatalogLoading  bool
+	applicationCatalogError    string
+	applicationCatalogSelected int
+	applicationCopyMenus       bool
 	campusFormOpen             bool
 	campusName                 string
 	campusDescription          string
@@ -151,6 +186,21 @@ type app struct {
 	userEmail                  string
 	userStatus                 string
 	userPassword               string
+	medicationProjectID        int64
+	medicationProjectSelection string
+	medicationFormOpen         bool
+	medicationCode             string
+	medicationName             string
+	medicationGenericName      string
+	medicationPinyin           string
+	medicationSpecification    string
+	medicationDosageForm       string
+	medicationUnit             string
+	medicationManufacturer     string
+	medicationApprovalNumber   string
+	medicationCategory         string
+	medicationStatus           string
+	medicationRemark           string
 	departmentProjectID        int64
 	departmentProjectSelection string
 	departmentOptions          api.DepartmentAdminOptions
@@ -450,6 +500,9 @@ func (a *app) markAllNotificationsRead() {
 }
 
 func (a *app) openPlatformMenu(menu api.PortalMenu) {
+	if a.applicationCenterOpen {
+		a.closeApplicationCenter()
+	}
 	a.activeMenu = menu
 	a.screen = screenPlatformAdmin
 	a.adminLoadID++
@@ -476,6 +529,10 @@ func (a *app) openPlatformMenu(menu api.PortalMenu) {
 	}
 	if menu.Path == "/project-menus" {
 		a.loadProjectMenusAdmin()
+		return
+	}
+	if menu.Path == "/medications" {
+		a.loadMedicationsAdmin()
 		return
 	}
 	if resource := adminResourceForPath(menu.Path); resource != "" {
@@ -1111,6 +1168,224 @@ func (a *app) loadProjectsAdmin() {
 	})
 }
 
+func (a *app) openApplicationCenter(project api.Project) {
+	a.applicationCenterOpen, a.applicationProjectID = true, project.ID
+	a.applicationOptions, a.applicationError = api.BusinessApplicationAdminOptions{}, ""
+	a.applicationFormOpen, a.applicationDeleteOpen, a.applicationCatalogOpen = false, false, false
+	a.applicationDeleteID = 0
+	a.loadBusinessApplications()
+}
+
+func (a *app) closeApplicationCenter() {
+	a.applicationGeneration++
+	a.applicationCenterOpen, a.applicationFormOpen, a.applicationDeleteOpen, a.applicationCatalogOpen = false, false, false, false
+	a.applicationLoading, a.applicationCatalogLoading = false, false
+	a.applicationProjectID, a.applicationDeleteID = 0, 0
+}
+
+func (a *app) closeBusinessApplicationCatalog() {
+	a.applicationGeneration++
+	a.applicationCatalogOpen, a.applicationCatalogLoading = false, false
+	a.applicationCatalogSelected = -1
+}
+
+func (a *app) loadBusinessApplications() {
+	a.applicationGeneration++
+	generation, projectID, token, path := a.applicationGeneration, a.applicationProjectID, a.token, a.activeMenu.Path
+	if projectID <= 0 {
+		return
+	}
+	a.applicationLoading, a.applicationError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		options, err := a.api.BusinessApplicationAdminOptions(ctx, token, projectID)
+		a.post(func() {
+			if generation != a.applicationGeneration || !a.applicationCenterOpen || projectID != a.applicationProjectID || path != a.activeMenu.Path {
+				return
+			}
+			a.applicationLoading = false
+			if err != nil {
+				a.applicationError = err.Error()
+				return
+			}
+			a.applicationOptions = options
+		})
+	})
+}
+
+func (a *app) openBusinessApplicationForm(application *api.BusinessApplication) {
+	if a.applicationLoading {
+		return
+	}
+	a.applicationGeneration++
+	a.applicationFormOpen, a.applicationEditingID = true, 0
+	a.applicationKey, a.applicationName, a.applicationShortName, a.applicationDescription = "", "", "", ""
+	a.applicationIcon, a.applicationColor, a.applicationSoftColor = "panels-top-left", "#2878D0", "#EAF3FC"
+	a.applicationOrder, a.applicationEnabled, a.applicationDefaultPath, a.applicationVersion = "0", true, "", 0
+	a.applicationError = ""
+	if application == nil {
+		return
+	}
+	a.applicationEditingID, a.applicationKey, a.applicationName = application.ID, application.Key, application.Name
+	a.applicationShortName, a.applicationDescription, a.applicationIcon = application.ShortName, application.Description, application.IconKey
+	a.applicationColor, a.applicationSoftColor, a.applicationOrder = application.Color, application.SoftColor, strconv.Itoa(application.Order)
+	a.applicationEnabled, a.applicationDefaultPath, a.applicationVersion = application.Enabled, application.DefaultPath, application.Version
+}
+
+func (a *app) submitBusinessApplication() {
+	key, name, icon := strings.TrimSpace(a.applicationKey), strings.TrimSpace(a.applicationName), strings.TrimSpace(a.applicationIcon)
+	order, err := strconv.Atoi(strings.TrimSpace(a.applicationOrder))
+	if key == "" || name == "" || icon == "" {
+		a.applicationError = "应用标识、名称和图标不能为空"
+		return
+	}
+	if err != nil || order < 0 || order > 9999 {
+		a.applicationError = "排序必须在 0 至 9999 之间"
+		return
+	}
+	application := api.BusinessApplication{ID: a.applicationEditingID, ProjectID: a.applicationProjectID, Key: key, Name: name, ShortName: strings.TrimSpace(a.applicationShortName), Description: strings.TrimSpace(a.applicationDescription), IconKey: icon, Color: strings.ToUpper(strings.TrimSpace(a.applicationColor)), SoftColor: strings.ToUpper(strings.TrimSpace(a.applicationSoftColor)), Order: order, Enabled: a.applicationEnabled, DefaultPath: strings.TrimSpace(a.applicationDefaultPath), Version: a.applicationVersion}
+	a.applicationGeneration++
+	generation, projectID, token, path := a.applicationGeneration, a.applicationProjectID, a.token, a.activeMenu.Path
+	a.applicationLoading, a.applicationError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		var err error
+		if application.ID > 0 {
+			_, err = a.api.UpdateBusinessApplication(ctx, token, projectID, application)
+		} else {
+			_, err = a.api.CreateBusinessApplication(ctx, token, projectID, application)
+		}
+		a.post(func() {
+			if generation != a.applicationGeneration || !a.applicationCenterOpen || projectID != a.applicationProjectID || path != a.activeMenu.Path {
+				return
+			}
+			a.applicationLoading = false
+			if err != nil {
+				a.applicationError = err.Error()
+				return
+			}
+			a.applicationFormOpen = false
+			a.loadBusinessApplications()
+		})
+	})
+}
+
+func (a *app) requestBusinessApplicationDelete(application api.BusinessApplication) {
+	a.applicationDeleteOpen, a.applicationDeleteID, a.applicationDeleteLabel = true, application.ID, application.Name
+	a.applicationError = ""
+}
+
+func (a *app) confirmBusinessApplicationDelete() {
+	if a.applicationDeleteID <= 0 || a.applicationLoading {
+		return
+	}
+	a.applicationGeneration++
+	generation, projectID, applicationID, token, path := a.applicationGeneration, a.applicationProjectID, a.applicationDeleteID, a.token, a.activeMenu.Path
+	a.applicationLoading, a.applicationError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		err := a.api.DeleteBusinessApplication(ctx, token, projectID, applicationID)
+		a.post(func() {
+			if generation != a.applicationGeneration || !a.applicationCenterOpen || projectID != a.applicationProjectID || path != a.activeMenu.Path {
+				return
+			}
+			a.applicationLoading = false
+			if err != nil {
+				a.applicationError = err.Error()
+				return
+			}
+			a.applicationDeleteOpen, a.applicationDeleteID = false, 0
+			a.loadBusinessApplications()
+		})
+	})
+}
+
+func (a *app) openBusinessApplicationCatalog() {
+	if a.applicationLoading {
+		return
+	}
+	a.applicationCatalogOpen, a.applicationCatalogQuery, a.applicationCatalogError = true, "", ""
+	a.applicationCatalog, a.applicationCatalogSelected, a.applicationCopyMenus = nil, -1, true
+	a.searchBusinessApplicationCatalog()
+}
+
+func (a *app) searchBusinessApplicationCatalog() {
+	if !a.applicationCatalogOpen || a.applicationCatalogLoading {
+		return
+	}
+	a.applicationGeneration++
+	generation, projectID, token, path, query := a.applicationGeneration, a.applicationProjectID, a.token, a.activeMenu.Path, strings.TrimSpace(a.applicationCatalogQuery)
+	a.applicationCatalogLoading, a.applicationCatalogError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		catalog, err := a.api.BusinessApplicationCatalog(ctx, token, projectID, query)
+		a.post(func() {
+			if generation != a.applicationGeneration || !a.applicationCatalogOpen || projectID != a.applicationProjectID || path != a.activeMenu.Path {
+				return
+			}
+			a.applicationCatalogLoading = false
+			if err != nil {
+				a.applicationCatalogError = err.Error()
+				return
+			}
+			a.applicationCatalog, a.applicationCatalogSelected = catalog, -1
+		})
+	})
+}
+
+func (a *app) selectBusinessApplicationCatalog(index int) {
+	if index < 0 || index >= len(a.applicationCatalog) || a.applicationCatalog[index].AlreadyAdded {
+		return
+	}
+	a.applicationCatalogSelected = index
+	application := a.applicationCatalog[index].Application
+	a.applicationKey, a.applicationName, a.applicationShortName, a.applicationDescription = application.Key, application.Name, application.ShortName, application.Description
+	a.applicationIcon, a.applicationColor, a.applicationSoftColor = application.IconKey, application.Color, application.SoftColor
+	a.applicationOrder, a.applicationEnabled, a.applicationDefaultPath = strconv.Itoa(application.Order), application.Enabled, application.DefaultPath
+}
+
+func (a *app) copyBusinessApplication() {
+	if a.applicationCatalogSelected < 0 || a.applicationCatalogSelected >= len(a.applicationCatalog) || a.applicationLoading {
+		return
+	}
+	item := a.applicationCatalog[a.applicationCatalogSelected]
+	order, err := strconv.Atoi(strings.TrimSpace(a.applicationOrder))
+	if err != nil || order < 0 || order > 9999 {
+		a.applicationCatalogError = "排序必须在 0 至 9999 之间"
+		return
+	}
+	application := api.BusinessApplication{Key: strings.TrimSpace(a.applicationKey), Name: strings.TrimSpace(a.applicationName), ShortName: strings.TrimSpace(a.applicationShortName), Description: strings.TrimSpace(a.applicationDescription), IconKey: strings.TrimSpace(a.applicationIcon), Color: strings.ToUpper(strings.TrimSpace(a.applicationColor)), SoftColor: strings.ToUpper(strings.TrimSpace(a.applicationSoftColor)), Order: order, Enabled: a.applicationEnabled, DefaultPath: strings.TrimSpace(a.applicationDefaultPath)}
+	if application.Key == "" || application.Name == "" || application.IconKey == "" {
+		a.applicationCatalogError = "应用标识、名称和图标不能为空"
+		return
+	}
+	input := api.BusinessApplicationCopyInput{SourceProjectID: item.SourceProjectID, SourceApplicationID: item.Application.ID, SourceVersion: item.Application.Version, CopyMenus: a.applicationCopyMenus, Application: application}
+	a.applicationGeneration++
+	generation, projectID, token, path := a.applicationGeneration, a.applicationProjectID, a.token, a.activeMenu.Path
+	a.applicationLoading, a.applicationCatalogError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_, err := a.api.CopyBusinessApplication(ctx, token, projectID, input)
+		a.post(func() {
+			if generation != a.applicationGeneration || !a.applicationCatalogOpen || projectID != a.applicationProjectID || path != a.activeMenu.Path {
+				return
+			}
+			a.applicationLoading = false
+			if err != nil {
+				a.applicationCatalogError = err.Error()
+				return
+			}
+			a.applicationCatalogOpen = false
+			a.loadBusinessApplications()
+		})
+	})
+}
+
 func (a *app) openProjectForm(project *api.Project) {
 	a.projectFormOpen, a.projectEditingID = true, 0
 	a.projectName, a.projectDescription, a.projectBaseURL, a.projectEnabled = "", "", "", true
@@ -1176,6 +1451,8 @@ func (a *app) confirmDelete() {
 		projectID = a.departmentProjectID
 	} else if resource == "roles" {
 		projectID = a.roleProjectID
+	} else if resource == "medications" {
+		projectID = a.medicationProjectID
 	}
 	a.adminLoadID++
 	mutationID, path := a.adminLoadID, a.activeMenu.Path
@@ -1190,7 +1467,7 @@ func (a *app) confirmDelete() {
 			err = a.api.DeleteAdminRow(ctx, token, resource, id, projectID)
 		}
 		a.post(func() {
-			if mutationID != a.adminLoadID || path != a.activeMenu.Path || (resource == "users" && projectID != a.userProjectID) || (resource == "departments" && projectID != a.departmentProjectID) || (resource == "roles" && projectID != a.roleProjectID) {
+			if mutationID != a.adminLoadID || path != a.activeMenu.Path || (resource == "users" && projectID != a.userProjectID) || (resource == "departments" && projectID != a.departmentProjectID) || (resource == "roles" && projectID != a.roleProjectID) || (resource == "medications" && projectID != a.medicationProjectID) {
 				return
 			}
 			a.adminLoading = false
@@ -1207,9 +1484,146 @@ func (a *app) confirmDelete() {
 				a.loadDepartmentsAdmin()
 			} else if resource == "roles" {
 				a.loadRolesAdmin()
+			} else if resource == "medications" {
+				a.loadMedicationsAdmin()
 			} else {
 				a.loadAdminResource(resource)
 			}
+		})
+	})
+}
+
+func (a *app) loadMedicationsAdmin() {
+	a.adminLoadID++
+	loadID := a.adminLoadID
+	a.adminLoading, a.adminError = true, ""
+	token := a.token
+	projectID := a.medicationProjectID
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		resources, err := a.api.AdminResources(ctx, token)
+		var projects []api.Project
+		var rows api.AdminRows
+		if err == nil {
+			projects, err = a.api.Projects(ctx, token)
+		}
+		selectedID := projectID
+		if err == nil && selectedID <= 0 && len(projects) > 0 {
+			selectedID = projects[0].ID
+		}
+		if err == nil && selectedID > 0 {
+			rows, err = a.api.AdminRows(ctx, token, "medications", selectedID)
+		}
+		a.post(func() {
+			if loadID != a.adminLoadID || a.activeMenu.Path != "/medications" || (a.medicationProjectID > 0 && selectedID != a.medicationProjectID) {
+				return
+			}
+			a.adminLoading = false
+			if err != nil {
+				a.adminError = err.Error()
+				return
+			}
+			a.adminResources = make(map[string]api.AdminResource, len(resources))
+			for _, item := range resources {
+				a.adminResources[item.Key] = item
+			}
+			a.projects, a.medicationProjectID, a.adminRows, a.adminTotal = projects, selectedID, rows.Rows, rows.Total
+			a.medicationProjectSelection = a.medicationProjectLabel(selectedID)
+		})
+	})
+}
+
+func (a *app) medicationProjectLabel(id int64) string {
+	for _, project := range a.projects {
+		if project.ID == id {
+			return project.Name + "（" + project.Code + "）"
+		}
+	}
+	return ""
+}
+
+func (a *app) selectMedicationProject(id int64) {
+	if id <= 0 || id == a.medicationProjectID {
+		return
+	}
+	a.medicationProjectID = id
+	a.medicationFormOpen, a.deleteConfirmOpen = false, false
+	a.adminPage, a.adminSearch, a.adminError = 0, "", ""
+	a.loadMedicationsAdmin()
+}
+
+func (a *app) openMedicationForm(row map[string]any) {
+	a.medicationFormOpen, a.adminEditingID = true, 0
+	a.medicationCode, a.medicationName, a.medicationGenericName, a.medicationPinyin = "", "", "", ""
+	a.medicationSpecification, a.medicationDosageForm, a.medicationUnit = "", "", ""
+	a.medicationManufacturer, a.medicationApprovalNumber, a.medicationCategory = "", "", ""
+	a.medicationStatus, a.medicationRemark, a.adminError = "正常", "", ""
+	if row == nil {
+		return
+	}
+	a.adminEditingID = adminInt64(row["medication_id"])
+	a.medicationCode, a.medicationName = adminString(row["drug_code"]), adminString(row["drug_name"])
+	a.medicationGenericName, a.medicationPinyin = adminString(row["generic_name"]), adminString(row["pinyin_code"])
+	a.medicationSpecification, a.medicationDosageForm = adminString(row["specification"]), adminString(row["dosage_form"])
+	a.medicationUnit, a.medicationManufacturer = adminString(row["unit"]), adminString(row["manufacturer"])
+	a.medicationApprovalNumber, a.medicationCategory = adminString(row["approval_number"]), adminString(row["category"])
+	a.medicationStatus = dictionaryStatusLabel(row["status"])
+	a.medicationRemark = adminString(row["remark"])
+}
+
+func (a *app) submitMedication() {
+	if a.adminLoading {
+		return
+	}
+	code, name := strings.TrimSpace(a.medicationCode), strings.TrimSpace(a.medicationName)
+	if a.medicationProjectID <= 0 || code == "" || name == "" {
+		a.adminError = "项目、药品编码和药品名称不能为空"
+		return
+	}
+	status := "0"
+	if a.medicationStatus == "停用" {
+		status = "1"
+	}
+	values := map[string]string{
+		"projectId":      strconv.FormatInt(a.medicationProjectID, 10),
+		"drugCode":       code,
+		"drugName":       name,
+		"genericName":    strings.TrimSpace(a.medicationGenericName),
+		"pinyinCode":     strings.TrimSpace(a.medicationPinyin),
+		"specification":  strings.TrimSpace(a.medicationSpecification),
+		"dosageForm":     strings.TrimSpace(a.medicationDosageForm),
+		"unit":           strings.TrimSpace(a.medicationUnit),
+		"manufacturer":   strings.TrimSpace(a.medicationManufacturer),
+		"approvalNumber": strings.TrimSpace(a.medicationApprovalNumber),
+		"category":       strings.TrimSpace(a.medicationCategory),
+		"status":         status,
+		"remark":         strings.TrimSpace(a.medicationRemark),
+	}
+	id, token, projectID := a.adminEditingID, a.token, a.medicationProjectID
+	a.adminLoadID++
+	mutationID, path := a.adminLoadID, a.activeMenu.Path
+	a.adminLoading, a.adminError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		var err error
+		if id > 0 {
+			err = a.api.UpdateAdminRow(ctx, token, "medications", id, values)
+		} else {
+			err = a.api.CreateAdminRow(ctx, token, "medications", values)
+		}
+		a.post(func() {
+			if mutationID != a.adminLoadID || path != a.activeMenu.Path || projectID != a.medicationProjectID {
+				return
+			}
+			a.adminLoading = false
+			if err != nil {
+				a.adminError = err.Error()
+				return
+			}
+			a.medicationFormOpen = false
+			a.loadMedicationsAdmin()
 		})
 	})
 }
@@ -1593,6 +2007,9 @@ func adminInt64(value any) int64 {
 }
 
 func (a *app) closePlatformMenu() {
+	if a.applicationCenterOpen {
+		a.closeApplicationCenter()
+	}
 	a.activeMenu = api.PortalMenu{}
 	a.screen = screenWorkbench
 }
