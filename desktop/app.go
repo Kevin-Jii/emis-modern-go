@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +41,11 @@ type platformAPI interface {
 	DeleteBusinessApplication(context.Context, string, int64, int64) error
 	BusinessApplicationCatalog(context.Context, string, int64, string) ([]api.BusinessApplicationCatalogItem, error)
 	CopyBusinessApplication(context.Context, string, int64, api.BusinessApplicationCopyInput) (api.BusinessApplication, error)
+	ListBusinessApplicationMenus(context.Context, string, int64, int64) ([]api.BusinessApplicationMenu, error)
+	CreateBusinessApplicationMenu(context.Context, string, int64, int64, api.BusinessApplicationMenu) (api.BusinessApplicationMenu, error)
+	UpdateBusinessApplicationMenu(context.Context, string, int64, int64, api.BusinessApplicationMenu) (api.BusinessApplicationMenu, error)
+	DeleteBusinessApplicationMenu(context.Context, string, int64, int64, int64) error
+	ReorderBusinessApplicationMenus(context.Context, string, int64, int64, api.BusinessApplicationMenuReorderInput) error
 	CreateAdminRow(context.Context, string, string, map[string]string) error
 	UpdateAdminRow(context.Context, string, string, int64, map[string]string) error
 	DeleteAdminRow(context.Context, string, string, int64, int64) error
@@ -97,156 +103,182 @@ type app struct {
 	verified     bool
 	errorMessage string
 
-	token                      string
-	user                       api.User
-	projects                   []api.Project
-	menuGroups                 []api.PortalMenuGroup
-	projectPage                int
-	activeMenu                 api.PortalMenu
-	adminResources             map[string]api.AdminResource
-	adminRows                  []map[string]any
-	adminTotal                 int
-	adminSearch                string
-	adminLoading               bool
-	adminLoadID                uint64
-	adminError                 string
-	adminFormOpen              bool
-	adminEditingID             int64
-	adminPage                  int
-	adminPageSize              int
-	deleteConfirmOpen          bool
-	deleteResource             string
-	deleteID                   int64
-	deleteLabel                string
-	configName                 string
-	configKey                  string
-	configValue                string
-	configType                 string
-	configRemark               string
-	projectFormOpen            bool
-	projectEditingID           int64
-	projectName                string
-	projectDescription         string
-	projectBaseURL             string
-	projectEnabled             bool
-	applicationCenterOpen      bool
-	applicationProjectID       int64
-	applicationOptions         api.BusinessApplicationAdminOptions
-	applicationGeneration      uint64
-	applicationLoading         bool
-	applicationError           string
-	applicationFormOpen        bool
-	applicationEditingID       int64
-	applicationKey             string
-	applicationName            string
-	applicationShortName       string
-	applicationDescription     string
-	applicationIcon            string
-	applicationColor           string
-	applicationSoftColor       string
-	applicationOrder           string
-	applicationEnabled         bool
-	applicationDefaultPath     string
-	applicationVersion         int64
-	applicationDeleteOpen      bool
-	applicationDeleteID        int64
-	applicationDeleteLabel     string
-	applicationCatalogOpen     bool
-	applicationCatalogQuery    string
-	applicationCatalog         []api.BusinessApplicationCatalogItem
-	applicationCatalogLoading  bool
-	applicationCatalogError    string
-	applicationCatalogSelected int
-	applicationCopyMenus       bool
-	campusFormOpen             bool
-	campusName                 string
-	campusDescription          string
-	campusEnabled              bool
-	campusProjectIDs           map[int64]bool
-	campusProjectChecks        []bool
-	dictionaryResource         string
-	dictionarySelectedType     string
-	dictionaryFormOpen         bool
-	dictionaryName             string
-	dictionaryType             string
-	dictionaryStatus           string
-	dictionaryRemark           string
-	dictionarySort             string
-	dictionaryLabel            string
-	dictionaryValue            string
-	userProjectID              int64
-	userProjectSelection       string
-	userOptions                api.UserAdminOptions
-	userFormOpen               bool
-	userEmployeeNo             string
-	userRealName               string
-	userDepartment             string
-	userRoleChecks             []bool
-	userPhone                  string
-	userEmail                  string
-	userStatus                 string
-	userPassword               string
-	medicationProjectID        int64
-	medicationProjectSelection string
-	medicationFormOpen         bool
-	medicationCode             string
-	medicationName             string
-	medicationGenericName      string
-	medicationPinyin           string
-	medicationSpecification    string
-	medicationDosageForm       string
-	medicationUnit             string
-	medicationManufacturer     string
-	medicationApprovalNumber   string
-	medicationCategory         string
-	medicationStatus           string
-	medicationRemark           string
-	departmentProjectID        int64
-	departmentProjectSelection string
-	departmentOptions          api.DepartmentAdminOptions
-	departmentFormOpen         bool
-	departmentName             string
-	departmentParent           string
-	departmentOrder            string
-	departmentStatus           string
-	roleProjectID              int64
-	roleProjectSelection       string
-	roleOptions                api.RoleAdminOptions
-	roleFormOpen               bool
-	roleName                   string
-	roleKey                    string
-	roleParent                 string
-	roleCanDelegate            bool
-	roleDataScope              string
-	roleValidFrom              string
-	roleValidUntil             string
-	roleStatus                 string
-	roleRemark                 string
-	roleMenuSelected           []bool
-	roleMenuChecks             [][]bool
-	roleDepartmentChecks       []bool
-	menuProjectID              int64
-	menuProjectSelection       string
-	menuOptions                api.ProjectMenuAdminOptions
-	menuFormOpen               bool
-	menuEditingID              int64
-	menuName                   string
-	menuParent                 string
-	menuType                   string
-	menuModule                 string
-	menuAction                 string
-	menuPath                   string
-	menuComponent              string
-	menuIcon                   string
-	menuOrder                  string
-	menuVisible                string
-	menuStatus                 string
-	menuDeleteOpen             bool
-	menuDeleteID               int64
-	menuDeleteLabel            string
-	menuLoading                bool
-	menuError                  string
-	menuGeneration             uint64
+	token                           string
+	user                            api.User
+	projects                        []api.Project
+	menuGroups                      []api.PortalMenuGroup
+	projectPage                     int
+	activeMenu                      api.PortalMenu
+	adminResources                  map[string]api.AdminResource
+	adminRows                       []map[string]any
+	adminTotal                      int
+	adminSearch                     string
+	adminLoading                    bool
+	adminLoadID                     uint64
+	adminError                      string
+	adminFormOpen                   bool
+	adminEditingID                  int64
+	adminPage                       int
+	adminPageSize                   int
+	deleteConfirmOpen               bool
+	deleteResource                  string
+	deleteID                        int64
+	deleteLabel                     string
+	configName                      string
+	configKey                       string
+	configValue                     string
+	configType                      string
+	configRemark                    string
+	projectFormOpen                 bool
+	projectEditingID                int64
+	projectName                     string
+	projectDescription              string
+	projectBaseURL                  string
+	projectEnabled                  bool
+	applicationCenterOpen           bool
+	applicationProjectID            int64
+	applicationOptions              api.BusinessApplicationAdminOptions
+	applicationGeneration           uint64
+	applicationLoading              bool
+	applicationError                string
+	applicationFormOpen             bool
+	applicationEditingID            int64
+	applicationKey                  string
+	applicationName                 string
+	applicationShortName            string
+	applicationDescription          string
+	applicationIcon                 string
+	applicationColor                string
+	applicationSoftColor            string
+	applicationOrder                string
+	applicationEnabled              bool
+	applicationDefaultPath          string
+	applicationVersion              int64
+	applicationDeleteOpen           bool
+	applicationDeleteID             int64
+	applicationDeleteLabel          string
+	applicationCatalogOpen          bool
+	applicationCatalogQuery         string
+	applicationCatalog              []api.BusinessApplicationCatalogItem
+	applicationCatalogLoading       bool
+	applicationCatalogError         string
+	applicationCatalogSelected      int
+	applicationCopyMenus            bool
+	applicationMenuOpen             bool
+	applicationMenuAppID            int64
+	applicationMenuAppName          string
+	applicationMenuFormOpen         bool
+	applicationMenuDeleteOpen       bool
+	applicationMenuDeleteID         int64
+	applicationMenuDeleteLabel      string
+	applicationMenuEditingID        int64
+	applicationMenuVersion          int64
+	applicationMenuNodeType         string
+	applicationMenuParent           string
+	applicationMenuKey              string
+	applicationMenuTitle            string
+	applicationMenuPath             string
+	applicationMenuComponent        string
+	applicationMenuIcon             string
+	applicationMenuGroup            string
+	applicationMenuModule           string
+	applicationMenuOrder            string
+	applicationMenuEnabled          bool
+	applicationMenuVisible          bool
+	applicationMenuPatientContext   bool
+	applicationMenuPermissionChecks []bool
+	applicationMenuButtons          []api.BusinessApplicationMenuButtonPermission
+	applicationMenuButtonCode       string
+	applicationMenuButtonName       string
+	campusFormOpen                  bool
+	campusName                      string
+	campusDescription               string
+	campusEnabled                   bool
+	campusProjectIDs                map[int64]bool
+	campusProjectChecks             []bool
+	dictionaryResource              string
+	dictionarySelectedType          string
+	dictionaryFormOpen              bool
+	dictionaryName                  string
+	dictionaryType                  string
+	dictionaryStatus                string
+	dictionaryRemark                string
+	dictionarySort                  string
+	dictionaryLabel                 string
+	dictionaryValue                 string
+	userProjectID                   int64
+	userProjectSelection            string
+	userOptions                     api.UserAdminOptions
+	userFormOpen                    bool
+	userEmployeeNo                  string
+	userRealName                    string
+	userDepartment                  string
+	userRoleChecks                  []bool
+	userPhone                       string
+	userEmail                       string
+	userStatus                      string
+	userPassword                    string
+	medicationProjectID             int64
+	medicationProjectSelection      string
+	medicationFormOpen              bool
+	medicationCode                  string
+	medicationName                  string
+	medicationGenericName           string
+	medicationPinyin                string
+	medicationSpecification         string
+	medicationDosageForm            string
+	medicationUnit                  string
+	medicationManufacturer          string
+	medicationApprovalNumber        string
+	medicationCategory              string
+	medicationStatus                string
+	medicationRemark                string
+	departmentProjectID             int64
+	departmentProjectSelection      string
+	departmentOptions               api.DepartmentAdminOptions
+	departmentFormOpen              bool
+	departmentName                  string
+	departmentParent                string
+	departmentOrder                 string
+	departmentStatus                string
+	roleProjectID                   int64
+	roleProjectSelection            string
+	roleOptions                     api.RoleAdminOptions
+	roleFormOpen                    bool
+	roleName                        string
+	roleKey                         string
+	roleParent                      string
+	roleCanDelegate                 bool
+	roleDataScope                   string
+	roleValidFrom                   string
+	roleValidUntil                  string
+	roleStatus                      string
+	roleRemark                      string
+	roleMenuSelected                []bool
+	roleMenuChecks                  [][]bool
+	roleDepartmentChecks            []bool
+	menuProjectID                   int64
+	menuProjectSelection            string
+	menuOptions                     api.ProjectMenuAdminOptions
+	menuFormOpen                    bool
+	menuEditingID                   int64
+	menuName                        string
+	menuParent                      string
+	menuType                        string
+	menuModule                      string
+	menuAction                      string
+	menuPath                        string
+	menuComponent                   string
+	menuIcon                        string
+	menuOrder                       string
+	menuVisible                     string
+	menuStatus                      string
+	menuDeleteOpen                  bool
+	menuDeleteID                    int64
+	menuDeleteLabel                 string
+	menuLoading                     bool
+	menuError                       string
+	menuGeneration                  uint64
 
 	accountMenuOpen bool
 	profileOpen     bool
@@ -1172,15 +1204,17 @@ func (a *app) openApplicationCenter(project api.Project) {
 	a.applicationCenterOpen, a.applicationProjectID = true, project.ID
 	a.applicationOptions, a.applicationError = api.BusinessApplicationAdminOptions{}, ""
 	a.applicationFormOpen, a.applicationDeleteOpen, a.applicationCatalogOpen = false, false, false
-	a.applicationDeleteID = 0
+	a.applicationMenuOpen, a.applicationMenuFormOpen, a.applicationMenuDeleteOpen = false, false, false
+	a.applicationDeleteID, a.applicationMenuAppID, a.applicationMenuDeleteID = 0, 0, 0
 	a.loadBusinessApplications()
 }
 
 func (a *app) closeApplicationCenter() {
 	a.applicationGeneration++
 	a.applicationCenterOpen, a.applicationFormOpen, a.applicationDeleteOpen, a.applicationCatalogOpen = false, false, false, false
+	a.applicationMenuOpen, a.applicationMenuFormOpen, a.applicationMenuDeleteOpen = false, false, false
 	a.applicationLoading, a.applicationCatalogLoading = false, false
-	a.applicationProjectID, a.applicationDeleteID = 0, 0
+	a.applicationProjectID, a.applicationDeleteID, a.applicationMenuAppID, a.applicationMenuDeleteID = 0, 0, 0, 0
 }
 
 func (a *app) closeBusinessApplicationCatalog() {
@@ -1210,6 +1244,20 @@ func (a *app) loadBusinessApplications() {
 				return
 			}
 			a.applicationOptions = options
+			if a.applicationMenuOpen {
+				found := false
+				for _, item := range options.Applications {
+					if item.ID == a.applicationMenuAppID {
+						found = true
+						a.applicationMenuAppName = item.Name
+						break
+					}
+				}
+				if !found {
+					a.applicationMenuOpen, a.applicationMenuFormOpen, a.applicationMenuDeleteOpen = false, false, false
+					a.applicationMenuAppID, a.applicationMenuDeleteID = 0, 0
+				}
+			}
 		})
 	})
 }
@@ -1381,6 +1429,273 @@ func (a *app) copyBusinessApplication() {
 				return
 			}
 			a.applicationCatalogOpen = false
+			a.loadBusinessApplications()
+		})
+	})
+}
+
+var applicationMenuKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,63}$`)
+var applicationMenuCodePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,63}$`)
+
+func (a *app) currentApplicationMenus() []api.BusinessApplicationMenu {
+	for _, application := range a.applicationOptions.Applications {
+		if application.ID == a.applicationMenuAppID {
+			if application.Menus == nil {
+				return nil
+			}
+			return application.Menus
+		}
+	}
+	return nil
+}
+
+func (a *app) openBusinessApplicationMenus(application api.BusinessApplication) {
+	a.applicationMenuOpen, a.applicationMenuAppID, a.applicationMenuAppName = true, application.ID, application.Name
+	a.applicationMenuFormOpen, a.applicationMenuDeleteOpen = false, false
+	a.applicationFormOpen, a.applicationDeleteOpen, a.applicationCatalogOpen = false, false, false
+	a.applicationMenuDeleteID = 0
+	a.loadBusinessApplications()
+}
+
+func (a *app) closeBusinessApplicationMenus() {
+	a.applicationGeneration++
+	a.applicationMenuOpen, a.applicationMenuFormOpen, a.applicationMenuDeleteOpen = false, false, false
+	a.applicationMenuAppID, a.applicationMenuDeleteID = 0, 0
+}
+
+func (a *app) openBusinessApplicationMenuForm(menu *api.BusinessApplicationMenu) {
+	if a.applicationLoading {
+		return
+	}
+	a.applicationGeneration++
+	a.applicationMenuFormOpen, a.applicationMenuEditingID, a.applicationMenuVersion = true, 0, 0
+	a.applicationMenuNodeType, a.applicationMenuParent = "页面", "无（根节点）"
+	a.applicationMenuKey, a.applicationMenuTitle, a.applicationMenuPath, a.applicationMenuComponent = "", "", "", ""
+	a.applicationMenuIcon, a.applicationMenuGroup, a.applicationMenuModule, a.applicationMenuOrder = "file-text", "", "", "0"
+	a.applicationMenuEnabled, a.applicationMenuVisible, a.applicationMenuPatientContext = true, true, false
+	a.applicationMenuPermissionChecks = []bool{true, false, false, false, false, false}
+	a.applicationMenuButtons, a.applicationMenuButtonCode, a.applicationMenuButtonName = nil, "", ""
+	a.applicationError = ""
+	if menu == nil {
+		return
+	}
+	a.applicationMenuEditingID, a.applicationMenuVersion = menu.ID, menu.Version
+	a.applicationMenuNodeType = businessApplicationMenuNodeLabel(menu.NodeType)
+	a.applicationMenuParent = "无（根节点）"
+	if menu.ParentMenuID != nil {
+		for _, item := range a.currentApplicationMenus() {
+			if item.ID == *menu.ParentMenuID {
+				a.applicationMenuParent = businessApplicationMenuParentLabel(item)
+				break
+			}
+		}
+	}
+	a.applicationMenuKey, a.applicationMenuTitle = menu.Key, menu.Title
+	a.applicationMenuPath, a.applicationMenuComponent = menu.Path, menu.ComponentKey
+	a.applicationMenuIcon, a.applicationMenuGroup, a.applicationMenuModule = menu.IconKey, menu.GroupName, menu.PermissionModule
+	a.applicationMenuOrder = strconv.Itoa(menu.Order)
+	a.applicationMenuEnabled, a.applicationMenuVisible, a.applicationMenuPatientContext = menu.Enabled, menu.NavigationVisible, menu.PatientContextRequired
+	a.applicationMenuPermissionChecks = permissionChecksFromMask(menu.PermissionMask)
+	a.applicationMenuButtons = append([]api.BusinessApplicationMenuButtonPermission(nil), menu.ButtonPermissions...)
+}
+
+func (a *app) addBusinessApplicationMenuButton() {
+	code := strings.ToUpper(strings.TrimSpace(a.applicationMenuButtonCode))
+	name := strings.TrimSpace(a.applicationMenuButtonName)
+	if !applicationMenuCodePattern.MatchString(code) {
+		a.applicationError = "按钮权限编码必须由大写字母、数字和下划线组成"
+		return
+	}
+	if name == "" || len([]rune(name)) > 80 {
+		a.applicationError = "按钮权限名称为必填项且不能超过 80 个字符"
+		return
+	}
+	for _, button := range a.applicationMenuButtons {
+		if button.Code == code {
+			a.applicationError = "按钮权限编码不能重复"
+			return
+		}
+	}
+	if len(a.applicationMenuButtons) >= 50 {
+		a.applicationError = "按钮权限不能超过 50 项"
+		return
+	}
+	a.applicationMenuButtons = append(a.applicationMenuButtons, api.BusinessApplicationMenuButtonPermission{Code: code, Name: name})
+	a.applicationMenuButtonCode, a.applicationMenuButtonName, a.applicationError = "", "", ""
+}
+
+func (a *app) removeBusinessApplicationMenuButton(index int) {
+	if index < 0 || index >= len(a.applicationMenuButtons) || a.applicationMenuButtons[index].ID > 0 {
+		return
+	}
+	a.applicationMenuButtons = append(a.applicationMenuButtons[:index], a.applicationMenuButtons[index+1:]...)
+}
+
+func (a *app) submitBusinessApplicationMenu() {
+	if a.applicationLoading {
+		return
+	}
+	title, key, icon := strings.TrimSpace(a.applicationMenuTitle), strings.TrimSpace(a.applicationMenuKey), strings.TrimSpace(a.applicationMenuIcon)
+	order, err := strconv.Atoi(strings.TrimSpace(a.applicationMenuOrder))
+	if title == "" || len([]rune(title)) > 80 {
+		a.applicationError = "菜单名称为必填项且不能超过 80 个字符"
+		return
+	}
+	if a.applicationMenuEditingID == 0 && !applicationMenuKeyPattern.MatchString(key) {
+		a.applicationError = "菜单标识必须由小写字母、数字和连字符组成"
+		return
+	}
+	if !applicationMenuKeyPattern.MatchString(icon) {
+		a.applicationError = "图标编码无效"
+		return
+	}
+	if err != nil || order < 0 || order > 9999 {
+		a.applicationError = "排序必须在 0 至 9999 之间"
+		return
+	}
+	menu := api.BusinessApplicationMenu{
+		ID: a.applicationMenuEditingID, ProjectID: a.applicationProjectID, ApplicationID: a.applicationMenuAppID,
+		Key: key, Title: title, IconKey: icon, Order: order, Enabled: a.applicationMenuEnabled,
+		NavigationVisible: a.applicationMenuVisible, Version: a.applicationMenuVersion,
+	}
+	if a.applicationMenuNodeType == "目录" {
+		menu.NodeType = "DIRECTORY"
+	} else {
+		menu.NodeType = "PAGE"
+		menu.Path = strings.TrimSpace(a.applicationMenuPath)
+		menu.ComponentKey = strings.TrimSpace(a.applicationMenuComponent)
+		menu.GroupName = strings.TrimSpace(a.applicationMenuGroup)
+		menu.PermissionModule = strings.ToUpper(strings.TrimSpace(a.applicationMenuModule))
+		menu.PermissionMask = permissionMaskFromChecks(a.applicationMenuPermissionChecks)
+		menu.PatientContextRequired = a.applicationMenuPatientContext
+		menu.ButtonPermissions = append([]api.BusinessApplicationMenuButtonPermission(nil), a.applicationMenuButtons...)
+		menu.ParentMenuID = a.selectedApplicationMenuParentID()
+		if err := validateApplicationMenuPath(menu.Path); err != nil {
+			a.applicationError = err.Error()
+			return
+		}
+		if !applicationMenuKeyPattern.MatchString(menu.ComponentKey) {
+			a.applicationError = "页面组件编码无效"
+			return
+		}
+		if len([]rune(menu.GroupName)) > 60 {
+			a.applicationError = "分组名称不能超过 60 个字符"
+			return
+		}
+		if menu.PermissionModule != "" && !applicationMenuCodePattern.MatchString(menu.PermissionModule) {
+			a.applicationError = "权限模块编码无效"
+			return
+		}
+	}
+	a.applicationGeneration++
+	generation, projectID, applicationID, token, path := a.applicationGeneration, a.applicationProjectID, a.applicationMenuAppID, a.token, a.activeMenu.Path
+	a.applicationLoading, a.applicationError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		var err error
+		if menu.ID > 0 {
+			_, err = a.api.UpdateBusinessApplicationMenu(ctx, token, projectID, applicationID, menu)
+		} else {
+			_, err = a.api.CreateBusinessApplicationMenu(ctx, token, projectID, applicationID, menu)
+		}
+		a.post(func() {
+			if generation != a.applicationGeneration || !a.applicationCenterOpen || !a.applicationMenuOpen || projectID != a.applicationProjectID || applicationID != a.applicationMenuAppID || path != a.activeMenu.Path {
+				return
+			}
+			a.applicationLoading = false
+			if err != nil {
+				a.applicationError = err.Error()
+				return
+			}
+			a.applicationMenuFormOpen = false
+			a.loadBusinessApplications()
+		})
+	})
+}
+
+func (a *app) selectedApplicationMenuParentID() *int64 {
+	if a.applicationMenuParent == "" || a.applicationMenuParent == "无（根节点）" {
+		return nil
+	}
+	for _, node := range businessApplicationMenuDirectories(a.currentApplicationMenus()) {
+		if businessApplicationMenuParentLabel(node.Menu) == a.applicationMenuParent {
+			id := node.Menu.ID
+			return &id
+		}
+	}
+	return nil
+}
+
+func (a *app) requestBusinessApplicationMenuDelete(menu api.BusinessApplicationMenu) {
+	a.applicationMenuDeleteOpen, a.applicationMenuDeleteID = true, menu.ID
+	a.applicationMenuDeleteLabel = menu.Title + "（" + menu.Key + "）"
+	a.applicationError = ""
+}
+
+func (a *app) confirmBusinessApplicationMenuDelete() {
+	if a.applicationLoading || a.applicationMenuDeleteID <= 0 {
+		return
+	}
+	a.applicationGeneration++
+	generation, projectID, applicationID, menuID, token, path := a.applicationGeneration, a.applicationProjectID, a.applicationMenuAppID, a.applicationMenuDeleteID, a.token, a.activeMenu.Path
+	a.applicationLoading, a.applicationError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		err := a.api.DeleteBusinessApplicationMenu(ctx, token, projectID, applicationID, menuID)
+		a.post(func() {
+			if generation != a.applicationGeneration || !a.applicationCenterOpen || !a.applicationMenuOpen || projectID != a.applicationProjectID || applicationID != a.applicationMenuAppID || path != a.activeMenu.Path {
+				return
+			}
+			a.applicationLoading = false
+			if err != nil {
+				a.applicationError = err.Error()
+				return
+			}
+			a.applicationMenuDeleteOpen = false
+			a.loadBusinessApplications()
+		})
+	})
+}
+
+func (a *app) moveBusinessApplicationMenu(menuID int64, delta int) {
+	if a.applicationLoading || menuID <= 0 || delta == 0 {
+		return
+	}
+	siblings := businessApplicationMenuSiblings(a.currentApplicationMenus(), menuID)
+	index := -1
+	for i, menu := range siblings {
+		if menu.ID == menuID {
+			index = i
+			break
+		}
+	}
+	next := index + delta
+	if index < 0 || next < 0 || next >= len(siblings) {
+		return
+	}
+	siblings[index], siblings[next] = siblings[next], siblings[index]
+	items := make([]api.BusinessApplicationMenuReorderItem, 0, len(siblings))
+	for i, menu := range siblings {
+		items = append(items, api.BusinessApplicationMenuReorderItem{MenuID: menu.ID, ParentMenuID: menu.ParentMenuID, Order: (i + 1) * 10, Version: menu.Version})
+	}
+	a.applicationGeneration++
+	generation, projectID, applicationID, token, path := a.applicationGeneration, a.applicationProjectID, a.applicationMenuAppID, a.token, a.activeMenu.Path
+	a.applicationLoading, a.applicationError = true, ""
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		err := a.api.ReorderBusinessApplicationMenus(ctx, token, projectID, applicationID, api.BusinessApplicationMenuReorderInput{Menus: items})
+		a.post(func() {
+			if generation != a.applicationGeneration || !a.applicationCenterOpen || !a.applicationMenuOpen || projectID != a.applicationProjectID || applicationID != a.applicationMenuAppID || path != a.activeMenu.Path {
+				return
+			}
+			a.applicationLoading = false
+			if err != nil {
+				a.applicationError = err.Error()
+				return
+			}
 			a.loadBusinessApplications()
 		})
 	})

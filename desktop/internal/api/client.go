@@ -226,6 +226,49 @@ func (c *Client) CopyBusinessApplication(ctx context.Context, token string, proj
 	return result.Data, err
 }
 
+func (c *Client) ListBusinessApplicationMenus(ctx context.Context, token string, projectID, applicationID int64) ([]BusinessApplicationMenu, error) {
+	if projectID <= 0 || applicationID <= 0 {
+		return nil, fmt.Errorf("项目或应用 ID 无效")
+	}
+	var result envelope[[]BusinessApplicationMenu]
+	err := c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/application-center/applications/%d/menus", projectID, applicationID), token, nil, &result)
+	return result.Data, err
+}
+
+func (c *Client) CreateBusinessApplicationMenu(ctx context.Context, token string, projectID, applicationID int64, menu BusinessApplicationMenu) (BusinessApplicationMenu, error) {
+	if projectID <= 0 || applicationID <= 0 {
+		return BusinessApplicationMenu{}, fmt.Errorf("项目或应用 ID 无效")
+	}
+	var result envelope[BusinessApplicationMenu]
+	err := c.request(ctx, http.MethodPost, fmt.Sprintf("api/v1/projects/%d/application-center/applications/%d/menus", projectID, applicationID), token, menu, &result)
+	return result.Data, err
+}
+
+func (c *Client) UpdateBusinessApplicationMenu(ctx context.Context, token string, projectID, applicationID int64, menu BusinessApplicationMenu) (BusinessApplicationMenu, error) {
+	if projectID <= 0 || applicationID <= 0 || menu.ID <= 0 {
+		return BusinessApplicationMenu{}, fmt.Errorf("项目、应用或菜单 ID 无效")
+	}
+	var result envelope[BusinessApplicationMenu]
+	err := c.request(ctx, http.MethodPut, fmt.Sprintf("api/v1/projects/%d/application-center/applications/%d/menus/%d", projectID, applicationID, menu.ID), token, menu, &result)
+	return result.Data, err
+}
+
+func (c *Client) DeleteBusinessApplicationMenu(ctx context.Context, token string, projectID, applicationID, menuID int64) error {
+	if projectID <= 0 || applicationID <= 0 || menuID <= 0 {
+		return fmt.Errorf("项目、应用或菜单 ID 无效")
+	}
+	var result envelope[map[string]any]
+	return c.request(ctx, http.MethodDelete, fmt.Sprintf("api/v1/projects/%d/application-center/applications/%d/menus/%d", projectID, applicationID, menuID), token, nil, &result)
+}
+
+func (c *Client) ReorderBusinessApplicationMenus(ctx context.Context, token string, projectID, applicationID int64, input BusinessApplicationMenuReorderInput) error {
+	if projectID <= 0 || applicationID <= 0 {
+		return fmt.Errorf("项目或应用 ID 无效")
+	}
+	var result envelope[map[string]any]
+	return c.request(ctx, http.MethodPut, fmt.Sprintf("api/v1/projects/%d/application-center/applications/%d/menus/reorder", projectID, applicationID), token, input, &result)
+}
+
 func (c *Client) RoleAdminOptions(ctx context.Context, token string, projectID int64) (RoleAdminOptions, error) {
 	if projectID <= 0 {
 		return RoleAdminOptions{}, fmt.Errorf("项目 ID 无效")

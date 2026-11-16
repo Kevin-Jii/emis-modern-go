@@ -231,21 +231,42 @@ type BusinessApplication struct {
 }
 
 type BusinessApplicationMenu struct {
-	ID                int64  `json:"menuId"`
-	ApplicationID     int64  `json:"applicationId"`
-	ParentMenuID      *int64 `json:"parentMenuId"`
-	NodeType          string `json:"nodeType"`
-	Key               string `json:"menuKey"`
-	Title             string `json:"title"`
-	Path              string `json:"path"`
-	ComponentKey      string `json:"componentKey"`
-	IconKey           string `json:"iconKey"`
-	PermissionModule  string `json:"permissionModule"`
-	PermissionMask    uint64 `json:"permissionMask"`
-	Order             int    `json:"orderNum"`
-	Enabled           bool   `json:"enabled"`
-	NavigationVisible bool   `json:"navigationVisible"`
-	Version           int64  `json:"version"`
+	ID                     int64                                     `json:"menuId"`
+	ProjectID              int64                                     `json:"projectId"`
+	ApplicationID          int64                                     `json:"applicationId"`
+	ParentMenuID           *int64                                    `json:"parentMenuId"`
+	NodeType               string                                    `json:"nodeType"`
+	Key                    string                                    `json:"menuKey"`
+	Title                  string                                    `json:"title"`
+	Path                   string                                    `json:"path"`
+	ComponentKey           string                                    `json:"componentKey"`
+	IconKey                string                                    `json:"iconKey"`
+	GroupName              string                                    `json:"groupName"`
+	PermissionModule       string                                    `json:"permissionModule"`
+	PermissionMask         uint64                                    `json:"permissionMask"`
+	ButtonPermissions      []BusinessApplicationMenuButtonPermission `json:"buttonPermissions"`
+	Order                  int                                       `json:"orderNum"`
+	Enabled                bool                                      `json:"enabled"`
+	NavigationVisible      bool                                      `json:"navigationVisible"`
+	PatientContextRequired bool                                      `json:"patientContextRequired"`
+	Version                int64                                     `json:"version"`
+}
+
+type BusinessApplicationMenuButtonPermission struct {
+	ID   int64  `json:"buttonId"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+type BusinessApplicationMenuReorderItem struct {
+	MenuID       int64  `json:"menuId"`
+	ParentMenuID *int64 `json:"parentMenuId"`
+	Order        int    `json:"orderNum"`
+	Version      int64  `json:"version"`
+}
+
+type BusinessApplicationMenuReorderInput struct {
+	Menus []BusinessApplicationMenuReorderItem `json:"menus"`
 }
 
 type BusinessApplicationCatalogItem struct {

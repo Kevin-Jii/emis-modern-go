@@ -11,7 +11,7 @@ import (
 )
 
 func TestLoginAndAuthenticatedRequests(t *testing.T) {
-	var sawProjects, sawProjectCreate, sawProjectUpdate, sawProjectDelete, sawMenus, sawProjectMenuOptions, sawProjectMenuCreate, sawProjectMenuUpdate, sawProjectMenuDelete, sawAppOptions, sawAppCreate, sawAppUpdate, sawAppDelete, sawAppCatalog, sawAppCopy, sawAdminResources, sawAdminRows, sawUserOptions, sawDepartmentOptions, sawRoleOptions, sawRolePolicy, sawAdminCreate, sawAdminUpdate, sawAdminDelete, sawNotifications, sawRead, sawReadAll, sawProfile, sawPassword, sawLogout bool
+	var sawProjects, sawProjectCreate, sawProjectUpdate, sawProjectDelete, sawMenus, sawProjectMenuOptions, sawProjectMenuCreate, sawProjectMenuUpdate, sawProjectMenuDelete, sawAppOptions, sawAppCreate, sawAppUpdate, sawAppDelete, sawAppCatalog, sawAppCopy, sawAppMenus, sawAppMenuCreate, sawAppMenuUpdate, sawAppMenuDelete, sawAppMenuReorder, sawAdminResources, sawAdminRows, sawUserOptions, sawDepartmentOptions, sawRoleOptions, sawRolePolicy, sawAdminCreate, sawAdminUpdate, sawAdminDelete, sawNotifications, sawRead, sawReadAll, sawProfile, sawPassword, sawLogout bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -82,6 +82,33 @@ func TestLoginAndAuthenticatedRequests(t *testing.T) {
 		case "/api/v1/projects/2/application-center/application-copies":
 			sawAppCopy = true
 			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"applicationId":7,"applicationKey":"nursing-copy","name":"护理工作站副本"}}`))
+		case "/api/v1/projects/2/application-center/applications/6/menus":
+			if r.Method == http.MethodGet {
+				sawAppMenus = true
+				_, _ = w.Write([]byte(`{"code":200,"message":"success","data":[{"menuId":9,"applicationId":6,"menuKey":"triage","title":"分诊","nodeType":"PAGE","permissionMask":3,"buttonPermissions":[{"buttonId":1,"code":"PRINT","name":"打印"}]}]}`))
+			} else if r.Method == http.MethodPost {
+				sawAppMenuCreate = true
+				_, _ = w.Write([]byte(`{"code":200,"message":"创建成功","data":{"menuId":10,"applicationId":6,"menuKey":"nurse-board","title":"护理看板","nodeType":"PAGE","version":1}}`))
+			} else {
+				t.Fatalf("应用菜单集合方法错误: %s", r.Method)
+			}
+		case "/api/v1/projects/2/application-center/applications/6/menus/reorder":
+			if r.Method != http.MethodPut {
+				t.Fatalf("应用菜单重排方法错误: %s", r.Method)
+			}
+			sawAppMenuReorder = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"移动成功"}`))
+		case "/api/v1/projects/2/application-center/applications/6/menus/10":
+			switch r.Method {
+			case http.MethodPut:
+				sawAppMenuUpdate = true
+				_, _ = w.Write([]byte(`{"code":200,"message":"保存成功","data":{"menuId":10,"applicationId":6,"title":"护理看板","version":2}}`))
+			case http.MethodDelete:
+				sawAppMenuDelete = true
+				_, _ = w.Write([]byte(`{"code":200,"message":"删除成功"}`))
+			default:
+				t.Fatalf("应用菜单 mutation 方法错误: %s", r.Method)
+			}
 		case "/api/v1/admin/resources":
 			sawAdminResources = true
 			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":[{"key":"configs","label":"配置管理","permissions":{"read":true,"create":true,"update":true,"delete":true}}]}`))
@@ -216,6 +243,24 @@ func TestLoginAndAuthenticatedRequests(t *testing.T) {
 	if err != nil || copied.ID != 7 {
 		t.Fatalf("复制业务应用错误: %#v, %v", copied, err)
 	}
+	appMenus, err := client.ListBusinessApplicationMenus(context.Background(), login.AccessToken, 2, 6)
+	if err != nil || len(appMenus) != 1 || appMenus[0].Title != "分诊" || appMenus[0].PermissionMask != 3 || appMenus[0].ButtonPermissions[0].Code != "PRINT" {
+		t.Fatalf("应用菜单列表错误: %#v, %v", appMenus, err)
+	}
+	createdAppMenu, err := client.CreateBusinessApplicationMenu(context.Background(), login.AccessToken, 2, 6, BusinessApplicationMenu{Key: "nurse-board", Title: "护理看板", NodeType: "PAGE"})
+	if err != nil || createdAppMenu.ID != 10 {
+		t.Fatalf("创建应用菜单错误: %#v, %v", createdAppMenu, err)
+	}
+	updatedAppMenu, err := client.UpdateBusinessApplicationMenu(context.Background(), login.AccessToken, 2, 6, createdAppMenu)
+	if err != nil || updatedAppMenu.Version != 2 {
+		t.Fatalf("更新应用菜单错误: %#v, %v", updatedAppMenu, err)
+	}
+	if err := client.ReorderBusinessApplicationMenus(context.Background(), login.AccessToken, 2, 6, BusinessApplicationMenuReorderInput{Menus: []BusinessApplicationMenuReorderItem{{MenuID: 10, Order: 20, Version: 2}}}); err != nil {
+		t.Fatalf("重排应用菜单错误: %v", err)
+	}
+	if err := client.DeleteBusinessApplicationMenu(context.Background(), login.AccessToken, 2, 6, createdAppMenu.ID); err != nil {
+		t.Fatal(err)
+	}
 	resources, err := client.AdminResources(context.Background(), login.AccessToken)
 	if err != nil || len(resources) != 1 || !resources[0].Permissions.Create {
 		t.Fatalf("管理资源能力错误: %#v, %v", resources, err)
@@ -269,7 +314,7 @@ func TestLoginAndAuthenticatedRequests(t *testing.T) {
 	if err := client.Logout(context.Background(), login.AccessToken); err != nil {
 		t.Fatal(err)
 	}
-	if !sawProjects || !sawProjectCreate || !sawProjectUpdate || !sawProjectDelete || !sawMenus || !sawProjectMenuOptions || !sawProjectMenuCreate || !sawProjectMenuUpdate || !sawProjectMenuDelete || !sawAppOptions || !sawAppCreate || !sawAppUpdate || !sawAppDelete || !sawAppCatalog || !sawAppCopy || !sawAdminResources || !sawAdminRows || !sawUserOptions || !sawDepartmentOptions || !sawRoleOptions || !sawRolePolicy || !sawAdminCreate || !sawAdminUpdate || !sawAdminDelete || !sawNotifications || !sawRead || !sawReadAll || !sawProfile || !sawPassword || !sawLogout {
+	if !sawProjects || !sawProjectCreate || !sawProjectUpdate || !sawProjectDelete || !sawMenus || !sawProjectMenuOptions || !sawProjectMenuCreate || !sawProjectMenuUpdate || !sawProjectMenuDelete || !sawAppOptions || !sawAppCreate || !sawAppUpdate || !sawAppDelete || !sawAppCatalog || !sawAppCopy || !sawAppMenus || !sawAppMenuCreate || !sawAppMenuUpdate || !sawAppMenuDelete || !sawAppMenuReorder || !sawAdminResources || !sawAdminRows || !sawUserOptions || !sawDepartmentOptions || !sawRoleOptions || !sawRolePolicy || !sawAdminCreate || !sawAdminUpdate || !sawAdminDelete || !sawNotifications || !sawRead || !sawReadAll || !sawProfile || !sawPassword || !sawLogout {
 		t.Fatal("未完成认证请求")
 	}
 }

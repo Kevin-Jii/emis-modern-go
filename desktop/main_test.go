@@ -42,9 +42,15 @@ type fakeAPI struct {
 	applicationUpdateCalls       int
 	applicationDeleteCalls       int
 	applicationCopyCalls         int
+	applicationMenuCreateCalls   int
+	applicationMenuUpdateCalls   int
+	applicationMenuDeleteCalls   int
+	applicationMenuReorderCalls  int
 	applicationCatalog           []api.BusinessApplicationCatalogItem
 	lastApplication              api.BusinessApplication
 	lastApplicationCopy          api.BusinessApplicationCopyInput
+	lastApplicationMenu          api.BusinessApplicationMenu
+	lastApplicationMenuReorder   api.BusinessApplicationMenuReorderInput
 	lastAdminProjectID           int64
 	adminCreateCalls             int
 	adminUpdateCalls             int
@@ -171,6 +177,38 @@ func (f *fakeAPI) CopyBusinessApplication(_ context.Context, _ string, projectID
 	f.applicationCopyCalls++
 	f.lastAdminProjectID, f.lastApplicationCopy = projectID, input
 	return input.Application, nil
+}
+func (f *fakeAPI) ListBusinessApplicationMenus(_ context.Context, _ string, projectID, applicationID int64) ([]api.BusinessApplicationMenu, error) {
+	f.lastAdminProjectID, f.lastAdminID = projectID, applicationID
+	for _, application := range f.applicationOptions.Applications {
+		if application.ID == applicationID {
+			return application.Menus, nil
+		}
+	}
+	return nil, nil
+}
+func (f *fakeAPI) CreateBusinessApplicationMenu(_ context.Context, _ string, projectID, applicationID int64, menu api.BusinessApplicationMenu) (api.BusinessApplicationMenu, error) {
+	f.applicationMenuCreateCalls++
+	f.lastAdminProjectID, f.lastAdminID, f.lastApplicationMenu = projectID, applicationID, menu
+	menu.ID, menu.Version = 99, 1
+	return menu, nil
+}
+func (f *fakeAPI) UpdateBusinessApplicationMenu(_ context.Context, _ string, projectID, applicationID int64, menu api.BusinessApplicationMenu) (api.BusinessApplicationMenu, error) {
+	f.applicationMenuUpdateCalls++
+	f.lastAdminProjectID, f.lastAdminID, f.lastApplicationMenu = projectID, applicationID, menu
+	return menu, nil
+}
+func (f *fakeAPI) DeleteBusinessApplicationMenu(_ context.Context, _ string, projectID, applicationID, menuID int64) error {
+	f.applicationMenuDeleteCalls++
+	f.lastAdminProjectID, f.lastAdminID = projectID, applicationID
+	f.lastApplicationMenu = api.BusinessApplicationMenu{ID: menuID}
+	_ = menuID
+	return nil
+}
+func (f *fakeAPI) ReorderBusinessApplicationMenus(_ context.Context, _ string, projectID, applicationID int64, input api.BusinessApplicationMenuReorderInput) error {
+	f.applicationMenuReorderCalls++
+	f.lastAdminProjectID, f.lastAdminID, f.lastApplicationMenuReorder = projectID, applicationID, input
+	return nil
 }
 func (f *fakeAPI) CreateAdminRow(_ context.Context, _ string, resource string, values map[string]string) error {
 	f.adminCreateCalls++
@@ -1455,5 +1493,146 @@ func TestMedicationFormValidationAndStaleLoad(t *testing.T) {
 	queued[1]()
 	if a.medicationProjectID != 3 || a.adminTotal != 1 || adminString(a.adminRows[0]["drug_name"]) != "新项目药品" {
 		t.Fatalf("最新项目结果未写入: project=%d total=%d rows=%v", a.medicationProjectID, a.adminTotal, a.adminRows)
+	}
+}
+
+func TestBusinessApplicationMenuTreeBuildsHierarchyAndDefendsCycles(t *testing.T) {
+	parent := int64(1)
+	unknown := int64(90)
+	self := int64(8)
+	menus := []api.BusinessApplicationMenu{
+		{ID: 2, Key: "triage", Title: "分诊", NodeType: "PAGE", ParentMenuID: &parent, Order: 20},
+		{ID: 1, Key: "outpatient", Title: "门诊", NodeType: "DIRECTORY", Order: 10},
+		{ID: 3, Key: "board", Title: "看板", NodeType: "PAGE", ParentMenuID: &parent, Order: 10},
+		{ID: 8, Key: "loop", Title: "循环", NodeType: "PAGE", ParentMenuID: &self, Order: 1},
+		{ID: 9, Key: "orphan", Title: "孤儿", NodeType: "PAGE", ParentMenuID: &unknown, Order: 1},
+	}
+	got := businessApplicationMenuTree(menus)
+	if len(got) != 5 || got[0].Menu.Key != "loop" || got[0].Depth != 0 || got[1].Menu.Key != "orphan" || got[1].Depth != 0 || got[2].Menu.Key != "outpatient" || got[2].Depth != 0 || got[3].Menu.Key != "board" || got[3].Depth != 1 || got[4].Menu.Key != "triage" || got[4].Depth != 1 {
+		t.Fatalf("菜单树层级错误: %#v", got)
+	}
+	keys := map[string]bool{}
+	for _, node := range got {
+		keys[node.Menu.Key] = true
+	}
+	if !keys["loop"] || !keys["orphan"] {
+		t.Fatalf("循环和孤儿节点应仍被展示: %#v", got)
+	}
+}
+
+func TestBusinessApplicationMenuCRUDValidationAndReorder(t *testing.T) {
+	parentID := int64(1)
+	service := &fakeAPI{
+		applicationOptions: api.BusinessApplicationAdminOptions{
+			Permissions: api.AdminPermissions{Read: true, Create: true, Update: true, Delete: true},
+			Applications: []api.BusinessApplication{{
+				ID: 6, Name: "护理工作站", Key: "nursing",
+				Menus: []api.BusinessApplicationMenu{
+					{ID: 1, Key: "outpatient", Title: "门诊", NodeType: "DIRECTORY", Order: 10, Version: 3, Enabled: true, NavigationVisible: true, IconKey: "list-tree"},
+					{ID: 2, Key: "board", Title: "看板", NodeType: "PAGE", ParentMenuID: &parentID, Path: "/board", ComponentKey: "nurse-board", PermissionModule: "NURSE_BOARD", PermissionMask: 1, Order: 10, Version: 4, Enabled: true, NavigationVisible: true, IconKey: "file-text", ButtonPermissions: []api.BusinessApplicationMenuButtonPermission{{ID: 11, Code: "PRINT", Name: "打印"}}},
+					{ID: 3, Key: "triage", Title: "分诊", NodeType: "PAGE", ParentMenuID: &parentID, Path: "/triage", ComponentKey: "triage-page", Order: 20, Version: 5, Enabled: true, NavigationVisible: true, IconKey: "file-text"},
+				},
+			}},
+		},
+	}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	a.async = func(fn func()) { fn() }
+	a.activeMenu = api.PortalMenu{Path: "/projects"}
+	a.applicationCenterOpen, a.applicationProjectID = true, 7
+	a.applicationOptions = service.applicationOptions
+	a.openBusinessApplicationMenus(service.applicationOptions.Applications[0])
+	if !a.applicationMenuOpen || a.applicationMenuAppID != 6 {
+		t.Fatalf("未打开应用菜单页: open=%v id=%d", a.applicationMenuOpen, a.applicationMenuAppID)
+	}
+	a.openBusinessApplicationMenuForm(nil)
+	a.submitBusinessApplicationMenu()
+	if !strings.Contains(a.applicationError, "菜单名称") {
+		t.Fatalf("空名称应被拒绝: %q", a.applicationError)
+	}
+	a.applicationMenuTitle, a.applicationMenuKey, a.applicationMenuPath, a.applicationMenuComponent = "入院评估", "admission-eval", "/admission", "admission-page"
+	a.applicationMenuModule = "ADMISSION"
+	a.applicationMenuParent = "门诊（outpatient）"
+	a.applicationMenuPermissionChecks = []bool{true, true, false, false, false, false}
+	a.applicationMenuButtonCode, a.applicationMenuButtonName = "print_sheet", "打印单"
+	a.addBusinessApplicationMenuButton()
+	if len(a.applicationMenuButtons) != 1 || a.applicationMenuButtons[0].Code != "PRINT_SHEET" {
+		t.Fatalf("新增按钮未规范化: %#v", a.applicationMenuButtons)
+	}
+	a.submitBusinessApplicationMenu()
+	eventually(t, func() bool { return service.applicationMenuCreateCalls == 1 })
+	created := service.lastApplicationMenu
+	if service.lastAdminProjectID != 7 || service.lastAdminID != 6 || created.Key != "admission-eval" || created.NodeType != "PAGE" || created.Path != "/admission" || created.PermissionModule != "ADMISSION" || created.PermissionMask != 3 || created.ParentMenuID == nil || *created.ParentMenuID != 1 || len(created.ButtonPermissions) != 1 || created.ButtonPermissions[0].Code != "PRINT_SHEET" || a.applicationMenuFormOpen {
+		t.Fatalf("创建应用菜单错误: %#v open=%v", created, a.applicationMenuFormOpen)
+	}
+
+	a.openBusinessApplicationMenuForm(&service.applicationOptions.Applications[0].Menus[1])
+	if a.applicationMenuParent != "门诊（outpatient）" || a.applicationMenuButtons[0].ID != 11 {
+		t.Fatalf("编辑回填错误: parent=%q buttons=%#v", a.applicationMenuParent, a.applicationMenuButtons)
+	}
+	a.applicationMenuTitle, a.applicationMenuPermissionChecks[2] = "护理看板", true
+	a.applicationMenuButtonCode, a.applicationMenuButtonName = "EXPORT", "导出"
+	a.addBusinessApplicationMenuButton()
+	a.submitBusinessApplicationMenu()
+	eventually(t, func() bool { return service.applicationMenuUpdateCalls == 1 })
+	updated := service.lastApplicationMenu
+	if updated.ID != 2 || updated.Title != "护理看板" || updated.Version != 4 || updated.PermissionMask != 5 || updated.Key != "board" || len(updated.ButtonPermissions) != 2 {
+		t.Fatalf("更新应用菜单错误: %#v", updated)
+	}
+
+	a.openBusinessApplicationMenuForm(nil)
+	a.applicationMenuNodeType, a.applicationMenuTitle, a.applicationMenuKey, a.applicationMenuIcon = "目录", "住院", "inpatient", "list-tree"
+	a.submitBusinessApplicationMenu()
+	eventually(t, func() bool { return service.applicationMenuCreateCalls == 2 })
+	if service.lastApplicationMenu.NodeType != "DIRECTORY" || service.lastApplicationMenu.Path != "" || service.lastApplicationMenu.ParentMenuID != nil || len(service.lastApplicationMenu.ButtonPermissions) != 0 {
+		t.Fatalf("目录菜单不得带路径或权限: %#v", service.lastApplicationMenu)
+	}
+
+	a.moveBusinessApplicationMenu(3, -1)
+	eventually(t, func() bool { return service.applicationMenuReorderCalls == 1 })
+	items := service.lastApplicationMenuReorder.Menus
+	if len(items) != 2 || items[0].MenuID != 3 || items[0].Order != 10 || items[0].Version != 5 || items[1].MenuID != 2 || items[1].Order != 20 || items[1].Version != 4 {
+		t.Fatalf("同级重排错误: %#v", items)
+	}
+
+	a.requestBusinessApplicationMenuDelete(api.BusinessApplicationMenu{ID: 3, Key: "triage", Title: "分诊"})
+	a.confirmBusinessApplicationMenuDelete()
+	eventually(t, func() bool { return service.applicationMenuDeleteCalls == 1 })
+	if service.lastApplicationMenu.ID != 3 || service.lastAdminID != 6 || service.lastAdminProjectID != 7 {
+		t.Fatalf("删除应用菜单错误: %#v project=%d app=%d", service.lastApplicationMenu, service.lastAdminProjectID, service.lastAdminID)
+	}
+}
+
+func TestBusinessApplicationMenuStaleMutationIsIgnored(t *testing.T) {
+	service := &fakeAPI{
+		applicationOptions: api.BusinessApplicationAdminOptions{
+			Permissions:  api.AdminPermissions{Create: true, Update: true, Delete: true},
+			Applications: []api.BusinessApplication{{ID: 6, Name: "护理工作站", Menus: []api.BusinessApplicationMenu{{ID: 2, Key: "board", Title: "看板", NodeType: "PAGE", Path: "/board", ComponentKey: "nurse-board", IconKey: "file-text", Version: 4}}}},
+		},
+	}
+	a := newApp(service, &memorySecrets{}, &memoryPrefs{})
+	var queued []func()
+	a.async = func(fn func()) { queued = append(queued, fn) }
+	a.activeMenu = api.PortalMenu{Path: "/projects"}
+	a.applicationCenterOpen, a.applicationProjectID = true, 7
+	a.applicationOptions = service.applicationOptions
+	a.openBusinessApplicationMenus(service.applicationOptions.Applications[0])
+	if len(queued) != 1 {
+		t.Fatalf("打开菜单页应触发一次加载，实际 %d", len(queued))
+	}
+	queued[0]()
+	queued = nil
+	a.openBusinessApplicationMenuForm(&service.applicationOptions.Applications[0].Menus[0])
+	a.applicationMenuTitle = "新看板"
+	a.submitBusinessApplicationMenu()
+	if len(queued) != 1 {
+		t.Fatalf("预期一个保存任务，实际 %d", len(queued))
+	}
+	a.closeBusinessApplicationMenus()
+	queued[0]()
+	if service.applicationMenuUpdateCalls != 1 {
+		t.Fatalf("过期回调前请求仍应发出: calls=%d", service.applicationMenuUpdateCalls)
+	}
+	if a.applicationMenuOpen || a.applicationMenuFormOpen || !a.applicationCenterOpen {
+		t.Fatalf("关闭菜单页后的旧保存结果不应回写: open=%v form=%v center=%v", a.applicationMenuOpen, a.applicationMenuFormOpen, a.applicationCenterOpen)
 	}
 }
