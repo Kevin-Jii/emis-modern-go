@@ -469,12 +469,7 @@ func (s *Store) ReplaceDocumentTemplatePermissions(ctx context.Context, projectI
 		if permission.RoleID <= 0 || !authz.IsPermissionMaskCode(permission.PermissionMask) {
 			return nil, ErrInvalidDocumentCenter
 		}
-		var roleExists int
-		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM roles WHERE role_id=? AND project_id=? LIMIT 1`, permission.RoleID, projectID).Scan(&roleExists); errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrInvalidDocumentCenter
-		} else if err != nil {
-			return nil, err
-		}
+		// role_id is an external platform identifier; the emergency database does not query roles.
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM document_template_permissions WHERE project_id=? AND template_id=?`, projectID, templateID); err != nil {
 		return nil, err

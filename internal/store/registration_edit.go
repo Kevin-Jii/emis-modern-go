@@ -208,39 +208,11 @@ func (s *Store) UpdateRegistrationEditAudited(ctx context.Context, projectID int
 
 // ListRegistrationEditDepartments 查询登记编辑部门，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListRegistrationEditDepartments(ctx context.Context, projectID int64, condition string, pageNum, pageSize int) (model.RegistrationEditDepartmentPage, error) {
-	condition = strings.TrimSpace(condition)
-	where := []string{"project_id=?", "status='0'"}
-	args := []any{projectID}
-	if condition != "" {
-		where = append(where, "(dept_code LIKE ? OR dept_name LIKE ?)")
-		value := "%" + condition + "%"
-		args = append(args, value, value)
-	}
-	whereSQL := strings.Join(where, " AND ")
-	var total int
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM departments WHERE "+whereSQL, args...).Scan(&total); err != nil {
-		return model.RegistrationEditDepartmentPage{}, err
-	}
-	listArgs := append([]any{}, args...)
-	listArgs = append(listArgs, pageSize, (pageNum-1)*pageSize)
-	rows, err := s.db.QueryContext(ctx, `SELECT dept_id, COALESCE(dept_code, ''), dept_name
-		FROM departments WHERE `+whereSQL+` ORDER BY order_num, dept_id LIMIT ? OFFSET ?`, listArgs...)
-	if err != nil {
-		return model.RegistrationEditDepartmentPage{}, err
-	}
-	defer rows.Close()
-	result := make([]model.RegistrationEditDepartment, 0)
-	for rows.Next() {
-		var department model.RegistrationEditDepartment
-		if err := rows.Scan(&department.ID, &department.ComNo, &department.ComCName); err != nil {
-			return model.RegistrationEditDepartmentPage{}, err
-		}
-		result = append(result, department)
-	}
-	if err := rows.Err(); err != nil {
-		return model.RegistrationEditDepartmentPage{}, err
-	}
-	return model.RegistrationEditDepartmentPage{Rows: result, Total: total, PageNum: pageNum, PageSize: pageSize}, nil
+	_ = ctx
+	_ = projectID
+	_ = condition
+	// Departments are platform-owned; emergency no longer queries the platform catalog.
+	return model.RegistrationEditDepartmentPage{Rows: []model.RegistrationEditDepartment{}, Total: 0, PageNum: pageNum, PageSize: pageSize}, nil
 }
 
 // ListRegistrationEditDictionaries 查询登记编辑字典，并保持调用方约定的输入、输出和错误边界。
@@ -249,35 +221,11 @@ func (s *Store) ListRegistrationEditDictionaries(ctx context.Context, projectID 
 	if len(typeCode) > 100 || !validRegistrationEditTypeCode(typeCode) {
 		return nil, ErrRegistrationEditDictionaryType
 	}
-	query := `SELECT dictionary_item_id, type_code, info_code, info,
-		COALESCE(remark, ''), parent_code, order_num, version
-		FROM project_dictionary_items WHERE project_id=? AND status='0'`
-	args := []any{projectID}
-	if typeCode != "" {
-		query += " AND type_code=?"
-		args = append(args, typeCode)
-	}
-	query += " ORDER BY type_code, order_num, dictionary_item_id"
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	_ = ctx
+	_ = projectID
 	result := make(map[string][]model.RegistrationEditDictionaryItem)
 	if typeCode != "" {
 		result[registrationEditDictionaryKey(typeCode)] = []model.RegistrationEditDictionaryItem{}
-	}
-	for rows.Next() {
-		var item model.RegistrationEditDictionaryItem
-		if err := rows.Scan(&item.ID, &item.TypeCode, &item.InfoCode, &item.Info,
-			&item.Remark, &item.ParentCode, &item.OrderNum, &item.Version); err != nil {
-			return nil, err
-		}
-		key := registrationEditDictionaryKey(item.TypeCode)
-		result[key] = append(result[key], item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	return result, nil
 }

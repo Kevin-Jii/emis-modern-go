@@ -21,7 +21,7 @@ import (
 var _ triage.MassCasualtyMemberRepository = (*Store)(nil)
 
 const massCasualtyMemberSelect = `m.member_id, m.project_id, m.event_id,
-	COALESCE(di.info, e.event_type_code), m.external_patient_id, m.external_encounter_id,
+	e.event_type_code, m.external_patient_id, m.external_encounter_id,
 	m.visit_card, m.patient_name, m.sex_code, m.age_value, m.age_unit_code,
 	m.phone, m.family_address, m.preliminary_diagnosis, m.principal_name,
 	m.destination_code, m.destination_name, m.triage_level_code, m.triage_level_name,
@@ -32,9 +32,7 @@ const massCasualtyMemberSelect = `m.member_id, m.project_id, m.event_id,
 	DATE_FORMAT(m.update_time, '%Y-%m-%d %H:%i:%s')`
 
 const massCasualtyMemberJoins = ` FROM mass_casualty_members m
-	JOIN mass_casualty_events e ON e.event_id=m.event_id AND e.project_id=m.project_id
-	LEFT JOIN project_dictionary_items di ON di.project_id=e.project_id
-		AND di.type_code='QSSJ_TYPE' AND di.info_code=e.event_type_code AND di.status='0' `
+	JOIN mass_casualty_events e ON e.event_id=m.event_id AND e.project_id=m.project_id `
 
 // VisibleMassCasualtyEvent 执行可见群伤事件，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) VisibleMassCasualtyEvent(ctx context.Context, projectID, eventID int64, user model.User) (triage.MassCasualtyEvent, error) {

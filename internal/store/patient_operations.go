@@ -112,18 +112,16 @@ func (s *Store) SignPatientAudited(ctx context.Context, projectID, emgSeq int64,
 	var signerUserID int64
 	var signerName string
 	signerEmployeeNo := strings.TrimSpace(input.SignerEmployeeNo)
-	err = tx.QueryRowContext(ctx, `SELECT u.user_id,
-		COALESCE(NULLIF(u.real_name,''), NULLIF(u.nick_name,''), NULLIF(u.user_name,''), u.employee_no)
-		FROM users u
-		JOIN user_roles ur ON ur.user_id=u.user_id
-		JOIN roles r ON r.role_id=ur.role_id AND r.project_id=?
-		WHERE `+activeProjectUserWhere+` AND u.employee_no=?
-		ORDER BY r.role_level, r.role_id LIMIT 1`, projectID, signerEmployeeNo).Scan(&signerUserID, &signerName)
-	if errors.Is(err, sql.ErrNoRows) {
+	if user.ID <= 0 || (signerEmployeeNo != strings.TrimSpace(user.EmployeeNo) && signerEmployeeNo != strings.TrimSpace(user.Username)) {
 		return model.Patient{}, ErrNotFound
 	}
-	if err != nil {
-		return model.Patient{}, err
+	signerUserID = user.ID
+	signerName = strings.TrimSpace(user.RealName)
+	if signerName == "" {
+		signerName = strings.TrimSpace(user.Username)
+	}
+	if signerName == "" {
+		signerName = signerEmployeeNo
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE patients SET shenqian_status='1', shenqianr_name=?,
 		signed_by_user_id=?, signed_at=CURRENT_TIMESTAMP, version=version+1

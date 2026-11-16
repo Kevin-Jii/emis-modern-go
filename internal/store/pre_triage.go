@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"emis-unified-go/internal/model"
 )
@@ -389,27 +388,7 @@ func (s *Store) SearchPreTriageImpressions(
 		results = append(results, model.PreTriageImpression{ID: id, Value: value, Source: source})
 	}
 
-	dictionaryRows, err := s.db.QueryContext(ctx, `SELECT dictionary_item_id, info
-		FROM project_dictionary_items
-		WHERE project_id=? AND status='0'
-		  AND UPPER(type_code) IN ('CBYX_INIT','CBXY_INIT','CBYX')
-		  AND (?='' OR info LIKE ?)
-		ORDER BY order_num, dictionary_item_id LIMIT 20`, projectID, condition, "%"+condition+"%")
-	if err != nil {
-		return nil, err
-	}
-	for dictionaryRows.Next() {
-		var id int64
-		var value string
-		if err := dictionaryRows.Scan(&id, &value); err != nil {
-			_ = dictionaryRows.Close()
-			return nil, err
-		}
-		appendResult(fmt.Sprintf("dictionary:%d", id), value, "dictionary")
-	}
-	if err := dictionaryRows.Close(); err != nil {
-		return nil, err
-	}
+	// Project dictionaries stay on the platform; impressions are suggested from local patient history only.
 
 	where := []string{"project_id=?", "COALESCE(pre_dgn_cod, '')<>''"}
 	args := []any{projectID}
@@ -451,67 +430,16 @@ func (s *Store) CreatePreTriageImpression(
 	event model.RegistrationEditAuditEvent,
 ) (model.PreTriageImpression, error) {
 	value = strings.TrimSpace(value)
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return model.PreTriageImpression{}, err
+	if value == "" {
+		return model.PreTriageImpression{}, errors.New("初步印象不能为空")
 	}
-	defer func() { _ = tx.Rollback() }()
-
-	var itemID int64
-	err = tx.QueryRowContext(ctx, `SELECT dictionary_item_id FROM project_dictionary_items
-		WHERE project_id=? AND status='0' AND UPPER(type_code) IN ('CBYX_INIT','CBXY_INIT','CBYX')
-		AND LOWER(info)=LOWER(?) ORDER BY dictionary_item_id LIMIT 1`, projectID, value).Scan(&itemID)
-	if err == nil {
-		return model.PreTriageImpression{ID: fmt.Sprintf("dictionary:%d", itemID), Value: value, Source: "dictionary"}, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return model.PreTriageImpression{}, err
-	}
-
-	var dictionaryTypeID int64
-	var typeCode string
-	err = tx.QueryRowContext(ctx, `SELECT dictionary_type_id, type_code FROM project_dictionary_types
-		WHERE project_id=? AND status='0' AND UPPER(type_code) IN ('CBYX_INIT','CBXY_INIT','CBYX')
-		ORDER BY CASE UPPER(type_code) WHEN 'CBYX_INIT' THEN 0 WHEN 'CBXY_INIT' THEN 1 ELSE 2 END LIMIT 1`, projectID).
-		Scan(&dictionaryTypeID, &typeCode)
-	if errors.Is(err, sql.ErrNoRows) {
-		result, insertErr := tx.ExecContext(ctx, `INSERT INTO project_dictionary_types(
-			project_id, type_code, type_name, department_id, owner_user_id, status, version
-		) VALUES(?, 'CBYX_INIT', '初步印象', ?, ?, '0', 1)`, projectID, user.DeptID, user.ID)
-		if insertErr != nil {
-			return model.PreTriageImpression{}, insertErr
-		}
-		dictionaryTypeID, err = result.LastInsertId()
-		typeCode = "CBYX_INIT"
-	}
-	if err != nil {
-		return model.PreTriageImpression{}, err
-	}
-
-	infoCode := fmt.Sprintf("CUSTOM_%s_%d", strings.ToUpper(strconv.FormatInt(time.Now().UnixNano(), 36)), user.ID)
-	result, err := tx.ExecContext(ctx, `INSERT INTO project_dictionary_items(
-		project_id, dictionary_type_id, type_code, info_code, info, order_num,
-		department_id, owner_user_id, status, version
-	) SELECT ?, ?, ?, ?, ?, COALESCE(MAX(order_num), 0)+1, ?, ?, '0', 1
-		FROM project_dictionary_items WHERE project_id=? AND type_code=?`,
-		projectID, dictionaryTypeID, typeCode, infoCode, value, user.DeptID, user.ID, projectID, typeCode)
-	if err != nil {
-		return model.PreTriageImpression{}, err
-	}
-	itemID, err = result.LastInsertId()
-	if err != nil {
-		return model.PreTriageImpression{}, err
-	}
-	if err := writeRegistrationEditAudit(ctx, tx, user, event, "pre-triage-impression", itemID, 1); err != nil {
-		return model.PreTriageImpression{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return model.PreTriageImpression{}, err
-	}
-	return model.PreTriageImpression{ID: fmt.Sprintf("dictionary:%d", itemID), Value: value, Source: "dictionary"}, nil
+	_ = ctx
+	_ = projectID
+	_ = user
+	_ = event
+	return model.PreTriageImpression{}, errors.New("项目字典由平台管理，急诊服务不再写入初步印象字典")
 }
 
-// nextPreTriageSequence 锁定项目最新就诊序号，保证患者表与登记明细共用同一个 emgSeq。
 func nextPreTriageSequence(ctx context.Context, tx *sql.Tx, projectID int64) (int64, error) {
 	var current int64
 	err := tx.QueryRowContext(ctx, `SELECT emg_seq FROM patients
@@ -527,30 +455,9 @@ func nextPreTriageSequence(ctx context.Context, tx *sql.Tx, projectID int64) (in
 
 // preTriageDictionaryLabel 从项目字典解析患者列表显示名，分科字典缺失时回退到真实部门目录。
 func preTriageDictionaryLabel(ctx context.Context, tx *sql.Tx, projectID int64, code string, typeCodes []string) string {
-	code = strings.TrimSpace(code)
-	if code == "" {
-		return ""
-	}
-	for _, typeCode := range typeCodes {
-		var label string
-		err := tx.QueryRowContext(ctx, `SELECT info FROM project_dictionary_items
-			WHERE project_id=? AND UPPER(type_code)=? AND info_code=? AND status='0'
-			ORDER BY order_num, dictionary_item_id LIMIT 1`, projectID, strings.ToUpper(typeCode), code).Scan(&label)
-		if err == nil && strings.TrimSpace(label) != "" {
-			return label
-		}
-	}
-	for _, typeCode := range typeCodes {
-		if typeCode != "FENKE" && typeCode != "EMG_FK_COD" {
-			continue
-		}
-		var label string
-		err := tx.QueryRowContext(ctx, `SELECT dept_name FROM departments
-			WHERE project_id=? AND status='0' AND (dept_code=? OR CAST(dept_id AS CHAR)=?)
-			ORDER BY order_num, dept_id LIMIT 1`, projectID, code, code).Scan(&label)
-		if err == nil && strings.TrimSpace(label) != "" {
-			return label
-		}
-	}
-	return code
+	_ = ctx
+	_ = tx
+	_ = projectID
+	_ = typeCodes
+	return strings.TrimSpace(code)
 }

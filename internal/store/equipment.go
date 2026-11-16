@@ -23,8 +23,8 @@ import (
 var _ equipment.Repository = (*Store)(nil)
 
 const equipmentDeviceSelect = `d.device_id, d.project_id, d.device_type_code,
-	COALESCE(di.info, d.device_type_code), d.device_no, d.order_num, d.device_state,
-	COALESCE(NULLIF(creator.real_name, ''), NULLIF(creator.nick_name, ''), creator.user_name, ''),
+	d.device_type_code, d.device_no, d.order_num, d.device_state,
+	'',
 	l.loan_id, l.borrower_name, l.borrower_phone,
 	DATE_FORMAT(l.lent_at, '%Y-%m-%d %H:%i:%s'), l.lender_name, l.version,
 	r.repair_id, DATE_FORMAT(r.sent_at, '%Y-%m-%d %H:%i:%s'), r.sender_name, r.version,
@@ -32,37 +32,30 @@ const equipmentDeviceSelect = `d.device_id, d.project_id, d.device_type_code,
 	DATE_FORMAT(d.create_time, '%Y-%m-%d %H:%i:%s'), DATE_FORMAT(d.update_time, '%Y-%m-%d %H:%i:%s')`
 
 const equipmentDeviceJoins = `
-	LEFT JOIN project_dictionary_items di ON di.project_id=d.project_id
-		AND di.type_code='LEASE_DEVICE_TYPE' AND di.info_code=d.device_type_code AND di.status='0'
-	LEFT JOIN users creator ON creator.user_id=d.owner_user_id
 	LEFT JOIN equipment_loans l ON l.project_id=d.project_id AND l.device_id=d.device_id
 		AND l.status='ACTIVE' AND l.loan_state='BORROWED'
 	LEFT JOIN equipment_repairs r ON r.project_id=d.project_id AND r.device_id=d.device_id
 		AND r.status='ACTIVE' AND r.repair_state='IN_PROGRESS'`
 
 const equipmentLoanSelect = `l.loan_id, l.project_id, l.device_id, d.device_type_code,
-	COALESCE(di.info, d.device_type_code), d.device_no, l.borrower_name, l.borrower_phone,
+	d.device_type_code, d.device_no, l.borrower_name, l.borrower_phone,
 	DATE_FORMAT(l.lent_at, '%Y-%m-%d %H:%i:%s'), l.lender_name,
 	COALESCE(DATE_FORMAT(l.returned_at, '%Y-%m-%d %H:%i:%s'), ''), COALESCE(l.receiver_name, ''),
 	l.loan_state, l.department_id, l.owner_user_id, l.status, l.version,
 	DATE_FORMAT(l.create_time, '%Y-%m-%d %H:%i:%s'), DATE_FORMAT(l.update_time, '%Y-%m-%d %H:%i:%s')`
 
 const equipmentLoanJoins = `
-	JOIN equipment_devices d ON d.device_id=l.device_id AND d.project_id=l.project_id
-	LEFT JOIN project_dictionary_items di ON di.project_id=d.project_id
-		AND di.type_code='LEASE_DEVICE_TYPE' AND di.info_code=d.device_type_code AND di.status='0'`
+	JOIN equipment_devices d ON d.device_id=l.device_id AND d.project_id=l.project_id`
 
 const equipmentRepairSelect = `r.repair_id, r.project_id, r.device_id, d.device_type_code,
-	COALESCE(di.info, d.device_type_code), d.device_no,
+	d.device_type_code, d.device_no,
 	DATE_FORMAT(r.sent_at, '%Y-%m-%d %H:%i:%s'), r.sender_name,
 	COALESCE(DATE_FORMAT(r.completed_at, '%Y-%m-%d %H:%i:%s'), ''), COALESCE(r.confirmer_name, ''),
 	r.repair_state, r.department_id, r.owner_user_id, r.status, r.version,
 	DATE_FORMAT(r.create_time, '%Y-%m-%d %H:%i:%s'), DATE_FORMAT(r.update_time, '%Y-%m-%d %H:%i:%s')`
 
 const equipmentRepairJoins = `
-	JOIN equipment_devices d ON d.device_id=r.device_id AND d.project_id=r.project_id
-	LEFT JOIN project_dictionary_items di ON di.project_id=d.project_id
-		AND di.type_code='LEASE_DEVICE_TYPE' AND di.info_code=d.device_type_code AND di.status='0'`
+	JOIN equipment_devices d ON d.device_id=r.device_id AND d.project_id=r.project_id`
 
 // ListEquipmentDevices 查询设备，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListEquipmentDevices(ctx context.Context, projectID int64, user model.User, query equipment.DeviceQuery) (equipment.DevicePage, error) {
@@ -609,14 +602,13 @@ func scanEquipmentRepair(scanner equipmentScanner) (equipment.Repair, error) {
 
 // requireEquipmentType 校验并取得设备，并保持调用方约定的输入、输出和错误边界。
 func requireEquipmentType(ctx context.Context, executor sqlExecutor, projectID int64, code string) error {
-	var exists int
-	if err := executor.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_dictionary_items
-		WHERE project_id=? AND type_code='LEASE_DEVICE_TYPE' AND info_code=? AND status='0'`, projectID, code).Scan(&exists); err != nil {
-		return err
-	}
-	if exists == 0 {
+	if strings.TrimSpace(code) == "" {
 		return equipment.ErrInvalidDevice
 	}
+	// Device type codes are platform dictionary values referenced by stable ID only.
+	_ = ctx
+	_ = executor
+	_ = projectID
 	return nil
 }
 
@@ -625,19 +617,11 @@ func resolveProjectEmployee(ctx context.Context, executor sqlExecutor, projectID
 	if (employeeNo == current.EmployeeNo || employeeNo == current.Username) && current.ID > 0 {
 		return current.ID, displayUserName(current), nil
 	}
-	var userID int64
-	var name string
-	err := executor.QueryRowContext(ctx, `SELECT u.user_id,
-		COALESCE(NULLIF(u.real_name, ''), NULLIF(u.nick_name, ''), u.user_name)
-		FROM users u
-		JOIN user_roles ur ON ur.user_id=u.user_id
-		JOIN roles r ON r.role_id=ur.role_id AND r.project_id=?
-		WHERE `+activeProjectUserWhere+` AND (u.employee_no=? OR u.user_name=?)
-		LIMIT 1`, projectID, employeeNo, employeeNo).Scan(&userID, &name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", equipment.ErrInvalidLoan
-	}
-	return userID, name, err
+	// Employee resolution against platform users/roles is no longer done from the emergency database.
+	_ = ctx
+	_ = executor
+	_ = projectID
+	return 0, "", equipment.ErrInvalidLoan
 }
 
 // displayUserName 生成用户，并保持调用方约定的输入、输出和错误边界。

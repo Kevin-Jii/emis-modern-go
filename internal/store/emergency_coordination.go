@@ -26,7 +26,7 @@ const emergencyCoordinationSelect = `SELECT
 	r.record_id, r.project_id, r.record_kind, r.record_code, r.emg_seq,
 	p.cst_nam, p.vst_cad, r.title, r.status, r.priority, r.current_node,
 	r.location, COALESCE(r.assigned_user_id, 0),
-	COALESCE(NULLIF(u.real_name, ''), NULLIF(u.nick_name, ''), u.user_name, ''),
+	'',
 	r.department_id, r.owner_user_id,
 	COALESCE(DATE_FORMAT(r.due_at, '%Y-%m-%d %H:%i:%s'), ''),
 	DATE_FORMAT(r.occurred_at, '%Y-%m-%d %H:%i:%s'),
@@ -36,7 +36,7 @@ const emergencyCoordinationSelect = `SELECT
 	DATE_FORMAT(r.update_time, '%Y-%m-%d %H:%i:%s')
 	FROM emergency_coordination_records r
 	JOIN patients p ON p.project_id=r.project_id AND p.emg_seq=r.emg_seq AND p.deleted_at IS NULL
-	LEFT JOIN users u ON u.user_id=r.assigned_user_id`
+`
 
 type emergencyLockedRecord struct {
 	ID             int64
@@ -627,18 +627,14 @@ func validateEmergencyAssignee(ctx context.Context, executor sqlExecutor, projec
 	if userID == 0 {
 		return nil
 	}
-	var exists int
-	err := executor.QueryRowContext(ctx, `SELECT 1 FROM users u
-		WHERE u.user_id=? AND u.status='0' AND EXISTS (
-			SELECT 1 FROM user_roles ur JOIN roles r ON r.role_id=ur.role_id
-			WHERE ur.user_id=u.user_id AND r.project_id=? AND r.status='0'
-			  AND (ur.valid_from IS NULL OR ur.valid_from<=NOW())
-			  AND (ur.valid_until IS NULL OR ur.valid_until>NOW())
-		) LIMIT 1`, userID, projectID).Scan(&exists)
-	if errors.Is(err, sql.ErrNoRows) {
+	if userID < 0 {
 		return errors.New("assigned user is not an active project member")
 	}
-	return err
+	// Assignee IDs are external platform user identifiers; membership is enforced at the API boundary.
+	_ = ctx
+	_ = executor
+	_ = projectID
+	return nil
 }
 
 // insertEmergencyCoordinationEvent 执行急诊协同事件，并保持调用方约定的输入、输出和错误边界。
@@ -681,14 +677,17 @@ func insertEmergencyCriticalNotification(
 	projectID, recipientUserID, recordID int64,
 	recordCode, title, suffix string,
 ) error {
-	_, err := executor.ExecContext(ctx, `INSERT INTO user_notifications(
-		project_id, recipient_user_id, category, severity, title, content,
-		target_url, source_type, source_id, occurred_at, status
-	) VALUES (?, ?, 'CRITICAL_VALUE', 'CRITICAL', ?, ?, ?, 'EMERGENCY_CRITICAL_VALUE', ?, NOW(), 'ACTIVE')`,
-		projectID, recipientUserID, title, "危急值记录 "+recordCode+" 等待处理",
-		fmt.Sprintf("/emergency/critical-values?recordId=%d", recordID), recordCode+":"+suffix,
-	)
-	return err
+	// User notifications stay in the platform database and must be published
+	// through a platform API or event. The emergency database does not write them.
+	_ = ctx
+	_ = executor
+	_ = projectID
+	_ = recipientUserID
+	_ = recordID
+	_ = recordCode
+	_ = title
+	_ = suffix
+	return nil
 }
 
 // writeEmergencyCoordinationAudit 写入急诊协同审计，并保持调用方约定的输入、输出和错误边界。

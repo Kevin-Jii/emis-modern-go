@@ -85,9 +85,8 @@ func TestPersonnelMaintenanceQueriesKeepProjectAndDataScope(t *testing.T) {
 	if !strings.Contains(personnelMorningMeetingSelect, "m.project_id") || !strings.Contains(personnelMorningMeetingSelect, "m.owner_user_id") || !strings.Contains(personnelMorningMeetingSelect, "m.version") {
 		t.Fatal("morning meeting queries must return project, ownership, and version fields")
 	}
-	memberSQL := personnelProjectMemberSQL("u")
-	if !strings.Contains(memberSQL, "member_department.project_id=?") || !strings.Contains(memberSQL, "member_role.project_id=?") {
-		t.Fatal("local users must be resolved through a project department or active project role")
+	if strings.Contains(personnelStaffSelect, "FROM users") || !strings.Contains(personnelStaffSelect, "p.employee_no") {
+		t.Fatal("staff queries must read denormalized profile fields instead of platform users")
 	}
 }
 

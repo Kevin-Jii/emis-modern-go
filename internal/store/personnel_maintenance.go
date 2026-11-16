@@ -22,11 +22,11 @@ import (
 
 var ErrPersonnelInvalid = errors.New("invalid personnel maintenance data")
 
-const personnelStaffSelect = `p.staff_id, p.project_id, u.user_id, u.employee_no,
-	COALESCE(NULLIF(p.display_name, ''), NULLIF(u.real_name, ''), NULLIF(u.nick_name, ''), u.user_name),
-	COALESCE(NULLIF(p.sex, ''), u.sex), COALESCE(NULLIF(p.phone, ''), u.phonenumber, ''),
-	COALESCE(d.dept_id, 0), COALESCE(d.dept_name, ''),
-	COALESCE(GROUP_CONCAT(DISTINCT r.role_key ORDER BY r.role_key SEPARATOR ','), ''),
+const personnelStaffSelect = `p.staff_id, p.project_id, p.user_id, p.employee_no,
+	COALESCE(NULLIF(p.display_name, ''), p.employee_no),
+	COALESCE(p.sex, ''), COALESCE(p.phone, ''),
+	COALESCE(p.department_id, 0), COALESCE(p.department_name, ''),
+	COALESCE(p.role_keys, ''),
 	p.position_name, p.identity_number, p.hierarchy_name, p.education_name,
 	COALESCE(DATE_FORMAT(p.employment_date, '%Y-%m-%d'), ''),
 	COALESCE(DATE_FORMAT(p.emergency_date, '%Y-%m-%d'), ''), COALESCE(p.work_history, ''),
@@ -43,8 +43,8 @@ const personnelHandoverSelect = `h.handover_id, h.project_id, h.handover_kind, h
 	h.outgoing_employee_nos, h.outgoing_names, h.successor_employee_nos, h.successor_names,
 	COALESCE(h.summary_text, ''), COALESCE(h.announcements, ''), h.details,
 	COALESCE(DATE_FORMAT(h.affirmed_at, '%Y-%m-%d %H:%i:%s'), ''),
-	COALESCE(creator.employee_no, ''),
-	COALESCE(NULLIF(creator.real_name, ''), NULLIF(creator.nick_name, ''), creator.user_name, ''),
+	'',
+	'',
 	h.department_id, h.owner_user_id, h.version,
 	DATE_FORMAT(h.create_time, '%Y-%m-%d %H:%i:%s'), DATE_FORMAT(h.update_time, '%Y-%m-%d %H:%i:%s')`
 
@@ -72,33 +72,24 @@ func (s *Store) ListPersonnelStaff(ctx context.Context, projectID int64, user mo
 	}
 	if condition := strings.TrimSpace(query.Condition); condition != "" {
 		like := "%" + condition + "%"
-		where = append(where, `(u.employee_no LIKE ? OR u.user_name LIKE ? OR u.real_name LIKE ? OR
-			p.display_name LIKE ? OR p.position_name LIKE ? OR p.hierarchy_name LIKE ?)`)
-		args = append(args, like, like, like, like, like, like)
+		where = append(where, `(p.employee_no LIKE ? OR p.display_name LIKE ? OR
+			p.position_name LIKE ? OR p.hierarchy_name LIKE ?)`)
+		args = append(args, like, like, like, like)
 	}
 	whereSQL := strings.Join(where, " AND ")
 	var total int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM personnel_staff_profiles p
-		JOIN users u ON u.user_id=p.user_id WHERE `+whereSQL, args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM personnel_staff_profiles p WHERE `+whereSQL, args...).Scan(&total); err != nil {
 		return model.PersonnelStaffPage{}, fmt.Errorf("count personnel staff: %w", err)
 	}
 	page := model.PersonnelStaffPage{Rows: []model.PersonnelStaff{}, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}
 	if total == 0 {
 		return page, nil
 	}
-	listArgs := []any{projectID, projectID}
-	listArgs = append(listArgs, args...)
+	listArgs := append([]any{}, args...)
 	listArgs = append(listArgs, query.PageSize, (query.PageNum-1)*query.PageSize)
 	rows, err := s.db.QueryContext(ctx, `SELECT `+personnelStaffSelect+`
 		FROM personnel_staff_profiles p
-		JOIN users u ON u.user_id=p.user_id
-		LEFT JOIN departments d ON d.dept_id=u.dept_id AND d.project_id=?
-		LEFT JOIN user_roles ur ON ur.user_id=u.user_id
-			AND (ur.valid_from IS NULL OR ur.valid_from<=CURRENT_TIMESTAMP)
-			AND (ur.valid_until IS NULL OR ur.valid_until>=CURRENT_TIMESTAMP)
-		LEFT JOIN roles r ON r.role_id=ur.role_id AND r.project_id=? AND r.status='0'
 		WHERE `+whereSQL+`
-		GROUP BY p.staff_id, u.user_id, d.dept_id
 		ORDER BY p.sort_num, p.staff_id LIMIT ? OFFSET ?`, listArgs...)
 	if err != nil {
 		return model.PersonnelStaffPage{}, fmt.Errorf("list personnel staff: %w", err)
@@ -120,52 +111,13 @@ func (s *Store) ListPersonnelStaff(ctx context.Context, projectID int64, user mo
 // ListPersonnelCandidates 查询人员候选人员，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPersonnelCandidates(ctx context.Context, projectID int64, user model.User, query model.PersonnelPageQuery) (model.PersonnelCandidatePage, error) {
 	normalizePersonnelPage(&query.PageNum, &query.PageSize)
-	where, args := personnelCandidateWhere(projectID, user, query.Condition)
-	var total int
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM users u WHERE "+where, args...).Scan(&total); err != nil {
-		return model.PersonnelCandidatePage{}, fmt.Errorf("count personnel candidates: %w", err)
-	}
-	page := model.PersonnelCandidatePage{Rows: []model.PersonnelCandidate{}, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}
-	if total == 0 {
-		return page, nil
-	}
-	listArgs := []any{projectID, projectID}
-	listArgs = append(listArgs, args...)
-	listArgs = append(listArgs, query.PageSize, (query.PageNum-1)*query.PageSize)
-	rows, err := s.db.QueryContext(ctx, `SELECT u.user_id, u.employee_no,
-		COALESCE(NULLIF(u.real_name, ''), NULLIF(u.nick_name, ''), u.user_name), u.sex,
-		COALESCE(u.phonenumber, ''), COALESCE(d.dept_id, 0), COALESCE(d.dept_name, ''),
-		COALESCE(GROUP_CONCAT(DISTINCT r.role_key ORDER BY r.role_key SEPARATOR ','), '')
-		FROM users u
-		LEFT JOIN departments d ON d.dept_id=u.dept_id AND d.project_id=?
-		LEFT JOIN user_roles ur ON ur.user_id=u.user_id
-			AND (ur.valid_from IS NULL OR ur.valid_from<=CURRENT_TIMESTAMP)
-			AND (ur.valid_until IS NULL OR ur.valid_until>=CURRENT_TIMESTAMP)
-		LEFT JOIN roles r ON r.role_id=ur.role_id AND r.project_id=? AND r.status='0'
-		WHERE `+where+`
-		GROUP BY u.user_id, d.dept_id
-		ORDER BY COALESCE(d.order_num, 2147483647), u.employee_no LIMIT ? OFFSET ?`, listArgs...)
-	if err != nil {
-		return model.PersonnelCandidatePage{}, fmt.Errorf("list personnel candidates: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var value model.PersonnelCandidate
-		var roleKeys string
-		if err := rows.Scan(&value.UserID, &value.EmpID, &value.EmpName, &value.Sex, &value.Phone,
-			&value.DepartmentID, &value.Department, &roleKeys); err != nil {
-			return model.PersonnelCandidatePage{}, err
-		}
-		value.RoleKeys = splitPersonnelCSV(roleKeys)
-		page.Rows = append(page.Rows, value)
-	}
-	if err := rows.Err(); err != nil {
-		return model.PersonnelCandidatePage{}, err
-	}
-	return page, nil
+	_ = ctx
+	_ = projectID
+	_ = user
+	// New staff candidates come from the platform user directory, which the emergency database no longer queries.
+	return model.PersonnelCandidatePage{Rows: []model.PersonnelCandidate{}, Total: 0, PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
-// AssignPersonnelStaffAudited 分配人员；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
 func (s *Store) AssignPersonnelStaffAudited(ctx context.Context, projectID int64, user model.User, employeeNumbers []string, event model.PersonnelAuditEvent) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -636,8 +588,7 @@ func (s *Store) ListPersonnelHandovers(ctx context.Context, projectID int64, use
 		return page, nil
 	}
 	listArgs := append(append([]any{}, args...), query.PageSize, (query.PageNum-1)*query.PageSize)
-	rows, err := s.db.QueryContext(ctx, `SELECT `+personnelHandoverSelect+` FROM personnel_handovers h
-		LEFT JOIN users creator ON creator.user_id=h.owner_user_id WHERE `+whereSQL+`
+	rows, err := s.db.QueryContext(ctx, `SELECT `+personnelHandoverSelect+` FROM personnel_handovers h WHERE `+whereSQL+`
 		ORDER BY h.create_time DESC, h.handover_id DESC LIMIT ? OFFSET ?`, listArgs...)
 	if err != nil {
 		return model.PersonnelHandoverPage{}, err
@@ -824,28 +775,22 @@ func (s *Store) AffirmPersonnelHandoverAudited(ctx context.Context, projectID, h
 
 // SearchPersonnelDoctors 检索人员医生，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) SearchPersonnelDoctors(ctx context.Context, projectID int64, user model.User, condition string) ([]model.PersonnelUserReference, error) {
-	where := []string{"u.status='0'", "r.project_id=?", "r.status='0'", `(LOWER(r.role_key) LIKE '%doctor%' OR LOWER(r.role_key) LIKE '%physician%' OR r.role_name LIKE '%医生%' OR r.role_name LIKE '%医师%')`}
+	where := []string{"p.project_id=?", "p.status='ACTIVE'"}
 	args := []any{projectID}
-	if scope, scopeArgs := personnelUserScope(user, projectID, "u"); scope != "" {
+	if scope, scopeArgs := registrationScope(user, projectID, "p"); scope != "" {
 		where, args = append(where, scope), append(args, scopeArgs...)
 	}
 	if condition = strings.TrimSpace(condition); condition != "" {
 		like := "%" + condition + "%"
-		where, args = append(where, "(u.employee_no LIKE ? OR u.user_name LIKE ? OR u.real_name LIKE ? OR u.nick_name LIKE ?)"), append(args, like, like, like, like)
+		where, args = append(where, "(p.employee_no LIKE ? OR p.display_name LIKE ?)"), append(args, like, like)
 	}
-	queryArgs := []any{projectID}
-	queryArgs = append(queryArgs, args...)
-	rows, err := s.db.QueryContext(ctx, `SELECT u.user_id, u.employee_no,
-		COALESCE(NULLIF(u.real_name, ''), NULLIF(u.nick_name, ''), u.user_name),
-		COALESCE(d.dept_id, 0), COALESCE(d.dept_name, ''),
-		COALESCE(GROUP_CONCAT(DISTINCT r.role_key ORDER BY r.role_key SEPARATOR ','), '')
-		FROM users u JOIN user_roles ur ON ur.user_id=u.user_id
-			AND (ur.valid_from IS NULL OR ur.valid_from<=CURRENT_TIMESTAMP)
-			AND (ur.valid_until IS NULL OR ur.valid_until>=CURRENT_TIMESTAMP)
-		JOIN roles r ON r.role_id=ur.role_id
-		LEFT JOIN departments d ON d.dept_id=u.dept_id AND d.project_id=?
+	rows, err := s.db.QueryContext(ctx, `SELECT p.user_id, p.employee_no,
+		COALESCE(NULLIF(p.display_name, ''), p.employee_no),
+		COALESCE(p.department_id, 0), COALESCE(p.department_name, ''),
+		COALESCE(p.role_keys, '')
+		FROM personnel_staff_profiles p
 		WHERE `+strings.Join(where, " AND ")+`
-		GROUP BY u.user_id, d.dept_id ORDER BY u.employee_no LIMIT 50`, queryArgs...)
+		ORDER BY p.employee_no LIMIT 50`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -863,7 +808,6 @@ func (s *Store) SearchPersonnelDoctors(ctx context.Context, projectID int64, use
 	return values, rows.Err()
 }
 
-// ListPersonnelMorningMeetings 查询人员早会，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPersonnelMorningMeetings(ctx context.Context, projectID int64, user model.User, query model.PersonnelMorningMeetingQuery) (model.PersonnelMorningMeetingPage, error) {
 	normalizePersonnelPage(&query.PageNum, &query.PageSize)
 	where := []string{"m.project_id=?", "m.status='ACTIVE'"}
@@ -1000,14 +944,8 @@ func (s *Store) updatePersonnelMorningMeeting(ctx context.Context, projectID int
 // getPersonnelStaff 读取人员，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getPersonnelStaff(ctx context.Context, projectID, staffID int64, user model.User) (model.PersonnelStaff, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT `+personnelStaffSelect+`
-		FROM personnel_staff_profiles p JOIN users u ON u.user_id=p.user_id
-		LEFT JOIN departments d ON d.dept_id=u.dept_id AND d.project_id=?
-		LEFT JOIN user_roles ur ON ur.user_id=u.user_id
-			AND (ur.valid_from IS NULL OR ur.valid_from<=CURRENT_TIMESTAMP)
-			AND (ur.valid_until IS NULL OR ur.valid_until>=CURRENT_TIMESTAMP)
-		LEFT JOIN roles r ON r.role_id=ur.role_id AND r.project_id=? AND r.status='0'
-		WHERE p.staff_id=? AND p.project_id=? AND p.status='ACTIVE'
-		GROUP BY p.staff_id, u.user_id, d.dept_id`, projectID, projectID, staffID, projectID)
+		FROM personnel_staff_profiles p
+		WHERE p.staff_id=? AND p.project_id=? AND p.status='ACTIVE'`, staffID, projectID)
 	value, err := scanPersonnelStaff(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.PersonnelStaff{}, ErrNotFound
@@ -1033,7 +971,7 @@ func (s *Store) getPersonnelShift(ctx context.Context, projectID, shiftID int64)
 // getPersonnelHandover 读取人员交接班，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getPersonnelHandover(ctx context.Context, projectID, handoverID int64, user model.User) (model.PersonnelHandover, error) {
 	value, err := scanPersonnelHandover(s.db.QueryRowContext(ctx, `SELECT `+personnelHandoverSelect+`
-		FROM personnel_handovers h LEFT JOIN users creator ON creator.user_id=h.owner_user_id
+		FROM personnel_handovers h
 		WHERE h.handover_id=? AND h.project_id=? AND h.status='ACTIVE'`, handoverID, projectID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.PersonnelHandover{}, ErrNotFound
@@ -1050,7 +988,7 @@ func (s *Store) getPersonnelHandover(ctx context.Context, projectID, handoverID 
 // getPersonnelHandoverAllowSuccessor 读取人员交接班，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) getPersonnelHandoverAllowSuccessor(ctx context.Context, projectID, handoverID int64, user model.User) (model.PersonnelHandover, error) {
 	value, err := scanPersonnelHandover(s.db.QueryRowContext(ctx, `SELECT `+personnelHandoverSelect+`
-		FROM personnel_handovers h LEFT JOIN users creator ON creator.user_id=h.owner_user_id
+		FROM personnel_handovers h
 		WHERE h.handover_id=? AND h.project_id=? AND h.status='ACTIVE'`, handoverID, projectID))
 	if err != nil {
 		return model.PersonnelHandover{}, err
@@ -1147,74 +1085,12 @@ func scanPersonnelMorningMeeting(scanner personnelScanner) (model.PersonnelMorni
 	return value, err
 }
 
-// personnelCandidateWhere 执行人员候选人员筛选条件，并保持调用方约定的输入、输出和错误边界。
-func personnelCandidateWhere(projectID int64, user model.User, condition string) (string, []any) {
-	where := []string{personnelProjectMemberSQL("u"), `NOT EXISTS (
-		SELECT 1 FROM personnel_staff_profiles p
-		WHERE p.project_id=? AND p.user_id=u.user_id AND p.status='ACTIVE')`}
-	args := []any{projectID, projectID, projectID}
-	if scope, scopeArgs := personnelUserScope(user, projectID, "u"); scope != "" {
-		where, args = append(where, scope), append(args, scopeArgs...)
-	}
-	if condition = strings.TrimSpace(condition); condition != "" {
-		like := "%" + condition + "%"
-		where, args = append(where, "(u.employee_no LIKE ? OR u.user_name LIKE ? OR u.real_name LIKE ? OR u.nick_name LIKE ?)"), append(args, like, like, like, like)
-	}
-	return strings.Join(where, " AND "), args
-}
-
-// personnelProjectMemberSQL 执行人员成员SQL，并保持调用方约定的输入、输出和错误边界。
-func personnelProjectMemberSQL(alias string) string {
-	return alias + `.status='0' AND (
-		EXISTS (SELECT 1 FROM departments member_department
-			WHERE member_department.dept_id=` + alias + `.dept_id AND member_department.project_id=? AND member_department.status='0')
-		OR EXISTS (SELECT 1 FROM user_roles member_user_role
-			JOIN roles member_role ON member_role.role_id=member_user_role.role_id
-			WHERE member_user_role.user_id=` + alias + `.user_id AND member_role.project_id=? AND member_role.status='0'
-			AND (member_user_role.valid_from IS NULL OR member_user_role.valid_from<=CURRENT_TIMESTAMP)
-			AND (member_user_role.valid_until IS NULL OR member_user_role.valid_until>=CURRENT_TIMESTAMP)))`
-}
-
-// personnelUserScope 执行人员用户数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
-func personnelUserScope(user model.User, projectID int64, alias string) (string, []any) {
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
-		return "", nil
-	}
-	grants := user.ProjectDataScopes[projectID]
-	if len(grants) == 0 {
-		return "1=0", nil
-	}
-	clauses := make([]string, 0)
-	args := make([]any, 0)
-	for _, grant := range grants {
-		switch grant.Scope {
-		case "ALL":
-			return "", nil
-		case "SELF":
-			clauses, args = append(clauses, alias+".user_id=?"), append(args, user.ID)
-		case "DEPARTMENT", "DEPARTMENT_TREE", "CUSTOM":
-			if len(grant.DepartmentIDs) == 0 {
-				continue
-			}
-			placeholders := make([]string, len(grant.DepartmentIDs))
-			for index, departmentID := range grant.DepartmentIDs {
-				placeholders[index], args = "?", append(args, departmentID)
-			}
-			clauses = append(clauses, alias+".dept_id IN ("+strings.Join(placeholders, ",")+")")
-		}
-	}
-	if len(clauses) == 0 {
-		return "1=0", nil
-	}
-	return "(" + strings.Join(clauses, " OR ") + ")", args
-}
-
 // personnelProjectUser 执行人员用户，并保持调用方约定的输入、输出和错误边界。
 func personnelProjectUser(ctx context.Context, executor sqlExecutor, projectID int64, employeeNo string) (int64, int64, error) {
-	row := executor.QueryRowContext(ctx, `SELECT u.user_id,
-		CASE WHEN d.project_id=? THEN COALESCE(d.dept_id, 0) ELSE 0 END
-		FROM users u LEFT JOIN departments d ON d.dept_id=u.dept_id
-		WHERE u.employee_no=? AND `+personnelProjectMemberSQL("u"), projectID, employeeNo, projectID, projectID)
+	row := executor.QueryRowContext(ctx, `SELECT user_id, department_id
+		FROM personnel_staff_profiles
+		WHERE project_id=? AND employee_no=? AND status='ACTIVE'
+		ORDER BY staff_id LIMIT 1`, projectID, employeeNo)
 	var userID, departmentID int64
 	if err := row.Scan(&userID, &departmentID); errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, ErrPersonnelInvalid
@@ -1237,8 +1113,14 @@ func resolvePersonnelReferences(ctx context.Context, executor sqlExecutor, proje
 			return nil, nil, ErrAccessDenied
 		}
 		var name string
-		if err := executor.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(real_name, ''), NULLIF(nick_name, ''), user_name)
-			FROM users WHERE user_id=?`, userID).Scan(&name); err != nil {
+		err = executor.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(display_name, ''), employee_no)
+			FROM personnel_staff_profiles WHERE project_id=? AND user_id=? AND status='ACTIVE'
+			ORDER BY staff_id LIMIT 1`, projectID, userID).Scan(&name)
+		if errors.Is(err, sql.ErrNoRows) || strings.TrimSpace(name) == "" {
+			name = employeeNo
+			err = nil
+		}
+		if err != nil {
 			return nil, nil, err
 		}
 		names = append(names, name)

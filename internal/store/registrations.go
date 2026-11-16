@@ -837,15 +837,13 @@ func insertRegistrationBase(ctx context.Context, tx *sql.Tx, resource string, us
 
 // projectDepartmentID 执行部门标识，并保持调用方约定的输入、输出和错误边界。
 func projectDepartmentID(ctx context.Context, executor sqlExecutor, projectID, departmentID int64) (int64, error) {
+	_ = ctx
+	_ = executor
 	if projectID <= 0 || departmentID <= 0 {
 		return 0, nil
 	}
-	var id int64
-	err := executor.QueryRowContext(ctx, `SELECT dept_id FROM departments WHERE dept_id=? AND project_id=?`, departmentID, projectID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
-	return id, err
+	// Department IDs come from the authenticated platform identity and are stored as external identifiers.
+	return departmentID, nil
 }
 
 // writeRegistrationDetails 写入登记详情，并保持调用方约定的输入、输出和错误边界。
