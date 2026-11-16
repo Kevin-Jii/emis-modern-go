@@ -1,0 +1,6 @@
+{
+  "name": "EMIS 主身份认证平台",
+  "identifier": "cn.emis.identity.desktop",
+  "version": "0.1.0",
+  "out": "build"
+}

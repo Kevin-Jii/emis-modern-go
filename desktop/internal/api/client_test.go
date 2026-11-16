@@ -1,0 +1,258 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLoginAndAuthenticatedRequests(t *testing.T) {
+	var sawProjects, sawProjectCreate, sawProjectUpdate, sawProjectDelete, sawMenus, sawAdminResources, sawAdminRows, sawUserOptions, sawAdminCreate, sawAdminUpdate, sawAdminDelete, sawNotifications, sawRead, sawReadAll, sawProfile, sawPassword, sawLogout bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/auth/login":
+			if r.Method != http.MethodPost || !strings.Contains(r.Header.Get("Content-Type"), "application/json") {
+				t.Fatalf("登录请求不符合契约: %s %s", r.Method, r.Header.Get("Content-Type"))
+			}
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"accessToken":"secret","tokenType":"Bearer","expiresIn":3600,"user":{"userId":7,"employeeNo":"A001","empName":"测试用户"}}}`))
+		case "/api/v1/projects":
+			if r.Header.Get("Authorization") != "Bearer secret" {
+				t.Fatalf("缺少 Bearer 认证头")
+			}
+			if r.Method == http.MethodPost {
+				sawProjectCreate = true
+				_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"id":3,"code":"PRJ-3","name":"新项目","baseUrl":"https://new.test","enabled":true}}`))
+			} else {
+				sawProjects = true
+				_, _ = w.Write([]byte(`{"code":200,"message":"success","data":[{"id":2,"code":"ER","name":"急诊系统","baseUrl":"http://er.test","enabled":true}]}`))
+			}
+		case "/api/v1/projects/3":
+			if r.Method == http.MethodPut {
+				sawProjectUpdate = true
+			} else if r.Method == http.MethodDelete {
+				sawProjectDelete = true
+			}
+			_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
+		case "/api/v1/portal/menus":
+			sawMenus = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":[{"groupKey":"assets","groupName":"平台资产","items":[{"menuId":9,"menuName":"项目管理","path":"/projects"}]}]}`))
+		case "/api/v1/admin/resources":
+			sawAdminResources = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":[{"key":"configs","label":"配置管理","permissions":{"read":true,"create":true,"update":true,"delete":true}}]}`))
+		case "/api/v1/admin/users/options":
+			sawUserOptions = true
+			if r.Method != http.MethodGet || r.URL.Query().Get("project_id") != "2" {
+				t.Errorf("用户选项项目参数错误: %s %q", r.Method, r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"departments":[{"deptId":6,"deptName":"急诊科","status":"0"}],"roles":[{"roleId":9,"roleName":"护士","roleKey":"nurse","status":"0"}],"permissions":{"read":true,"create":false,"update":true,"delete":false}}}`))
+		case "/api/v1/admin/configs":
+			switch r.Method {
+			case http.MethodGet:
+				sawAdminRows = true
+				_, _ = w.Write([]byte(`{"code":200,"message":"success","data":[{"config_id":1,"config_name":"主题","config_key":"theme"}],"total":1}`))
+			case http.MethodPost:
+				sawAdminCreate = true
+				_, _ = w.Write([]byte(`{"code":200,"message":"创建成功"}`))
+			}
+		case "/api/v1/admin/configs/1":
+			if r.Method == http.MethodPut {
+				sawAdminUpdate = true
+			}
+			_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
+		case "/api/v1/admin/users/31":
+			if r.Method != http.MethodDelete || r.URL.Query().Get("project_id") != "2" {
+				t.Errorf("用户移除请求错误: %s %q", r.Method, r.URL.RawQuery)
+			}
+			sawAdminDelete = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
+		case "/api/v1/notifications":
+			sawNotifications = true
+			if r.URL.Query().Get("status") != "unread" || r.URL.Query().Get("category") != "BED" {
+				t.Errorf("通知状态参数错误: %q", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"rows":[{"notificationId":8,"category":"BED","title":"床位提醒","read":false}],"total":1,"unreadTotal":1,"criticalUnread":0}}`))
+		case "/api/v1/notifications/8/read":
+			sawRead = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
+		case "/api/v1/notifications/read-all":
+			sawReadAll = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
+		case "/api/v1/auth/profile":
+			sawProfile = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"个人信息已更新","data":{"userId":7,"empName":"新姓名","phonenumber":"13800138000","email":"new@example.com"}}`))
+		case "/api/v1/auth/password":
+			sawPassword = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"密码已修改，其他登录会话已退出"}`))
+		case "/api/v1/auth/logout":
+			sawLogout = true
+			_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, err := client.Login(context.Background(), " A001 ", "password")
+	if err != nil || login.AccessToken != "secret" || login.User.RealName != "测试用户" {
+		t.Fatalf("登录响应错误: %#v, %v", login, err)
+	}
+	projects, err := client.Projects(context.Background(), login.AccessToken)
+	if err != nil || len(projects) != 1 || projects[0].Name != "急诊系统" {
+		t.Fatalf("项目响应错误: %#v, %v", projects, err)
+	}
+	createdProject, err := client.CreateProject(context.Background(), login.AccessToken, Project{Name: "新项目", BaseURL: "https://new.test", Enabled: true})
+	if err != nil || createdProject.ID != 3 {
+		t.Fatalf("创建项目错误: %#v, %v", createdProject, err)
+	}
+	if err := client.UpdateProject(context.Background(), login.AccessToken, createdProject); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.DeleteProject(context.Background(), login.AccessToken, createdProject.ID); err != nil {
+		t.Fatal(err)
+	}
+	menus, err := client.PortalMenus(context.Background(), login.AccessToken)
+	if err != nil || len(menus) != 1 || menus[0].Items[0].Name != "项目管理" {
+		t.Fatalf("菜单响应错误: %#v, %v", menus, err)
+	}
+	if resolved, err := client.ResolveURL("/projects"); err != nil || resolved != server.URL+"/projects" {
+		t.Fatalf("菜单 URL 错误: %q, %v", resolved, err)
+	}
+	resources, err := client.AdminResources(context.Background(), login.AccessToken)
+	if err != nil || len(resources) != 1 || !resources[0].Permissions.Create {
+		t.Fatalf("管理资源能力错误: %#v, %v", resources, err)
+	}
+	adminRows, err := client.AdminRows(context.Background(), login.AccessToken, "configs", 0)
+	if err != nil || adminRows.Total != 1 || adminRows.Rows[0]["config_key"] != "theme" {
+		t.Fatalf("管理资源列表错误: %#v, %v", adminRows, err)
+	}
+	options, err := client.UserAdminOptions(context.Background(), login.AccessToken, 2)
+	if err != nil || len(options.Departments) != 1 || options.Departments[0].Name != "急诊科" || options.Roles[0].Key != "nurse" || !options.Permissions.Read || !options.Permissions.Update || options.Permissions.Create || options.Permissions.Delete {
+		t.Fatalf("用户选项响应错误: %#v, %v", options, err)
+	}
+	if err := client.CreateAdminRow(context.Background(), login.AccessToken, "configs", map[string]string{"configName": "主题"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.UpdateAdminRow(context.Background(), login.AccessToken, "configs", 1, map[string]string{"configName": "主题"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.DeleteAdminRow(context.Background(), login.AccessToken, "users", 31, 2); err != nil {
+		t.Fatal(err)
+	}
+	notifications, err := client.Notifications(context.Background(), login.AccessToken, true, "BED")
+	if err != nil || notifications.UnreadTotal != 1 || notifications.Rows[0].Title != "床位提醒" {
+		t.Fatalf("通知响应错误: %#v, %v", notifications, err)
+	}
+	if err := client.MarkNotificationRead(context.Background(), login.AccessToken, 8); err != nil {
+		t.Fatalf("标记通知失败: %v", err)
+	}
+	if err := client.MarkAllNotificationsRead(context.Background(), login.AccessToken); err != nil {
+		t.Fatalf("全部已读失败: %v", err)
+	}
+	profile, err := client.UpdateProfile(context.Background(), login.AccessToken, "新姓名", "13800138000", "new@example.com")
+	if err != nil || profile.RealName != "新姓名" {
+		t.Fatalf("资料响应错误: %#v, %v", profile, err)
+	}
+	if err := client.ChangePassword(context.Background(), login.AccessToken, "old-password", "new-password"); err != nil {
+		t.Fatalf("修改密码失败: %v", err)
+	}
+	if err := client.Logout(context.Background(), login.AccessToken); err != nil {
+		t.Fatal(err)
+	}
+	if !sawProjects || !sawProjectCreate || !sawProjectUpdate || !sawProjectDelete || !sawMenus || !sawAdminResources || !sawAdminRows || !sawUserOptions || !sawAdminCreate || !sawAdminUpdate || !sawAdminDelete || !sawNotifications || !sawRead || !sawReadAll || !sawProfile || !sawPassword || !sawLogout {
+		t.Fatal("未完成认证请求")
+	}
+}
+
+func TestSubscribeNotificationsParsesSummaryAndCancels(t *testing.T) {
+	connected := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer stream-token" {
+			t.Errorf("实时通知缺少认证头")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			t.Fatal("测试服务不支持 flush")
+		}
+		_, _ = w.Write([]byte("event: notification-summary\ndata: {\"unreadTotal\":3,\"criticalUnread\":1}\n\n"))
+		flusher.Flush()
+		close(connected)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	client, _ := NewClient(server.URL, server.Client())
+	ctx, cancel := context.WithCancel(context.Background())
+	received := make(chan NotificationSummary, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- client.SubscribeNotifications(ctx, "stream-token", func(summary NotificationSummary) { received <- summary })
+	}()
+	select {
+	case summary := <-received:
+		if summary.UnreadTotal != 3 || summary.CriticalUnread != 1 {
+			t.Fatalf("摘要错误: %#v", summary)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("未收到实时摘要")
+	}
+	<-connected
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("取消错误: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("订阅取消超时")
+	}
+}
+
+func TestAuthenticationAndBusinessErrors(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   error
+	}{
+		{"HTTP 401", http.StatusUnauthorized, `{"code":401,"message":"登录已失效"}`, ErrUnauthorized},
+		{"响应体 401", http.StatusOK, `{"code":401,"message":"登录已失效"}`, ErrUnauthorized},
+		{"HTTP 403", http.StatusForbidden, `{"code":403,"message":"没有权限"}`, ErrForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+			client, _ := NewClient(server.URL, server.Client())
+			_, err := client.Me(context.Background(), "expired")
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("得到 %v，期望 %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestClientRejectsInvalidInputsAndResponses(t *testing.T) {
+	if _, err := NewClient("file:///tmp/platform", nil); err == nil {
+		t.Fatal("应拒绝非 HTTP 平台地址")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("not-json"))
+	}))
+	defer server.Close()
+	client, _ := NewClient(server.URL, server.Client())
+	if _, err := client.Me(context.Background(), "token"); err == nil || err.Error() != "平台返回了无效数据" {
+		t.Fatalf("无效响应错误不正确: %v", err)
+	}
+}
