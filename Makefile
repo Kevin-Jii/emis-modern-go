@@ -4,7 +4,7 @@
 # 记录时间：2026-07-29 03:22:48 +0800
 
 .PHONY: migrate-up migrate-up-one migrate-up-to migrate-status migrate-version migrate-validate migrate-down migrate-down-to migrate-redo migrate-create \
-	aesthetic-migrate-up aesthetic-migrate-status emergency-migrate-up emergency-migrate-status firstaid-migrate-up firstaid-migrate-status split-shared-db run-platform run-emergency run-firstaid run-aesthetic run-all stop-all services-status services-up services-down services-logs
+	aesthetic-migrate-up aesthetic-migrate-status emergency-migrate-up emergency-migrate-status firstaid-migrate-up firstaid-migrate-status split-shared-db run-platform run-emergency run-firstaid run-aesthetic run-all run-desktop stop-all services-status services-up services-down services-logs
 
 migrate-up:
 	go run ./cmd/migrate up
@@ -78,6 +78,9 @@ run-aesthetic:
 
 run-all:
 	./scripts/start-services.sh
+
+run-desktop:
+	cd desktop && go tool mygo dev
 
 stop-all:
 	./scripts/start-services.sh stop
