@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"emis-desktop/internal/api"
+	"emis-desktop/internal/loading"
 	"emis-desktop/internal/overlay"
 	"github.com/egoist/mygo/ui"
 )
@@ -50,7 +51,7 @@ func (a *app) knowledgeBaseAdminView(c *ui.Context) {
 	a.knowledgeBaseNodeDialog(c)
 	a.knowledgeBaseOptionsDrawer(c)
 	if a.adminLoading && !a.knowledgeBaseFormOpen && !a.knowledgeBaseLibraryFormOpen {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载知识库…").TextColor(portalMuted) })
+		loading.Inline(c, "正在加载知识库…")
 		return
 	}
 	if a.adminError != "" && !a.knowledgeBaseFormOpen && !a.knowledgeBaseLibraryFormOpen && !a.knowledgeBaseOptionsOpen {
@@ -476,7 +477,7 @@ func (a *app) platformFilesAdminView(c *ui.Context) {
 	})
 	a.platformFileDialog(c)
 	if a.adminLoading && !a.platformFileFormOpen {
-		ui.Text(c, "正在加载文件…").TextColor(portalMuted)
+		loading.Inline(c, "正在加载文件…")
 		return
 	}
 	if a.adminError != "" && !a.platformFileFormOpen {

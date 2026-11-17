@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"emis-desktop/internal/api"
+	"emis-desktop/internal/loading"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -240,7 +241,7 @@ func (a *app) projectMenusAdminView(c *ui.Context) {
 		a.selectMenuProject(a.menuProjectSelection)
 	}
 	if a.menuLoading {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载项目菜单…").TextColor(portalMuted) })
+		loading.Inline(c, "正在加载项目菜单…")
 		return
 	}
 	if a.menuError != "" {
@@ -420,7 +421,7 @@ func (a *app) adminResourceView(c *ui.Context, resource string) {
 	a.dictionaryDialog(c)
 	a.deleteConfirmDialog(c)
 	if a.adminLoading {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载管理数据…").TextColor(portalMuted) })
+		loading.Inline(c, "正在加载管理数据…")
 		return
 	}
 	if a.adminError != "" {
@@ -680,7 +681,7 @@ func (a *app) usersAdminView(c *ui.Context) {
 	a.userDialog(c)
 	a.deleteConfirmDialog(c)
 	if a.adminLoading {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载用户与授权选项…").TextColor(portalMuted) })
+		loading.Inline(c, "正在加载用户与授权选项…")
 		return
 	}
 	if a.adminError != "" {
@@ -827,7 +828,7 @@ func (a *app) knowledgeDictionaryAdminView(c *ui.Context) {
 	a.knowledgeDictionaryDialog(c)
 	a.deleteConfirmDialog(c)
 	if a.adminLoading && !a.knowledgeDictionaryFormOpen {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载"+title+"…").TextColor(portalMuted) })
+		loading.Inline(c, "正在加载"+title+"…")
 		return
 	}
 	if a.adminError != "" && !a.knowledgeDictionaryFormOpen {
@@ -959,7 +960,7 @@ func (a *app) medicationsAdminView(c *ui.Context) {
 	a.medicationDialog(c)
 	a.deleteConfirmDialog(c)
 	if a.adminLoading {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载药品数据…").TextColor(portalMuted) })
+		loading.Inline(c, "正在加载药品数据…")
 		return
 	}
 	if a.adminError != "" && !a.medicationFormOpen {
@@ -1078,7 +1079,7 @@ func (a *app) rolesAdminView(c *ui.Context) {
 	a.roleDialog(c)
 	a.deleteConfirmDialog(c)
 	if a.adminLoading && !a.roleFormOpen {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载角色授权…").TextColor(portalMuted) })
+		loading.Inline(c, "正在加载角色授权…")
 		return
 	}
 	if a.adminError != "" && !a.roleFormOpen {
@@ -1199,7 +1200,7 @@ func (a *app) roleDialog(c *ui.Context) {
 				})
 			}
 			if a.adminLoading {
-				ui.Text(c, "正在加载角色策略…").TextColor(portalMuted)
+				loading.Status(c, "正在加载角色策略…")
 			}
 			if a.adminError != "" {
 				ui.Text(c, a.adminError).TextColor(loginDanger)
@@ -1305,7 +1306,7 @@ func (a *app) departmentsAdminView(c *ui.Context) {
 	a.departmentDialog(c)
 	a.deleteConfirmDialog(c)
 	if a.adminLoading {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载部门树…").TextColor(portalMuted) })
+		loading.Inline(c, "正在加载部门树…")
 		return
 	}
 	if a.adminError != "" {
@@ -1404,7 +1405,7 @@ func (a *app) projectsAdminView(c *ui.Context) {
 		}
 	})
 	if a.adminLoading {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载项目…").TextColor(portalMuted) })
+		loading.Inline(c, "正在加载项目…")
 		return
 	}
 	if a.adminError != "" {
@@ -1616,7 +1617,7 @@ func (a *app) businessApplicationMenusView(c *ui.Context) {
 	a.businessApplicationMenuDialog(c)
 	a.businessApplicationMenuDeleteDialog(c)
 	if a.applicationLoading {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载应用菜单…").TextColor(portalMuted) })
+		loading.Inline(c, "正在加载应用菜单…")
 		return
 	}
 	if a.applicationError != "" && !a.applicationMenuFormOpen && !a.applicationMenuDeleteOpen {
@@ -1817,7 +1818,7 @@ func (a *app) businessApplicationsView(c *ui.Context) {
 	a.businessApplicationDeleteDialog(c)
 	a.businessApplicationCatalogDialog(c)
 	if a.applicationLoading {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载业务应用…").TextColor(portalMuted) })
+		loading.Inline(c, "正在加载业务应用…")
 		return
 	}
 	if a.applicationError != "" {
@@ -1930,7 +1931,7 @@ func (a *app) businessApplicationCatalogDialog(c *ui.Context) {
 				}
 			})
 			if a.applicationCatalogLoading {
-				ui.Text(c, "正在读取跨院区应用…").TextColor(portalMuted)
+				loading.Status(c, "正在读取跨院区应用…")
 			}
 			if a.applicationCatalogError != "" {
 				ui.Text(c, a.applicationCatalogError).TextColor(loginDanger)

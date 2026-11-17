@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"emis-desktop/internal/api"
+	"emis-desktop/internal/loading"
 	"emis-desktop/internal/visual"
 
 	"github.com/egoist/mygo/ui"
@@ -37,13 +38,25 @@ func (a *app) view(c *ui.Context) {
 	default:
 		a.loginView(c)
 	}
+	a.globalLoading(c)
+}
+
+func (a *app) globalLoading(c *ui.Context) {
+	if !a.pending {
+		return
+	}
+	message := "正在登录…"
+	if a.screen == screenRestoring {
+		message = "正在恢复安全登录状态…"
+	}
+	loading.Overlay(c, true, message)
 }
 
 func (a *app) restoringView(c *ui.Context) {
 	ui.Column(c).Fill().Center().Gap(12).Background(portalBG).TextColor(portalInk).Children(func() {
 		brandMark(c, 64)
 		ui.Text(c, "EMIS").FontSize(28).Bold().TextColor(portalCyan)
-		ui.Text(c, "正在恢复安全登录状态…").TextColor(portalMuted)
+		loading.Status(c, "正在恢复安全登录状态…")
 	})
 }
 

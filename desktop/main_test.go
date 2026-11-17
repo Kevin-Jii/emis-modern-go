@@ -557,6 +557,30 @@ func TestLoginViewValidationAndPasswordVisibility(t *testing.T) {
 	}
 }
 
+func TestGlobalLoadingOverlayShowsOnLoginAndRestore(t *testing.T) {
+	a := newApp(&fakeAPI{}, &memorySecrets{}, &memoryPrefs{})
+	a.pending = true
+	tt := ui.NewTester(a.view, 1280, 800)
+	if !tt.HasText("正在恢复安全登录状态…") {
+		t.Fatalf("恢复登录时应显示加载提示: %q", tt.Texts())
+	}
+
+	a.showLogin("")
+	a.pending = true
+	tt = ui.NewTester(a.view, 1280, 800)
+	if !tt.HasText("正在登录…") || !tt.HasText("登录认证平台") {
+		t.Fatalf("登录等待时应显示全局加载遮罩: %q", tt.Texts())
+	}
+	if err := tt.Click("登录平台"); err == nil {
+		t.Fatal("登录加载遮罩应挡住底层登录按钮")
+	}
+	a.pending = false
+	tt.Frame()
+	if tt.HasText("正在登录…") {
+		t.Fatalf("结束后应关闭全局加载遮罩: %q", tt.Texts())
+	}
+}
+
 func TestLoginSuccessPersistsTokenAndShowsWorkbench(t *testing.T) {
 	service := &fakeAPI{
 		login:    api.LoginData{AccessToken: "token", User: api.User{ID: 1, RealName: "管理员", EmployeeNo: "A001"}},
