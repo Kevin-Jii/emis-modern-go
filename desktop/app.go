@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -49,6 +50,32 @@ type platformAPI interface {
 	CreateAdminRow(context.Context, string, string, map[string]string) error
 	UpdateAdminRow(context.Context, string, string, int64, map[string]string) error
 	DeleteAdminRow(context.Context, string, string, int64, int64) error
+	ListKnowledgeDictionary(context.Context, string, string, int64, api.KnowledgeDictionaryQuery) (api.KnowledgeDictionaryPage, error)
+	CreateKnowledgeDictionaryEntry(context.Context, string, string, int64, api.KnowledgeDictionaryMutation) (api.KnowledgeDictionaryEntry, error)
+	UpdateKnowledgeDictionaryEntry(context.Context, string, string, int64, int64, api.KnowledgeDictionaryMutation) (api.KnowledgeDictionaryEntry, error)
+	DeleteKnowledgeDictionaryEntry(context.Context, string, string, int64, int64) error
+	ImportKnowledgeDictionary(context.Context, string, string, int64, string, []byte) (api.KnowledgeDictionaryImportResult, error)
+	ExportKnowledgeDictionary(context.Context, string, string, int64) (string, []byte, error)
+	KnowledgeBaseWorkspace(context.Context, string, int64, int64) (api.KnowledgeBaseWorkspace, error)
+	ListKnowledgeBaseLibraries(context.Context, string, int64) (api.KnowledgeBaseWorkspace, error)
+	CreateKnowledgeBase(context.Context, string, int64, api.KnowledgeBase) (api.KnowledgeBase, error)
+	UpdateKnowledgeBase(context.Context, string, int64, api.KnowledgeBase) (api.KnowledgeBase, error)
+	DeleteKnowledgeBase(context.Context, string, int64, int64) error
+	ListKnowledgeBaseNodes(context.Context, string, int64, int64) (api.KnowledgeBaseNodes, error)
+	CreateKnowledgeBaseNode(context.Context, string, int64, int64, api.KnowledgeBaseNodeMutation) (api.KnowledgeBaseNode, error)
+	UpdateKnowledgeBaseNode(context.Context, string, int64, int64, int64, api.KnowledgeBaseNodeMutation) (api.KnowledgeBaseNode, error)
+	DeleteKnowledgeBaseNode(context.Context, string, int64, int64, int64) error
+	KnowledgeBaseDepartmentGrants(context.Context, string, int64, int64) (api.KnowledgeBaseDepartmentGrants, error)
+	SetKnowledgeBaseDepartmentGrants(context.Context, string, int64, int64, []int64) (api.KnowledgeBaseDepartmentGrants, error)
+	ImportKnowledgeBase(context.Context, string, int64, int64, int64, string, []byte) (api.KnowledgeBaseImportResult, error)
+	ExportKnowledgeBase(context.Context, string, int64, int64) (string, []byte, error)
+	ExportKnowledgeBaseNodeOptions(context.Context, string, int64, int64, int64) (string, []byte, error)
+	ListPlatformFiles(context.Context, string, int64, api.PlatformFileQuery) (api.PlatformFilePage, error)
+	CreatePlatformFileIntent(context.Context, string, int64, api.PlatformFileIntentInput) (api.PlatformFileIntent, error)
+	UploadPlatformFileContent(context.Context, string, string, int64, int64, io.Reader, int64) (api.PlatformFile, error)
+	CompletePlatformFile(context.Context, string, string, int64, int64, string) (api.PlatformFile, error)
+	DownloadPlatformFile(context.Context, string, int64, int64) (string, []byte, error)
+	QuarantinePlatformFile(context.Context, string, int64, int64, int64) (api.PlatformFile, error)
 	Notifications(context.Context, string, bool, string) (api.NotificationPage, error)
 	SubscribeNotifications(context.Context, string, func(api.NotificationSummary)) error
 	MarkNotificationRead(context.Context, string, int64) error
@@ -103,182 +130,258 @@ type app struct {
 	verified     bool
 	errorMessage string
 
-	token                           string
-	user                            api.User
-	projects                        []api.Project
-	menuGroups                      []api.PortalMenuGroup
-	projectPage                     int
-	activeMenu                      api.PortalMenu
-	adminResources                  map[string]api.AdminResource
-	adminRows                       []map[string]any
-	adminTotal                      int
-	adminSearch                     string
-	adminLoading                    bool
-	adminLoadID                     uint64
-	adminError                      string
-	adminFormOpen                   bool
-	adminEditingID                  int64
-	adminPage                       int
-	adminPageSize                   int
-	deleteConfirmOpen               bool
-	deleteResource                  string
-	deleteID                        int64
-	deleteLabel                     string
-	configName                      string
-	configKey                       string
-	configValue                     string
-	configType                      string
-	configRemark                    string
-	projectFormOpen                 bool
-	projectEditingID                int64
-	projectName                     string
-	projectDescription              string
-	projectBaseURL                  string
-	projectEnabled                  bool
-	applicationCenterOpen           bool
-	applicationProjectID            int64
-	applicationOptions              api.BusinessApplicationAdminOptions
-	applicationGeneration           uint64
-	applicationLoading              bool
-	applicationError                string
-	applicationFormOpen             bool
-	applicationEditingID            int64
-	applicationKey                  string
-	applicationName                 string
-	applicationShortName            string
-	applicationDescription          string
-	applicationIcon                 string
-	applicationColor                string
-	applicationSoftColor            string
-	applicationOrder                string
-	applicationEnabled              bool
-	applicationDefaultPath          string
-	applicationVersion              int64
-	applicationDeleteOpen           bool
-	applicationDeleteID             int64
-	applicationDeleteLabel          string
-	applicationCatalogOpen          bool
-	applicationCatalogQuery         string
-	applicationCatalog              []api.BusinessApplicationCatalogItem
-	applicationCatalogLoading       bool
-	applicationCatalogError         string
-	applicationCatalogSelected      int
-	applicationCopyMenus            bool
-	applicationMenuOpen             bool
-	applicationMenuAppID            int64
-	applicationMenuAppName          string
-	applicationMenuFormOpen         bool
-	applicationMenuDeleteOpen       bool
-	applicationMenuDeleteID         int64
-	applicationMenuDeleteLabel      string
-	applicationMenuEditingID        int64
-	applicationMenuVersion          int64
-	applicationMenuNodeType         string
-	applicationMenuParent           string
-	applicationMenuKey              string
-	applicationMenuTitle            string
-	applicationMenuPath             string
-	applicationMenuComponent        string
-	applicationMenuIcon             string
-	applicationMenuGroup            string
-	applicationMenuModule           string
-	applicationMenuOrder            string
-	applicationMenuEnabled          bool
-	applicationMenuVisible          bool
-	applicationMenuPatientContext   bool
-	applicationMenuPermissionChecks []bool
-	applicationMenuButtons          []api.BusinessApplicationMenuButtonPermission
-	applicationMenuButtonCode       string
-	applicationMenuButtonName       string
-	campusFormOpen                  bool
-	campusName                      string
-	campusDescription               string
-	campusEnabled                   bool
-	campusProjectIDs                map[int64]bool
-	campusProjectChecks             []bool
-	dictionaryResource              string
-	dictionarySelectedType          string
-	dictionaryFormOpen              bool
-	dictionaryName                  string
-	dictionaryType                  string
-	dictionaryStatus                string
-	dictionaryRemark                string
-	dictionarySort                  string
-	dictionaryLabel                 string
-	dictionaryValue                 string
-	userProjectID                   int64
-	userProjectSelection            string
-	userOptions                     api.UserAdminOptions
-	userFormOpen                    bool
-	userEmployeeNo                  string
-	userRealName                    string
-	userDepartment                  string
-	userRoleChecks                  []bool
-	userPhone                       string
-	userEmail                       string
-	userStatus                      string
-	userPassword                    string
-	medicationProjectID             int64
-	medicationProjectSelection      string
-	medicationFormOpen              bool
-	medicationCode                  string
-	medicationName                  string
-	medicationGenericName           string
-	medicationPinyin                string
-	medicationSpecification         string
-	medicationDosageForm            string
-	medicationUnit                  string
-	medicationManufacturer          string
-	medicationApprovalNumber        string
-	medicationCategory              string
-	medicationStatus                string
-	medicationRemark                string
-	departmentProjectID             int64
-	departmentProjectSelection      string
-	departmentOptions               api.DepartmentAdminOptions
-	departmentFormOpen              bool
-	departmentName                  string
-	departmentParent                string
-	departmentOrder                 string
-	departmentStatus                string
-	roleProjectID                   int64
-	roleProjectSelection            string
-	roleOptions                     api.RoleAdminOptions
-	roleFormOpen                    bool
-	roleName                        string
-	roleKey                         string
-	roleParent                      string
-	roleCanDelegate                 bool
-	roleDataScope                   string
-	roleValidFrom                   string
-	roleValidUntil                  string
-	roleStatus                      string
-	roleRemark                      string
-	roleMenuSelected                []bool
-	roleMenuChecks                  [][]bool
-	roleDepartmentChecks            []bool
-	menuProjectID                   int64
-	menuProjectSelection            string
-	menuOptions                     api.ProjectMenuAdminOptions
-	menuFormOpen                    bool
-	menuEditingID                   int64
-	menuName                        string
-	menuParent                      string
-	menuType                        string
-	menuModule                      string
-	menuAction                      string
-	menuPath                        string
-	menuComponent                   string
-	menuIcon                        string
-	menuOrder                       string
-	menuVisible                     string
-	menuStatus                      string
-	menuDeleteOpen                  bool
-	menuDeleteID                    int64
-	menuDeleteLabel                 string
-	menuLoading                     bool
-	menuError                       string
-	menuGeneration                  uint64
+	token                               string
+	user                                api.User
+	projects                            []api.Project
+	menuGroups                          []api.PortalMenuGroup
+	projectPage                         int
+	activeMenu                          api.PortalMenu
+	adminResources                      map[string]api.AdminResource
+	adminRows                           []map[string]any
+	adminTotal                          int
+	adminSearch                         string
+	adminLoading                        bool
+	adminLoadID                         uint64
+	adminError                          string
+	adminFormOpen                       bool
+	adminEditingID                      int64
+	adminPage                           int
+	adminPageSize                       int
+	deleteConfirmOpen                   bool
+	deleteVersion                       int64
+	deleteResource                      string
+	deleteID                            int64
+	deleteLabel                         string
+	configName                          string
+	configKey                           string
+	configValue                         string
+	configType                          string
+	configRemark                        string
+	projectFormOpen                     bool
+	projectEditingID                    int64
+	projectName                         string
+	projectDescription                  string
+	projectBaseURL                      string
+	projectEnabled                      bool
+	applicationCenterOpen               bool
+	applicationProjectID                int64
+	applicationOptions                  api.BusinessApplicationAdminOptions
+	applicationGeneration               uint64
+	applicationLoading                  bool
+	applicationError                    string
+	applicationFormOpen                 bool
+	applicationEditingID                int64
+	applicationKey                      string
+	applicationName                     string
+	applicationShortName                string
+	applicationDescription              string
+	applicationIcon                     string
+	applicationColor                    string
+	applicationSoftColor                string
+	applicationOrder                    string
+	applicationEnabled                  bool
+	applicationDefaultPath              string
+	applicationVersion                  int64
+	applicationDeleteOpen               bool
+	applicationDeleteID                 int64
+	applicationDeleteLabel              string
+	applicationCatalogOpen              bool
+	applicationCatalogQuery             string
+	applicationCatalog                  []api.BusinessApplicationCatalogItem
+	applicationCatalogLoading           bool
+	applicationCatalogError             string
+	applicationCatalogSelected          int
+	applicationCopyMenus                bool
+	applicationMenuOpen                 bool
+	applicationMenuAppID                int64
+	applicationMenuAppName              string
+	applicationMenuFormOpen             bool
+	applicationMenuDeleteOpen           bool
+	applicationMenuDeleteID             int64
+	applicationMenuDeleteLabel          string
+	applicationMenuEditingID            int64
+	applicationMenuVersion              int64
+	applicationMenuNodeType             string
+	applicationMenuParent               string
+	applicationMenuKey                  string
+	applicationMenuTitle                string
+	applicationMenuPath                 string
+	applicationMenuComponent            string
+	applicationMenuIcon                 string
+	applicationMenuGroup                string
+	applicationMenuModule               string
+	applicationMenuOrder                string
+	applicationMenuEnabled              bool
+	applicationMenuVisible              bool
+	applicationMenuPatientContext       bool
+	applicationMenuPermissionChecks     []bool
+	applicationMenuButtons              []api.BusinessApplicationMenuButtonPermission
+	applicationMenuButtonCode           string
+	applicationMenuButtonName           string
+	campusFormOpen                      bool
+	campusName                          string
+	campusDescription                   string
+	campusEnabled                       bool
+	campusProjectIDs                    map[int64]bool
+	campusProjectChecks                 []bool
+	dictionaryResource                  string
+	dictionarySelectedType              string
+	dictionaryFormOpen                  bool
+	dictionaryName                      string
+	dictionaryType                      string
+	dictionaryStatus                    string
+	dictionaryRemark                    string
+	dictionarySort                      string
+	dictionaryLabel                     string
+	dictionaryValue                     string
+	userProjectID                       int64
+	userProjectSelection                string
+	userOptions                         api.UserAdminOptions
+	userFormOpen                        bool
+	userEmployeeNo                      string
+	userRealName                        string
+	userDepartment                      string
+	userRoleChecks                      []bool
+	userPhone                           string
+	userEmail                           string
+	userStatus                          string
+	userPassword                        string
+	medicationProjectID                 int64
+	medicationProjectSelection          string
+	medicationFormOpen                  bool
+	medicationCode                      string
+	medicationName                      string
+	medicationGenericName               string
+	medicationPinyin                    string
+	medicationSpecification             string
+	medicationDosageForm                string
+	medicationUnit                      string
+	medicationManufacturer              string
+	medicationApprovalNumber            string
+	medicationCategory                  string
+	medicationStatus                    string
+	medicationRemark                    string
+	knowledgeDictionaryProjectID        int64
+	knowledgeDictionaryProjectSelection string
+	knowledgeDictionaryEntries          []api.KnowledgeDictionaryEntry
+	knowledgeDictionaryTotal            int64
+	knowledgeDictionaryActive           int64
+	knowledgeDictionaryInactive         int64
+	knowledgeDictionaryPage             int
+	knowledgeDictionaryPageSize         int
+	knowledgeDictionaryTotalPages       int
+	knowledgeDictionaryKeyword          string
+	knowledgeDictionaryStatus           string
+	knowledgeDictionaryStatusLabel      string
+	knowledgeDictionaryPageSizeLabel    string
+	knowledgeDictionaryPermissions      api.AdminPermissions
+	knowledgeDictionaryFormOpen         bool
+	knowledgeDictionaryCode             string
+	knowledgeDictionaryName             string
+	knowledgeDictionaryPinyin           string
+	knowledgeDictionaryWubi             string
+	knowledgeDictionaryComment          string
+	knowledgeDictionaryOrder            string
+	knowledgeDictionaryStatusForm       string
+	knowledgeDictionaryVersion          int64
+	knowledgeBaseProjectID              int64
+	knowledgeBaseProjectSelection       string
+	knowledgeBaseWorkspace              api.KnowledgeBaseWorkspace
+	knowledgeBaseNodes                  []api.KnowledgeBaseNode
+	knowledgeBasePermissions            api.AdminPermissions
+	knowledgeBaseLibraryID              int64
+	knowledgeBaseLibrarySelection       string
+	knowledgeBaseCollapsed              map[int64]bool
+	knowledgeBaseNodeID                 int64
+	knowledgeBaseDepartmentID           int64
+	knowledgeBaseDepartmentSelection    string
+	knowledgeBaseGrantedIDs             []int64
+	knowledgeBaseGrantChecks            map[int64]bool
+	knowledgeBaseView                   string
+	knowledgeBaseFormOpen               bool
+	knowledgeBaseLibraryFormOpen        bool
+	knowledgeBaseOptionsOpen            bool
+	knowledgeBaseFormKind               string
+	knowledgeBaseCode                   string
+	knowledgeBaseName                   string
+	knowledgeBaseDescription            string
+	knowledgeBaseIdentifier             string
+	knowledgeBaseBusinessDomain         string
+	knowledgeBaseDictionaryType         string
+	knowledgeBaseValueTypeLabel         string
+	knowledgeBaseParentLabel            string
+	knowledgeBaseMaxLength              string
+	knowledgeBaseOrder                  string
+	knowledgeBaseStatusForm             string
+	knowledgeBaseVersion                int64
+	knowledgeBaseOptions                []api.KnowledgeBaseNodeOption
+	knowledgeBaseOptionsTruncated       bool
+	platformFileProjectID               int64
+	platformFileProjectSelection        string
+	platformFiles                       []api.PlatformFile
+	platformFileTotal                   int64
+	platformFilePage                    int
+	platformFilePageSize                int
+	platformFileTotalPages              int
+	platformFileKeyword                 string
+	platformFileStatus                  string
+	platformFileStatusLabel             string
+	platformFilePurpose                 string
+	platformFilePageSizeLabel           string
+	platformFileFormOpen                bool
+	platformFileUploadPath              string
+	platformFileUploadName              string
+	platformFileUploadPurpose           string
+	platformFileUploadBusinessType      string
+	platformFileUploadBusinessID        string
+	files                               fileDialog
+	departmentProjectID                 int64
+	departmentProjectSelection          string
+	departmentOptions                   api.DepartmentAdminOptions
+	departmentFormOpen                  bool
+	departmentName                      string
+	departmentParent                    string
+	departmentOrder                     string
+	departmentStatus                    string
+	roleProjectID                       int64
+	roleProjectSelection                string
+	roleOptions                         api.RoleAdminOptions
+	roleFormOpen                        bool
+	roleName                            string
+	roleKey                             string
+	roleParent                          string
+	roleCanDelegate                     bool
+	roleDataScope                       string
+	roleValidFrom                       string
+	roleValidUntil                      string
+	roleStatus                          string
+	roleRemark                          string
+	roleMenuSelected                    []bool
+	roleMenuChecks                      [][]bool
+	roleDepartmentChecks                []bool
+	menuProjectID                       int64
+	menuProjectSelection                string
+	menuOptions                         api.ProjectMenuAdminOptions
+	menuFormOpen                        bool
+	menuEditingID                       int64
+	menuName                            string
+	menuParent                          string
+	menuType                            string
+	menuModule                          string
+	menuAction                          string
+	menuPath                            string
+	menuComponent                       string
+	menuIcon                            string
+	menuOrder                           string
+	menuVisible                         string
+	menuStatus                          string
+	menuDeleteOpen                      bool
+	menuDeleteID                        int64
+	menuDeleteLabel                     string
+	menuLoading                         bool
+	menuError                           string
+	menuGeneration                      uint64
+	menuCollapsed                       map[int64]bool
 
 	accountMenuOpen bool
 	profileOpen     bool
@@ -303,12 +406,14 @@ type app struct {
 }
 
 func newApp(client platformAPI, secrets secretStore, prefs preferences) *app {
-	a := &app{api: client, secrets: secrets, prefs: prefs, opener: mygoShellOpener{}, screen: screenRestoring}
+	a := &app{api: client, secrets: secrets, prefs: prefs, opener: mygoShellOpener{}, files: mygoFileDialog{}, screen: screenRestoring}
 	a.update = func(fn func()) { fn() }
 	a.async = func(fn func()) { go fn() }
 	a.now = time.Now
 	a.notificationRetry = 60 * time.Second
 	a.adminPageSize = 10
+	a.knowledgeDictionaryPage, a.knowledgeDictionaryPageSize = 1, 50
+	a.knowledgeDictionaryStatusLabel, a.knowledgeDictionaryPageSizeLabel = "全部", "50"
 	if prefs != nil {
 		a.username = prefs.RememberedUsername()
 		a.remember = a.username != ""
@@ -567,6 +672,27 @@ func (a *app) openPlatformMenu(menu api.PortalMenu) {
 		a.loadMedicationsAdmin()
 		return
 	}
+	if knowledgeDictionaryResource(menu.Path) != "" {
+		a.knowledgeDictionaryFormOpen, a.deleteConfirmOpen = false, false
+		a.knowledgeDictionaryKeyword, a.knowledgeDictionaryStatus, a.knowledgeDictionaryStatusLabel = "", "", "全部"
+		a.knowledgeDictionaryPage, a.knowledgeDictionaryPageSize, a.knowledgeDictionaryPageSizeLabel = 1, 50, "50"
+		a.loadKnowledgeDictionaryAdmin()
+		return
+	}
+	if menu.Path == "/knowledge-base" {
+		a.knowledgeBaseFormOpen, a.knowledgeBaseLibraryFormOpen, a.knowledgeBaseOptionsOpen, a.deleteConfirmOpen = false, false, false, false
+		a.knowledgeBaseView = "content"
+		a.knowledgeBaseCollapsed = map[int64]bool{}
+		a.loadKnowledgeBaseAdmin()
+		return
+	}
+	if menu.Path == "/files" {
+		a.platformFileFormOpen, a.deleteConfirmOpen = false, false
+		a.platformFileKeyword, a.platformFileStatus, a.platformFileStatusLabel, a.platformFilePurpose = "", "", "全部", ""
+		a.platformFilePage, a.platformFilePageSize, a.platformFilePageSizeLabel = 1, 50, "50"
+		a.loadPlatformFilesAdmin()
+		return
+	}
 	if resource := adminResourceForPath(menu.Path); resource != "" {
 		a.loadAdminResource(resource)
 	}
@@ -590,8 +716,6 @@ func adminResourceForPath(path string) string {
 		return "dictionaries"
 	case "/medications":
 		return "medications"
-	case "/files":
-		return "files"
 	default:
 		return ""
 	}
@@ -641,7 +765,15 @@ func (a *app) selectMenuProject(value string) {
 	a.menuOptions = api.ProjectMenuAdminOptions{}
 	a.menuFormOpen, a.menuDeleteOpen = false, false
 	a.menuDeleteID = 0
+	a.menuCollapsed = map[int64]bool{}
 	a.loadProjectMenusAdmin()
+}
+
+func (a *app) toggleProjectMenuCollapsed(id int64) {
+	if a.menuCollapsed == nil {
+		a.menuCollapsed = map[int64]bool{}
+	}
+	a.menuCollapsed[id] = !a.menuCollapsed[id]
 }
 
 func menuFormParentLabel(menu api.ProjectMenu) string {
@@ -1751,7 +1883,11 @@ func (a *app) submitProject() {
 }
 
 func (a *app) requestDelete(resource string, id int64, label string) {
-	a.deleteResource, a.deleteID, a.deleteLabel, a.deleteConfirmOpen = resource, id, label, true
+	a.requestDeleteVersion(resource, id, 0, label)
+}
+
+func (a *app) requestDeleteVersion(resource string, id, version int64, label string) {
+	a.deleteResource, a.deleteID, a.deleteVersion, a.deleteLabel, a.deleteConfirmOpen = resource, id, version, label, true
 }
 
 func (a *app) confirmDelete() {
@@ -1768,6 +1904,12 @@ func (a *app) confirmDelete() {
 		projectID = a.roleProjectID
 	} else if resource == "medications" {
 		projectID = a.medicationProjectID
+	} else if resource == "surgery-dictionary" || resource == "disease-dictionary" {
+		projectID = a.knowledgeDictionaryProjectID
+	} else if resource == "knowledge-base-library" || resource == "knowledge-base-node" {
+		projectID = a.knowledgeBaseProjectID
+	} else if resource == "files" {
+		projectID = a.platformFileProjectID
 	}
 	a.adminLoadID++
 	mutationID, path := a.adminLoadID, a.activeMenu.Path
@@ -1778,11 +1920,19 @@ func (a *app) confirmDelete() {
 		var err error
 		if resource == "projects" {
 			err = a.api.DeleteProject(ctx, token, id)
+		} else if resource == "surgery-dictionary" || resource == "disease-dictionary" {
+			err = a.api.DeleteKnowledgeDictionaryEntry(ctx, token, resource, projectID, id)
+		} else if resource == "knowledge-base-library" {
+			err = a.api.DeleteKnowledgeBase(ctx, token, projectID, id)
+		} else if resource == "knowledge-base-node" {
+			err = a.api.DeleteKnowledgeBaseNode(ctx, token, projectID, a.knowledgeBaseLibraryID, id)
+		} else if resource == "files" {
+			_, err = a.api.QuarantinePlatformFile(ctx, token, projectID, id, a.deleteVersion)
 		} else {
 			err = a.api.DeleteAdminRow(ctx, token, resource, id, projectID)
 		}
 		a.post(func() {
-			if mutationID != a.adminLoadID || path != a.activeMenu.Path || (resource == "users" && projectID != a.userProjectID) || (resource == "departments" && projectID != a.departmentProjectID) || (resource == "roles" && projectID != a.roleProjectID) || (resource == "medications" && projectID != a.medicationProjectID) {
+			if mutationID != a.adminLoadID || path != a.activeMenu.Path || (resource == "users" && projectID != a.userProjectID) || (resource == "departments" && projectID != a.departmentProjectID) || (resource == "roles" && projectID != a.roleProjectID) || (resource == "medications" && projectID != a.medicationProjectID) || ((resource == "surgery-dictionary" || resource == "disease-dictionary") && projectID != a.knowledgeDictionaryProjectID) || ((resource == "knowledge-base-library" || resource == "knowledge-base-node") && projectID != a.knowledgeBaseProjectID) || (resource == "files" && projectID != a.platformFileProjectID) {
 				return
 			}
 			a.adminLoading = false
@@ -1801,6 +1951,15 @@ func (a *app) confirmDelete() {
 				a.loadRolesAdmin()
 			} else if resource == "medications" {
 				a.loadMedicationsAdmin()
+			} else if resource == "surgery-dictionary" || resource == "disease-dictionary" {
+				a.loadKnowledgeDictionaryAdmin()
+			} else if resource == "knowledge-base-library" || resource == "knowledge-base-node" {
+				if resource == "knowledge-base-library" {
+					a.knowledgeBaseLibraryID, a.knowledgeBaseNodeID = 0, 0
+				}
+				a.loadKnowledgeBaseAdmin()
+			} else if resource == "files" {
+				a.loadPlatformFilesAdmin()
 			} else {
 				a.loadAdminResource(resource)
 			}

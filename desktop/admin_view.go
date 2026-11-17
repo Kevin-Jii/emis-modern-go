@@ -46,6 +46,12 @@ func (a *app) platformAdminView(c *ui.Context) {
 					a.rolesAdminView(c)
 				} else if a.activeMenu.Path == "/medications" {
 					a.medicationsAdminView(c)
+				} else if knowledgeDictionaryResource(a.activeMenu.Path) != "" {
+					a.knowledgeDictionaryAdminView(c)
+				} else if a.activeMenu.Path == "/knowledge-base" {
+					a.knowledgeBaseAdminView(c)
+				} else if a.activeMenu.Path == "/files" {
+					a.platformFilesAdminView(c)
 				} else if resource := adminResourceForPath(a.activeMenu.Path); resource != "" {
 					a.adminResourceView(c, resource)
 				} else {
@@ -110,6 +116,71 @@ func projectMenuTree(menus []api.ProjectMenu) []projectMenuTreeNode {
 		}
 	}
 	return result
+}
+
+func projectMenuHasChildren(menus []api.ProjectMenu) map[int64]bool {
+	has := map[int64]bool{}
+	tree := projectMenuTree(menus)
+	for i, node := range tree {
+		if i+1 < len(tree) && tree[i+1].Depth == node.Depth+1 {
+			has[node.Menu.ID] = true
+		}
+	}
+	return has
+}
+
+func projectMenuVisibleTree(menus []api.ProjectMenu, collapsed map[int64]bool) []projectMenuTreeNode {
+	tree := projectMenuTree(menus)
+	visible := make([]projectMenuTreeNode, 0, len(tree))
+	skipDepth := -1
+	for _, node := range tree {
+		if skipDepth >= 0 {
+			if node.Depth > skipDepth {
+				continue
+			}
+			skipDepth = -1
+		}
+		visible = append(visible, node)
+		if collapsed[node.Menu.ID] {
+			skipDepth = node.Depth
+		}
+	}
+	return visible
+}
+
+func projectMenuTypeLabel(code string) string {
+	switch code {
+	case "M":
+		return "目录（M）"
+	case "F":
+		return "按钮（F）"
+	default:
+		return "菜单（C）"
+	}
+}
+
+func projectMenuTypeCode(label string) string {
+	switch label {
+	case "目录（M）", "M":
+		return "M"
+	case "按钮（F）", "F":
+		return "F"
+	case "菜单（C）", "C":
+		return "C"
+	default:
+		return ""
+	}
+}
+
+func projectMenuTypeName(code string) string {
+	switch code {
+	case "M":
+		return "目录"
+	case "F":
+		return "按钮"
+	default:
+		return "菜单"
+	}
 }
 
 func projectMenuParentCandidates(menus []api.ProjectMenu, editingID int64) []projectMenuTreeNode {
@@ -180,17 +251,33 @@ func (a *app) projectMenusAdminView(c *ui.Context) {
 		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "暂无项目菜单").FontSize(18).Bold() })
 		return
 	}
-	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
-		a.adminRow(c, []string{"菜单名称", "类型", "模块", "路径", "状态", "操作"}, true)
-		for _, node := range projectMenuTree(a.menuOptions.Menus) {
+	hasChildren := projectMenuHasChildren(a.menuOptions.Menus)
+	adminTable(c, "project-menus-scroll", func() {
+		ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Sticky().Top(0).Children(func() {
+			for _, value := range []string{"菜单名称", "类型", "模块", "路径", "状态", "操作"} {
+				ui.Text(c, value).Width(180).SingleLine().Bold().TextColor(portalCyan)
+			}
+		})
+		for _, node := range projectMenuVisibleTree(a.menuOptions.Menus, a.menuCollapsed) {
 			menu := node.Menu
 			indent := strings.Repeat("　", node.Depth)
 			if node.Depth > 0 {
 				indent += "└ "
 			}
 			ui.Row(c).FillWidth().Padding(9, 12).Gap(12).Background(portalBG).Children(func() {
-				ui.Text(c, indent+menu.Name).Width(180).SingleLine()
-				ui.Text(c, menu.MenuType).Width(50)
+				ui.Row(c).Width(180).Gap(4).AlignItems(ui.Center).Children(func() {
+					if hasChildren[menu.ID] {
+						fold := "▼"
+						if a.menuCollapsed[menu.ID] {
+							fold = "▶"
+						}
+						if ui.Button(c.Key("menu-fold-"+strconv.FormatInt(menu.ID, 10)), fold).Clicked() {
+							a.toggleProjectMenuCollapsed(menu.ID)
+						}
+					}
+					ui.Text(c, indent+menu.Name).Grow(1).SingleLine()
+				})
+				ui.Text(c, projectMenuTypeName(menu.MenuType)).Width(50)
 				ui.Text(c, menu.ModuleCode).Width(130).SingleLine()
 				ui.Text(c, menu.Path).Width(180).SingleLine()
 				ui.Text(c, menu.Status+" / "+menu.Visible).Width(90)
@@ -209,47 +296,55 @@ func (a *app) projectMenusAdminView(c *ui.Context) {
 
 func (a *app) projectMenuDialog(c *ui.Context) {
 	ui.Modal(c, &a.menuFormOpen, func() {
-		ui.Column(c).Width(620).Gap(10).Children(func() {
-			title := "新增菜单"
-			if a.menuEditingID > 0 {
-				title = "编辑菜单"
-			}
-			ui.Text(c, title).FontSize(20).Bold()
-			ui.TextInput(c.Key("menu-name"), &a.menuName).Label("菜单名称").FillWidth()
-			parents := []string{"无（根节点）"}
-			for _, node := range projectMenuParentCandidates(a.menuOptions.Menus, a.menuEditingID) {
-				parents = append(parents, strings.Repeat("　", node.Depth)+menuFormParentLabel(node.Menu))
-			}
-			ui.Select(c.Key("menu-parent"), &a.menuParent, parents).Label("上级菜单").FillWidth()
-			ui.Row(c).Gap(10).Children(func() {
-				ui.Select(c.Key("menu-type"), &a.menuType, []string{"M", "C", "F"}).Label("类型").Grow(1)
-				ui.TextInput(c.Key("menu-module"), &a.menuModule).Label("模块编码").Grow(1)
-			})
-			if a.menuType == "F" {
-				ui.TextInput(c.Key("menu-action"), &a.menuAction).Label("自定义动作编码").FillWidth()
-			}
-			ui.Row(c).Gap(10).Children(func() {
-				ui.TextInput(c.Key("menu-path"), &a.menuPath).Label("路径").Grow(1)
-				ui.TextInput(c.Key("menu-component"), &a.menuComponent).Label("组件").Grow(1)
-			})
-			ui.Row(c).Gap(10).Children(func() {
-				ui.TextInput(c.Key("menu-icon"), &a.menuIcon).Label("图标").Grow(1)
-				ui.TextInput(c.Key("menu-order"), &a.menuOrder).Label("排序").Grow(1)
-			})
-			ui.Row(c).Gap(10).Children(func() {
-				ui.Select(c.Key("menu-visible"), &a.menuVisible, []string{"显示", "隐藏"}).Label("可见性").Grow(1)
-				ui.Select(c.Key("menu-status"), &a.menuStatus, []string{"正常", "停用"}).Label("状态").Grow(1)
-			})
-			if a.menuError != "" {
-				ui.Text(c, a.menuError).TextColor(loginDanger)
-			}
-			ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
-				if ui.Button(c, "取消").Clicked() {
-					a.menuFormOpen = false
+		ui.Scroll(c.Key("project-menu-form-scroll")).Width(620).MaxHeight(560).Children(func() {
+			ui.Column(c).Width(620).Gap(10).Padding(4, 2).Children(func() {
+				title := "新增菜单"
+				if a.menuEditingID > 0 {
+					title = "编辑菜单"
 				}
-				if ui.PrimaryButton(c, "保存菜单").Disabled(a.menuLoading).Clicked() {
-					a.submitProjectMenu()
+				ui.Text(c, title).FontSize(20).Bold()
+				ui.Text(c, "按类型填写对应字段；完整权限码由后端按“项目 ID : 模块编码 : 权限位/按钮编码”生成。").FontSize(11).TextColor(portalMuted)
+				ui.TextInput(c.Key("menu-name"), &a.menuName).Label("菜单名称").Placeholder("例如：患者列表").FillWidth()
+				parents := []string{"无（根节点）"}
+				for _, node := range projectMenuParentCandidates(a.menuOptions.Menus, a.menuEditingID) {
+					parents = append(parents, strings.Repeat("　", node.Depth)+menuFormParentLabel(node.Menu))
 				}
+				ui.Select(c.Key("menu-parent"), &a.menuParent, parents).Label("上级菜单").FillWidth()
+				typeLabel := projectMenuTypeLabel(a.menuType)
+				ui.Row(c).Gap(10).Children(func() {
+					ui.Select(c.Key("menu-type"), &typeLabel, []string{"目录（M）", "菜单（C）", "按钮（F）"}).Label("类型").Grow(1)
+					ui.TextInput(c.Key("menu-module"), &a.menuModule).Label("模块编码").Placeholder("例如：PATIENT").Grow(1)
+				})
+				if code := projectMenuTypeCode(typeLabel); code != "" {
+					a.menuType = code
+				}
+				ui.Text(c, "目录用于分组，菜单对应页面路由，按钮对应权限动作。").FontSize(11).TextColor(portalMuted)
+				if a.menuType == "F" {
+					ui.TextInput(c.Key("menu-action"), &a.menuAction).Label("自定义动作编码").Placeholder("按钮类型，例如：PRINT").FillWidth()
+				}
+				ui.Row(c).Gap(10).Children(func() {
+					ui.TextInput(c.Key("menu-path"), &a.menuPath).Label("路径").Placeholder("例如：patients").Grow(1)
+					ui.TextInput(c.Key("menu-component"), &a.menuComponent).Label("组件").Placeholder("例如：menu-patient/list").Grow(1)
+				})
+				ui.Row(c).Gap(10).Children(func() {
+					ui.TextInput(c.Key("menu-icon"), &a.menuIcon).Label("图标").Placeholder("可选，例如：User").Grow(1)
+					ui.TextInput(c.Key("menu-order"), &a.menuOrder).Label("排序").Placeholder("数字越小越靠前，例如：10").Grow(1)
+				})
+				ui.Row(c).Gap(10).Children(func() {
+					ui.Select(c.Key("menu-visible"), &a.menuVisible, []string{"显示", "隐藏"}).Label("可见性").Grow(1)
+					ui.Select(c.Key("menu-status"), &a.menuStatus, []string{"正常", "停用"}).Label("状态").Grow(1)
+				})
+				if a.menuError != "" {
+					ui.Text(c, a.menuError).TextColor(loginDanger)
+				}
+				ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+					if ui.Button(c, "取消").Clicked() {
+						a.menuFormOpen = false
+					}
+					if ui.PrimaryButton(c, "保存菜单").Disabled(a.menuLoading).Clicked() {
+						a.submitProjectMenu()
+					}
+				})
 			})
 		})
 	})
@@ -428,7 +523,7 @@ func filterAdminRows(rows []map[string]any, query string) []map[string]any {
 }
 
 func (a *app) auditLogRows(c *ui.Context, rows []map[string]any) {
-	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+	adminTable(c, "audit-logs-table", func() {
 		a.adminRow(c, []string{"操作人", "模块", "动作", "请求路径", "时间"}, true)
 		for _, row := range rows {
 			a.adminRow(c, []string{adminString(row["username"]), adminString(row["module"]), adminString(row["action"]), adminString(row["path"]), adminString(row["create_time"])}, false)
@@ -437,7 +532,7 @@ func (a *app) auditLogRows(c *ui.Context, rows []map[string]any) {
 }
 
 func (a *app) configRows(c *ui.Context, rows []map[string]any, permission api.AdminResource) {
-	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+	adminTable(c, "configs-table", func() {
 		a.adminRow(c, []string{"配置名称", "参数键", "参数值", "类型", "操作"}, true)
 		for _, row := range rows {
 			value := row
@@ -459,7 +554,7 @@ func (a *app) configRows(c *ui.Context, rows []map[string]any, permission api.Ad
 }
 
 func (a *app) campusRows(c *ui.Context, rows []map[string]any, permission api.AdminResource) {
-	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+	adminTable(c, "campuses-table", func() {
 		a.adminRow(c, []string{"院区编码", "院区名称", "绑定项目", "项目名称", "状态", "操作"}, true)
 		for _, row := range rows {
 			value := row
@@ -488,7 +583,7 @@ func (a *app) campusRows(c *ui.Context, rows []map[string]any, permission api.Ad
 }
 
 func (a *app) dictionaryRows(c *ui.Context, resource string, rows []map[string]any, permission api.AdminResource) {
-	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+	adminTable(c, resource+"-table", func() {
 		if resource == "dictionaries" {
 			a.adminRow(c, []string{"字典名称", "字典类型", "状态", "说明", "操作"}, true)
 		} else {
@@ -533,8 +628,20 @@ func (a *app) genericAdminRows(c *ui.Context, rows []map[string]any) {
 		}
 	})
 }
+func adminTable(c *ui.Context, key string, body func()) {
+	ui.Column(c).Grow(1).FillWidth().Background(portalBG).Children(func() {
+		ui.Scroll(c.Key(key)).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(body)
+		})
+	})
+}
+
 func (a *app) adminRow(c *ui.Context, values []string, header bool) {
-	ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+	row := ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG)
+	if header {
+		row.Sticky().Top(0)
+	}
+	row.Children(func() {
 		for _, value := range values {
 			text := ui.Text(c, value).Width(180).SingleLine()
 			if header {
@@ -590,7 +697,7 @@ func (a *app) usersAdminView(c *ui.Context) {
 		return
 	}
 	pageRows, pages := paginateAdminRows(rows, a.adminPage, a.adminPageSize)
-	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+	adminTable(c, "users-table", func() {
 		a.adminRow(c, []string{"工号", "姓名", "部门", "联系方式", "状态", "操作"}, true)
 		for _, row := range pageRows {
 			value := row
@@ -678,6 +785,154 @@ type roleDepartmentNode struct {
 	Depth  int
 }
 
+func (a *app) knowledgeDictionaryAdminView(c *ui.Context) {
+	title := knowledgeDictionaryTitle(a.activeMenu.Path)
+	permission := a.knowledgeDictionaryPermissions
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		labels := make([]string, 0, len(a.projects))
+		for _, project := range a.projects {
+			labels = append(labels, project.Name+"（"+project.Code+"）")
+		}
+		ui.Select(c.Key("dictionary-project"), &a.knowledgeDictionaryProjectSelection, labels).Label("所属项目").Width(250)
+		for _, project := range a.projects {
+			if a.knowledgeDictionaryProjectSelection == project.Name+"（"+project.Code+"）" && project.ID != a.knowledgeDictionaryProjectID {
+				a.selectKnowledgeDictionaryProject(project.ID)
+			}
+		}
+		ui.TextInput(c.Key("dictionary-search"), &a.knowledgeDictionaryKeyword).Placeholder("搜索编码、名称、拼音码或五笔码").Width(260)
+		ui.Select(c.Key("dictionary-status"), &a.knowledgeDictionaryStatusLabel, []string{"全部", "正常", "停用"}).Label("状态").Width(120)
+		if mapped := knowledgeDictionaryStatusValue(a.knowledgeDictionaryStatusLabel); mapped != a.knowledgeDictionaryStatus {
+			a.knowledgeDictionaryStatus = mapped
+			a.knowledgeDictionaryPage = 1
+			a.loadKnowledgeDictionaryAdmin()
+		}
+		if ui.Button(c, "查询").Disabled(a.adminLoading).Clicked() {
+			a.knowledgeDictionaryPage = 1
+			a.loadKnowledgeDictionaryAdmin()
+		}
+		if ui.Button(c, "刷新").Disabled(a.adminLoading).Clicked() {
+			a.loadKnowledgeDictionaryAdmin()
+		}
+		ui.Spacer(c)
+		if permission.Update && a.knowledgeDictionaryProjectID > 0 && ui.Button(c, "导入 Excel").Disabled(a.adminLoading).Clicked() {
+			a.importKnowledgeDictionary()
+		}
+		if permission.Read && a.knowledgeDictionaryProjectID > 0 && ui.Button(c, "导出 Excel").Disabled(a.adminLoading).Clicked() {
+			a.exportKnowledgeDictionary()
+		}
+		if permission.Create && a.knowledgeDictionaryProjectID > 0 && ui.PrimaryButton(c, "新增"+title).Clicked() {
+			a.openKnowledgeDictionaryForm(nil)
+		}
+	})
+	a.knowledgeDictionaryDialog(c)
+	a.deleteConfirmDialog(c)
+	if a.adminLoading && !a.knowledgeDictionaryFormOpen {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "正在加载"+title+"…").TextColor(portalMuted) })
+		return
+	}
+	if a.adminError != "" && !a.knowledgeDictionaryFormOpen {
+		ui.Text(c, a.adminError).TextColor(loginDanger)
+		return
+	}
+	if len(a.projects) == 0 {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "暂无可管理项目").FontSize(18).Bold() })
+		return
+	}
+	if len(a.knowledgeDictionaryEntries) == 0 {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "当前筛选条件下暂无"+title+"条目").FontSize(18).Bold() })
+	} else {
+		adminTable(c, "knowledge-dictionary-table", func() {
+			a.adminRow(c, []string{"编码", "名称", "拼音码", "五笔码", "排序", "状态", "操作"}, true)
+			for _, entry := range a.knowledgeDictionaryEntries {
+				value := entry
+				ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+					ui.Text(c, value.Code).Width(140).SingleLine()
+					ui.Text(c, value.Name).Width(220).SingleLine()
+					ui.Text(c, value.PinyinCode).Width(140).SingleLine()
+					ui.Text(c, value.WubiCode).Width(120).SingleLine()
+					ui.Text(c, strconv.Itoa(value.OrderNum)).Width(60)
+					ui.Text(c, dictionaryStatusLabel(value.Status)).Width(80)
+					ui.Row(c).Width(160).Gap(6).Children(func() {
+						if permission.Update && ui.Button(c.Key(fmt.Sprintf("dictionary-edit-%d", value.ID)), "编辑").Clicked() {
+							item := value
+							a.openKnowledgeDictionaryForm(&item)
+						}
+						if permission.Delete && ui.Button(c.Key(fmt.Sprintf("dictionary-delete-%d", value.ID)), "删除").Clicked() {
+							a.requestDelete(knowledgeDictionaryResource(a.activeMenu.Path), value.ID, value.Name+"（"+value.Code+"）")
+						}
+					})
+				})
+			}
+		})
+	}
+	a.knowledgeDictionaryPagination(c)
+}
+
+func (a *app) knowledgeDictionaryPagination(c *ui.Context) {
+	pages := a.knowledgeDictionaryTotalPages
+	if pages < 1 {
+		pages = 1
+	}
+	ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Text(c, fmt.Sprintf("共 %d 条，启用 %d，停用 %d", a.knowledgeDictionaryTotal, a.knowledgeDictionaryActive, a.knowledgeDictionaryInactive)).FontSize(11).TextColor(portalMuted)
+		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "每页").FontSize(11).TextColor(portalMuted)
+			ui.Select(c.Key("dictionary-page-size"), &a.knowledgeDictionaryPageSizeLabel, []string{"20", "50", "100"}).Width(80)
+			if size, err := strconv.Atoi(a.knowledgeDictionaryPageSizeLabel); err == nil && size != a.knowledgeDictionaryPageSize && (size == 20 || size == 50 || size == 100) {
+				a.knowledgeDictionaryPageSize = size
+				a.knowledgeDictionaryPage = 1
+				a.loadKnowledgeDictionaryAdmin()
+			}
+			if ui.Button(c, "上一页").Disabled(a.adminLoading || a.knowledgeDictionaryPage <= 1).Clicked() {
+				a.knowledgeDictionaryPage--
+				a.loadKnowledgeDictionaryAdmin()
+			}
+			ui.Text(c, fmt.Sprintf("%d / %d", a.knowledgeDictionaryPage, pages)).TextColor(portalMuted)
+			if ui.Button(c, "下一页").Disabled(a.adminLoading || a.knowledgeDictionaryPage >= pages).Clicked() {
+				a.knowledgeDictionaryPage++
+				a.loadKnowledgeDictionaryAdmin()
+			}
+		})
+	})
+}
+
+func (a *app) knowledgeDictionaryDialog(c *ui.Context) {
+	ui.Modal(c, &a.knowledgeDictionaryFormOpen, func() {
+		ui.Column(c).Width(620).Gap(12).Children(func() {
+			title := "新增" + knowledgeDictionaryTitle(a.activeMenu.Path)
+			if a.adminEditingID > 0 {
+				title = "编辑" + knowledgeDictionaryTitle(a.activeMenu.Path)
+			}
+			ui.Text(c, title).FontSize(20).Bold()
+			ui.Text(c, "所属项目："+a.knowledgeDictionaryProjectLabel(a.knowledgeDictionaryProjectID)).FontSize(11).TextColor(portalCyan)
+			ui.Row(c).Gap(12).Children(func() {
+				ui.TextInput(c.Key("dictionary-code"), &a.knowledgeDictionaryCode).Label("编码").Placeholder("请输入编码").Grow(1)
+				ui.TextInput(c.Key("dictionary-name"), &a.knowledgeDictionaryName).Label("名称").Grow(1)
+			})
+			ui.Row(c).Gap(12).Children(func() {
+				ui.TextInput(c.Key("dictionary-pinyin"), &a.knowledgeDictionaryPinyin).Label("拼音码").Grow(1)
+				ui.TextInput(c.Key("dictionary-wubi"), &a.knowledgeDictionaryWubi).Label("五笔码").Grow(1)
+			})
+			ui.Row(c).Gap(12).Children(func() {
+				ui.TextInput(c.Key("dictionary-order"), &a.knowledgeDictionaryOrder).Label("排序").Width(140)
+				ui.Select(c.Key("dictionary-form-status"), &a.knowledgeDictionaryStatusForm, []string{"正常", "停用"}).Label("状态").Width(140)
+			})
+			ui.TextInput(c.Key("dictionary-comment"), &a.knowledgeDictionaryComment).Label("备注").FillWidth()
+			if a.adminError != "" {
+				ui.Text(c, a.adminError).TextColor(loginDanger)
+			}
+			ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+				if ui.Button(c, "取消").Clicked() {
+					a.knowledgeDictionaryFormOpen = false
+				}
+				if ui.PrimaryButton(c, "保存").Disabled(a.adminLoading).Clicked() {
+					a.submitKnowledgeDictionary()
+				}
+			})
+		})
+	})
+}
+
 func (a *app) medicationsAdminView(c *ui.Context) {
 	permission := a.adminResources["medications"]
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -721,7 +976,7 @@ func (a *app) medicationsAdminView(c *ui.Context) {
 		return
 	}
 	pageRows, pages := paginateAdminRows(rows, a.adminPage, a.adminPageSize)
-	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+	adminTable(c, "medications-table", func() {
 		a.adminRow(c, []string{"药品编码", "药品名称", "通用名", "规格", "剂型", "生产厂家", "状态", "操作"}, true)
 		for _, row := range pageRows {
 			value := row
@@ -842,7 +1097,7 @@ func (a *app) rolesAdminView(c *ui.Context) {
 		return
 	}
 	pageRoles, pages := paginateAdminRows(roles, a.adminPage, a.adminPageSize)
-	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+	adminTable(c, "roles-table", func() {
 		a.adminRow(c, []string{"角色名称", "角色标识", "数据范围", "委托/有效期", "状态", "操作"}, true)
 		for _, role := range pageRoles {
 			value := role
@@ -1062,7 +1317,7 @@ func (a *app) departmentsAdminView(c *ui.Context) {
 		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "当前项目暂无部门").FontSize(18).Bold() })
 		return
 	}
-	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+	adminTable(c, "departments-table", func() {
 		a.adminRow(c, []string{"部门层级", "排序", "状态", "操作"}, true)
 		for _, node := range nodes {
 			value := node
@@ -1160,7 +1415,7 @@ func (a *app) projectsAdminView(c *ui.Context) {
 		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "暂无项目").FontSize(18).Bold() })
 	} else {
 		pageProjects, pages := paginateAdminRows(projects, a.adminPage, a.adminPageSize)
-		ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+		adminTable(c, "projects-table", func() {
 			a.adminRow(c, []string{"项目名称", "项目编码", "访问地址", "状态", "操作"}, true)
 			for index := range pageProjects {
 				project := pageProjects[index]
@@ -1373,7 +1628,7 @@ func (a *app) businessApplicationMenusView(c *ui.Context) {
 		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "当前应用暂无菜单").FontSize(18).Bold() })
 		return
 	}
-	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+	adminTable(c, "business-app-menus-table", func() {
 		a.adminRow(c, []string{"菜单名称", "类型", "路径 / 模块", "权限", "状态", "操作"}, true)
 		for _, node := range businessApplicationMenuTree(menus) {
 			menu := node.Menu
@@ -1573,7 +1828,7 @@ func (a *app) businessApplicationsView(c *ui.Context) {
 		ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, "当前项目暂无业务应用").FontSize(18).Bold() })
 		return
 	}
-	ui.Column(c).Grow(1).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(func() {
+	adminTable(c, "business-apps-table", func() {
 		a.adminRow(c, []string{"应用名称", "标识", "默认路径", "菜单数", "状态", "操作"}, true)
 		for _, item := range a.applicationOptions.Applications {
 			application := item
@@ -1736,10 +1991,21 @@ func (a *app) projectDialog(c *ui.Context) {
 				title = "编辑项目"
 			}
 			ui.Text(c, title).FontSize(20).Bold()
-			ui.TextInput(c.Key("project-name"), &a.projectName).Label("项目名称").FillWidth()
-			ui.TextInput(c.Key("project-description"), &a.projectDescription).Label("项目说明").FillWidth()
-			ui.TextInput(c.Key("project-url"), &a.projectBaseURL).Label("访问地址").Placeholder("https://example.com").FillWidth()
-			ui.Checkbox(c, &a.projectEnabled, "启用项目")
+			ui.Form(c, func() {
+				ui.Field(c, "项目名称", func() {
+					ui.TextInput(c.Key("project-name"), &a.projectName).Placeholder("例如：急诊系统").FillWidth()
+				})
+				ui.Field(c, "项目说明", func() {
+					ui.TextInput(c.Key("project-description"), &a.projectDescription).Placeholder("简要说明项目用途，可选").FillWidth()
+				})
+				ui.Field(c, "访问地址", func() {
+					ui.TextInput(c.Key("project-url"), &a.projectBaseURL).Placeholder("https://example.com").FillWidth()
+				})
+				ui.Field(c, "启用状态", func() {
+					ui.Checkbox(c, &a.projectEnabled, "启用项目")
+				})
+			})
+			ui.Text(c, "项目编码和系统标识由系统自动生成，无需填写。").FontSize(12).TextColor(portalMuted)
 			if a.adminError != "" {
 				ui.Text(c, a.adminError).TextColor(loginDanger)
 			}
