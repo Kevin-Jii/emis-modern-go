@@ -134,11 +134,7 @@ func (a *app) knowledgeBaseTreePanel(c *ui.Context, permission api.AdminPermissi
 			})
 			for _, item := range knowledgeBaseVisibleTree(a.knowledgeBaseNodes, a.knowledgeBaseCollapsed) {
 				node := item.Node
-				background := portalBG
-				if node.ID == a.knowledgeBaseNodeID {
-					background = portalSelected
-				}
-				ui.Row(c).FillWidth().Padding(7, 10).Gap(8).AlignItems(ui.Center).Background(background).Children(func() {
+				styledTableRow(ui.Row(c).FillWidth().Padding(7, 10).Gap(8).AlignItems(ui.Center), node.ID == a.knowledgeBaseNodeID).Children(func() {
 					ui.Row(c).Grow(1).Gap(4).AlignItems(ui.Center).Children(func() {
 						if hasChildren[node.ID] {
 							fold := "▼"
@@ -489,7 +485,7 @@ func (a *app) platformFilesAdminView(c *ui.Context) {
 	} else {
 		for _, file := range a.platformFiles {
 			item := file
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+			styledTableRow(ui.Row(c).FillWidth().Padding(8, 10).Gap(10).AlignItems(ui.Center), false).Children(func() {
 				ui.Text(c, item.OriginalName).Width(240).SingleLine()
 				ui.Text(c, platformFileStatusLabel(item.Status)).Width(80)
 				ui.Text(c, item.Purpose).Width(140).SingleLine()

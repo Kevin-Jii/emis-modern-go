@@ -15,16 +15,18 @@ const (
 )
 
 var (
-	portalLine      = ui.Hex("#355273")
-	portalSidebar   = ui.Hex("#10223b")
-	portalHeader    = ui.Hex("#0c1b32")
-	portalSelected  = ui.Hex("#16324f")
-	portalDanger    = ui.Hex("#f87171")
-	portalHexInner  = ui.Hex("#152844f5")
-	portalActiveBG  = ui.Hex("#16324f")
-	portalActiveInk = ui.Hex("#55d7f0")
-	emisDarkTheme   = newEmisDarkTheme()
-	emisLightTheme  = newEmisLightTheme()
+	portalLine          = ui.Hex("#355273")
+	portalSidebar       = ui.Hex("#10223b")
+	portalHeader        = ui.Hex("#0c1b32")
+	portalSelected      = ui.Hex("#16324f")
+	portalHover         = ui.Hex("#142a45")
+	portalSelectedHover = ui.Hex("#1c3d5e")
+	portalDanger        = ui.Hex("#f87171")
+	portalHexInner      = ui.Hex("#152844f5")
+	portalActiveBG      = ui.Hex("#16324f")
+	portalActiveInk     = ui.Hex("#55d7f0")
+	emisDarkTheme       = newEmisDarkTheme()
+	emisLightTheme      = newEmisLightTheme()
 )
 
 func normalizeTheme(mode string) string {
@@ -73,6 +75,8 @@ func applyPalette(mode string) {
 		portalSidebar = ui.Hex("#ffffff")
 		portalHeader = ui.Hex("#ffffff")
 		portalSelected = ui.Hex("#e8eefc")
+		portalHover = ui.Hex("#e7eef9")
+		portalSelectedHover = ui.Hex("#d7e3f8")
 		portalDanger = ui.Hex("#dc2626")
 		portalHexInner = ui.Hex("#fffffff0")
 		portalActiveBG = ui.Hex("#f0f4fd")
@@ -89,6 +93,8 @@ func applyPalette(mode string) {
 	portalSidebar = ui.Hex("#10223b")
 	portalHeader = ui.Hex("#0c1b32")
 	portalSelected = ui.Hex("#16324f")
+	portalHover = ui.Hex("#142a45")
+	portalSelectedHover = ui.Hex("#1c3d5e")
 	portalDanger = ui.Hex("#f87171")
 	portalHexInner = ui.Hex("#152844f5")
 	portalActiveBG = ui.Hex("#16324f")
@@ -160,4 +166,21 @@ func (a *app) themeModeButton(c *ui.Context, label, mode string, icon *ui.SVG) {
 	if button.Clicked() {
 		a.setThemeMode(mode)
 	}
+}
+
+func tableRowFill(selected, hovered bool) ui.Color {
+	switch {
+	case selected && hovered:
+		return portalSelectedHover
+	case selected:
+		return portalSelected
+	case hovered:
+		return portalHover
+	default:
+		return portalBG
+	}
+}
+
+func styledTableRow(row ui.Element, selected bool) ui.Element {
+	return row.Background(tableRowFill(selected, row.Hovered()))
 }

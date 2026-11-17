@@ -255,7 +255,7 @@ func (a *app) projectMenusAdminView(c *ui.Context) {
 	}
 	hasChildren := projectMenuHasChildren(a.menuOptions.Menus)
 	adminTable(c, "project-menus-scroll", func() {
-		ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Sticky().Top(0).Children(func() {
+		styledTableRow(ui.Row(c).FillWidth().Padding(10, 12).Gap(12), false).Sticky().Top(0).Children(func() {
 			for _, value := range []string{"菜单名称", "类型", "模块", "路径", "状态", "操作"} {
 				ui.Text(c, value).Width(180).SingleLine().Bold().TextColor(portalCyan)
 			}
@@ -266,7 +266,7 @@ func (a *app) projectMenusAdminView(c *ui.Context) {
 			if node.Depth > 0 {
 				indent += "└ "
 			}
-			ui.Row(c).FillWidth().Padding(9, 12).Gap(12).Background(portalBG).Children(func() {
+			styledTableRow(ui.Row(c).FillWidth().Padding(9, 12).Gap(12), false).Children(func() {
 				ui.Row(c).Width(180).Gap(4).AlignItems(ui.Center).Children(func() {
 					if hasChildren[menu.ID] {
 						fold := "▼"
@@ -538,7 +538,7 @@ func (a *app) configRows(c *ui.Context, rows []map[string]any, permission api.Ad
 		a.adminRow(c, []string{"配置名称", "参数键", "参数值", "类型", "操作"}, true)
 		for _, row := range rows {
 			value := row
-			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+			styledTableRow(ui.Row(c).FillWidth().Padding(10, 12).Gap(12), false).Children(func() {
 				for _, field := range []string{"config_name", "config_key", "config_value", "config_type"} {
 					ui.Text(c, adminString(value[field])).Width(180).SingleLine()
 				}
@@ -560,7 +560,7 @@ func (a *app) campusRows(c *ui.Context, rows []map[string]any, permission api.Ad
 		a.adminRow(c, []string{"院区编码", "院区名称", "绑定项目", "项目名称", "状态", "操作"}, true)
 		for _, row := range rows {
 			value := row
-			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+			styledTableRow(ui.Row(c).FillWidth().Padding(10, 12).Gap(12), false).Children(func() {
 				ui.Text(c, adminString(value["code"])).Width(150).SingleLine()
 				ui.Text(c, adminString(value["name"])).Width(150).SingleLine()
 				ui.Text(c, adminString(value["project_count"])).Width(150).SingleLine()
@@ -593,7 +593,7 @@ func (a *app) dictionaryRows(c *ui.Context, resource string, rows []map[string]a
 		}
 		for _, row := range rows {
 			value := row
-			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+			styledTableRow(ui.Row(c).FillWidth().Padding(10, 12).Gap(12), false).Children(func() {
 				id, label := adminInt64(value["dict_id"]), adminString(value["dict_name"])
 				if resource == "dictionaries" {
 					ui.Text(c, label).Width(180).SingleLine()
@@ -642,6 +642,8 @@ func (a *app) adminRow(c *ui.Context, values []string, header bool) {
 	row := ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG)
 	if header {
 		row.Sticky().Top(0)
+	} else {
+		row = styledTableRow(row, false)
 	}
 	row.Children(func() {
 		for _, value := range values {
@@ -703,7 +705,7 @@ func (a *app) usersAdminView(c *ui.Context) {
 		a.adminRow(c, []string{"工号", "姓名", "部门", "联系方式", "状态", "操作"}, true)
 		for _, row := range pageRows {
 			value := row
-			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+			styledTableRow(ui.Row(c).FillWidth().Padding(10, 12).Gap(12), false).Children(func() {
 				ui.Text(c, adminString(value["employee_no"])).Width(180).SingleLine()
 				ui.Text(c, adminString(value["real_name"])).Width(180).SingleLine()
 				ui.Text(c, adminString(value["dept_name"])).Width(180).SingleLine()
@@ -847,7 +849,7 @@ func (a *app) knowledgeDictionaryAdminView(c *ui.Context) {
 			a.adminRow(c, []string{"编码", "名称", "拼音码", "五笔码", "排序", "状态", "操作"}, true)
 			for _, entry := range a.knowledgeDictionaryEntries {
 				value := entry
-				ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+				styledTableRow(ui.Row(c).FillWidth().Padding(10, 12).Gap(12), false).Children(func() {
 					ui.Text(c, value.Code).Width(140).SingleLine()
 					ui.Text(c, value.Name).Width(220).SingleLine()
 					ui.Text(c, value.PinyinCode).Width(140).SingleLine()
@@ -982,7 +984,7 @@ func (a *app) medicationsAdminView(c *ui.Context) {
 		a.adminRow(c, []string{"药品编码", "药品名称", "通用名", "规格", "剂型", "生产厂家", "状态", "操作"}, true)
 		for _, row := range pageRows {
 			value := row
-			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+			styledTableRow(ui.Row(c).FillWidth().Padding(10, 12).Gap(12), false).Children(func() {
 				ui.Text(c, adminString(value["drug_code"])).Width(140).SingleLine()
 				ui.Text(c, adminString(value["drug_name"])).Width(160).SingleLine()
 				ui.Text(c, adminString(value["generic_name"])).Width(140).SingleLine()
@@ -1103,7 +1105,7 @@ func (a *app) rolesAdminView(c *ui.Context) {
 		a.adminRow(c, []string{"角色名称", "角色标识", "数据范围", "委托/有效期", "状态", "操作"}, true)
 		for _, role := range pageRoles {
 			value := role
-			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+			styledTableRow(ui.Row(c).FillWidth().Padding(10, 12).Gap(12), false).Children(func() {
 				ui.Text(c, value.Name).Width(180).SingleLine()
 				ui.Text(c, value.Key).Width(180).SingleLine()
 				ui.Text(c, roleDataScopeLabel(value.DataScope)).Width(180)
@@ -1323,7 +1325,7 @@ func (a *app) departmentsAdminView(c *ui.Context) {
 		a.adminRow(c, []string{"部门层级", "排序", "状态", "操作"}, true)
 		for _, node := range nodes {
 			value := node
-			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+			styledTableRow(ui.Row(c).FillWidth().Padding(10, 12).Gap(12), false).Children(func() {
 				prefix := strings.Repeat("　", value.Depth)
 				if value.Depth > 0 {
 					prefix += "└ "
@@ -1421,7 +1423,7 @@ func (a *app) projectsAdminView(c *ui.Context) {
 			a.adminRow(c, []string{"项目名称", "项目编码", "访问地址", "状态", "操作"}, true)
 			for index := range pageProjects {
 				project := pageProjects[index]
-				ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+				styledTableRow(ui.Row(c).FillWidth().Padding(10, 12).Gap(12), false).Children(func() {
 					ui.Text(c, project.Name).Width(180).SingleLine()
 					ui.Text(c, project.Code).Width(180).SingleLine()
 					ui.Text(c, project.BaseURL).Width(180).SingleLine()
@@ -1638,7 +1640,7 @@ func (a *app) businessApplicationMenusView(c *ui.Context) {
 			if node.Depth > 0 {
 				indent += "└ "
 			}
-			ui.Row(c).FillWidth().Padding(9, 12).Gap(12).Background(portalBG).Children(func() {
+			styledTableRow(ui.Row(c).FillWidth().Padding(9, 12).Gap(12), false).Children(func() {
 				ui.Text(c, indent+menu.Title).Width(200).SingleLine()
 				ui.Text(c, businessApplicationMenuNodeLabel(menu.NodeType)).Width(60)
 				detail := menu.Path
@@ -1834,7 +1836,7 @@ func (a *app) businessApplicationsView(c *ui.Context) {
 		a.adminRow(c, []string{"应用名称", "标识", "默认路径", "菜单数", "状态", "操作"}, true)
 		for _, item := range a.applicationOptions.Applications {
 			application := item
-			ui.Row(c).FillWidth().Padding(10, 12).Gap(12).Background(portalBG).Children(func() {
+			styledTableRow(ui.Row(c).FillWidth().Padding(10, 12).Gap(12), false).Children(func() {
 				ui.Text(c, application.Name).Width(180).SingleLine()
 				ui.Text(c, application.Key).Width(140).SingleLine()
 				ui.Text(c, application.DefaultPath).Width(180).SingleLine()
