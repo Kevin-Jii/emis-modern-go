@@ -16,6 +16,93 @@ import (
 	"emis-unified-go/internal/model"
 )
 
+type knowledgeDictionarySeed struct {
+	BaseName    string
+	Description string
+	OrderNum    int
+	NodeName    string
+}
+
+func knowledgeDictionarySeedSpec(baseCode, nodeCode string) (knowledgeDictionarySeed, bool) {
+	switch {
+	case baseCode == "SURGERY_DICTIONARY" && nodeCode == "SURGERY_DICTIONARY_ITEMS":
+		return knowledgeDictionarySeed{BaseName: "手术字典", Description: "手术编码维护", OrderNum: 16, NodeName: "手术字典"}, true
+	case baseCode == "DISEASE_DICTIONARY" && nodeCode == "DISEASE_DICTIONARY_ITEMS":
+		return knowledgeDictionarySeed{BaseName: "疾病字典", Description: "疾病编码维护", OrderNum: 17, NodeName: "疾病字典"}, true
+	default:
+		return knowledgeDictionarySeed{}, false
+	}
+}
+
+// EnsureKnowledgeDictionary 确保项目已初始化对应的手术或疾病字典库和节点；已存在则直接返回。
+func (s *Store) EnsureKnowledgeDictionary(ctx context.Context, projectID int64, baseCode, nodeCode string) (model.KnowledgeBase, model.KnowledgeBaseNode, error) {
+	library, node, err := s.ResolveKnowledgeDictionary(ctx, projectID, baseCode, nodeCode)
+	if err == nil {
+		return library, node, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
+	}
+	spec, ok := knowledgeDictionarySeedSpec(baseCode, nodeCode)
+	if !ok {
+		return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, ErrNotFound
+	}
+	if err := requireEnabledProject(ctx, s.db, projectID); err != nil {
+		return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var libraryID int64
+	err = tx.QueryRowContext(ctx, `SELECT knowledge_base_id FROM knowledge_bases WHERE project_id=? AND base_code=?`, projectID, baseCode).Scan(&libraryID)
+	if errors.Is(err, sql.ErrNoRows) {
+		result, execErr := tx.ExecContext(ctx, `INSERT INTO knowledge_bases(
+			project_id, base_code, base_name, description, order_num, status, created_by, updated_by
+		) VALUES (?, ?, ?, ?, ?, '0', 0, 0)`, projectID, baseCode, spec.BaseName, spec.Description, spec.OrderNum)
+		if execErr != nil {
+			return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, fmt.Errorf("ensure knowledge dictionary: %w", execErr)
+		}
+		libraryID, err = result.LastInsertId()
+		if err != nil {
+			return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
+		}
+	} else if err != nil {
+		return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
+	}
+	var nodeID int64
+	err = tx.QueryRowContext(ctx, `SELECT node_id FROM knowledge_base_nodes WHERE project_id=? AND knowledge_base_id=? AND node_code=?`, projectID, libraryID, nodeCode).Scan(&nodeID)
+	if errors.Is(err, sql.ErrNoRows) {
+		_, execErr := tx.ExecContext(ctx, `INSERT INTO knowledge_base_nodes(
+			project_id, knowledge_base_id, parent_id, identifier, node_code, node_name, business_domain,
+			max_length, value_type, dictionary_type, order_num, status, created_by, updated_by
+		) VALUES (?, ?, 0, NULL, ?, ?, NULL, 0, 'list', NULL, 0, '0', 0, 0)`, projectID, libraryID, nodeCode, spec.NodeName)
+		if execErr != nil {
+			return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, fmt.Errorf("ensure knowledge dictionary node: %w", execErr)
+		}
+	} else if err != nil {
+		return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
+	}
+	return s.ResolveKnowledgeDictionary(ctx, projectID, baseCode, nodeCode)
+}
+
+// EnsureProjectKnowledgeDictionaries 为新建项目初始化手术字典和疾病字典。
+func (s *Store) EnsureProjectKnowledgeDictionaries(ctx context.Context, projectID int64) error {
+	for _, item := range []struct{ base, node string }{
+		{"SURGERY_DICTIONARY", "SURGERY_DICTIONARY_ITEMS"},
+		{"DISEASE_DICTIONARY", "DISEASE_DICTIONARY_ITEMS"},
+	} {
+		if _, _, err := s.EnsureKnowledgeDictionary(ctx, projectID, item.base, item.node); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ResolveKnowledgeDictionary 解析知识库字典，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ResolveKnowledgeDictionary(ctx context.Context, projectID int64, baseCode, nodeCode string) (model.KnowledgeBase, model.KnowledgeBaseNode, error) {
 	var library model.KnowledgeBase

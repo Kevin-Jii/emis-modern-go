@@ -48,6 +48,7 @@ import (
 type Server struct {
 	config                    config.Config
 	store                     *store.Store
+	knowledgeDictionaryAPI    knowledgeDictionaryStore
 	logger                    *zap.Logger
 	swagger                   http.Handler
 	adapters                  integration.Adapters
@@ -393,6 +394,7 @@ func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 			s.writeMessage(w, 500, "创建项目失败")
 			return
 		}
+		s.ensureProjectKnowledgeDictionaries(r.Context(), project.ID)
 		s.audit(r, user, "projects", "create", "创建项目")
 		s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": project})
 		return
@@ -1502,6 +1504,9 @@ func (s *Server) requirePermissionForProject(w http.ResponseWriter, r *http.Requ
 
 // audit 执行审计，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) audit(r *http.Request, user model.User, module, action, detail string) {
+	if s == nil || s.store == nil {
+		return
+	}
 	if err := s.store.WriteAuditLog(r.Context(), user, module, action, r.Method, r.URL.Path, detail, r.RemoteAddr); err != nil {
 		s.requestLogger(r).Error("write audit log",
 			zap.Error(err),

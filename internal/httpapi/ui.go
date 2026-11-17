@@ -387,7 +387,11 @@ func (s *Server) pageResourceAction(w http.ResponseWriter, r *http.Request, reso
 	switch action {
 	case "create":
 		if resource == "projects" {
-			_, err = s.store.CreateProject(r.Context(), projectFromPayload(stringValuesToURLValues(values)))
+			var created model.Project
+			created, err = s.store.CreateProject(r.Context(), projectFromPayload(stringValuesToURLValues(values)))
+			if err == nil {
+				s.ensureProjectKnowledgeDictionaries(r.Context(), created.ID)
+			}
 		} else {
 			_, err = s.store.CreateAdminResource(r.Context(), resource, values)
 		}

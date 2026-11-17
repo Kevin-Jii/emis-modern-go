@@ -114,7 +114,7 @@ func (s *Server) knowledgeDictionaryPageData(r *http.Request, user model.User, d
 	if !data.Permissions.Read {
 		return data
 	}
-	library, node, err := s.store.ResolveKnowledgeDictionary(r.Context(), data.ProjectID, definition.BaseCode, definition.NodeCode)
+	library, node, err := s.store.EnsureKnowledgeDictionary(r.Context(), data.ProjectID, definition.BaseCode, definition.NodeCode)
 	if err != nil {
 		data.Error = appendKnowledgeBasePageError(data.Error, definition.Title+"尚未初始化")
 		return data
