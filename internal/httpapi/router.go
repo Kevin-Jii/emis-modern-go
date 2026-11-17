@@ -107,6 +107,7 @@ func (s *Server) routes() http.Handler {
 		// GET /knowledge-base/libraries/{knowledgeBaseId}/nodes：查询知识库节点。
 		project.Get("/knowledge-base/libraries/{knowledgeBaseId}/nodes", s.apiProjectKnowledgeBaseNodes)
 		s.registerKnowledgeDictionaryRoutes(project)
+		s.registerKnowledgeBaseManagementRoutes(project)
 		s.registerApplicationCenterRoutes(project)
 		s.registerEmergencyHomepageRoutes(project)
 		s.registerEmergencyCoordinationRoutes(project)

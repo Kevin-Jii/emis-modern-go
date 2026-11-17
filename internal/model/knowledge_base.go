@@ -6,6 +6,8 @@
 // 记录时间：2026-07-29 03:22:48 +0800
 package model
 
+import "encoding/json"
+
 type KnowledgeBase struct {
 	ID          int64  `json:"knowledgeBaseId"`
 	ProjectID   int64  `json:"projectId"`
@@ -18,22 +20,23 @@ type KnowledgeBase struct {
 }
 
 type KnowledgeBaseNode struct {
-	ID              int64                     `json:"nodeId"`
-	ProjectID       int64                     `json:"projectId"`
-	KnowledgeBaseID int64                     `json:"knowledgeBaseId"`
-	ParentID        int64                     `json:"parentId"`
-	Identifier      string                    `json:"identifier,omitempty"`
-	Code            string                    `json:"code"`
-	Name            string                    `json:"name"`
-	BusinessDomain  string                    `json:"businessDomain,omitempty"`
-	MaxLength       int                       `json:"maxLength"`
-	ValueType       string                    `json:"valueType"`
-	DictionaryType  string                    `json:"dictionaryType,omitempty"`
-	OrderNum        int                       `json:"orderNum"`
-	Status          string                    `json:"status"`
-	Version         int64                     `json:"version"`
-	OptionCount     int                       `json:"optionCount"`
-	Options         []KnowledgeBaseNodeOption `json:"options,omitempty"`
+	ID               int64                     `json:"nodeId"`
+	ProjectID        int64                     `json:"projectId"`
+	KnowledgeBaseID  int64                     `json:"knowledgeBaseId"`
+	ParentID         int64                     `json:"parentId"`
+	Identifier       string                    `json:"identifier,omitempty"`
+	Code             string                    `json:"code"`
+	Name             string                    `json:"name"`
+	BusinessDomain   string                    `json:"businessDomain,omitempty"`
+	MaxLength        int                       `json:"maxLength"`
+	ValueType        string                    `json:"valueType"`
+	DictionaryType   string                    `json:"dictionaryType,omitempty"`
+	OrderNum         int                       `json:"orderNum"`
+	Status           string                    `json:"status"`
+	Version          int64                     `json:"version"`
+	OptionCount      int                       `json:"optionCount"`
+	OptionsTruncated bool                      `json:"optionsTruncated,omitempty"`
+	Options          []KnowledgeBaseNodeOption `json:"options,omitempty"`
 }
 
 type KnowledgeBaseNodeOption struct {
@@ -64,46 +67,65 @@ type KnowledgeDictionaryEntry struct {
 }
 
 type KnowledgeDictionaryMutation struct {
-	Code       string
-	Name       string
-	PinyinCode string
-	WubiCode   string
-	Comment    string
-	OrderNum   int
-	Status     string
-	Version    int64
+	Code       string `json:"code"`
+	Name       string `json:"name"`
+	PinyinCode string `json:"pinyinCode"`
+	WubiCode   string `json:"wubiCode"`
+	Comment    string `json:"comment"`
+	OrderNum   int    `json:"orderNum"`
+	Status     string `json:"status"`
+	Version    int64  `json:"version"`
 }
 
 type KnowledgeDictionaryQuery struct {
-	Keyword  string
-	Status   string
-	Page     int
-	PageSize int
+	Keyword  string `json:"keyword,omitempty"`
+	Status   string `json:"status,omitempty"`
+	Page     int    `json:"page,omitempty"`
+	PageSize int    `json:"pageSize,omitempty"`
 }
 
 type KnowledgeDictionaryPage struct {
-	Entries       []KnowledgeDictionaryEntry
-	Page          int
-	PageSize      int
-	Total         int64
-	ActiveCount   int64
-	InactiveCount int64
+	Entries       []KnowledgeDictionaryEntry `json:"entries"`
+	Page          int                        `json:"page"`
+	PageSize      int                        `json:"pageSize"`
+	Total         int64                      `json:"total"`
+	ActiveCount   int64                      `json:"activeCount"`
+	InactiveCount int64                      `json:"inactiveCount"`
+	TotalPages    int                        `json:"totalPages,omitempty"`
 }
 
 type KnowledgeBaseNodeMutation struct {
-	ParentID        int64
-	Identifier      string
-	Code            string
-	Name            string
-	BusinessDomain  string
-	MaxLength       int
-	ValueType       string
-	DictionaryType  string
-	OrderNum        int
-	Status          string
-	Version         int64
-	OptionsProvided bool
-	Options         []KnowledgeBaseNodeOption
+	ParentID        int64                     `json:"parentId"`
+	Identifier      string                    `json:"identifier"`
+	Code            string                    `json:"code"`
+	Name            string                    `json:"name"`
+	BusinessDomain  string                    `json:"businessDomain"`
+	MaxLength       int                       `json:"maxLength"`
+	ValueType       string                    `json:"valueType"`
+	DictionaryType  string                    `json:"dictionaryType"`
+	OrderNum        int                       `json:"orderNum"`
+	Status          string                    `json:"status"`
+	Version         int64                     `json:"version"`
+	OptionsProvided bool                      `json:"optionsProvided"`
+	Options         []KnowledgeBaseNodeOption `json:"options,omitempty"`
+}
+
+// UnmarshalJSON 解码节点变更请求，并在请求包含 options 字段时标记 OptionsProvided。
+func (input *KnowledgeBaseNodeMutation) UnmarshalJSON(data []byte) error {
+	type mutationAlias KnowledgeBaseNodeMutation
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	var alias mutationAlias
+	if err := json.Unmarshal(data, &alias); err != nil {
+		return err
+	}
+	*input = KnowledgeBaseNodeMutation(alias)
+	if _, ok := raw["options"]; ok {
+		input.OptionsProvided = true
+	}
+	return nil
 }
 
 type KnowledgeBaseImportNode struct {
@@ -117,8 +139,8 @@ type KnowledgeBaseImportPackage struct {
 }
 
 type KnowledgeBaseImportResult struct {
-	KnowledgeBaseID int64
-	NodeID          int64
-	NodeCount       int
-	OptionCount     int
+	KnowledgeBaseID int64 `json:"knowledgeBaseId"`
+	NodeID          int64 `json:"nodeId"`
+	NodeCount       int   `json:"nodeCount"`
+	OptionCount     int   `json:"optionCount"`
 }

@@ -153,3 +153,15 @@ func TestNormalizedPositiveIDsRemovesInvalidAndDuplicateValues(t *testing.T) {
 		t.Fatalf("unexpected normalized ids: %#v", ids)
 	}
 }
+
+func TestKnowledgeDictionarySeedSpecAcceptsOfficialCodes(t *testing.T) {
+	if _, ok := knowledgeDictionarySeedSpec("SURGERY_DICTIONARY", "SURGERY_DICTIONARY_ITEMS"); !ok {
+		t.Fatal("surgery dictionary seed spec missing")
+	}
+	if _, ok := knowledgeDictionarySeedSpec("DISEASE_DICTIONARY", "DISEASE_DICTIONARY_ITEMS"); !ok {
+		t.Fatal("disease dictionary seed spec missing")
+	}
+	if _, ok := knowledgeDictionarySeedSpec("SURGERY_DICTIONARY", "WRONG"); ok {
+		t.Fatal("unknown dictionary pair should be rejected")
+	}
+}

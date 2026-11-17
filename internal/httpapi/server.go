@@ -46,28 +46,29 @@ import (
 )
 
 type Server struct {
-	config                    config.Config
-	store                     *store.Store
-	knowledgeDictionaryAPI    knowledgeDictionaryStore
-	logger                    *zap.Logger
-	swagger                   http.Handler
-	adapters                  integration.Adapters
-	dictionaryService         *dictionary.Service
-	userDirectoryService      *userdirectory.Service
-	registrationService       *registration.Service
-	nurseWorkstationService   *nurseworkstation.Service
-	infusionLabelService      *infusionlabel.Service
-	triageService             *triage.Service
-	massCasualtyService       *triage.MassCasualtyService
-	coordinationService       *triage.CoordinationService
-	massCasualtyMemberService *triage.MassCasualtyMemberService
-	equipmentService          *equipment.Service
-	firstAidService           *firstaid.Service
-	platformFileService       *platformfiles.Service
-	notificationBroker        *notificationBroker
-	tokenManager              *platformauth.Manager
-	identityVerifier          identity.Verifier
-	profile                   Profile
+	config                     config.Config
+	store                      *store.Store
+	knowledgeDictionaryAPI     knowledgeDictionaryStore
+	knowledgeBaseManagementAPI knowledgeBaseManagementStore
+	logger                     *zap.Logger
+	swagger                    http.Handler
+	adapters                   integration.Adapters
+	dictionaryService          *dictionary.Service
+	userDirectoryService       *userdirectory.Service
+	registrationService        *registration.Service
+	nurseWorkstationService    *nurseworkstation.Service
+	infusionLabelService       *infusionlabel.Service
+	triageService              *triage.Service
+	massCasualtyService        *triage.MassCasualtyService
+	coordinationService        *triage.CoordinationService
+	massCasualtyMemberService  *triage.MassCasualtyMemberService
+	equipmentService           *equipment.Service
+	firstAidService            *firstaid.Service
+	platformFileService        *platformfiles.Service
+	notificationBroker         *notificationBroker
+	tokenManager               *platformauth.Manager
+	identityVerifier           identity.Verifier
+	profile                    Profile
 }
 
 // now 定义相关使用的固定值或共享状态。
