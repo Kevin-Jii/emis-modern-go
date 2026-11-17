@@ -78,9 +78,29 @@ type UploadIntent struct {
 	UploadToken string `json:"uploadToken"`
 }
 
+type FileListQuery struct {
+	Keyword          string
+	Status           string
+	Purpose          string
+	RestrictPurposes bool
+	AllowedPurposes  []string
+	Page             int
+	PageSize         int
+}
+
+type FileList struct {
+	Files      []File `json:"files"`
+	Page       int    `json:"page"`
+	PageSize   int    `json:"pageSize"`
+	Total      int64  `json:"total"`
+	TotalPages int    `json:"totalPages,omitempty"`
+}
+
 type Repository interface {
 	CreatePlatformFileIntent(context.Context, File) (File, error)
 	GetPlatformFile(context.Context, int64, int64) (File, error)
+	ListPlatformFiles(context.Context, int64, FileListQuery) (FileList, error)
+	ListPlatformFilePurposes(context.Context, int64) ([]string, error)
 	CompletePlatformFile(context.Context, int64, int64, int64, string, int64) (File, error)
 	QuarantinePlatformFile(context.Context, int64, int64, int64) (File, error)
 }
@@ -156,6 +176,26 @@ func (s *Service) CreateIntent(ctx context.Context, input CreateIntentInput) (Up
 		return UploadIntent{}, err
 	}
 	return UploadIntent{File: created, UploadToken: token}, nil
+}
+
+func (s *Service) List(ctx context.Context, projectID int64, query FileListQuery) (FileList, error) {
+	if s == nil || s.repository == nil {
+		return FileList{}, ErrNotAvailable
+	}
+	if projectID <= 0 {
+		return FileList{}, ErrInvalidInput
+	}
+	return s.repository.ListPlatformFiles(ctx, projectID, NormalizeFileListQuery(query))
+}
+
+func (s *Service) ListPurposes(ctx context.Context, projectID int64) ([]string, error) {
+	if s == nil || s.repository == nil {
+		return nil, ErrNotAvailable
+	}
+	if projectID <= 0 {
+		return nil, ErrInvalidInput
+	}
+	return s.repository.ListPlatformFilePurposes(ctx, projectID)
 }
 
 func (s *Service) Metadata(ctx context.Context, projectID, fileID int64) (File, error) {
@@ -318,7 +358,46 @@ func normalizeContentType(value, name string) string {
 	return value
 }
 
+func NormalizeFileListQuery(query FileListQuery) FileListQuery {
+	query.Keyword = strings.TrimSpace(query.Keyword)
+	query.Status = strings.ToUpper(strings.TrimSpace(query.Status))
+	if query.Status != StatusPending && query.Status != StatusAvailable && query.Status != StatusQuarantined {
+		query.Status = ""
+	}
+	query.Purpose = strings.ToUpper(strings.TrimSpace(query.Purpose))
+	filtered := make([]string, 0, len(query.AllowedPurposes))
+	seen := map[string]bool{}
+	for _, purpose := range query.AllowedPurposes {
+		purpose = strings.ToUpper(strings.TrimSpace(purpose))
+		if purpose == "" || seen[purpose] {
+			continue
+		}
+		seen[purpose] = true
+		filtered = append(filtered, purpose)
+	}
+	query.AllowedPurposes = filtered
+	if query.Page < 1 {
+		query.Page = 1
+	}
+	if query.PageSize != 20 && query.PageSize != 50 && query.PageSize != 100 {
+		query.PageSize = 50
+	}
+	return query
+}
+
+func FileListTotalPages(total int64, pageSize int) int {
+	if pageSize <= 0 {
+		return 1
+	}
+	pages := int((total + int64(pageSize) - 1) / int64(pageSize))
+	if pages < 1 {
+		return 1
+	}
+	return pages
+}
+
 func validateName(value string) (string, error) {
+
 	value = strings.TrimSpace(value)
 	if value == "" || len(value) > 255 || value != filepath.Base(value) || strings.ContainsAny(value, "\x00/\\") ||
 		strings.IndexFunc(value, unicode.IsControl) >= 0 {

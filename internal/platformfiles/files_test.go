@@ -42,6 +42,70 @@ func (r *memoryRepository) GetPlatformFile(_ context.Context, projectID, fileID 
 	return file, nil
 }
 
+func (r *memoryRepository) ListPlatformFiles(_ context.Context, projectID int64, query FileListQuery) (FileList, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	query = NormalizeFileListQuery(query)
+	if query.RestrictPurposes && len(query.AllowedPurposes) == 0 {
+		return FileList{Files: []File{}, Page: query.Page, PageSize: query.PageSize, TotalPages: 1}, nil
+	}
+	allowed := map[string]bool{}
+	for _, purpose := range query.AllowedPurposes {
+		allowed[purpose] = true
+	}
+	matched := make([]File, 0)
+	for id := r.nextID - 1; id >= 1; id-- {
+		file, ok := r.files[id]
+		if !ok || file.ProjectID != projectID {
+			continue
+		}
+		if query.Status != "" && file.Status != query.Status {
+			continue
+		}
+		if query.Purpose != "" && file.Purpose != query.Purpose {
+			continue
+		}
+		if query.RestrictPurposes && !allowed[file.Purpose] {
+			continue
+		}
+		if query.Keyword != "" && !strings.Contains(strings.ToLower(file.OriginalName), strings.ToLower(query.Keyword)) {
+			continue
+		}
+		// 列表不得带出对象键和上传令牌哈希。
+		file.ObjectKey, file.UploadTokenHash = "", ""
+		matched = append(matched, file)
+	}
+	total := int64(len(matched))
+	totalPages := FileListTotalPages(total, query.PageSize)
+	if query.Page > totalPages {
+		query.Page = totalPages
+	}
+	start := (query.Page - 1) * query.PageSize
+	if start > len(matched) {
+		start = len(matched)
+	}
+	end := start + query.PageSize
+	if end > len(matched) {
+		end = len(matched)
+	}
+	return FileList{Files: append([]File(nil), matched[start:end]...), Page: query.Page, PageSize: query.PageSize, Total: total, TotalPages: totalPages}, nil
+}
+
+func (r *memoryRepository) ListPlatformFilePurposes(_ context.Context, projectID int64) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	seen := map[string]bool{}
+	purposes := make([]string, 0)
+	for _, file := range r.files {
+		if file.ProjectID != projectID || file.Purpose == "" || seen[file.Purpose] {
+			continue
+		}
+		seen[file.Purpose] = true
+		purposes = append(purposes, file.Purpose)
+	}
+	return purposes, nil
+}
+
 func (r *memoryRepository) CompletePlatformFile(_ context.Context, projectID, fileID, version int64, checksum string, size int64) (File, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -206,5 +270,30 @@ func TestLocalObjectStoreRejectsTraversal(t *testing.T) {
 	}
 	if _, _, err := objects.Put(context.Background(), "../outside", strings.NewReader("x"), 10); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("path traversal must fail, got %v", err)
+	}
+}
+
+func TestServiceListFiltersAndOmitsSensitiveFields(t *testing.T) {
+	service, repository := newFileTestService(t, 0)
+	first, err := repository.CreatePlatformFileIntent(context.Background(), File{ProjectID: 12, OriginalName: " consents.pdf", Purpose: "SIGNATURE", Status: StatusAvailable, Version: 1, ObjectKey: "secret-key", UploadTokenHash: "token-hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.CreatePlatformFileIntent(context.Background(), File{ProjectID: 12, OriginalName: "import.csv", Purpose: "IMPORT_SOURCE", Status: StatusPending, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.CreatePlatformFileIntent(context.Background(), File{ProjectID: 13, OriginalName: "other.pdf", Purpose: "SIGNATURE", Status: StatusAvailable, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := service.List(context.Background(), 12, FileListQuery{Keyword: "consent", Status: StatusAvailable, Purpose: "SIGNATURE", Page: 1, PageSize: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || len(page.Files) != 1 || page.Files[0].ID != first.ID || page.Files[0].ObjectKey != "" || page.Files[0].UploadTokenHash != "" {
+		t.Fatalf("list must filter and hide sensitive fields: %#v", page)
+	}
+	restricted, err := service.List(context.Background(), 12, FileListQuery{RestrictPurposes: true, AllowedPurposes: []string{"SIGNATURE"}, PageSize: 20})
+	if err != nil || restricted.Total != 1 || restricted.Files[0].Purpose != "SIGNATURE" {
+		t.Fatalf("purpose restriction failed: %#v %v", restricted, err)
 	}
 }

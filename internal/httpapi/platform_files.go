@@ -34,6 +34,7 @@ type platformFileCompleteRequest struct {
 }
 
 func (s *Server) registerPlatformFileRoutes(project chi.Router) {
+	project.Get("/files", s.apiPlatformFileList)
 	project.Post("/files/upload-intents", s.apiPlatformFileIntent)
 	project.Put("/files/{fileId}/content", s.apiPlatformFileUpload)
 	project.Post("/files/{fileId}/complete", s.apiPlatformFileComplete)
@@ -42,7 +43,80 @@ func (s *Server) registerPlatformFileRoutes(project chi.Router) {
 	project.Delete("/files/{fileId}", s.apiPlatformFileQuarantine)
 }
 
+func (s *Server) apiPlatformFileList(w http.ResponseWriter, r *http.Request) {
+	projectID, user, ok := s.platformFileRequestContext(w, r)
+	if !ok {
+		return
+	}
+	if !userCanAccessProject(user, projectID) {
+		s.writePlatformFileError(w, http.StatusForbidden, "PROJECT_ACCESS_DENIED", "没有该项目的访问权限", nil)
+		return
+	}
+	if s.platformFileService == nil {
+		s.writePlatformFileError(w, http.StatusServiceUnavailable, "FILE_STORAGE_UNAVAILABLE", "文件服务暂时不可用", nil)
+		return
+	}
+	query := platformFileListQueryFromRequest(r)
+	if !s.platformFileListUnrestricted(user, projectID) {
+		purposes, err := s.platformFileService.ListPurposes(r.Context(), projectID)
+		if err != nil {
+			s.handlePlatformFileError(w, err)
+			return
+		}
+		query.RestrictPurposes = true
+		for _, purpose := range purposes {
+			if s.platformFilePermissionAllowed(user, projectID, purpose, authz.PermQuery, "read") {
+				query.AllowedPurposes = append(query.AllowedPurposes, purpose)
+			}
+		}
+		if query.Purpose != "" && !containsPlatformFilePurpose(query.AllowedPurposes, query.Purpose) {
+			query.AllowedPurposes = nil
+		}
+	}
+	page, err := s.platformFileService.List(r.Context(), projectID, query)
+	if err != nil {
+		s.handlePlatformFileError(w, err)
+		return
+	}
+	page.TotalPages = platformfiles.FileListTotalPages(page.Total, page.PageSize)
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": page})
+}
+
+func (s *Server) platformFileListUnrestricted(user model.User, projectID int64) bool {
+	return isSuperAdmin(user) || user.ProjectAdmins[projectID] || resourcePermissionAllowedForProject(user, "files", "read", projectID)
+}
+
+func platformFileListQueryFromRequest(r *http.Request) platformfiles.FileListQuery {
+	values := r.URL.Query()
+	keyword := strings.TrimSpace(values.Get("q"))
+	if keyword == "" {
+		keyword = strings.TrimSpace(values.Get("keyword"))
+	}
+	pageSize := strings.TrimSpace(values.Get("pageSize"))
+	if pageSize == "" {
+		pageSize = strings.TrimSpace(values.Get("page_size"))
+	}
+	return platformfiles.FileListQuery{
+		Keyword:  keyword,
+		Status:   strings.TrimSpace(values.Get("status")),
+		Purpose:  strings.TrimSpace(values.Get("purpose")),
+		Page:     int(int64Value(values.Get("page"))),
+		PageSize: int(int64Value(pageSize)),
+	}
+}
+
+func containsPlatformFilePurpose(purposes []string, target string) bool {
+	target = strings.ToUpper(strings.TrimSpace(target))
+	for _, purpose := range purposes {
+		if strings.ToUpper(strings.TrimSpace(purpose)) == target {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) apiPlatformFileIntent(w http.ResponseWriter, r *http.Request) {
+
 	projectID, user, ok := s.platformFileRequestContext(w, r)
 	if !ok {
 		return

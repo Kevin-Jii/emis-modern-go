@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"emis-unified-go/internal/platformfiles"
 )
@@ -112,4 +113,110 @@ func scanPlatformFile(scanner platformFileScanner) (platformfiles.File, error) {
 		file.QuarantinedAt = &quarantinedAt.Time
 	}
 	return file, nil
+}
+
+const platformFileListSelect = `SELECT file_id, project_id, original_name, '' AS object_key,
+		COALESCE(content_type,''), declared_size_bytes, size_bytes, COALESCE(sha256,''),
+		purpose, COALESCE(business_type,''), COALESCE(business_id,''), file_status,
+		COALESCE(uploaded_by,0), '' AS upload_token_hash, upload_expires_at,
+		completed_at, quarantined_at, version, create_time, update_time
+		FROM files`
+
+func (s *Store) ListPlatformFiles(ctx context.Context, projectID int64, query platformfiles.FileListQuery) (platformfiles.FileList, error) {
+	if s == nil || s.db == nil {
+		return platformfiles.FileList{}, platformfiles.ErrNotAvailable
+	}
+	query = platformfiles.NormalizeFileListQuery(query)
+	if query.RestrictPurposes && len(query.AllowedPurposes) == 0 {
+		return platformfiles.FileList{Files: []platformfiles.File{}, Page: query.Page, PageSize: query.PageSize, TotalPages: 1}, nil
+	}
+	where, args := platformFileListFilters(projectID, query)
+	var total int64
+	countQuery := "SELECT COUNT(*) FROM files WHERE " + where
+	if err := s.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
+		return platformfiles.FileList{}, err
+	}
+	totalPages := platformfiles.FileListTotalPages(total, query.PageSize)
+	if query.Page > totalPages {
+		query.Page = totalPages
+	}
+	offset := (query.Page - 1) * query.PageSize
+	listQuery := platformFileListSelect + " WHERE " + where + " ORDER BY file_id DESC LIMIT ? OFFSET ?"
+	rows, err := s.db.QueryContext(ctx, listQuery, append(append([]any{}, args...), query.PageSize, offset)...)
+	if err != nil {
+		return platformfiles.FileList{}, err
+	}
+	defer rows.Close()
+	files := make([]platformfiles.File, 0)
+	for rows.Next() {
+		file, scanErr := scanPlatformFile(rows)
+		if scanErr != nil {
+			return platformfiles.FileList{}, scanErr
+		}
+		files = append(files, file)
+	}
+	if err := rows.Err(); err != nil {
+		return platformfiles.FileList{}, err
+	}
+	return platformfiles.FileList{Files: files, Page: query.Page, PageSize: query.PageSize, Total: total, TotalPages: totalPages}, nil
+}
+
+func (s *Store) ListPlatformFilePurposes(ctx context.Context, projectID int64) ([]string, error) {
+	if s == nil || s.db == nil {
+		return nil, platformfiles.ErrNotAvailable
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT purpose FROM files WHERE project_id=? AND purpose<>'' ORDER BY purpose`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	purposes := make([]string, 0)
+	for rows.Next() {
+		var purpose string
+		if err := rows.Scan(&purpose); err != nil {
+			return nil, err
+		}
+		purpose = strings.TrimSpace(purpose)
+		if purpose != "" {
+			purposes = append(purposes, purpose)
+		}
+	}
+	return purposes, rows.Err()
+}
+
+func platformFileListFilters(projectID int64, query platformfiles.FileListQuery) (string, []any) {
+	clauses := []string{"project_id=?"}
+	args := []any{projectID}
+	if query.Keyword != "" {
+		clauses = append(clauses, "original_name LIKE ? ESCAPE '\\\\'")
+		args = append(args, "%"+escapePlatformFileLike(query.Keyword)+"%")
+	}
+	if query.Status != "" {
+		clauses = append(clauses, "file_status=?")
+		args = append(args, query.Status)
+	}
+	if query.Purpose != "" {
+		clauses = append(clauses, "purpose=?")
+		args = append(args, query.Purpose)
+	}
+	if query.RestrictPurposes {
+		placeholders := make([]string, 0, len(query.AllowedPurposes))
+		for _, purpose := range query.AllowedPurposes {
+			placeholders = append(placeholders, "?")
+			args = append(args, purpose)
+		}
+		clauses = append(clauses, "purpose IN ("+strings.Join(placeholders, ",")+")")
+	}
+	return strings.Join(clauses, " AND "), args
+}
+
+func escapePlatformFileLike(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `%`, `\%`)
+	value = strings.ReplaceAll(value, `_`, `\_`)
+	return value
+}
+
+func PlatformFileListSelectSQL() string {
+	return platformFileListSelect
 }
