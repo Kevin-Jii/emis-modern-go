@@ -1,0 +1,14 @@
+{
+  "name": "mygo-native-platform-admin",
+  "taskFile": ".ralph/mygo-native-platform-admin.md",
+  "iteration": 16,
+  "maxIterations": 50,
+  "itemsPerIteration": 3,
+  "reflectEvery": 5,
+  "reflectInstructions": "REFLECTION CHECKPOINT\n\nPause and reflect on your progress:\n1. What has been accomplished so far?\n2. What's working well?\n3. What's not working or blocking progress?\n4. Should the approach be adjusted?\n5. What are the next priorities?\n\nUpdate the task file with your reflection, then continue working.",
+  "active": true,
+  "status": "active",
+  "startedAt": "2026-11-16T10:26:34.915Z",
+  "lastReflectionAt": 16,
+  "ownerSessionId": "01a1d462-db19-754f-b383-64c9ec9082e2"
+}

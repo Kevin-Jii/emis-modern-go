@@ -1,0 +1,15 @@
+{
+  "name": "mygo-native-auth-workbench",
+  "taskFile": ".ralph/mygo-native-auth-workbench.md",
+  "iteration": 7,
+  "maxIterations": 30,
+  "itemsPerIteration": 3,
+  "reflectEvery": 5,
+  "reflectInstructions": "REFLECTION CHECKPOINT\n\nPause and reflect on your progress:\n1. What has been accomplished so far?\n2. What's working well?\n3. What's not working or blocking progress?\n4. Should the approach be adjusted?\n5. What are the next priorities?\n\nUpdate the task file with your reflection, then continue working.",
+  "active": false,
+  "status": "completed",
+  "startedAt": "2026-11-13T10:29:24.141Z",
+  "lastReflectionAt": 6,
+  "ownerSessionId": "01a1d462-db19-754f-b383-64c9ec9082e2",
+  "completedAt": "2026-11-13T17:01:39.054Z"
+}
