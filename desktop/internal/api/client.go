@@ -9,8 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +25,10 @@ var (
 	ErrForbidden    = errors.New("没有执行该操作的权限")
 )
 
-const maxResponseBytes = 4 << 20
+const (
+	maxResponseBytes = 4 << 20
+	maxDownloadBytes = 32 << 20
+)
 
 // Client 仅访问平台 HTTP API；它不连接数据库，也不复制服务端权限算法。
 type Client struct {
@@ -449,6 +456,449 @@ func (c *Client) Logout(ctx context.Context, token string) error {
 	return c.request(ctx, http.MethodPost, "api/v1/auth/logout", token, nil, &result)
 }
 
+// ListKnowledgeDictionary 分页查询手术或疾病字典，查询参数使用 q、status、page 和 pageSize。
+func (c *Client) ListKnowledgeDictionary(ctx context.Context, token, resource string, projectID int64, query KnowledgeDictionaryQuery) (KnowledgeDictionaryPage, error) {
+	resource, err := knowledgeDictionaryAPIResource(resource)
+	if err != nil {
+		return KnowledgeDictionaryPage{}, err
+	}
+	values := url.Values{}
+	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
+		values.Set("q", keyword)
+	}
+	if status := strings.TrimSpace(query.Status); status != "" {
+		values.Set("status", status)
+	}
+	if query.Page > 0 {
+		values.Set("page", strconv.Itoa(query.Page))
+	}
+	if query.PageSize > 0 {
+		values.Set("pageSize", strconv.Itoa(query.PageSize))
+	}
+	path := fmt.Sprintf("api/v1/projects/%d/%s", projectID, resource)
+	if encoded := values.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	var result envelope[KnowledgeDictionaryPage]
+	err = c.request(ctx, http.MethodGet, path, token, nil, &result)
+	return result.Data, err
+}
+
+// CreateKnowledgeDictionaryEntry 新增手术或疾病字典条目。
+func (c *Client) CreateKnowledgeDictionaryEntry(ctx context.Context, token, resource string, projectID int64, input KnowledgeDictionaryMutation) (KnowledgeDictionaryEntry, error) {
+	resource, err := knowledgeDictionaryAPIResource(resource)
+	if err != nil {
+		return KnowledgeDictionaryEntry{}, err
+	}
+	var result envelope[KnowledgeDictionaryEntry]
+	err = c.request(ctx, http.MethodPost, fmt.Sprintf("api/v1/projects/%d/%s", projectID, resource), token, input, &result)
+	return result.Data, err
+}
+
+// GetKnowledgeDictionaryEntry 按条目 ID 查询手术或疾病字典条目。
+func (c *Client) GetKnowledgeDictionaryEntry(ctx context.Context, token, resource string, projectID, entryID int64) (KnowledgeDictionaryEntry, error) {
+	resource, err := knowledgeDictionaryAPIResource(resource)
+	if err != nil {
+		return KnowledgeDictionaryEntry{}, err
+	}
+	var result envelope[KnowledgeDictionaryEntry]
+	err = c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/%s/%d", projectID, resource, entryID), token, nil, &result)
+	return result.Data, err
+}
+
+// UpdateKnowledgeDictionaryEntry 更新手术或疾病字典条目，必须携带有效 version。
+func (c *Client) UpdateKnowledgeDictionaryEntry(ctx context.Context, token, resource string, projectID, entryID int64, input KnowledgeDictionaryMutation) (KnowledgeDictionaryEntry, error) {
+	resource, err := knowledgeDictionaryAPIResource(resource)
+	if err != nil {
+		return KnowledgeDictionaryEntry{}, err
+	}
+	var result envelope[KnowledgeDictionaryEntry]
+	err = c.request(ctx, http.MethodPut, fmt.Sprintf("api/v1/projects/%d/%s/%d", projectID, resource, entryID), token, input, &result)
+	return result.Data, err
+}
+
+// DeleteKnowledgeDictionaryEntry 删除手术或疾病字典条目。
+func (c *Client) DeleteKnowledgeDictionaryEntry(ctx context.Context, token, resource string, projectID, entryID int64) error {
+	resource, err := knowledgeDictionaryAPIResource(resource)
+	if err != nil {
+		return err
+	}
+	var result envelope[json.RawMessage]
+	return c.request(ctx, http.MethodDelete, fmt.Sprintf("api/v1/projects/%d/%s/%d", projectID, resource, entryID), token, nil, &result)
+}
+
+// ImportKnowledgeDictionary 上传一个 XLSX 文件导入字典条目，表单字段名为 file。
+func (c *Client) ImportKnowledgeDictionary(ctx context.Context, token, resource string, projectID int64, filename string, data []byte) (KnowledgeDictionaryImportResult, error) {
+	resource, err := knowledgeDictionaryAPIResource(resource)
+	if err != nil {
+		return KnowledgeDictionaryImportResult{}, err
+	}
+	body := new(bytes.Buffer)
+	writer := multipart.NewWriter(body)
+	header := make(textproto.MIMEHeader)
+	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, strings.ReplaceAll(filepath.Base(filename), `"`, "")))
+	header.Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	part, err := writer.CreatePart(header)
+	if err != nil {
+		return KnowledgeDictionaryImportResult{}, fmt.Errorf("编码导入文件失败: %w", err)
+	}
+	if _, err := part.Write(data); err != nil {
+		return KnowledgeDictionaryImportResult{}, fmt.Errorf("编码导入文件失败: %w", err)
+	}
+	if err := writer.Close(); err != nil {
+		return KnowledgeDictionaryImportResult{}, fmt.Errorf("编码导入文件失败: %w", err)
+	}
+	var result envelope[KnowledgeDictionaryImportResult]
+	err = c.requestMultipart(ctx, http.MethodPost, fmt.Sprintf("api/v1/projects/%d/%s/import", projectID, resource), token, writer.FormDataContentType(), body, &result)
+	return result.Data, err
+}
+
+// ExportKnowledgeDictionary 下载手术或疾病字典 Excel。
+func (c *Client) ExportKnowledgeDictionary(ctx context.Context, token, resource string, projectID int64) (string, []byte, error) {
+	resource, err := knowledgeDictionaryAPIResource(resource)
+	if err != nil {
+		return "", nil, err
+	}
+	return c.requestDownload(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/%s/export", projectID, resource), token)
+}
+
+func knowledgeDictionaryAPIResource(resource string) (string, error) {
+	switch strings.Trim(strings.TrimSpace(resource), "/") {
+	case "surgery-dictionary", "disease-dictionary":
+		return strings.Trim(strings.TrimSpace(resource), "/"), nil
+	default:
+		return "", fmt.Errorf("字典类型无效")
+	}
+}
+
+// KnowledgeBaseWorkspace 加载知识库管理页的目录、部门、字典类型和权限。
+func (c *Client) KnowledgeBaseWorkspace(ctx context.Context, token string, projectID, departmentID int64) (KnowledgeBaseWorkspace, error) {
+	path := fmt.Sprintf("api/v1/projects/%d/knowledge-base/management", projectID)
+	if departmentID > 0 {
+		path += "?departmentId=" + strconv.FormatInt(departmentID, 10)
+	}
+	var result envelope[KnowledgeBaseWorkspace]
+	err := c.request(ctx, http.MethodGet, path, token, nil, &result)
+	return result.Data, err
+}
+
+// ListKnowledgeBaseLibraries 列出项目下全部知识库目录，含停用项。
+func (c *Client) ListKnowledgeBaseLibraries(ctx context.Context, token string, projectID int64) (KnowledgeBaseWorkspace, error) {
+	var result envelope[KnowledgeBaseWorkspace]
+	err := c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries", projectID), token, nil, &result)
+	return result.Data, err
+}
+
+// CreateKnowledgeBase 创建知识库目录。
+func (c *Client) CreateKnowledgeBase(ctx context.Context, token string, projectID int64, input KnowledgeBase) (KnowledgeBase, error) {
+	var result envelope[KnowledgeBase]
+	err := c.request(ctx, http.MethodPost, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries", projectID), token, input, &result)
+	return result.Data, err
+}
+
+// GetKnowledgeBase 按 ID 查询知识库目录。
+func (c *Client) GetKnowledgeBase(ctx context.Context, token string, projectID, knowledgeBaseID int64) (KnowledgeBase, error) {
+	var result envelope[KnowledgeBase]
+	err := c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries/%d", projectID, knowledgeBaseID), token, nil, &result)
+	return result.Data, err
+}
+
+// UpdateKnowledgeBase 更新知识库目录，必须携带有效 version。
+func (c *Client) UpdateKnowledgeBase(ctx context.Context, token string, projectID int64, input KnowledgeBase) (KnowledgeBase, error) {
+	var result envelope[KnowledgeBase]
+	err := c.request(ctx, http.MethodPut, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries/%d", projectID, input.ID), token, input, &result)
+	return result.Data, err
+}
+
+// DeleteKnowledgeBase 删除知识库目录。
+func (c *Client) DeleteKnowledgeBase(ctx context.Context, token string, projectID, knowledgeBaseID int64) error {
+	var result envelope[json.RawMessage]
+	return c.request(ctx, http.MethodDelete, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries/%d", projectID, knowledgeBaseID), token, nil, &result)
+}
+
+// ListKnowledgeBaseNodes 列出指定知识库的全部节点，含停用项和选项。
+func (c *Client) ListKnowledgeBaseNodes(ctx context.Context, token string, projectID, knowledgeBaseID int64) (KnowledgeBaseNodes, error) {
+	var result envelope[KnowledgeBaseNodes]
+	err := c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries/%d/nodes", projectID, knowledgeBaseID), token, nil, &result)
+	return result.Data, err
+}
+
+// CreateKnowledgeBaseNode 创建知识库节点。
+func (c *Client) CreateKnowledgeBaseNode(ctx context.Context, token string, projectID, knowledgeBaseID int64, input KnowledgeBaseNodeMutation) (KnowledgeBaseNode, error) {
+	var result envelope[KnowledgeBaseNode]
+	err := c.request(ctx, http.MethodPost, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries/%d/nodes", projectID, knowledgeBaseID), token, input, &result)
+	return result.Data, err
+}
+
+// GetKnowledgeBaseNode 按 ID 查询知识库节点；选项超过页面编辑上限时可能被省略。
+func (c *Client) GetKnowledgeBaseNode(ctx context.Context, token string, projectID, knowledgeBaseID, nodeID int64) (KnowledgeBaseNode, error) {
+	var result envelope[KnowledgeBaseNode]
+	err := c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries/%d/nodes/%d", projectID, knowledgeBaseID, nodeID), token, nil, &result)
+	return result.Data, err
+}
+
+// UpdateKnowledgeBaseNode 更新知识库节点，必须携带有效 version。选项随 Options 字段提交。
+func (c *Client) UpdateKnowledgeBaseNode(ctx context.Context, token string, projectID, knowledgeBaseID, nodeID int64, input KnowledgeBaseNodeMutation) (KnowledgeBaseNode, error) {
+	var result envelope[KnowledgeBaseNode]
+	err := c.request(ctx, http.MethodPut, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries/%d/nodes/%d", projectID, knowledgeBaseID, nodeID), token, input, &result)
+	return result.Data, err
+}
+
+// DeleteKnowledgeBaseNode 删除知识库节点。
+func (c *Client) DeleteKnowledgeBaseNode(ctx context.Context, token string, projectID, knowledgeBaseID, nodeID int64) error {
+	var result envelope[json.RawMessage]
+	return c.request(ctx, http.MethodDelete, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries/%d/nodes/%d", projectID, knowledgeBaseID, nodeID), token, nil, &result)
+}
+
+// KnowledgeBaseDepartmentGrants 读取某部门已授权的知识库 ID。
+func (c *Client) KnowledgeBaseDepartmentGrants(ctx context.Context, token string, projectID, departmentID int64) (KnowledgeBaseDepartmentGrants, error) {
+	var result envelope[KnowledgeBaseDepartmentGrants]
+	err := c.request(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/departments/%d/permissions", projectID, departmentID), token, nil, &result)
+	return result.Data, err
+}
+
+// SetKnowledgeBaseDepartmentGrants 保存某部门可使用的知识库。
+func (c *Client) SetKnowledgeBaseDepartmentGrants(ctx context.Context, token string, projectID, departmentID int64, knowledgeBaseIDs []int64) (KnowledgeBaseDepartmentGrants, error) {
+	var result envelope[KnowledgeBaseDepartmentGrants]
+	err := c.request(ctx, http.MethodPut, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/departments/%d/permissions", projectID, departmentID), token, map[string]any{"knowledgeBaseIds": knowledgeBaseIDs}, &result)
+	return result.Data, err
+}
+
+// ImportKnowledgeBase 上传一个或多个 XLSX 文件导入知识库或节点选项，表单字段名为 file。
+func (c *Client) ImportKnowledgeBase(ctx context.Context, token string, projectID, knowledgeBaseID, nodeID int64, filename string, data []byte) (KnowledgeBaseImportResult, error) {
+	body := new(bytes.Buffer)
+	writer := multipart.NewWriter(body)
+	if knowledgeBaseID > 0 {
+		_ = writer.WriteField("knowledgeBaseId", strconv.FormatInt(knowledgeBaseID, 10))
+	}
+	if nodeID > 0 {
+		_ = writer.WriteField("nodeId", strconv.FormatInt(nodeID, 10))
+	}
+	header := make(textproto.MIMEHeader)
+	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, strings.ReplaceAll(filepath.Base(filename), `"`, "")))
+	header.Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	part, err := writer.CreatePart(header)
+	if err != nil {
+		return KnowledgeBaseImportResult{}, fmt.Errorf("编码导入文件失败: %w", err)
+	}
+	if _, err := part.Write(data); err != nil {
+		return KnowledgeBaseImportResult{}, fmt.Errorf("编码导入文件失败: %w", err)
+	}
+	if err := writer.Close(); err != nil {
+		return KnowledgeBaseImportResult{}, fmt.Errorf("编码导入文件失败: %w", err)
+	}
+	var result envelope[KnowledgeBaseImportResult]
+	err = c.requestMultipart(ctx, http.MethodPost, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/import", projectID), token, writer.FormDataContentType(), body, &result)
+	return result.Data, err
+}
+
+// ExportKnowledgeBase 导出知识库目录 Excel。
+func (c *Client) ExportKnowledgeBase(ctx context.Context, token string, projectID, knowledgeBaseID int64) (string, []byte, error) {
+	return c.requestDownload(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries/%d/export", projectID, knowledgeBaseID), token)
+}
+
+// ExportKnowledgeBaseNodeOptions 导出知识库节点选项 Excel。
+func (c *Client) ExportKnowledgeBaseNodeOptions(ctx context.Context, token string, projectID, knowledgeBaseID, nodeID int64) (string, []byte, error) {
+	return c.requestDownload(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/knowledge-base/management/libraries/%d/nodes/%d/options/export", projectID, knowledgeBaseID, nodeID), token)
+}
+
+// ListPlatformFiles 分页查询项目文件，支持文件名关键词、状态和用途筛选。
+func (c *Client) ListPlatformFiles(ctx context.Context, token string, projectID int64, query PlatformFileQuery) (PlatformFilePage, error) {
+	values := url.Values{}
+	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
+		values.Set("q", keyword)
+	}
+	if status := strings.TrimSpace(query.Status); status != "" {
+		values.Set("status", status)
+	}
+	if purpose := strings.TrimSpace(query.Purpose); purpose != "" {
+		values.Set("purpose", purpose)
+	}
+	if query.Page > 0 {
+		values.Set("page", strconv.Itoa(query.Page))
+	}
+	if query.PageSize > 0 {
+		values.Set("pageSize", strconv.Itoa(query.PageSize))
+	}
+	path := fmt.Sprintf("api/v1/projects/%d/files", projectID)
+	if encoded := values.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	var result envelope[PlatformFilePage]
+	err := c.request(ctx, http.MethodGet, path, token, nil, &result)
+	return result.Data, err
+}
+
+// CreatePlatformFileIntent 创建文件上传意图。响应中的 uploadToken 只应在上传流程内部使用。
+func (c *Client) CreatePlatformFileIntent(ctx context.Context, token string, projectID int64, input PlatformFileIntentInput) (PlatformFileIntent, error) {
+	var result platformFileDataEnvelope[PlatformFileIntent]
+	err := c.requestPlatformFile(ctx, http.MethodPost, fmt.Sprintf("api/v1/projects/%d/files/upload-intents", projectID), token, input, nil, &result)
+	return result.Data, err
+}
+
+// UploadPlatformFileContent 使用上传令牌写入文件内容。token 通过请求头传递，不得写入日志。
+func (c *Client) UploadPlatformFileContent(ctx context.Context, token, uploadToken string, projectID, fileID int64, body io.Reader, size int64) (PlatformFile, error) {
+	var result platformFileDataEnvelope[PlatformFile]
+	err := c.requestPlatformFileBody(ctx, http.MethodPut, fmt.Sprintf("api/v1/projects/%d/files/%d/content", projectID, fileID), token, uploadToken, "application/octet-stream", body, size, nil, &result)
+	return result.Data, err
+}
+
+// CompletePlatformFile 完成文件上传。
+func (c *Client) CompletePlatformFile(ctx context.Context, token, uploadToken string, projectID, fileID int64, checksum string) (PlatformFile, error) {
+	var result platformFileDataEnvelope[PlatformFile]
+	err := c.requestPlatformFile(ctx, http.MethodPost, fmt.Sprintf("api/v1/projects/%d/files/%d/complete", projectID, fileID), token, map[string]string{"sha256": checksum}, map[string]string{"X-Upload-Token": uploadToken}, &result)
+	return result.Data, err
+}
+
+// DownloadPlatformFile 下载已完成的平台文件。
+func (c *Client) DownloadPlatformFile(ctx context.Context, token string, projectID, fileID int64) (string, []byte, error) {
+	return c.requestBinary(ctx, http.MethodGet, fmt.Sprintf("api/v1/projects/%d/files/%d/download", projectID, fileID), token)
+}
+
+// QuarantinePlatformFile 隔离文件，必须通过 If-Match 提交当前 version。
+func (c *Client) QuarantinePlatformFile(ctx context.Context, token string, projectID, fileID, version int64) (PlatformFile, error) {
+	var result platformFileDataEnvelope[PlatformFile]
+	err := c.requestPlatformFile(ctx, http.MethodDelete, fmt.Sprintf("api/v1/projects/%d/files/%d", projectID, fileID), token, nil, map[string]string{"If-Match": strconv.FormatInt(version, 10)}, &result)
+	return result.Data, err
+}
+
+type platformFileDataEnvelope[T any] struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    T      `json:"data"`
+	Error   *struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func (e *platformFileDataEnvelope[T]) responseCode() int {
+	if e.Error != nil && strings.TrimSpace(e.Error.Code) != "" && e.Code == 0 {
+		return 0
+	}
+	if e.Code != 0 {
+		return e.Code
+	}
+	return http.StatusOK
+}
+
+func (e *platformFileDataEnvelope[T]) responseMessage() string {
+	if e.Error != nil && strings.TrimSpace(e.Error.Message) != "" {
+		return e.Error.Message
+	}
+	return e.Message
+}
+
+func (c *Client) requestPlatformFile(ctx context.Context, method, path, token string, body any, headers map[string]string, target responseEnvelope) error {
+	var source io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("编码请求失败: %w", err)
+		}
+		source = bytes.NewReader(encoded)
+	}
+	uploadToken := ""
+	if headers != nil {
+		uploadToken = headers["X-Upload-Token"]
+	}
+	return c.requestPlatformFileBody(ctx, method, path, token, uploadToken, "application/json", source, 0, headers, target)
+}
+
+func (c *Client) requestPlatformFileBody(ctx context.Context, method, path, token, uploadToken, contentType string, body io.Reader, size int64, headers map[string]string, target responseEnvelope) error {
+	reference, err := url.Parse(path)
+	if err != nil {
+		return fmt.Errorf("创建请求失败: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL.ResolveReference(reference).String(), body)
+	if err != nil {
+		return fmt.Errorf("创建请求失败: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	if contentType != "" && body != nil {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if uploadToken = strings.TrimSpace(uploadToken); uploadToken != "" {
+		req.Header.Set("X-Upload-Token", uploadToken)
+	}
+	for key, value := range headers {
+		if key == "" || strings.TrimSpace(value) == "" {
+			continue
+		}
+		req.Header.Set(key, value)
+	}
+	if size > 0 {
+		req.ContentLength = size
+	}
+	return c.doJSON(req, target, maxResponseBytes)
+}
+
+func (c *Client) requestBinary(ctx context.Context, method, path, token string) (string, []byte, error) {
+	reference, err := url.Parse(path)
+	if err != nil {
+		return "", nil, fmt.Errorf("创建请求失败: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL.ResolveReference(reference).String(), nil)
+	if err != nil {
+		return "", nil, fmt.Errorf("创建请求失败: %w", err)
+	}
+	req.Header.Set("Accept", "application/octet-stream, application/json, */*")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", nil, fmt.Errorf("无法连接身份认证平台: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDownloadBytes+1))
+	if err != nil {
+		return "", nil, fmt.Errorf("读取平台响应失败: %w", err)
+	}
+	if len(data) > maxDownloadBytes {
+		return "", nil, fmt.Errorf("平台响应超过大小限制")
+	}
+	contentType := resp.Header.Get("Content-Type")
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || strings.Contains(contentType, "application/json") {
+		var result envelope[json.RawMessage]
+		if err := json.Unmarshal(data, &result); err != nil {
+			var fileError platformFileDataEnvelope[json.RawMessage]
+			if json.Unmarshal(data, &fileError) == nil {
+				if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+					message := strings.TrimSpace(fileError.responseMessage())
+					if message == "" {
+						message = fmt.Sprintf("平台请求失败（%d）", resp.StatusCode)
+					}
+					return "", nil, &Error{Status: resp.StatusCode, Message: message}
+				}
+			}
+			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+				return "", nil, fmt.Errorf("平台请求失败（%d）", resp.StatusCode)
+			}
+			return "", nil, fmt.Errorf("平台返回了无效数据")
+		}
+		if err := interpretResponse(resp.StatusCode, &result); err != nil {
+			return "", nil, err
+		}
+		if strings.Contains(contentType, "application/json") && (resp.StatusCode < 200 || resp.StatusCode >= 300) {
+			return "", nil, interpretResponse(resp.StatusCode, &result)
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return "", nil, interpretResponse(resp.StatusCode, &result)
+		}
+		if strings.Contains(contentType, "application/json") && result.Code != 0 && result.Code != http.StatusOK {
+			return "", nil, interpretResponse(resp.StatusCode, &result)
+		}
+		if strings.Contains(contentType, "application/json") && (result.Code == http.StatusOK || result.Code == 0) && len(result.Data) == 0 {
+			return filenameFromDisposition(resp.Header.Get("Content-Disposition")), data, nil
+		}
+	}
+	return filenameFromDisposition(resp.Header.Get("Content-Disposition")), data, nil
+}
+
 func (c *Client) request(ctx context.Context, method, path, token string, body any, target responseEnvelope) error {
 	var source io.Reader
 	if body != nil {
@@ -537,3 +987,117 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return e.Message }
+
+func (c *Client) requestMultipart(ctx context.Context, method, path, token, contentType string, body io.Reader, target responseEnvelope) error {
+	reference, err := url.Parse(path)
+	if err != nil {
+		return fmt.Errorf("创建请求失败: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL.ResolveReference(reference).String(), body)
+	if err != nil {
+		return fmt.Errorf("创建请求失败: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", contentType)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return c.doJSON(req, target, maxResponseBytes)
+}
+
+func (c *Client) requestDownload(ctx context.Context, method, path, token string) (string, []byte, error) {
+	reference, err := url.Parse(path)
+	if err != nil {
+		return "", nil, fmt.Errorf("创建请求失败: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL.ResolveReference(reference).String(), nil)
+	if err != nil {
+		return "", nil, fmt.Errorf("创建请求失败: %w", err)
+	}
+	req.Header.Set("Accept", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", nil, fmt.Errorf("无法连接身份认证平台: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDownloadBytes+1))
+	if err != nil {
+		return "", nil, fmt.Errorf("读取平台响应失败: %w", err)
+	}
+	if len(data) > maxDownloadBytes {
+		return "", nil, fmt.Errorf("平台响应超过大小限制")
+	}
+	contentType := resp.Header.Get("Content-Type")
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || strings.Contains(contentType, "application/json") {
+		var result envelope[json.RawMessage]
+		if err := json.Unmarshal(data, &result); err != nil {
+			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+				return "", nil, fmt.Errorf("平台请求失败（%d）", resp.StatusCode)
+			}
+			return "", nil, fmt.Errorf("平台返回了无效数据")
+		}
+		if err := interpretResponse(resp.StatusCode, &result); err != nil {
+			return "", nil, err
+		}
+	}
+	return filenameFromDisposition(resp.Header.Get("Content-Disposition")), data, nil
+}
+
+func (c *Client) doJSON(req *http.Request, target responseEnvelope, limit int) error {
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("无法连接身份认证平台: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	if err != nil {
+		return fmt.Errorf("读取平台响应失败: %w", err)
+	}
+	if len(data) > limit {
+		return fmt.Errorf("平台响应超过大小限制")
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		return fmt.Errorf("平台返回了无效数据")
+	}
+	return interpretResponse(resp.StatusCode, target)
+}
+
+func interpretResponse(status int, target responseEnvelope) error {
+	if status == http.StatusUnauthorized || target.responseCode() == http.StatusUnauthorized {
+		return ErrUnauthorized
+	}
+	if status == http.StatusForbidden || target.responseCode() == http.StatusForbidden {
+		return ErrForbidden
+	}
+	if status < 200 || status >= 300 || target.responseCode() != http.StatusOK {
+		message := strings.TrimSpace(target.responseMessage())
+		if message == "" || strings.EqualFold(message, "success") {
+			message = fmt.Sprintf("平台请求失败（%d）", status)
+		}
+		return &Error{Status: status, Code: target.responseCode(), Message: message}
+	}
+	return nil
+}
+
+func filenameFromDisposition(header string) string {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return ""
+	}
+	_, params, err := mime.ParseMediaType("attachment; " + strings.TrimPrefix(strings.TrimSpace(header), "attachment;"))
+	if err != nil {
+		_, params, err = mime.ParseMediaType(header)
+	}
+	if err == nil {
+		if name := strings.TrimSpace(params["filename*"]); name != "" {
+			return name
+		}
+		if name := strings.TrimSpace(params["filename"]); name != "" {
+			return name
+		}
+	}
+	return ""
+}

@@ -403,3 +403,289 @@ func TestClientRejectsInvalidInputsAndResponses(t *testing.T) {
 		t.Fatalf("无效响应错误不正确: %v", err)
 	}
 }
+
+func TestKnowledgeDictionaryClientRoutes(t *testing.T) {
+	var sawSurgeryList, sawSurgeryCreate, sawSurgeryUpdate, sawSurgeryDelete, sawSurgeryImport, sawSurgeryExport, sawDiseaseList, sawDiseaseCreate, sawDiseaseExport bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret" {
+			t.Fatalf("缺少 Bearer 认证头: %s", r.URL.Path)
+		}
+		switch {
+		case r.URL.Path == "/api/v1/projects/2/surgery-dictionary" && r.Method == http.MethodGet:
+			sawSurgeryList = true
+			if r.URL.Query().Get("q") != "阑尾" || r.URL.Query().Get("status") != "0" || r.URL.Query().Get("page") != "2" || r.URL.Query().Get("pageSize") != "20" {
+				t.Errorf("手术字典查询参数错误: %q", r.URL.RawQuery)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"entries":[{"entryId":1,"code":"47.01","name":"阑尾切除术","status":"0","version":1}],"page":2,"pageSize":20,"total":21,"activeCount":20,"inactiveCount":1,"totalPages":2,"permissions":{"read":true,"create":true,"update":true,"delete":false}}}`))
+		case r.URL.Path == "/api/v1/projects/2/surgery-dictionary" && r.Method == http.MethodPost:
+			sawSurgeryCreate = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"创建成功","data":{"entryId":9,"code":"33.22","name":"纤维支气管镜检查","version":1}}`))
+		case r.URL.Path == "/api/v1/projects/2/surgery-dictionary/9" && r.Method == http.MethodGet:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"entryId":9,"code":"33.22","name":"纤维支气管镜检查"}}`))
+		case r.URL.Path == "/api/v1/projects/2/surgery-dictionary/9" && r.Method == http.MethodPut:
+			sawSurgeryUpdate = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"保存成功","data":{"entryId":9,"code":"33.22","name":"纤维支气管镜检查（修订）","version":2}}`))
+		case r.URL.Path == "/api/v1/projects/2/surgery-dictionary/9" && r.Method == http.MethodDelete:
+			sawSurgeryDelete = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"删除成功"}`))
+		case r.URL.Path == "/api/v1/projects/2/surgery-dictionary/import" && r.Method == http.MethodPost:
+			sawSurgeryImport = true
+			if _, header, err := r.FormFile("file"); err != nil || header.Filename != "surgery.xlsx" {
+				t.Errorf("导入表单错误: %#v %v", header, err)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"Excel 导入成功：3 条记录","data":{"optionCount":3}}`))
+		case r.URL.Path == "/api/v1/projects/2/surgery-dictionary/export" && r.Method == http.MethodGet:
+			sawSurgeryExport = true
+			w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+			w.Header().Set("Content-Disposition", `attachment; filename="knowledge-base.xlsx"; filename*=UTF-8''surgery.xlsx`)
+			_, _ = w.Write([]byte("xlsx-bytes"))
+		case r.URL.Path == "/api/v1/projects/2/disease-dictionary" && r.Method == http.MethodGet:
+			sawDiseaseList = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"entries":[{"entryId":11,"code":"A00.001","name":"霍乱"}],"page":1,"pageSize":50,"total":1,"totalPages":1}}`))
+		case r.URL.Path == "/api/v1/projects/2/disease-dictionary" && r.Method == http.MethodPost:
+			sawDiseaseCreate = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"创建成功","data":{"entryId":12,"code":"J18.900","name":"肺炎","version":1}}`))
+		case r.URL.Path == "/api/v1/projects/2/disease-dictionary/export" && r.Method == http.MethodGet:
+			sawDiseaseExport = true
+			w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+			w.Header().Set("Content-Disposition", `attachment; filename="disease.xlsx"`)
+			_, _ = w.Write([]byte("disease-bytes"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := client.ListKnowledgeDictionary(context.Background(), "secret", "surgery-dictionary", 2, KnowledgeDictionaryQuery{Keyword: "阑尾", Status: "0", Page: 2, PageSize: 20})
+	if err != nil || len(page.Entries) != 1 || page.Entries[0].Code != "47.01" || page.TotalPages != 2 || !page.Permissions.Create || page.Permissions.Delete {
+		t.Fatalf("手术字典列表错误: %#v, %v", page, err)
+	}
+	created, err := client.CreateKnowledgeDictionaryEntry(context.Background(), "secret", "surgery-dictionary", 2, KnowledgeDictionaryMutation{Code: "33.22", Name: "纤维支气管镜检查"})
+	if err != nil || created.ID != 9 {
+		t.Fatalf("创建手术字典错误: %#v, %v", created, err)
+	}
+	fetched, err := client.GetKnowledgeDictionaryEntry(context.Background(), "secret", "surgery-dictionary", 2, 9)
+	if err != nil || fetched.ID != 9 || fetched.Code != "33.22" {
+		t.Fatalf("查询手术字典错误: %#v, %v", fetched, err)
+	}
+	updated, err := client.UpdateKnowledgeDictionaryEntry(context.Background(), "secret", "surgery-dictionary", 2, 9, KnowledgeDictionaryMutation{Code: "33.22", Name: "纤维支气管镜检查（修订）", Version: 1})
+	if err != nil || updated.Version != 2 {
+		t.Fatalf("更新手术字典错误: %#v, %v", updated, err)
+	}
+	if err := client.DeleteKnowledgeDictionaryEntry(context.Background(), "secret", "surgery-dictionary", 2, 9); err != nil {
+		t.Fatal(err)
+	}
+	imported, err := client.ImportKnowledgeDictionary(context.Background(), "secret", "surgery-dictionary", 2, "surgery.xlsx", []byte("file"))
+	if err != nil || imported.OptionCount != 3 {
+		t.Fatalf("导入手术字典错误: %#v, %v", imported, err)
+	}
+	name, data, err := client.ExportKnowledgeDictionary(context.Background(), "secret", "surgery-dictionary", 2)
+	if err != nil || string(data) != "xlsx-bytes" || name == "" {
+		t.Fatalf("导出手术字典错误: name=%q data=%q err=%v", name, data, err)
+	}
+	diseasePage, err := client.ListKnowledgeDictionary(context.Background(), "secret", "/disease-dictionary", 2, KnowledgeDictionaryQuery{})
+	if err != nil || len(diseasePage.Entries) != 1 || diseasePage.Entries[0].Code != "A00.001" {
+		t.Fatalf("疾病字典列表错误: %#v, %v", diseasePage, err)
+	}
+	diseaseCreated, err := client.CreateKnowledgeDictionaryEntry(context.Background(), "secret", "disease-dictionary", 2, KnowledgeDictionaryMutation{Code: "J18.900", Name: "肺炎"})
+	if err != nil || diseaseCreated.ID != 12 {
+		t.Fatalf("创建疾病字典错误: %#v, %v", diseaseCreated, err)
+	}
+	_, diseaseData, err := client.ExportKnowledgeDictionary(context.Background(), "secret", "disease-dictionary", 2)
+	if err != nil || string(diseaseData) != "disease-bytes" {
+		t.Fatalf("导出疾病字典错误: %q %v", diseaseData, err)
+	}
+	if _, err := client.ListKnowledgeDictionary(context.Background(), "secret", "medications", 2, KnowledgeDictionaryQuery{}); err == nil {
+		t.Fatal("应拒绝无效字典类型")
+	}
+	if !sawSurgeryList || !sawSurgeryCreate || !sawSurgeryUpdate || !sawSurgeryDelete || !sawSurgeryImport || !sawSurgeryExport || !sawDiseaseList || !sawDiseaseCreate || !sawDiseaseExport {
+		t.Fatalf("字典路由覆盖不完整")
+	}
+}
+
+func TestKnowledgeBaseManagementClientRoutes(t *testing.T) {
+	var sawWorkspace, sawCreate, sawGetLibrary, sawNodes, sawGetNode, sawUpdateNode, sawGrants, sawImport, sawExport bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret" {
+			t.Fatalf("缺少 Bearer 认证头: %s", r.URL.Path)
+		}
+		switch {
+		case r.URL.Path == "/api/v1/projects/2/knowledge-base/management" && r.Method == http.MethodGet:
+			sawWorkspace = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"libraries":[{"knowledgeBaseId":9,"code":"VITAL","name":"生命体征","status":"1","version":2}],"departments":[{"deptId":4,"deptName":"急诊科"}],"dictionaryTypes":["gender"],"permissions":{"read":true,"create":true,"update":true,"delete":true}}}`))
+		case r.URL.Path == "/api/v1/projects/2/knowledge-base/management/libraries/9" && r.Method == http.MethodGet:
+			sawGetLibrary = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"knowledgeBaseId":9,"code":"VITAL","name":"生命体征","version":2}}`))
+		case r.URL.Path == "/api/v1/projects/2/knowledge-base/management/libraries" && r.Method == http.MethodPost:
+			sawCreate = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"创建成功","data":{"knowledgeBaseId":11,"code":"LAB","name":"检验","version":1}}`))
+		case r.URL.Path == "/api/v1/projects/2/knowledge-base/management/libraries/9/nodes" && r.Method == http.MethodGet:
+			sawNodes = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"knowledgeBase":{"knowledgeBaseId":9,"code":"VITAL"},"nodes":[{"nodeId":22,"code":"CONSCIOUS","name":"意识","valueType":"multiple","status":"1","options":[{"text":"清醒","value":"awake"}]}]}}`))
+		case r.URL.Path == "/api/v1/projects/2/knowledge-base/management/libraries/9/nodes/22" && r.Method == http.MethodGet:
+			sawGetNode = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"nodeId":22,"code":"CONSCIOUS","name":"意识","optionsTruncated":false,"options":[{"text":"清醒","value":"awake"}]}}`))
+		case r.URL.Path == "/api/v1/projects/2/knowledge-base/management/libraries/9/nodes/22" && r.Method == http.MethodPut:
+			sawUpdateNode = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"保存成功","data":{"nodeId":22,"code":"CONSCIOUS","name":"意识","version":2}}`))
+		case r.URL.Path == "/api/v1/projects/2/knowledge-base/management/departments/4/permissions" && r.Method == http.MethodPut:
+			sawGrants = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"部门知识库权限保存成功","data":{"departmentId":4,"knowledgeBaseIds":[9,10]}}`))
+		case r.URL.Path == "/api/v1/projects/2/knowledge-base/management/import" && r.Method == http.MethodPost:
+			sawImport = true
+			if err := r.ParseMultipartForm(1 << 20); err != nil || r.FormValue("knowledgeBaseId") != "9" {
+				t.Errorf("导入表单错误: %v %q", err, r.FormValue("knowledgeBaseId"))
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"导入成功","data":{"optionCount":2}}`))
+		case r.URL.Path == "/api/v1/projects/2/knowledge-base/management/libraries/9/export" && r.Method == http.MethodGet:
+			sawExport = true
+			w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+			w.Header().Set("Content-Disposition", `attachment; filename="kb.xlsx"`)
+			_, _ = w.Write([]byte("kb-bytes"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := client.KnowledgeBaseWorkspace(context.Background(), "secret", 2, 0)
+	if err != nil || len(workspace.Libraries) != 1 || workspace.Libraries[0].Status != "1" || !workspace.Permissions.Update {
+		t.Fatalf("workspace 错误: %#v %v", workspace, err)
+	}
+	created, err := client.CreateKnowledgeBase(context.Background(), "secret", 2, KnowledgeBase{Code: "LAB", Name: "检验"})
+	if err != nil || created.ID != 11 {
+		t.Fatalf("创建知识库错误: %#v %v", created, err)
+	}
+	library, err := client.GetKnowledgeBase(context.Background(), "secret", 2, 9)
+	if err != nil || library.Code != "VITAL" {
+		t.Fatalf("查询知识库错误: %#v %v", library, err)
+	}
+	nodes, err := client.ListKnowledgeBaseNodes(context.Background(), "secret", 2, 9)
+	if err != nil || len(nodes.Nodes) != 1 || nodes.Nodes[0].Status != "1" || len(nodes.Nodes[0].Options) != 1 {
+		t.Fatalf("节点列表错误: %#v %v", nodes, err)
+	}
+	gotNode, err := client.GetKnowledgeBaseNode(context.Background(), "secret", 2, 9, 22)
+	if err != nil || gotNode.Code != "CONSCIOUS" || len(gotNode.Options) != 1 {
+		t.Fatalf("查询节点错误: %#v %v", gotNode, err)
+	}
+	updated, err := client.UpdateKnowledgeBaseNode(context.Background(), "secret", 2, 9, 22, KnowledgeBaseNodeMutation{Code: "CONSCIOUS", Name: "意识", Version: 1, OptionsProvided: true})
+	if err != nil || updated.Version != 2 {
+		t.Fatalf("更新节点错误: %#v %v", updated, err)
+	}
+	grants, err := client.SetKnowledgeBaseDepartmentGrants(context.Background(), "secret", 2, 4, []int64{9, 10})
+	if err != nil || len(grants.KnowledgeBaseIDs) != 2 {
+		t.Fatalf("部门授权错误: %#v %v", grants, err)
+	}
+	imported, err := client.ImportKnowledgeBase(context.Background(), "secret", 2, 9, 22, "kb.xlsx", []byte("xlsx"))
+	if err != nil || imported.OptionCount != 2 {
+		t.Fatalf("导入错误: %#v %v", imported, err)
+	}
+	_, data, err := client.ExportKnowledgeBase(context.Background(), "secret", 2, 9)
+	if err != nil || string(data) != "kb-bytes" {
+		t.Fatalf("导出错误: %q %v", data, err)
+	}
+	if !sawWorkspace || !sawCreate || !sawGetLibrary || !sawNodes || !sawGetNode || !sawUpdateNode || !sawGrants || !sawImport || !sawExport {
+		t.Fatal("知识库管理路由覆盖不完整")
+	}
+}
+
+func TestPlatformFileClientListUploadAndQuarantine(t *testing.T) {
+	var sawList, sawIntent, sawUpload, sawComplete, sawDownload, sawQuarantine bool
+	var uploadToken, ifMatch string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret" {
+			t.Fatalf("缺少 Bearer 认证头: %s", r.URL.Path)
+		}
+		switch {
+		case r.URL.Path == "/api/v1/projects/2/files" && r.Method == http.MethodGet:
+			sawList = true
+			if r.URL.Query().Get("q") != "consent" || r.URL.Query().Get("status") != "AVAILABLE" || r.URL.Query().Get("purpose") != "SIGNATURE" {
+				t.Errorf("文件查询参数错误: %q", r.URL.RawQuery)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"files":[{"fileId":21,"originalName":"consent.pdf","status":"AVAILABLE","purpose":"SIGNATURE","version":3}],"page":1,"pageSize":20,"total":1,"totalPages":1}}`))
+		case r.URL.Path == "/api/v1/projects/2/files/upload-intents" && r.Method == http.MethodPost:
+			sawIntent = true
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"data":{"file":{"fileId":21,"originalName":"consent.pdf","purpose":"SIGNATURE","version":1},"uploadToken":"upload-secret","uploadUrl":"/content","completeUrl":"/complete"}}`))
+		case r.URL.Path == "/api/v1/projects/2/files/21/content" && r.Method == http.MethodPut:
+			sawUpload = true
+			uploadToken = r.Header.Get("X-Upload-Token")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"fileId":21,"status":"UPLOAD_PENDING","version":1}}`))
+		case r.URL.Path == "/api/v1/projects/2/files/21/complete" && r.Method == http.MethodPost:
+			sawComplete = true
+			uploadToken = r.Header.Get("X-Upload-Token")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"fileId":21,"status":"AVAILABLE","sha256":"abc","version":2}}`))
+		case r.URL.Path == "/api/v1/projects/2/files/21/download" && r.Method == http.MethodGet:
+			sawDownload = true
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Header().Set("Content-Disposition", `attachment; filename="consent.pdf"`)
+			_, _ = w.Write([]byte("pdf-bytes"))
+		case r.URL.Path == "/api/v1/projects/2/files/21" && r.Method == http.MethodDelete:
+			sawQuarantine = true
+			ifMatch = r.Header.Get("If-Match")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"fileId":21,"status":"QUARANTINED","version":4}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := client.ListPlatformFiles(context.Background(), "secret", 2, PlatformFileQuery{Keyword: "consent", Status: "AVAILABLE", Purpose: "SIGNATURE", Page: 1, PageSize: 20})
+	if err != nil || len(page.Files) != 1 || page.Files[0].ID != 21 {
+		t.Fatalf("文件列表错误: %#v %v", page, err)
+	}
+	intent, err := client.CreatePlatformFileIntent(context.Background(), "secret", 2, PlatformFileIntentInput{FileName: "consent.pdf", Purpose: "SIGNATURE", SizeBytes: 9, SHA256: "abc"})
+	if err != nil || intent.File.ID != 21 || intent.UploadToken != "upload-secret" {
+		t.Fatalf("上传意图错误: %#v %v", intent, err)
+	}
+	_, err = client.UploadPlatformFileContent(context.Background(), "secret", "upload-secret", 2, 21, strings.NewReader("pdf-body"), 8)
+	if err != nil || uploadToken != "upload-secret" {
+		t.Fatalf("上传内容错误: token=%q err=%v", uploadToken, err)
+	}
+	completed, err := client.CompletePlatformFile(context.Background(), "secret", "upload-secret", 2, 21, "abc")
+	if err != nil || completed.Status != "AVAILABLE" {
+		t.Fatalf("完成上传错误: %#v %v", completed, err)
+	}
+	name, data, err := client.DownloadPlatformFile(context.Background(), "secret", 2, 21)
+	if err != nil || name != "consent.pdf" || string(data) != "pdf-bytes" {
+		t.Fatalf("下载错误: name=%q data=%q err=%v", name, data, err)
+	}
+	quarantined, err := client.QuarantinePlatformFile(context.Background(), "secret", 2, 21, 3)
+	if err != nil || quarantined.Status != "QUARANTINED" || ifMatch != "3" {
+		t.Fatalf("隔离错误: %#v if-match=%q err=%v", quarantined, ifMatch, err)
+	}
+	if !sawList || !sawIntent || !sawUpload || !sawComplete || !sawDownload || !sawQuarantine {
+		t.Fatal("文件路由覆盖不完整")
+	}
+}

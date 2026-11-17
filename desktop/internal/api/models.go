@@ -300,3 +300,212 @@ type Project struct {
 	Enabled     bool   `json:"enabled"`
 	SystemID    string `json:"systemId"`
 }
+
+// KnowledgeDictionaryEntry 是手术或疾病字典条目。
+type KnowledgeDictionaryEntry struct {
+	ID              int64  `json:"entryId"`
+	ProjectID       int64  `json:"projectId"`
+	KnowledgeBaseID int64  `json:"knowledgeBaseId"`
+	NodeID          int64  `json:"nodeId"`
+	Code            string `json:"code"`
+	Name            string `json:"name"`
+	PinyinCode      string `json:"pinyinCode"`
+	WubiCode        string `json:"wubiCode"`
+	Comment         string `json:"comment"`
+	OrderNum        int    `json:"orderNum"`
+	Status          string `json:"status"`
+	Version         int64  `json:"version"`
+}
+
+// KnowledgeDictionaryMutation 是字典条目的创建或更新请求。
+type KnowledgeDictionaryMutation struct {
+	Code       string `json:"code"`
+	Name       string `json:"name"`
+	PinyinCode string `json:"pinyinCode,omitempty"`
+	WubiCode   string `json:"wubiCode,omitempty"`
+	Comment    string `json:"comment,omitempty"`
+	OrderNum   int    `json:"orderNum"`
+	Status     string `json:"status"`
+	Version    int64  `json:"version,omitempty"`
+}
+
+// KnowledgeDictionaryQuery 是字典列表的筛选和分页条件。查询参数同时接受 q/keyword 与 pageSize/page_size。
+type KnowledgeDictionaryQuery struct {
+	Keyword  string
+	Status   string
+	Page     int
+	PageSize int
+}
+
+// KnowledgeDictionaryPage 是字典列表响应，包含条目、分页计数和当前用户权限。
+type KnowledgeDictionaryPage struct {
+	Entries       []KnowledgeDictionaryEntry `json:"entries"`
+	Page          int                        `json:"page"`
+	PageSize      int                        `json:"pageSize"`
+	Total         int64                      `json:"total"`
+	ActiveCount   int64                      `json:"activeCount"`
+	InactiveCount int64                      `json:"inactiveCount"`
+	TotalPages    int                        `json:"totalPages"`
+	Permissions   AdminPermissions           `json:"permissions"`
+}
+
+// KnowledgeDictionaryImportResult 是字典 Excel 导入结果。
+type KnowledgeDictionaryImportResult struct {
+	KnowledgeBaseID int64 `json:"knowledgeBaseId"`
+	NodeID          int64 `json:"nodeId"`
+	NodeCount       int   `json:"nodeCount"`
+	OptionCount     int   `json:"optionCount"`
+}
+
+// KnowledgeBase 是知识库目录。
+type KnowledgeBase struct {
+	ID          int64  `json:"knowledgeBaseId"`
+	ProjectID   int64  `json:"projectId"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	OrderNum    int    `json:"orderNum"`
+	Status      string `json:"status"`
+	Version     int64  `json:"version"`
+}
+
+// KnowledgeBaseNode 是知识库节点，选项仅在列表、单选和多选类型中使用。
+type KnowledgeBaseNode struct {
+	ID               int64                     `json:"nodeId"`
+	ProjectID        int64                     `json:"projectId"`
+	KnowledgeBaseID  int64                     `json:"knowledgeBaseId"`
+	ParentID         int64                     `json:"parentId"`
+	Identifier       string                    `json:"identifier,omitempty"`
+	Code             string                    `json:"code"`
+	Name             string                    `json:"name"`
+	BusinessDomain   string                    `json:"businessDomain,omitempty"`
+	MaxLength        int                       `json:"maxLength"`
+	ValueType        string                    `json:"valueType"`
+	DictionaryType   string                    `json:"dictionaryType,omitempty"`
+	OrderNum         int                       `json:"orderNum"`
+	Status           string                    `json:"status"`
+	Version          int64                     `json:"version"`
+	OptionCount      int                       `json:"optionCount"`
+	OptionsTruncated bool                      `json:"optionsTruncated,omitempty"`
+	Options          []KnowledgeBaseNodeOption `json:"options,omitempty"`
+}
+
+// KnowledgeBaseNodeOption 是知识库节点选项。
+type KnowledgeBaseNodeOption struct {
+	ID         int64  `json:"optionId"`
+	Text       string `json:"text"`
+	Value      string `json:"value"`
+	PinyinCode string `json:"pinyinCode,omitempty"`
+	WubiCode   string `json:"wubiCode,omitempty"`
+	Comment    string `json:"comment,omitempty"`
+	OrderNum   int    `json:"orderNum"`
+	Status     string `json:"status"`
+	Version    int64  `json:"version,omitempty"`
+}
+
+// KnowledgeBaseNodeMutation 是知识库节点的创建或更新请求。
+type KnowledgeBaseNodeMutation struct {
+	ParentID        int64                     `json:"parentId"`
+	Identifier      string                    `json:"identifier"`
+	Code            string                    `json:"code"`
+	Name            string                    `json:"name"`
+	BusinessDomain  string                    `json:"businessDomain"`
+	MaxLength       int                       `json:"maxLength"`
+	ValueType       string                    `json:"valueType"`
+	DictionaryType  string                    `json:"dictionaryType"`
+	OrderNum        int                       `json:"orderNum"`
+	Status          string                    `json:"status"`
+	Version         int64                     `json:"version"`
+	OptionsProvided bool                      `json:"optionsProvided"`
+	Options         []KnowledgeBaseNodeOption `json:"options,omitempty"`
+}
+
+// KnowledgeBaseWorkspace 是知识库管理页的目录、部门、字典类型和权限。
+type KnowledgeBaseWorkspace struct {
+	Libraries        []KnowledgeBase    `json:"libraries"`
+	Departments      []DepartmentOption `json:"departments"`
+	DictionaryTypes  []string           `json:"dictionaryTypes"`
+	Permissions      AdminPermissions   `json:"permissions"`
+	DepartmentID     int64              `json:"departmentId,omitempty"`
+	KnowledgeBaseIDs []int64            `json:"knowledgeBaseIds,omitempty"`
+}
+
+// KnowledgeBaseNodes 是指定知识库的节点树数据。
+type KnowledgeBaseNodes struct {
+	KnowledgeBase   KnowledgeBase       `json:"knowledgeBase"`
+	Nodes           []KnowledgeBaseNode `json:"nodes"`
+	OptionEditLimit int                 `json:"optionEditLimit,omitempty"`
+}
+
+// KnowledgeBaseDepartmentGrants 是某个部门已授权的知识库 ID。
+type KnowledgeBaseDepartmentGrants struct {
+	DepartmentID     int64   `json:"departmentId"`
+	KnowledgeBaseIDs []int64 `json:"knowledgeBaseIds"`
+}
+
+// KnowledgeBaseImportResult 是知识库 Excel 导入结果。
+type KnowledgeBaseImportResult struct {
+	KnowledgeBaseID int64 `json:"knowledgeBaseId"`
+	NodeID          int64 `json:"nodeId"`
+	NodeCount       int   `json:"nodeCount"`
+	OptionCount     int   `json:"optionCount"`
+}
+
+// PlatformFile 是平台文件元数据。对象键和上传令牌不会出现在 JSON 中。
+type PlatformFile struct {
+	ID                int64  `json:"fileId"`
+	ProjectID         int64  `json:"projectId"`
+	OriginalName      string `json:"originalName"`
+	ContentType       string `json:"contentType"`
+	DeclaredSizeBytes int64  `json:"declaredSizeBytes"`
+	SizeBytes         int64  `json:"sizeBytes"`
+	SHA256            string `json:"sha256"`
+	Purpose           string `json:"purpose"`
+	BusinessType      string `json:"businessType,omitempty"`
+	BusinessID        string `json:"businessId,omitempty"`
+	Status            string `json:"status"`
+	UploadedBy        int64  `json:"uploadedBy"`
+	UploadExpiresAt   string `json:"uploadExpiresAt,omitempty"`
+	CompletedAt       string `json:"completedAt,omitempty"`
+	QuarantinedAt     string `json:"quarantinedAt,omitempty"`
+	Version           int64  `json:"version"`
+	CreatedAt         string `json:"createdAt"`
+	UpdatedAt         string `json:"updatedAt"`
+}
+
+// PlatformFileQuery 是文件列表的筛选和分页条件。
+type PlatformFileQuery struct {
+	Keyword  string
+	Status   string
+	Purpose  string
+	Page     int
+	PageSize int
+}
+
+// PlatformFilePage 是文件列表响应。
+type PlatformFilePage struct {
+	Files      []PlatformFile `json:"files"`
+	Page       int            `json:"page"`
+	PageSize   int            `json:"pageSize"`
+	Total      int64          `json:"total"`
+	TotalPages int            `json:"totalPages"`
+}
+
+// PlatformFileIntentInput 是创建上传意图的请求。
+type PlatformFileIntentInput struct {
+	FileName     string `json:"fileName"`
+	ContentType  string `json:"contentType"`
+	SizeBytes    int64  `json:"sizeBytes"`
+	SHA256       string `json:"sha256"`
+	Purpose      string `json:"purpose"`
+	BusinessType string `json:"businessType,omitempty"`
+	BusinessID   string `json:"businessId,omitempty"`
+}
+
+// PlatformFileIntent 是上传意图响应，uploadToken 只用于后续上传，不得写入日志或界面。
+type PlatformFileIntent struct {
+	File        PlatformFile `json:"file"`
+	UploadToken string       `json:"uploadToken"`
+	UploadURL   string       `json:"uploadUrl"`
+	CompleteURL string       `json:"completeUrl"`
+}
