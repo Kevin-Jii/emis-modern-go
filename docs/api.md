@@ -112,6 +112,22 @@ GET /api/v1/projects/{projectId}/knowledge-base/libraries/{knowledgeBaseId}/node
 
 普通项目成员只能读取 `department_knowledge_bases` 中与本人 `dept_id` 精确绑定且处于启用状态的知识库；未配置授权时列表为空。平台管理员和项目管理员可读取当前项目全部启用知识库。节点接口返回知识库元数据、树节点的 `parentId` 关系、业务域、长度及列表/单选/复选节点的选项，选项包含拼音码、五笔码和备注；停用节点和停用选项不会下发。
 
+平台管理页（含停用项）使用独立前缀，不改变上面的业务只读契约：
+
+```text
+GET            /api/v1/projects/{projectId}/knowledge-base/management
+GET/POST       /api/v1/projects/{projectId}/knowledge-base/management/libraries
+GET/PUT/DELETE /api/v1/projects/{projectId}/knowledge-base/management/libraries/{knowledgeBaseId}
+GET            /api/v1/projects/{projectId}/knowledge-base/management/libraries/{knowledgeBaseId}/export
+GET/POST       /api/v1/projects/{projectId}/knowledge-base/management/libraries/{knowledgeBaseId}/nodes
+GET/PUT/DELETE /api/v1/projects/{projectId}/knowledge-base/management/libraries/{knowledgeBaseId}/nodes/{nodeId}
+GET            /api/v1/projects/{projectId}/knowledge-base/management/libraries/{knowledgeBaseId}/nodes/{nodeId}/options/export
+GET/PUT        /api/v1/projects/{projectId}/knowledge-base/management/departments/{departmentId}/permissions
+POST           /api/v1/projects/{projectId}/knowledge-base/management/import
+```
+
+管理端节点列表会返回全部停用项；单个节点选项超过 200 条时，响应会带上 `optionsTruncated` 和 `optionEditLimit`，并不再下发选项正文，页面需改用 Excel 导入导出维护选项。
+
 ## 动态应用中心
 
 急诊业务系统的应用中心是项目级动态目录，不属于认证平台菜单。认证平台只负责签发登录上下文并打开急诊项目；进入项目后，前端读取：
