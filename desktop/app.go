@@ -95,6 +95,8 @@ type secretStore interface {
 type preferences interface {
 	RememberedUsername() string
 	SetRememberedUsername(string) error
+	ThemeMode() string
+	SetThemeMode(string) error
 }
 
 type externalOpener interface {
@@ -121,6 +123,7 @@ type app struct {
 	watch   func(func())
 
 	screen       screen
+	themeMode    string
 	pending      bool
 	username     string
 	password     string
@@ -417,7 +420,11 @@ func newApp(client platformAPI, secrets secretStore, prefs preferences) *app {
 	if prefs != nil {
 		a.username = prefs.RememberedUsername()
 		a.remember = a.username != ""
+		a.themeMode = normalizeTheme(prefs.ThemeMode())
+	} else {
+		a.themeMode = themeDark
 	}
+	applyPalette(a.currentTheme())
 	return a
 }
 

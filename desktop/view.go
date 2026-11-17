@@ -28,6 +28,7 @@ var (
 )
 
 func (a *app) view(c *ui.Context) {
+	a.applyAppearance(c)
 	switch a.screen {
 	case screenRestoring:
 		a.restoringView(c)
@@ -165,7 +166,7 @@ func (a *app) clock() time.Time {
 
 func (a *app) workbenchView(c *ui.Context) {
 	ui.Column(c).Fill().Background(portalBG).TextColor(portalInk).Children(func() {
-		ui.Row(c).FillWidth().Height(visual.PortalHeaderHeight).Padding(0, 42).AlignItems(ui.Center).Justify(ui.SpaceBetween).BorderWidth(0, 0, 1, 0).BorderColor(ui.Hex("#355273")).Children(func() {
+		ui.Row(c).FillWidth().Height(visual.PortalHeaderHeight).Padding(0, 42).AlignItems(ui.Center).Justify(ui.SpaceBetween).BorderWidth(0, 0, 1, 0).BorderColor(portalLine).Background(portalHeader).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(9).Children(func() {
 				brandMark(c, 34)
 				ui.Column(c).Gap(2).Children(func() {
@@ -176,6 +177,7 @@ func (a *app) workbenchView(c *ui.Context) {
 			ui.Row(c).AlignItems(ui.Center).Gap(18).Children(func() {
 				ui.Text(c, a.clock().Format("2006-01-02 15:04")).FontSize(11).TextColor(portalMuted)
 				ui.Text(c, "● 认证服务在线").FontSize(11).TextColor(portalCyan)
+				a.themeToggle(c)
 				a.notificationCenter(c)
 				account := ui.Button(c.Key("account-button"), "").Label("账户菜单").Children(func() {
 					ui.Text(c, accountInitial(a.user)).FontSize(11).Bold().TextColor(portalBG).Size(26, 26).Center().Radius(13).Background(portalCyan)
@@ -426,7 +428,7 @@ func (a *app) accountDialogMessage(c *ui.Context) {
 }
 
 func (a *app) portalMenuBar(c *ui.Context) {
-	ui.Row(c).FillWidth().Padding(14, 42).Gap(54).Justify(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(ui.Hex("#355273")).Children(func() {
+	ui.Row(c).FillWidth().Padding(14, 42).Gap(54).Justify(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(portalLine).Children(func() {
 		for groupIndex, group := range a.menuGroups {
 			groupValue := group
 			accent := projectAccents[groupIndex%len(projectAccents)]
@@ -435,7 +437,7 @@ func (a *app) portalMenuBar(c *ui.Context) {
 				ui.Row(c).Gap(8).Children(func() {
 					for _, menu := range groupValue.Items {
 						menuValue := menu
-						ui.Button(c.Key(fmt.Sprintf("menu-%d", menu.ID)), menu.Name).Label(menu.Name).Height(38).Border(1, ui.Hex("#355273")).TextColor(accent).OnClick(func() { a.openPlatformMenu(menuValue) })
+						ui.Button(c.Key(fmt.Sprintf("menu-%d", menu.ID)), menu.Name).Label(menu.Name).Height(38).Border(1, portalLine).TextColor(accent).OnClick(func() { a.openPlatformMenu(menuValue) })
 					}
 				})
 			})
@@ -505,7 +507,7 @@ func (a *app) projectHex(c *ui.Context, project *api.Project, slot int) {
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			p.FillPath(hexagonPath(r), accent)
 			inner := ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}
-			p.FillPath(hexagonPath(inner), ui.Hex("#152844f5"))
+			p.FillPath(hexagonPath(inner), portalHexInner)
 		}).
 		HitTest(func(x, y float32, r ui.Rect) bool { return hexagonPath(r).Contains(x, y) })
 	if project == nil {

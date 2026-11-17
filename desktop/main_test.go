@@ -515,10 +515,15 @@ func (s *memorySecrets) Delete(string) error {
 	return nil
 }
 
-type memoryPrefs struct{ username string }
+type memoryPrefs struct {
+	username string
+	theme    string
+}
 
 func (p *memoryPrefs) RememberedUsername() string           { return p.username }
 func (p *memoryPrefs) SetRememberedUsername(v string) error { p.username = v; return nil }
+func (p *memoryPrefs) ThemeMode() string                    { return p.theme }
+func (p *memoryPrefs) SetThemeMode(v string) error          { p.theme = v; return nil }
 
 func eventually(t *testing.T, condition func() bool) {
 	t.Helper()

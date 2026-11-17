@@ -18,6 +18,19 @@ var (
 	scrim          = ui.RGBA(0, 0, 0, 0.45)
 )
 
+// UsePalette 切换加载动画的深色或浅色配色。
+func UsePalette(dark bool) {
+	if dark {
+		panelBG, panelBorder = ui.Hex("#12243c"), ui.Hex("#355273")
+		spinnerColor, messageColor, mutedColor = ui.Hex("#55d7f0"), ui.Hex("#e8f5ff"), ui.Hex("#a1b7d0")
+		scrim = ui.RGBA(0, 0, 0, 0.45)
+		return
+	}
+	panelBG, panelBorder = ui.Hex("#ffffff"), ui.Hex("#e2e8f0")
+	spinnerColor, messageColor, mutedColor = ui.Hex("#3068e8"), ui.Hex("#1f2937"), ui.Hex("#6b7280")
+	scrim = ui.RGBA(15, 23, 42, 0.35)
+}
+
 func loadingMessage(message string) string {
 	if text := strings.TrimSpace(message); text != "" {
 		return text

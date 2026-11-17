@@ -55,7 +55,7 @@ func (a *app) knowledgeBaseAdminView(c *ui.Context) {
 		return
 	}
 	if a.adminError != "" && !a.knowledgeBaseFormOpen && !a.knowledgeBaseLibraryFormOpen && !a.knowledgeBaseOptionsOpen {
-		ui.Text(c, a.adminError).TextColor(ui.Hex("#f87171"))
+		ui.Text(c, a.adminError).TextColor(portalDanger)
 	}
 	if a.knowledgeBaseView == "permissions" {
 		a.knowledgeBasePermissionsView(c, permission)
@@ -136,7 +136,7 @@ func (a *app) knowledgeBaseTreePanel(c *ui.Context, permission api.AdminPermissi
 				node := item.Node
 				background := portalBG
 				if node.ID == a.knowledgeBaseNodeID {
-					background = ui.Hex("#16324f")
+					background = portalSelected
 				}
 				ui.Row(c).FillWidth().Padding(7, 10).Gap(8).AlignItems(ui.Center).Background(background).Children(func() {
 					ui.Row(c).Grow(1).Gap(4).AlignItems(ui.Center).Children(func() {
@@ -245,7 +245,7 @@ func (a *app) knowledgeBaseLibraryDialog(c *ui.Context) {
 				})
 			})
 			if a.adminError != "" {
-				ui.Text(c, a.adminError).TextColor(ui.Hex("#f87171"))
+				ui.Text(c, a.adminError).TextColor(portalDanger)
 			}
 			ui.Row(c).Gap(10).Justify(ui.End).Children(func() {
 				if ui.Button(c, "取消").Clicked() {
@@ -348,7 +348,7 @@ func (a *app) knowledgeBaseNodeDialog(c *ui.Context) {
 				}
 			}
 			if a.adminError != "" {
-				ui.Text(c, a.adminError).TextColor(ui.Hex("#f87171"))
+				ui.Text(c, a.adminError).TextColor(portalDanger)
 			}
 			ui.Row(c).Gap(10).Justify(ui.End).Children(func() {
 				if ui.Button(c, "取消").Clicked() {
@@ -481,7 +481,7 @@ func (a *app) platformFilesAdminView(c *ui.Context) {
 		return
 	}
 	if a.adminError != "" && !a.platformFileFormOpen {
-		ui.Text(c, a.adminError).TextColor(ui.Hex("#f87171"))
+		ui.Text(c, a.adminError).TextColor(portalDanger)
 	}
 	ui.Text(c, fmt.Sprintf("共 %d 个文件", a.platformFileTotal)).FontSize(11).TextColor(portalMuted)
 	if len(a.platformFiles) == 0 {
@@ -540,7 +540,7 @@ func (a *app) platformFileDialog(c *ui.Context) {
 				ui.TextInput(c.Key("files-upload-business-id"), &a.platformFileUploadBusinessID).Label("业务编号").Grow(1)
 			})
 			if a.adminError != "" {
-				ui.Text(c, a.adminError).TextColor(ui.Hex("#f87171"))
+				ui.Text(c, a.adminError).TextColor(portalDanger)
 			}
 			ui.Row(c).Gap(10).Justify(ui.End).Children(func() {
 				if ui.Button(c, "取消").Clicked() {

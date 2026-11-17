@@ -15,13 +15,14 @@ func (a *app) platformAdminView(c *ui.Context) {
 	ui.Row(c).Fill().Background(portalBG).TextColor(portalInk).Children(func() {
 		a.platformSidebar(c)
 		ui.Column(c).Grow(1).FillHeight().Children(func() {
-			ui.Row(c).FillWidth().Height(76).Padding(0, 32).AlignItems(ui.Center).Justify(ui.SpaceBetween).BorderWidth(0, 0, 1, 0).BorderColor(ui.Hex("#355273")).Children(func() {
+			ui.Row(c).FillWidth().Height(76).Padding(0, 32).AlignItems(ui.Center).Justify(ui.SpaceBetween).BorderWidth(0, 0, 1, 0).BorderColor(portalLine).Background(portalHeader).Children(func() {
 				ui.Column(c).Gap(3).Children(func() {
 					ui.Text(c, "身份平台  /  "+a.activeMenu.GroupName).FontSize(10).TextColor(portalMuted)
 					ui.Text(c, a.activeMenu.Name).FontSize(20).Bold()
 				})
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, "● 认证服务在线").FontSize(11).TextColor(portalCyan)
+					a.themeToggle(c)
 					if ui.Button(c, "返回工作台").Clicked() {
 						a.closePlatformMenu()
 					}
@@ -33,7 +34,7 @@ func (a *app) platformAdminView(c *ui.Context) {
 						ui.Text(c, a.activeMenu.Name).FontSize(26).Bold()
 						ui.Text(c, nativePageDescription(a.activeMenu.Path)).FontSize(12).TextColor(portalMuted)
 					})
-					ui.Text(c, "原生平台管理").FontSize(11).TextColor(portalCyan).Padding(7, 10).Border(1, ui.Hex("#355273")).Radius(5)
+					ui.Text(c, "原生平台管理").FontSize(11).TextColor(portalCyan).Padding(7, 10).Border(1, portalLine).Radius(5)
 				})
 				if a.activeMenu.Path == "/projects" {
 					a.projectsAdminView(c)
@@ -372,7 +373,7 @@ func (a *app) projectMenuDeleteDialog(c *ui.Context) {
 }
 
 func (a *app) adminMigrationPlaceholder(c *ui.Context) {
-	ui.Column(c).Grow(1).FillWidth().Center().Gap(10).Border(1, ui.Hex("#355273")).Radius(8).Children(func() {
+	ui.Column(c).Grow(1).FillWidth().Center().Gap(10).Border(1, portalLine).Radius(8).Children(func() {
 		ui.Text(c, nativePageIcon(a.activeMenu.Path)).FontSize(34)
 		ui.Text(c, a.activeMenu.Name+"正在迁移为原生页面").FontSize(18).Bold()
 		ui.Text(c, "此入口已不再打开浏览器；列表、表单与权限交互将在这里完成。").FontSize(12).TextColor(portalMuted)
@@ -625,14 +626,14 @@ func (a *app) dictionaryRows(c *ui.Context, resource string, rows []map[string]a
 func (a *app) genericAdminRows(c *ui.Context, rows []map[string]any) {
 	ui.Column(c).Grow(1).FillWidth().Gap(6).Children(func() {
 		for _, row := range rows {
-			ui.Text(c, fmt.Sprint(row)).FontSize(11).Padding(10, 12).Border(1, ui.Hex("#355273")).Radius(4)
+			ui.Text(c, fmt.Sprint(row)).FontSize(11).Padding(10, 12).Border(1, portalLine).Radius(4)
 		}
 	})
 }
 func adminTable(c *ui.Context, key string, body func()) {
 	ui.Column(c).Grow(1).FillWidth().Background(portalBG).Children(func() {
 		ui.Scroll(c.Key(key)).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(1).Background(ui.Hex("#355273")).Padding(1).Children(body)
+			ui.Column(c).FillWidth().Gap(1).Background(portalLine).Padding(1).Children(body)
 		})
 	})
 }
@@ -746,7 +747,7 @@ func (a *app) userDialog(c *ui.Context) {
 			if len(a.userOptions.Roles) == 0 {
 				ui.Text(c, "当前项目暂无可分配角色").TextColor(portalMuted)
 			} else {
-				ui.Column(c).Gap(7).Padding(10, 12).Border(1, ui.Hex("#355273")).Radius(5).Children(func() {
+				ui.Column(c).Gap(7).Padding(10, 12).Border(1, portalLine).Radius(5).Children(func() {
 					for index, role := range a.userOptions.Roles {
 						ui.Checkbox(c.Key(fmt.Sprintf("user-role-%d", role.ID)), &a.userRoleChecks[index], role.Name+"（"+role.Key+"）")
 					}
@@ -1169,7 +1170,7 @@ func (a *app) roleDialog(c *ui.Context) {
 			if len(menus) == 0 {
 				ui.Text(c, "当前委托链暂无可分配菜单权限").TextColor(portalMuted)
 			} else {
-				ui.Column(c).Gap(5).Padding(8, 10).Border(1, ui.Hex("#355273")).Radius(5).Children(func() {
+				ui.Column(c).Gap(5).Padding(8, 10).Border(1, portalLine).Radius(5).Children(func() {
 					for index, node := range menus {
 						rowIndex, item := index, node
 						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -1189,7 +1190,7 @@ func (a *app) roleDialog(c *ui.Context) {
 				departments := []roleDepartmentNode{}
 				flattenRoleDepartments(a.roleOptions.Departments, 0, &departments)
 				ui.Text(c, "部门范围").FontSize(12).TextColor(portalMuted)
-				ui.Column(c).Gap(5).Padding(8, 10).Border(1, ui.Hex("#355273")).Radius(5).Children(func() {
+				ui.Column(c).Gap(5).Padding(8, 10).Border(1, portalLine).Radius(5).Children(func() {
 					for index, node := range departments {
 						label := strings.Repeat("　", node.Depth) + node.Option.Department.Name
 						if !node.Option.Available {
@@ -2036,7 +2037,7 @@ func (a *app) campusDialog(c *ui.Context) {
 			if len(a.projects) == 0 {
 				ui.Text(c, "暂无可绑定项目").TextColor(portalMuted)
 			} else {
-				ui.Column(c).Gap(7).Padding(10, 12).Border(1, ui.Hex("#355273")).Radius(5).Children(func() {
+				ui.Column(c).Gap(7).Padding(10, 12).Border(1, portalLine).Radius(5).Children(func() {
 					for index, project := range a.projects {
 						ui.Checkbox(c.Key(fmt.Sprintf("campus-project-%d", project.ID)), &a.campusProjectChecks[index], project.Name)
 					}
@@ -2148,37 +2149,69 @@ func (a *app) configDialog(c *ui.Context) {
 }
 
 func (a *app) platformSidebar(c *ui.Context) {
-	ui.Column(c).Width(244).FillHeight().Padding(24, 16).Gap(18).Background(ui.Hex("#10223b")).BorderWidth(0, 1, 0, 0).BorderColor(ui.Hex("#355273")).Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(0, 8).Children(func() {
-			brandMark(c, 38)
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, "EMIS").Bold().TextColor(portalCyan)
-				ui.Text(c, "主身份认证平台").FontSize(10).TextColor(portalMuted)
-			})
-		})
-		if ui.Button(c, "⌂  工作台").FillWidth().Clicked() {
-			a.closePlatformMenu()
-		}
-		for _, group := range a.menuGroups {
-			groupValue := group
-			ui.Column(c.Key("admin-group-" + group.Key)).Gap(6).Children(func() {
-				ui.Text(c, groupValue.Name).FontSize(10).TextColor(portalMuted).Padding(5, 8)
-				for _, item := range groupValue.Items {
+	primary, settings := splitPortalMenus(a.menuGroups)
+	ui.Column(c).Width(232).FillHeight().Background(portalSidebar).BorderWidth(0, 1, 0, 0).BorderColor(portalLine).Children(func() {
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(16, 12).Gap(2).Children(func() {
+				a.sidebarItem(c, "admin-menu-workbench", "工作台", iconHome, false, func() {
+					a.closePlatformMenu()
+				})
+				for _, item := range primary {
 					menu := item
-					label := nativePageIcon(menu.Path) + "  " + menu.Name
-					button := ui.Button(c.Key(fmt.Sprintf("admin-menu-%d", menu.ID)), label).Label(menu.Name).FillWidth()
-					if menu.ID == a.activeMenu.ID {
-						button.Disabled(true)
-					}
-					if button.Clicked() {
+					a.sidebarItem(c, fmt.Sprintf("admin-menu-%d", menu.ID), menu.Name, menuIcon(menu.Path), menu.ID == a.activeMenu.ID, func() {
 						a.openPlatformMenu(menu)
+					})
+				}
+				if len(settings) > 0 {
+					ui.Box(c).FillWidth().Height(1).Margin(10, 8, 8, 8).Background(portalLine)
+					ui.Text(c, "系统设置").FontSize(12).TextColor(portalMuted).Padding(8, 12)
+					for _, item := range settings {
+						menu := item
+						a.sidebarItem(c, fmt.Sprintf("admin-menu-%d", menu.ID), menu.Name, menuIcon(menu.Path), menu.ID == a.activeMenu.ID, func() {
+							a.openPlatformMenu(menu)
+						})
 					}
 				}
 			})
-		}
-		ui.Spacer(c)
-		ui.Text(c, "当前用户："+a.user.EmployeeNo).FontSize(10).TextColor(portalMuted).Padding(0, 8)
+		})
 	})
+}
+
+func splitPortalMenus(groups []api.PortalMenuGroup) (primary, settings []api.PortalMenu) {
+	for _, group := range groups {
+		if isSettingsMenuGroup(group) {
+			settings = append(settings, group.Items...)
+			continue
+		}
+		primary = append(primary, group.Items...)
+	}
+	return primary, settings
+}
+
+func isSettingsMenuGroup(group api.PortalMenuGroup) bool {
+	return group.Key == "settings" || group.Name == "系统设置"
+}
+
+func (a *app) sidebarItem(c *ui.Context, key, label string, icon *ui.SVG, active bool, onClick func()) {
+	bg, ink := ui.Color{}, portalInk
+	if active {
+		bg, ink = portalActiveBG, portalActiveInk
+	}
+	item := ui.Button(c.Key(key), "").Label(label).FillWidth().Height(40).Radius(8).Background(bg).TextColor(ink).Border(0, ui.Color{})
+	item.Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(0, 12).Children(func() {
+			if icon != nil {
+				ui.Icon(c, icon).Size(18, 18)
+			}
+			ui.Text(c, label).FontSize(14)
+		})
+	})
+	if item.Hovered() && !active {
+		item.Background(portalSelected)
+	}
+	if !active && item.Clicked() {
+		onClick()
+	}
 }
 
 func nativePageDescription(path string) string {

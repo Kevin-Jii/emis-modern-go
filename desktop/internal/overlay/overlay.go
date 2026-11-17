@@ -57,6 +57,19 @@ var (
 	defaultScrim   = ui.RGBA(0, 0, 0, 0.45)
 )
 
+// UsePalette 切换弹层的深色或浅色配色。
+func UsePalette(dark bool) {
+	if dark {
+		defaultPanelBG = ui.Hex("#12243c")
+		defaultBorder = ui.Hex("#355273")
+		defaultScrim = ui.RGBA(0, 0, 0, 0.45)
+		return
+	}
+	defaultPanelBG = ui.Hex("#ffffff")
+	defaultBorder = ui.Hex("#e2e8f0")
+	defaultScrim = ui.RGBA(15, 23, 42, 0.35)
+}
+
 func hostFor(open *bool) (string, *host) {
 	key := fmt.Sprintf("%p", open)
 	st := hosts[key]
