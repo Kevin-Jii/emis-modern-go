@@ -3,6 +3,7 @@ package identity
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -78,6 +79,9 @@ type RemoteVerifier struct {
 	mu       sync.Mutex
 	cache    map[string]remoteCacheEntry
 	inflight map[string]*remoteCall
+
+	jwks          map[string]ed25519.PublicKey
+	jwksFetchedAt time.Time
 }
 
 type remoteCacheEntry struct {
@@ -143,7 +147,13 @@ func (v *RemoteVerifier) Verify(ctx context.Context, value string) (model.User, 
 	v.inflight[key] = call
 	v.mu.Unlock()
 
-	user, err := v.introspect(ctx, value)
+	var user model.User
+	var err error
+	if localErr := v.verifyJWTLocally(ctx, value); localErr != nil {
+		err = localErr
+	} else {
+		user, err = v.introspect(ctx, value)
+	}
 
 	v.mu.Lock()
 	if err == nil {
