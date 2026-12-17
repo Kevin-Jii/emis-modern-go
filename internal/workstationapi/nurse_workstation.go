@@ -4,7 +4,7 @@
 // 功能说明：负责护士工作站相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package workstationapi
 
 import (
 	"errors"
@@ -68,7 +68,7 @@ func (s *Server) apiProjectNurseWorkstationPatients(w http.ResponseWriter, r *ht
 	}
 	query := patientQueryFromValues(r.URL.Query())
 	query.UsingBed = "true"
-	page, err := s.store.ListPatients(r.Context(), projectID, user, query)
+	page, err := s.legacy.ListPatients(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询在床患者失败")
 		return
@@ -95,7 +95,7 @@ func (s *Server) apiProjectNurseWorkstationDepartmentStatistics(w http.ResponseW
 	if !ok {
 		return
 	}
-	rows, err := s.nurseWorkstationService.DepartmentStatistics(r.Context(), projectID, user, r.URL.Query().Get("startDate"), r.URL.Query().Get("endDate"))
+	rows, err := s.service.DepartmentStatistics(r.Context(), projectID, user, r.URL.Query().Get("startDate"), r.URL.Query().Get("endDate"))
 	if err != nil {
 		s.writeNurseWorkstationError(w, err, "查询科室统计失败")
 		return
@@ -147,7 +147,7 @@ func (s *Server) apiProjectNurseWorkstationRecords(w http.ResponseWriter, r *htt
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		page, err := s.nurseWorkstationService.List(r.Context(), projectID, user, query)
+		page, err := s.service.List(r.Context(), projectID, user, query)
 		if err != nil {
 			s.writeNurseWorkstationError(w, err, "查询护士工作站记录失败")
 			return
@@ -159,7 +159,7 @@ func (s *Server) apiProjectNurseWorkstationRecords(w http.ResponseWriter, r *htt
 			},
 		})
 	case recordID > 0 && action == "" && r.Method == http.MethodGet:
-		record, err := s.nurseWorkstationService.Get(r.Context(), projectID, resource, recordID, user)
+		record, err := s.service.Get(r.Context(), projectID, resource, recordID, user)
 		if err != nil {
 			s.writeNurseWorkstationError(w, err, "查询护士工作站记录失败")
 			return
@@ -175,7 +175,7 @@ func (s *Server) apiProjectNurseWorkstationRecords(w http.ResponseWriter, r *htt
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		created, err := s.nurseWorkstationService.Create(r.Context(), projectID, resource, user, input, nurseAuditEvent(r, module, "create", "创建护士工作站记录"))
+		created, err := s.service.Create(r.Context(), projectID, resource, user, input, nurseAuditEvent(r, module, "create", "创建护士工作站记录"))
 		if err != nil {
 			s.writeNurseWorkstationError(w, err, "创建护士工作站记录失败")
 			return
@@ -187,7 +187,7 @@ func (s *Server) apiProjectNurseWorkstationRecords(w http.ResponseWriter, r *htt
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		updated, err := s.nurseWorkstationService.Update(r.Context(), projectID, resource, recordID, user, input, nurseAuditEvent(r, module, "update", fmt.Sprintf("更新护士工作站记录 %d", recordID)))
+		updated, err := s.service.Update(r.Context(), projectID, resource, recordID, user, input, nurseAuditEvent(r, module, "update", fmt.Sprintf("更新护士工作站记录 %d", recordID)))
 		if err != nil {
 			s.writeNurseWorkstationError(w, err, "更新护士工作站记录失败")
 			return
@@ -199,7 +199,7 @@ func (s *Server) apiProjectNurseWorkstationRecords(w http.ResponseWriter, r *htt
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除必须携带有效 version")
 			return
 		}
-		if err := s.nurseWorkstationService.Delete(r.Context(), projectID, resource, recordID, version, user, nurseAuditEvent(r, module, "delete", fmt.Sprintf("删除护士工作站记录 %d", recordID))); err != nil {
+		if err := s.service.Delete(r.Context(), projectID, resource, recordID, version, user, nurseAuditEvent(r, module, "delete", fmt.Sprintf("删除护士工作站记录 %d", recordID))); err != nil {
 			s.writeNurseWorkstationError(w, err, "删除护士工作站记录失败")
 			return
 		}
@@ -210,7 +210,7 @@ func (s *Server) apiProjectNurseWorkstationRecords(w http.ResponseWriter, r *htt
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		updated, err := s.nurseWorkstationService.Transition(r.Context(), projectID, resource, recordID, action, user, input, nurseAuditEvent(r, module, action, fmt.Sprintf("护士工作站记录 %d 执行 %s", recordID, action)))
+		updated, err := s.service.Transition(r.Context(), projectID, resource, recordID, action, user, input, nurseAuditEvent(r, module, action, fmt.Sprintf("护士工作站记录 %d 执行 %s", recordID, action)))
 		if err != nil {
 			s.writeNurseWorkstationError(w, err, "更新护士工作站记录状态失败")
 			return

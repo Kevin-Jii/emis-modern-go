@@ -4,7 +4,7 @@
 // 功能说明：验证医生工作站的业务行为、异常边界和兼容约束。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package workstationapi
 
 import (
 	"net/http"
@@ -12,8 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
 	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/config"
 	"emis-unified-go/internal/model"
 )
 
@@ -64,7 +65,7 @@ func TestDoctorOrderEntryOnlyAcceptsDoctorOrderModule(t *testing.T) {
 // TestDoctorOrderEntryPatientUsesDoctorOrderQueryPermission 验证医生医嘱录入患者医生医嘱查询权限的预期行为、异常边界和回归约束。
 func TestDoctorOrderEntryPatientUsesDoctorOrderQueryPermission(t *testing.T) {
 	server := &Server{}
-	request := httptest.NewRequest(http.MethodGet, "/doctor-workstation/order-entry/patient?moduleCode=DOCTOR_ORDER&emgSeq=1", nil)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/projects/12/doctor-workstation/order-entry/patient?moduleCode=DOCTOR_ORDER&emgSeq=1", nil)
 	user := model.User{ProjectPermissions: map[int64][]string{
 		12: {authz.BusinessCode(12, model.DoctorOrderModule, authz.PermissionMaskCode(authz.PermQuery))},
 	}}
@@ -81,12 +82,12 @@ func TestDoctorOrderEntryPatientUsesDoctorOrderQueryPermission(t *testing.T) {
 // TestDoctorOrderEntryPatientRequiresPositiveEmgSeq 验证医生医嘱录入患者的预期行为、异常边界和回归约束。
 func TestDoctorOrderEntryPatientRequiresPositiveEmgSeq(t *testing.T) {
 	for _, query := range []string{"", "?emgSeq=0", "?emgSeq=invalid"} {
-		request := httptest.NewRequest(http.MethodGet, "/doctor-workstation/order-entry/patient"+query, nil)
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/projects/12/doctor-workstation/order-entry/patient"+query, nil)
 		if _, err := doctorOrderEmgSeq(request); err == nil {
 			t.Fatalf("invalid patient context query was accepted: %q", query)
 		}
 	}
-	request := httptest.NewRequest(http.MethodGet, "/doctor-workstation/order-entry/patient?emgSeq=12031", nil)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/projects/12/doctor-workstation/order-entry/patient?emgSeq=12031", nil)
 	if emgSeq, err := doctorOrderEmgSeq(request); err != nil || emgSeq != 12031 {
 		t.Fatalf("valid patient context query was rejected: emgSeq=%d err=%v", emgSeq, err)
 	}
@@ -94,7 +95,10 @@ func TestDoctorOrderEntryPatientRequiresPositiveEmgSeq(t *testing.T) {
 
 // TestDoctorWorkstationRoutesRequireAuthentication 验证医生工作站路由认证的预期行为、异常边界和回归约束。
 func TestDoctorWorkstationRoutesRequireAuthentication(t *testing.T) {
-	handler := New(config.Config{}, nil)
+	router := chi.NewRouter()
+	server := New(nil, nil, nil, nil, nil, nil, nil)
+	router.Route("/api/v1/projects/{projectId}", server.RegisterProjectRoutes)
+	handler := router
 	for _, path := range []string{
 		"/api/v1/projects/12/doctor-workstation/status",
 		"/api/v1/projects/12/doctor-workstation/orders?moduleCode=DOCTOR_ORDER",

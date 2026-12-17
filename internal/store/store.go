@@ -29,6 +29,7 @@ import (
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/migration"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/nurseworkstation"
 	"emis-unified-go/internal/triage"
 )
 
@@ -2909,4 +2910,189 @@ func (s *Store) ListRegistrationEditDictionaries(ctx context.Context, projectID 
 		result[registrationEditDictionaryKey(typeCode)] = []model.RegistrationEditDictionaryItem{}
 	}
 	return result, nil
+}
+
+// 以下护士记录方法供尚未搬迁的 nursing_management/patient_operations 直连
+// （与 workstationstore 同实现，域搬迁后删除）。
+const nurseRecordSelect = `
+r.record_id, r.project_id, r.record_type, r.emg_seq, r.patient_id,
+	r.visit_card, r.patient_name, r.business_no,
+	DATE_FORMAT(r.occurred_at, '%Y-%m-%d %H:%i:%s'), r.record_state, r.fields,
+	r.department_id, r.owner_user_id, r.version,
+	DATE_FORMAT(r.create_time, '%Y-%m-%d %H:%i:%s'),
+	DATE_FORMAT(r.update_time, '%Y-%m-%d %H:%i:%s')`
+
+type nurseRecordScanner interface{ Scan(...any) error }
+
+func (s *Store) ListNurseRecords(ctx context.Context, projectID int64, user model.User, query model.NurseRecordQuery) (model.NurseRecordPage, error) {
+	where, args := nurseRecordWhere(projectID, user, query)
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM nurse_workstation_records r WHERE "+whereSQL, args...).Scan(&total); err != nil {
+		return model.NurseRecordPage{}, err
+	}
+	listArgs := append([]any{}, args...)
+	listArgs = append(listArgs, query.PageSize, (query.PageNum-1)*query.PageSize)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+nurseRecordSelect+" FROM nurse_workstation_records r WHERE "+whereSQL+" ORDER BY r.occurred_at DESC, r.record_id DESC LIMIT ? OFFSET ?", listArgs...)
+	if err != nil {
+		return model.NurseRecordPage{}, err
+	}
+	defer rows.Close()
+	result := make([]model.NurseRecord, 0)
+	for rows.Next() {
+		record, scanErr := scanNurseRecord(rows)
+		if scanErr != nil {
+			return model.NurseRecordPage{}, scanErr
+		}
+		result = append(result, record)
+	}
+	if err := rows.Err(); err != nil {
+		return model.NurseRecordPage{}, err
+	}
+	return model.NurseRecordPage{Rows: result, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
+}
+
+func (s *Store) CreateNurseRecordAudited(ctx context.Context, projectID int64, resource string, user model.User, input model.NurseRecordInput, state string, event nurseworkstation.AuditEvent) (model.NurseRecord, error) {
+	fields, err := json.Marshal(input.Fields)
+	if err != nil {
+		return model.NurseRecord{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.NurseRecord{}, err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `INSERT INTO nurse_workstation_records(
+		project_id, record_type, emg_seq, patient_id, visit_card, patient_name,
+		business_no, occurred_at, record_state, fields, department_id, owner_user_id
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, projectID, resource, input.EmgSeq, input.PatientID,
+		input.VstCad, input.PatientName, input.BusinessNo, input.OccurredAt, state, fields, user.DeptID, user.ID)
+	if err != nil {
+		return model.NurseRecord{}, err
+	}
+	recordID, err := result.LastInsertId()
+	if err != nil {
+		return model.NurseRecord{}, err
+	}
+	if err := writeNurseAudit(ctx, tx, user, event, resource, recordID, 1, state); err != nil {
+		return model.NurseRecord{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return model.NurseRecord{}, err
+	}
+	return s.GetNurseRecord(ctx, projectID, resource, recordID, user)
+}
+
+func nurseRecordWhere(projectID int64, user model.User, query model.NurseRecordQuery) ([]string, []any) {
+	where := []string{"r.project_id=?", "r.record_type=?", "r.status='ACTIVE'"}
+	args := []any{projectID, query.Resource}
+	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+		where = append(where, scope)
+		args = append(args, scopeArgs...)
+	}
+	if query.Condition != "" {
+		value := "%" + query.Condition + "%"
+		search := []string{"r.patient_name LIKE ?", "r.visit_card LIKE ?", "r.business_no LIKE ?"}
+		args = append(args, value, value, value)
+		switch query.Resource {
+		case model.NurseResourceOrders:
+			search = append(search, "JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.orderName')) LIKE ?")
+			args = append(args, value)
+		case model.NurseResourceCharges:
+			search = append(search,
+				"JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.fymc')) LIKE ?",
+				"JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.xmmc')) LIKE ?",
+				"JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.chargeName')) LIKE ?",
+			)
+			args = append(args, value, value, value)
+		}
+		where = append(where, "("+strings.Join(search, " OR ")+")")
+	}
+	if query.EmgSeq > 0 {
+		where = append(where, "r.emg_seq=?")
+		args = append(args, query.EmgSeq)
+	}
+	for _, filter := range []struct{ value, column string }{
+		{query.VstCad, "r.visit_card"}, {query.PatientName, "r.patient_name"},
+		{query.BusinessNo, "r.business_no"}, {query.State, "r.record_state"},
+	} {
+		if filter.value != "" {
+			where = append(where, filter.column+" LIKE ?")
+			args = append(args, "%"+filter.value+"%")
+		}
+	}
+	if query.StartDate != "" {
+		where = append(where, "r.occurred_at>=?")
+		args = append(args, query.StartDate+" 00:00:00")
+	}
+	if query.EndDate != "" {
+		where = append(where, "r.occurred_at<=?")
+		args = append(args, query.EndDate+" 23:59:59")
+	}
+	if query.Resource == model.NurseResourceOrders && query.OrderType != "" {
+		where = append(where, "JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.yzlx'))=?")
+		args = append(args, query.OrderType)
+	}
+	return where, args
+}
+
+func scanNurseRecord(scanner nurseRecordScanner) (model.NurseRecord, error) {
+	var record model.NurseRecord
+	var fields []byte
+	if err := scanner.Scan(&record.RecordID, &record.ProjectID, &record.Resource, &record.EmgSeq, &record.PatientID,
+		&record.VstCad, &record.PatientName, &record.BusinessNo, &record.OccurredAt, &record.State, &fields,
+		&record.DepartmentID, &record.OwnerUserID, &record.Version, &record.CreatedAt, &record.UpdatedAt); err != nil {
+		return model.NurseRecord{}, err
+	}
+	if err := json.Unmarshal(fields, &record.Fields); err != nil {
+		return model.NurseRecord{}, fmt.Errorf("decode nurse workstation fields: %w", err)
+	}
+	if record.Fields == nil {
+		record.Fields = map[string]any{}
+	}
+	return record, nil
+}
+
+func writeNurseAudit(ctx context.Context, executor sqlExecutor, user model.User, event nurseworkstation.AuditEvent, resource string, recordID, version int64, state string) error {
+	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
+		return errors.New("nurse workstation audit metadata is required")
+	}
+	detail, err := json.Marshal(map[string]any{
+		"message": event.Detail, "resource": resource, "recordId": recordID,
+		"version": version, "state": state,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = executor.ExecContext(ctx, `INSERT INTO audit_logs(user_id, username, module, action, method, path, ip, detail)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, user.ID, user.Username, event.Module, event.Action, event.Method, event.Path, event.IP, detail)
+	return err
+}
+
+func (s *Store) GetNurseRecord(ctx context.Context, projectID int64, resource string, recordID int64, user model.User) (model.NurseRecord, error) {
+	where := []string{"r.project_id=?", "r.record_type=?", "r.record_id=?", "r.status='ACTIVE'"}
+	args := []any{projectID, resource, recordID}
+	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+		where = append(where, scope)
+		args = append(args, scopeArgs...)
+	}
+	record, err := scanNurseRecord(s.db.QueryRowContext(ctx, "SELECT "+nurseRecordSelect+" FROM nurse_workstation_records r WHERE "+strings.Join(where, " AND "), args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.NurseRecord{}, nurseworkstation.ErrNotFound
+	}
+	return record, err
+}
+
+func lockedNurseRecord(ctx context.Context, tx *sql.Tx, projectID int64, resource string, recordID int64, user model.User) (model.NurseRecord, error) {
+	where := []string{"r.project_id=?", "r.record_type=?", "r.record_id=?", "r.status='ACTIVE'"}
+	args := []any{projectID, resource, recordID}
+	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+		where = append(where, scope)
+		args = append(args, scopeArgs...)
+	}
+	record, err := scanNurseRecord(tx.QueryRowContext(ctx, "SELECT "+nurseRecordSelect+" FROM nurse_workstation_records r WHERE "+strings.Join(where, " AND ")+" FOR UPDATE", args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.NurseRecord{}, nurseworkstation.ErrNotFound
+	}
+	return record, err
 }

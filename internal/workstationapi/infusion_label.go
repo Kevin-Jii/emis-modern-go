@@ -4,7 +4,7 @@
 // 功能说明：负责输液标签相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package workstationapi
 
 import (
 	"errors"

@@ -109,3 +109,25 @@ var registrationModules = map[string]string{
 	model.RegistrationFever:       "FEVER_REGISTRATION",
 	model.RegistrationInfectious:  "INFECTIOUS_REGISTRATION",
 }
+
+func optionalPositiveID(value string) (int64, error) {
+	if value == "" {
+		return 0, nil
+	}
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || parsed <= 0 {
+		return 0, errors.New("invalid id")
+	}
+	return parsed, nil
+}
+
+func optionalPositiveQuery(value string, fallback int) (int, error) {
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed <= 0 {
+		return 0, errors.New("invalid positive integer")
+	}
+	return parsed, nil
+}

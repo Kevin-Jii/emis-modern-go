@@ -189,47 +189,7 @@ func (s *Server) routes() http.Handler {
 		// 路由 /equipment/devices/{deviceId}/repairs/{repairId}/complete：由设备维修处理，并按请求方法分派查询或变更操作。
 		// 路由 /equipment/repairs：由设备维修处理，并按请求方法分派查询或变更操作。
 		// 路由 /equipment/borrower-lookup：由设备借用人处理，并按请求方法分派查询或变更操作。
-		// GET /nurse-workstation/status：查询护士工作站状态。
-		project.Get("/nurse-workstation/status", http.HandlerFunc(s.apiProjectNurseWorkstationStatus))
-		// GET /nurse-workstation/patients：查询护士工作站患者。
-		project.Get("/nurse-workstation/patients", s.apiProjectNurseWorkstationPatients)
-		// GET /nurse-workstation/statistics/departments：查询护士工作站部门统计。
-		project.Get("/nurse-workstation/statistics/departments", s.apiProjectNurseWorkstationDepartmentStatistics)
-		// GET /nurse-workstation/infusion-labels：查询输液标签。
-		project.Get("/nurse-workstation/infusion-labels", s.apiProjectInfusionLabels)
-		// PATCH /nurse-workstation/infusion-labels/{prescriptionNo}/sort：局部更新输液标签。
-		project.Patch("/nurse-workstation/infusion-labels/{prescriptionNo}/sort", s.apiProjectInfusionLabelSort)
-		// POST /nurse-workstation/infusion-labels/print-jobs：创建或提交输液标签打印任务。
-		project.Post("/nurse-workstation/infusion-labels/print-jobs", s.apiProjectInfusionLabelPrintJobs)
-		// 路由 /nurse-workstation/records/{resource}：由护士工作站记录处理，并按请求方法分派查询或变更操作。
-		project.Handle("/nurse-workstation/records/{resource}", http.HandlerFunc(s.apiProjectNurseWorkstationRecords))
-		// 路由 /nurse-workstation/records/{resource}/{recordId}：由护士工作站记录处理，并按请求方法分派查询或变更操作。
-		project.Handle("/nurse-workstation/records/{resource}/{recordId}", http.HandlerFunc(s.apiProjectNurseWorkstationRecords))
-		// 路由 /nurse-workstation/records/{resource}/{recordId}/{action}：由护士工作站记录处理，并按请求方法分派查询或变更操作。
-		project.Handle("/nurse-workstation/records/{resource}/{recordId}/{action}", http.HandlerFunc(s.apiProjectNurseWorkstationRecords))
-		// GET /doctor-workstation/status：查询医生工作站状态。
-		project.Get("/doctor-workstation/status", http.HandlerFunc(s.apiProjectDoctorWorkstationStatus))
-		// GET /doctor-workstation/patients：查询医生工作站患者。
-		project.Get("/doctor-workstation/patients", s.apiProjectDoctorWorkstationPatients)
-		// GET /doctor-workstation/order-entry/patient：查询医生医嘱录入患者。
-		project.Get("/doctor-workstation/order-entry/patient", s.apiProjectDoctorOrderEntryPatient)
-		// GET /doctor-workstation/order-entry/options：查询医生医嘱录入选项。
-		project.Get("/doctor-workstation/order-entry/options", s.apiProjectDoctorOrderEntryOptions)
-		// GET /doctor-workstation/order-entry/items：查询医生医嘱录入。
-		project.Get("/doctor-workstation/order-entry/items", s.apiProjectDoctorOrderEntryItems)
-		// GET /doctor-workstation/order-entry/parent-orders：查询医生医嘱。
-		project.Get("/doctor-workstation/order-entry/parent-orders", s.apiProjectDoctorParentOrders)
-		// 路由 /doctor-workstation/{resource}：由医生工作站记录处理，并按请求方法分派查询或变更操作。
-		project.Handle("/doctor-workstation/{resource}", http.HandlerFunc(s.apiProjectDoctorWorkstationRecords))
-		// 路由 /doctor-workstation/{resource}/{recordId}：由医生工作站记录处理，并按请求方法分派查询或变更操作。
-		project.Handle("/doctor-workstation/{resource}/{recordId}", http.HandlerFunc(s.apiProjectDoctorWorkstationRecords))
-		// 路由 /doctor-workstation/{resource}/{recordId}/{action}：由医生工作站记录处理，并按请求方法分派查询或变更操作。
-		project.Handle("/doctor-workstation/{resource}/{recordId}/{action}", http.HandlerFunc(s.apiProjectDoctorWorkstationRecords))
-		// 路由 /registrations/{resource}：由登记处理，并按请求方法分派查询或变更操作。
-		// 路由 /registrations/{resource}/{resourceId}：由登记处理，并按请求方法分派查询或变更操作。
-		// 路由 /registrations/{resource}/{resourceId}/{subresource}：由登记处理，并按请求方法分派查询或变更操作。
-		// 路由 /consultation-registration/consultants：由会诊登记处理，并按请求方法分派查询或变更操作。
-		// 路由 /consultation-registration/sign：由会诊登记处理，并按请求方法分派查询或变更操作。
+		s.workstationAPI.RegisterProjectRoutes(project)
 	})
 	router.NotFound(s.ServeHTTP)
 	router.MethodNotAllowed(s.ServeHTTP)

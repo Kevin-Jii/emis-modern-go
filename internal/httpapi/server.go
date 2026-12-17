@@ -51,6 +51,8 @@ import (
 	"emis-unified-go/internal/triageapi"
 	"emis-unified-go/internal/triagestore"
 	"emis-unified-go/internal/userdirectory"
+	"emis-unified-go/internal/workstationapi"
+	"emis-unified-go/internal/workstationstore"
 )
 
 type Server struct {
@@ -66,7 +68,7 @@ type Server struct {
 	registrationAPI            *registrationapi.Server
 	registrationStore          registrationapi.Store
 	nurseWorkstationService    *nurseworkstation.Service
-	infusionLabelService       *infusionlabel.Service
+	workstationAPI             *workstationapi.Server
 	triageAPI                  *triageapi.Server
 	coordinationService        *triage.CoordinationService
 	equipmentAPI               *equipmentapi.Server
@@ -107,10 +109,6 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 	if logger == nil {
 		logger = zap.NewNop()
 	}
-	var infusionLabelRepository infusionlabel.Repository
-	if dataStore != nil {
-		infusionLabelRepository = dataStore
-	}
 	tokenManager, tokenManagerErr := platformauth.NewManager(platformauth.Options{
 		Issuer: cfg.Auth.Issuer, Audience: cfg.Auth.Audience, KeyID: cfg.Auth.SigningKeyID,
 		PrivateKeyMaterial: cfg.Auth.SigningPrivateKey,
@@ -141,25 +139,19 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 		}
 	}
 	server := &Server{
-		config:                  cfg,
-		store:                   dataStore,
-		logger:                  logger,
-		swagger:                 v5emb.New("EMIS Unified Identity Platform API", "/docs/openapi.yaml", "/swagger/"),
-		adapters:                adapters,
-		dictionaryService:       dictionary.NewService(dataStore),
-		userDirectoryService:    userdirectory.NewService(dataStore),
-		nurseWorkstationService: nurseworkstation.NewService(dataStore),
-		infusionLabelService: infusionlabel.NewService(infusionLabelRepository, adapters.HIS, adapters.Print, infusionlabel.ExternalPolicy{
-			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,
-			PrintTimeout:  time.Duration(cfg.Integrations.Print.TimeoutSeconds) * time.Second,
-			HISMaxRetries: cfg.Integrations.HIS.RetryMax,
-		}),
-		coordinationService: triage.NewCoordinationService(dataStore),
-		platformFileService: platformFileService,
-		notificationBroker:  newNotificationBroker(),
-		tokenManager:        tokenManager,
-		identityVerifier:    verifier,
-		profile:             profile,
+		config:               cfg,
+		store:                dataStore,
+		logger:               logger,
+		swagger:              v5emb.New("EMIS Unified Identity Platform API", "/docs/openapi.yaml", "/swagger/"),
+		adapters:             adapters,
+		dictionaryService:    dictionary.NewService(dataStore),
+		userDirectoryService: userdirectory.NewService(dataStore),
+		coordinationService:  triage.NewCoordinationService(dataStore),
+		platformFileService:  platformFileService,
+		notificationBroker:   newNotificationBroker(),
+		tokenManager:         tokenManager,
+		identityVerifier:     verifier,
+		profile:              profile,
 	}
 	server.equipmentAPI = equipmentapi.New(
 		equipment.NewService(equipmentstore.New(dataStore.DB()), adapters.MPI, equipment.ExternalPolicy{
@@ -185,6 +177,18 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 	server.registrationAPI = registrationapi.New(
 		registration.NewService(registrationStore),
 		registrationStore,
+		server.currentUser, server.audit,
+	)
+	workstationStore := workstationstore.New(dataStore.DB())
+	server.nurseWorkstationService = nurseworkstation.NewService(workstationStore)
+	server.workstationAPI = workstationapi.New(
+		server.nurseWorkstationService,
+		infusionlabel.NewService(workstationStore, adapters.HIS, adapters.Print, infusionlabel.ExternalPolicy{
+			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,
+			PrintTimeout:  time.Duration(cfg.Integrations.Print.TimeoutSeconds) * time.Second,
+			HISMaxRetries: cfg.Integrations.HIS.RetryMax,
+		}),
+		server.dictionaryService, workstationStore, dataStore,
 		server.currentUser, server.audit,
 	)
 	server.firstAidAPI = firstaidapi.New(

@@ -4,7 +4,7 @@
 // 功能说明：负责医生医嘱录入相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package workstationapi
 
 import (
 	"context"
@@ -16,9 +16,9 @@ import (
 
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/dictionary"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/nurseworkstation"
-	"emis-unified-go/internal/store"
 )
 
 const doctorOrderOptionTypeCodes = "JLDW,YFXTXH,YIZHU_GYFS,YIZHU_LYPC,YIZHU_PL,YIZHU_YSZT_COD"
@@ -41,9 +41,9 @@ func (s *Server) apiProjectDoctorOrderEntryPatient(w http.ResponseWriter, r *htt
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "emgSeq 必须是正整数")
 		return
 	}
-	patient, err := s.store.GetPatientByEmgSeq(r.Context(), projectID, emgSeq, user)
+	patient, err := s.legacy.GetPatientByEmgSeq(r.Context(), projectID, emgSeq, user)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, domainerr.ErrNotFound) {
 			s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "患者不存在或不在当前数据权限范围内")
 			return
 		}
@@ -125,7 +125,7 @@ func (s *Server) apiProjectDoctorParentOrders(w http.ResponseWriter, r *http.Req
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "emgSeq 必须是正整数")
 		return
 	}
-	if _, err := s.store.GetPatientByEmgSeq(r.Context(), projectID, emgSeq, user); err != nil {
+	if _, err := s.legacy.GetPatientByEmgSeq(r.Context(), projectID, emgSeq, user); err != nil {
 		s.writeDoctorOrderPreparationError(w, err)
 		return
 	}
@@ -224,7 +224,7 @@ func (s *Server) prepareDoctorOrderCreateInput(ctx context.Context, projectID in
 	if s.store == nil || input == nil || input.EmgSeq <= 0 {
 		return fmt.Errorf("%w: emgSeq 不能为空", errDoctorOrderInput)
 	}
-	patient, err := s.store.GetPatientByEmgSeq(ctx, projectID, input.EmgSeq, user)
+	patient, err := s.legacy.GetPatientByEmgSeq(ctx, projectID, input.EmgSeq, user)
 	if err != nil {
 		return err
 	}
@@ -265,7 +265,7 @@ func (s *Server) prepareDoctorOrderFields(ctx context.Context, projectID int64, 
 		if parentID == recordID {
 			return fmt.Errorf("%w: 医嘱不能选择自身作为父医嘱", errDoctorOrderInput)
 		}
-		parent, err := s.nurseWorkstationService.Get(ctx, projectID, model.NurseResourceOrders, parentID, user)
+		parent, err := s.service.Get(ctx, projectID, model.NurseResourceOrders, parentID, user)
 		if err != nil {
 			return err
 		}
@@ -487,7 +487,7 @@ func (s *Server) writeDoctorOrderPreparationError(w http.ResponseWriter, err err
 		s.writeAPIError(w, http.StatusBadRequest, "PATIENT_DIAGNOSIS_REQUIRED", "患者尚未录入诊断，不能开设医嘱")
 	case errors.Is(err, errDoctorOrderInput):
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", strings.TrimPrefix(err.Error(), errDoctorOrderInput.Error()+": "))
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, nurseworkstation.ErrNotFound):
+	case errors.Is(err, domainerr.ErrNotFound), errors.Is(err, nurseworkstation.ErrNotFound):
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "患者、医嘱项目或父医嘱不存在，或不在当前数据权限范围内")
 	default:
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "校验医嘱开设数据失败")

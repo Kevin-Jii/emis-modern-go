@@ -4,7 +4,7 @@
 // 功能说明：负责医生工作站相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package workstationapi
 
 import (
 	"crypto/rand"
@@ -56,7 +56,7 @@ func (s *Server) apiProjectDoctorWorkstationPatients(w http.ResponseWriter, r *h
 	}
 	query := patientQueryFromValues(r.URL.Query())
 	query.UsingBed = "true"
-	page, err := s.store.ListPatients(r.Context(), projectID, user, query)
+	page, err := s.legacy.ListPatients(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询在床患者失败")
 		return
@@ -103,7 +103,7 @@ func (s *Server) apiProjectDoctorWorkstationRecords(w http.ResponseWriter, r *ht
 	case recordID == 0 && r.Method == http.MethodGet:
 		s.doctorListRecords(w, r, projectID, user, module, resource)
 	case recordID > 0 && action == "" && r.Method == http.MethodGet:
-		record, err := s.nurseWorkstationService.Get(r.Context(), projectID, resource, recordID, user)
+		record, err := s.service.Get(r.Context(), projectID, resource, recordID, user)
 		if err != nil {
 			s.writeNurseWorkstationError(w, err, "查询医生工作站记录失败")
 			return
@@ -127,7 +127,7 @@ func (s *Server) doctorListRecords(w http.ResponseWriter, r *http.Request, proje
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	page, err := s.nurseWorkstationService.List(r.Context(), projectID, user, query)
+	page, err := s.service.List(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeNurseWorkstationError(w, err, "查询医生工作站记录失败")
 		return
@@ -168,7 +168,7 @@ func (s *Server) doctorCreateOrder(w http.ResponseWriter, r *http.Request, proje
 	input.Fields["physicianCode"] = user.EmployeeNo
 	input.Fields["physicianName"] = doctorDisplayName(user)
 	input.Fields["orderTime"] = valueOr(input.Fields["orderTime"], time.Now().Format("2006-01-02 15:04:05"))
-	created, err := s.nurseWorkstationService.Create(r.Context(), projectID, model.NurseResourceOrders, user, input, nurseAuditEvent(r, module, "create", "医生开立医嘱"))
+	created, err := s.service.Create(r.Context(), projectID, model.NurseResourceOrders, user, input, nurseAuditEvent(r, module, "create", "医生开立医嘱"))
 	if err != nil {
 		s.writeNurseWorkstationError(w, err, "开立医嘱失败")
 		return
@@ -178,7 +178,7 @@ func (s *Server) doctorCreateOrder(w http.ResponseWriter, r *http.Request, proje
 
 // doctorUpdateOrder 执行医生更新医嘱，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) doctorUpdateOrder(w http.ResponseWriter, r *http.Request, projectID, recordID int64, user model.User, module string) {
-	current, err := s.nurseWorkstationService.Get(r.Context(), projectID, model.NurseResourceOrders, recordID, user)
+	current, err := s.service.Get(r.Context(), projectID, model.NurseResourceOrders, recordID, user)
 	if err != nil {
 		s.writeNurseWorkstationError(w, err, "查询医嘱失败")
 		return
@@ -197,7 +197,7 @@ func (s *Server) doctorUpdateOrder(w http.ResponseWriter, r *http.Request, proje
 		s.writeDoctorOrderPreparationError(w, err)
 		return
 	}
-	updated, err := s.nurseWorkstationService.Update(r.Context(), projectID, model.NurseResourceOrders, recordID, user, input, nurseAuditEvent(r, module, "update", fmt.Sprintf("医生修改医嘱 %d", recordID)))
+	updated, err := s.service.Update(r.Context(), projectID, model.NurseResourceOrders, recordID, user, input, nurseAuditEvent(r, module, "update", fmt.Sprintf("医生修改医嘱 %d", recordID)))
 	if err != nil {
 		s.writeNurseWorkstationError(w, err, "修改医嘱失败")
 		return
@@ -207,7 +207,7 @@ func (s *Server) doctorUpdateOrder(w http.ResponseWriter, r *http.Request, proje
 
 // doctorDeleteOrder 执行医生医嘱，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) doctorDeleteOrder(w http.ResponseWriter, r *http.Request, projectID, recordID int64, user model.User, module string) {
-	current, err := s.nurseWorkstationService.Get(r.Context(), projectID, model.NurseResourceOrders, recordID, user)
+	current, err := s.service.Get(r.Context(), projectID, model.NurseResourceOrders, recordID, user)
 	if err != nil {
 		s.writeNurseWorkstationError(w, err, "查询医嘱失败")
 		return
@@ -221,7 +221,7 @@ func (s *Server) doctorDeleteOrder(w http.ResponseWriter, r *http.Request, proje
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除必须携带有效 version")
 		return
 	}
-	if err := s.nurseWorkstationService.Delete(r.Context(), projectID, model.NurseResourceOrders, recordID, version, user, nurseAuditEvent(r, module, "delete", fmt.Sprintf("医生删除医嘱 %d", recordID))); err != nil {
+	if err := s.service.Delete(r.Context(), projectID, model.NurseResourceOrders, recordID, version, user, nurseAuditEvent(r, module, "delete", fmt.Sprintf("医生删除医嘱 %d", recordID))); err != nil {
 		s.writeNurseWorkstationError(w, err, "删除医嘱失败")
 		return
 	}
@@ -255,7 +255,7 @@ func (s *Server) doctorTransitionRecord(w http.ResponseWriter, r *http.Request, 
 		input.Fields["revokedBy"] = doctorDisplayName(user)
 		detail = fmt.Sprintf("医生撤销医嘱 %d", recordID)
 	case "cancel":
-		current, err := s.nurseWorkstationService.Get(r.Context(), projectID, resource, recordID, user)
+		current, err := s.service.Get(r.Context(), projectID, resource, recordID, user)
 		if err != nil {
 			s.writeNurseWorkstationError(w, err, "查询费用失败")
 			return
@@ -268,7 +268,7 @@ func (s *Server) doctorTransitionRecord(w http.ResponseWriter, r *http.Request, 
 		input.Fields["cancelledBy"] = doctorDisplayName(user)
 		detail = fmt.Sprintf("医生撤销费用 %d", recordID)
 	}
-	updated, err := s.nurseWorkstationService.Transition(r.Context(), projectID, resource, recordID, transitionAction, user, input, nurseAuditEvent(r, module, action, detail))
+	updated, err := s.service.Transition(r.Context(), projectID, resource, recordID, transitionAction, user, input, nurseAuditEvent(r, module, action, detail))
 	if err != nil {
 		s.writeNurseWorkstationError(w, err, "更新医生工作站记录状态失败")
 		return
