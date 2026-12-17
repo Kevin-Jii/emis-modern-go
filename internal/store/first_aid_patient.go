@@ -42,8 +42,8 @@ func (s *Store) ListFirstAidPatients(
 	ctx context.Context,
 	projectID int64,
 	user model.User,
-	query model.FirstAidPatientQuery,
-) (model.FirstAidPatientPage, error) {
+	query firstaid.FirstAidPatientQuery,
+) (firstaid.FirstAidPatientPage, error) {
 	where := []string{"p.project_id=?", "p.deleted_at IS NULL", "e.deleted_at IS NULL"}
 	args := []any{projectID}
 	appendFirstAidPatientScope(&where, &args, user, projectID, "e")
@@ -75,7 +75,7 @@ func (s *Store) ListFirstAidPatients(
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM first_aid_patients p
 		JOIN first_aid_encounters e ON e.project_id=p.project_id AND e.patient_id=p.patient_id
 		WHERE `+whereSQL, args...).Scan(&total); err != nil {
-		return model.FirstAidPatientPage{}, err
+		return firstaid.FirstAidPatientPage{}, err
 	}
 
 	listArgs := append([]any{}, args...)
@@ -83,21 +83,21 @@ func (s *Store) ListFirstAidPatients(
 	rows, err := s.db.QueryContext(ctx, firstAidPatientRecordSelect+` WHERE `+whereSQL+`
 		ORDER BY e.arrived_at DESC, e.encounter_id DESC LIMIT ? OFFSET ?`, listArgs...)
 	if err != nil {
-		return model.FirstAidPatientPage{}, err
+		return firstaid.FirstAidPatientPage{}, err
 	}
 	defer rows.Close()
-	records := make([]model.FirstAidPatientRecord, 0)
+	records := make([]firstaid.FirstAidPatientRecord, 0)
 	for rows.Next() {
 		record, scanErr := scanFirstAidPatientRecord(rows)
 		if scanErr != nil {
-			return model.FirstAidPatientPage{}, scanErr
+			return firstaid.FirstAidPatientPage{}, scanErr
 		}
 		records = append(records, record)
 	}
 	if err := rows.Err(); err != nil {
-		return model.FirstAidPatientPage{}, err
+		return firstaid.FirstAidPatientPage{}, err
 	}
-	return model.FirstAidPatientPage{
+	return firstaid.FirstAidPatientPage{
 		Rows: records, Total: total, PageNum: query.PageNum, PageSize: query.PageSize,
 	}, nil
 }
@@ -108,7 +108,7 @@ func (s *Store) GetFirstAidPatient(
 	user model.User,
 	patientID int64,
 	centerType string,
-) (model.FirstAidPatientDetail, error) {
+) (firstaid.FirstAidPatientDetail, error) {
 	where := []string{"p.project_id=?", "p.patient_id=?", "p.deleted_at IS NULL", "e.deleted_at IS NULL"}
 	args := []any{projectID, patientID}
 	appendFirstAidPatientScope(&where, &args, user, projectID, "e")
@@ -119,15 +119,15 @@ func (s *Store) GetFirstAidPatient(
 	rows, err := s.db.QueryContext(ctx, firstAidPatientRecordSelect+` WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY e.arrived_at DESC, e.encounter_id DESC`, args...)
 	if err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	defer rows.Close()
-	detail := model.FirstAidPatientDetail{Encounters: make([]model.FirstAidEncounter, 0), Events: make([]model.FirstAidEncounterEvent, 0)}
+	detail := firstaid.FirstAidPatientDetail{Encounters: make([]firstaid.FirstAidEncounter, 0), Events: make([]firstaid.FirstAidEncounterEvent, 0)}
 	encounterIDs := make([]int64, 0)
 	for rows.Next() {
 		record, scanErr := scanFirstAidPatientRecord(rows)
 		if scanErr != nil {
-			return model.FirstAidPatientDetail{}, scanErr
+			return firstaid.FirstAidPatientDetail{}, scanErr
 		}
 		if detail.Patient.ID == 0 {
 			detail.Patient = record.Patient
@@ -136,14 +136,14 @@ func (s *Store) GetFirstAidPatient(
 		encounterIDs = append(encounterIDs, record.Encounter.ID)
 	}
 	if err := rows.Err(); err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	if detail.Patient.ID == 0 {
-		return model.FirstAidPatientDetail{}, ErrNotFound
+		return firstaid.FirstAidPatientDetail{}, ErrNotFound
 	}
 	events, err := s.listFirstAidEncounterEvents(ctx, projectID, encounterIDs)
 	if err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	detail.Events = events
 	return detail, nil
@@ -153,19 +153,19 @@ func (s *Store) CreateFirstAidPatient(
 	ctx context.Context,
 	projectID int64,
 	user model.User,
-	input model.FirstAidPatientCreateInput,
-) (model.FirstAidPatientDetail, error) {
+	input firstaid.FirstAidPatientCreateInput,
+) (firstaid.FirstAidPatientDetail, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	defer tx.Rollback()
 	departmentID, err := projectDepartmentID(ctx, tx, projectID, user.DeptID)
 	if err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	if !authz.CanAccessRow(user, projectID, departmentID, user.ID) {
-		return model.FirstAidPatientDetail{}, ErrAccessDenied
+		return firstaid.FirstAidPatientDetail{}, ErrAccessDenied
 	}
 	patientResult, err := tx.ExecContext(ctx, `INSERT INTO first_aid_patients(
 		project_id, mpi_patient_id, medical_record_no, patient_name, gender, birth_date,
@@ -176,24 +176,24 @@ func (s *Store) CreateFirstAidPatient(
 		input.Address, user.ID, user.ID,
 	)
 	if err != nil {
-		return model.FirstAidPatientDetail{}, firstAidPatientWriteError(err)
+		return firstaid.FirstAidPatientDetail{}, firstAidPatientWriteError(err)
 	}
 	patientID, err := patientResult.LastInsertId()
 	if err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
-	encounterID, err := insertFirstAidEncounter(ctx, tx, projectID, patientID, departmentID, user.ID, model.FirstAidEncounterCreateInput{
+	encounterID, err := insertFirstAidEncounter(ctx, tx, projectID, patientID, departmentID, user.ID, firstaid.FirstAidEncounterCreateInput{
 		CenterType: input.CenterType, LegacyEmgSeq: input.LegacyEmgSeq, VisitNo: input.VisitNo,
 		ArrivedAt: input.ArrivedAt, Diagnosis: input.Diagnosis, Remark: input.Remark,
 	})
 	if err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
-	if err := insertFirstAidEncounterEvent(ctx, tx, encounterID, "CREATED", "", model.FirstAidEncounterRegistered, "", user); err != nil {
-		return model.FirstAidPatientDetail{}, err
+	if err := insertFirstAidEncounterEvent(ctx, tx, encounterID, "CREATED", "", firstaid.FirstAidEncounterRegistered, "", user); err != nil {
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	return s.GetFirstAidPatient(ctx, projectID, user, patientID, input.CenterType)
 }
@@ -203,22 +203,22 @@ func (s *Store) UpdateFirstAidPatient(
 	projectID int64,
 	user model.User,
 	patientID int64,
-	input model.FirstAidPatientUpdateInput,
-) (model.FirstAidPatientDetail, error) {
+	input firstaid.FirstAidPatientUpdateInput,
+) (firstaid.FirstAidPatientDetail, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	defer tx.Rollback()
 	encounter, err := lockedFirstAidEncounter(ctx, tx, projectID, input.EncounterID)
 	if err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	if encounter.PatientID != patientID {
-		return model.FirstAidPatientDetail{}, ErrNotFound
+		return firstaid.FirstAidPatientDetail{}, ErrNotFound
 	}
 	if !authz.CanAccessRow(user, projectID, encounter.DepartmentID, encounter.OwnerUserID) {
-		return model.FirstAidPatientDetail{}, ErrAccessDenied
+		return firstaid.FirstAidPatientDetail{}, ErrAccessDenied
 	}
 	patientResult, err := tx.ExecContext(ctx, `UPDATE first_aid_patients SET
 		mpi_patient_id=?, medical_record_no=?, patient_name=?, gender=?, birth_date=?,
@@ -229,10 +229,10 @@ func (s *Store) UpdateFirstAidPatient(
 		user.ID, projectID, patientID, input.PatientVersion,
 	)
 	if err != nil {
-		return model.FirstAidPatientDetail{}, firstAidPatientWriteError(err)
+		return firstaid.FirstAidPatientDetail{}, firstAidPatientWriteError(err)
 	}
 	if err := requireFirstAidRowsAffected(patientResult); err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	encounterResult, err := tx.ExecContext(ctx, `UPDATE first_aid_encounters SET
 		visit_no=?, arrived_at=?, diagnosis=?, remark=?, version=version+1, updated_by=?
@@ -241,16 +241,16 @@ func (s *Store) UpdateFirstAidPatient(
 		projectID, input.EncounterID, input.EncounterVersion,
 	)
 	if err != nil {
-		return model.FirstAidPatientDetail{}, firstAidPatientWriteError(err)
+		return firstaid.FirstAidPatientDetail{}, firstAidPatientWriteError(err)
 	}
 	if err := requireFirstAidRowsAffected(encounterResult); err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	if err := insertFirstAidEncounterEvent(ctx, tx, input.EncounterID, "UPDATED", encounter.Status, encounter.Status, "", user); err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return model.FirstAidPatientDetail{}, err
+		return firstaid.FirstAidPatientDetail{}, err
 	}
 	return s.GetFirstAidPatient(ctx, projectID, user, patientID, encounter.CenterType)
 }
@@ -261,7 +261,7 @@ func (s *Store) ListFirstAidPatientEncounters(
 	user model.User,
 	patientID int64,
 	centerType string,
-) ([]model.FirstAidEncounter, error) {
+) ([]firstaid.FirstAidEncounter, error) {
 	detail, err := s.GetFirstAidPatient(ctx, projectID, user, patientID, centerType)
 	if err != nil {
 		return nil, err
@@ -274,11 +274,11 @@ func (s *Store) CreateFirstAidPatientEncounter(
 	projectID int64,
 	user model.User,
 	patientID int64,
-	input model.FirstAidEncounterCreateInput,
-) (model.FirstAidEncounter, error) {
+	input firstaid.FirstAidEncounterCreateInput,
+) (firstaid.FirstAidEncounter, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
 	defer tx.Rollback()
 	where := []string{"p.project_id=?", "p.patient_id=?", "p.deleted_at IS NULL", "e.deleted_at IS NULL"}
@@ -288,37 +288,37 @@ func (s *Store) CreateFirstAidPatientEncounter(
 	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM first_aid_patients p
 		JOIN first_aid_encounters e ON e.project_id=p.project_id AND e.patient_id=p.patient_id
 		WHERE `+strings.Join(where, " AND ")+` LIMIT 1 FOR UPDATE`, args...).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
-		return model.FirstAidEncounter{}, ErrNotFound
+		return firstaid.FirstAidEncounter{}, ErrNotFound
 	} else if err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
 	departmentID, err := projectDepartmentID(ctx, tx, projectID, user.DeptID)
 	if err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
 	if !authz.CanAccessRow(user, projectID, departmentID, user.ID) {
-		return model.FirstAidEncounter{}, ErrAccessDenied
+		return firstaid.FirstAidEncounter{}, ErrAccessDenied
 	}
 	encounterID, err := insertFirstAidEncounter(ctx, tx, projectID, patientID, departmentID, user.ID, input)
 	if err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
-	if err := insertFirstAidEncounterEvent(ctx, tx, encounterID, "CREATED", "", model.FirstAidEncounterRegistered, "", user); err != nil {
-		return model.FirstAidEncounter{}, err
+	if err := insertFirstAidEncounterEvent(ctx, tx, encounterID, "CREATED", "", firstaid.FirstAidEncounterRegistered, "", user); err != nil {
+		return firstaid.FirstAidEncounter{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
 	detail, err := s.GetFirstAidPatient(ctx, projectID, user, patientID, input.CenterType)
 	if err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
 	for _, encounter := range detail.Encounters {
 		if encounter.ID == encounterID {
 			return encounter, nil
 		}
 	}
-	return model.FirstAidEncounter{}, ErrNotFound
+	return firstaid.FirstAidEncounter{}, ErrNotFound
 }
 
 func (s *Store) TransitionFirstAidEncounter(
@@ -326,66 +326,66 @@ func (s *Store) TransitionFirstAidEncounter(
 	projectID int64,
 	user model.User,
 	encounterID int64,
-	input model.FirstAidEncounterTransitionInput,
-) (model.FirstAidEncounter, error) {
+	input firstaid.FirstAidEncounterTransitionInput,
+) (firstaid.FirstAidEncounter, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
 	defer tx.Rollback()
 	encounter, err := lockedFirstAidEncounter(ctx, tx, projectID, encounterID)
 	if err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
 	if !authz.CanAccessRow(user, projectID, encounter.DepartmentID, encounter.OwnerUserID) {
-		return model.FirstAidEncounter{}, ErrAccessDenied
+		return firstaid.FirstAidEncounter{}, ErrAccessDenied
 	}
 	if encounter.Version != input.Version {
-		return model.FirstAidEncounter{}, ErrConflict
+		return firstaid.FirstAidEncounter{}, ErrConflict
 	}
-	if err := model.ValidateFirstAidEncounterTransition(encounter.Status, &input); err != nil {
-		return model.FirstAidEncounter{}, fmt.Errorf("%w: %v", ErrFirstAidInvalidTransition, err)
+	if err := firstaid.ValidateFirstAidEncounterTransition(encounter.Status, &input); err != nil {
+		return firstaid.FirstAidEncounter{}, fmt.Errorf("%w: %v", ErrFirstAidInvalidTransition, err)
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE first_aid_encounters
 		SET status=?, version=version+1, updated_by=?
 		WHERE project_id=? AND encounter_id=? AND version=? AND deleted_at IS NULL`,
 		input.TargetStatus, user.ID, projectID, encounterID, input.Version)
 	if err != nil {
-		return model.FirstAidEncounter{}, firstAidPatientWriteError(err)
+		return firstaid.FirstAidEncounter{}, firstAidPatientWriteError(err)
 	}
 	if err := requireFirstAidRowsAffected(result); err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
 	if err := insertFirstAidEncounterEvent(ctx, tx, encounterID, "STATUS_CHANGED", encounter.Status, input.TargetStatus, input.Note, user); err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
 	detail, err := s.GetFirstAidPatient(ctx, projectID, user, encounter.PatientID, encounter.CenterType)
 	if err != nil {
-		return model.FirstAidEncounter{}, err
+		return firstaid.FirstAidEncounter{}, err
 	}
 	for _, updated := range detail.Encounters {
 		if updated.ID == encounterID {
 			return updated, nil
 		}
 	}
-	return model.FirstAidEncounter{}, ErrNotFound
+	return firstaid.FirstAidEncounter{}, ErrNotFound
 }
 
 func insertFirstAidEncounter(
 	ctx context.Context,
 	tx *sql.Tx,
 	projectID, patientID, departmentID, ownerUserID int64,
-	input model.FirstAidEncounterCreateInput,
+	input firstaid.FirstAidEncounterCreateInput,
 ) (int64, error) {
 	result, err := tx.ExecContext(ctx, `INSERT INTO first_aid_encounters(
 		project_id, patient_id, center_type, legacy_emg_seq, visit_no, arrived_at,
 		diagnosis, status, remark, department_id, owner_user_id, created_by, updated_by
 	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		projectID, patientID, input.CenterType, nullableString(input.LegacyEmgSeq), input.VisitNo,
-		input.ArrivedAt, input.Diagnosis, model.FirstAidEncounterRegistered, input.Remark,
+		input.ArrivedAt, input.Diagnosis, firstaid.FirstAidEncounterRegistered, input.Remark,
 		departmentID, ownerUserID, ownerUserID, ownerUserID,
 	)
 	if err != nil {
@@ -394,8 +394,8 @@ func insertFirstAidEncounter(
 	return result.LastInsertId()
 }
 
-func lockedFirstAidEncounter(ctx context.Context, tx *sql.Tx, projectID, encounterID int64) (model.FirstAidEncounter, error) {
-	var encounter model.FirstAidEncounter
+func lockedFirstAidEncounter(ctx context.Context, tx *sql.Tx, projectID, encounterID int64) (firstaid.FirstAidEncounter, error) {
+	var encounter firstaid.FirstAidEncounter
 	err := tx.QueryRowContext(ctx, `SELECT encounter_id, project_id, patient_id, center_type,
 		COALESCE(legacy_emg_seq, ''), visit_no, DATE_FORMAT(arrived_at, '%Y-%m-%dT%H:%i:%s'),
 		diagnosis, status, remark, department_id, owner_user_id, version,
@@ -408,7 +408,7 @@ func lockedFirstAidEncounter(ctx context.Context, tx *sql.Tx, projectID, encount
 		&encounter.Version, &encounter.CreatedAt, &encounter.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return model.FirstAidEncounter{}, ErrNotFound
+		return firstaid.FirstAidEncounter{}, ErrNotFound
 	}
 	return encounter, err
 }
@@ -430,9 +430,9 @@ func insertFirstAidEncounterEvent(
 	return err
 }
 
-func (s *Store) listFirstAidEncounterEvents(ctx context.Context, projectID int64, encounterIDs []int64) ([]model.FirstAidEncounterEvent, error) {
+func (s *Store) listFirstAidEncounterEvents(ctx context.Context, projectID int64, encounterIDs []int64) ([]firstaid.FirstAidEncounterEvent, error) {
 	if len(encounterIDs) == 0 {
-		return []model.FirstAidEncounterEvent{}, nil
+		return []firstaid.FirstAidEncounterEvent{}, nil
 	}
 	placeholders := make([]string, len(encounterIDs))
 	args := make([]any, 0, len(encounterIDs)+1)
@@ -453,9 +453,9 @@ func (s *Store) listFirstAidEncounterEvents(ctx context.Context, projectID int64
 		return nil, err
 	}
 	defer rows.Close()
-	events := make([]model.FirstAidEncounterEvent, 0)
+	events := make([]firstaid.FirstAidEncounterEvent, 0)
 	for rows.Next() {
-		var event model.FirstAidEncounterEvent
+		var event firstaid.FirstAidEncounterEvent
 		if err := rows.Scan(
 			&event.ID, &event.EncounterID, &event.EventType, &event.FromStatus, &event.ToStatus,
 			&event.Note, &event.ActorID, &event.ActorName, &event.OccurredAt, &event.CreatedAt,
@@ -467,8 +467,8 @@ func (s *Store) listFirstAidEncounterEvents(ctx context.Context, projectID int64
 	return events, rows.Err()
 }
 
-func scanFirstAidPatientRecord(scanner firstAidPatientRecordScanner) (model.FirstAidPatientRecord, error) {
-	var record model.FirstAidPatientRecord
+func scanFirstAidPatientRecord(scanner firstAidPatientRecordScanner) (firstaid.FirstAidPatientRecord, error) {
+	var record firstaid.FirstAidPatientRecord
 	err := scanner.Scan(
 		&record.Patient.ID, &record.Patient.ProjectID, &record.Patient.MPIPatientID,
 		&record.Patient.MedicalRecordNo, &record.Patient.Name, &record.Patient.Gender,

@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/firstaid"
 	"emis-unified-go/internal/model"
 )
 
@@ -65,15 +66,15 @@ func TestGlobalDynamicFormRoutesRequireAuthentication(t *testing.T) {
 func TestFirstAidPermissionIsProjectScoped(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
-		12: {authz.BusinessCode(12, model.DynamicFormDesignModule, authz.PermissionMaskCode(authz.PermQuery|authz.PermUpdate))},
+		12: {authz.BusinessCode(12, firstaid.DynamicFormDesignModule, authz.PermissionMaskCode(authz.PermQuery|authz.PermUpdate))},
 	}}
-	if !server.requireFirstAidPermission(httptest.NewRecorder(), user, 12, model.DynamicFormDesignModule, authz.PermQuery) {
+	if !server.requireFirstAidPermission(httptest.NewRecorder(), user, 12, firstaid.DynamicFormDesignModule, authz.PermQuery) {
 		t.Fatal("query permission should be accepted")
 	}
-	if server.requireFirstAidPermission(httptest.NewRecorder(), user, 12, model.DynamicFormDesignModule, authz.PermCreate) {
+	if server.requireFirstAidPermission(httptest.NewRecorder(), user, 12, firstaid.DynamicFormDesignModule, authz.PermCreate) {
 		t.Fatal("query/update mask must not authorize create")
 	}
-	if server.requireFirstAidPermission(httptest.NewRecorder(), user, 13, model.DynamicFormDesignModule, authz.PermQuery) {
+	if server.requireFirstAidPermission(httptest.NewRecorder(), user, 13, firstaid.DynamicFormDesignModule, authz.PermQuery) {
 		t.Fatal("permission must not cross projects")
 	}
 }
@@ -82,7 +83,7 @@ func TestFirstAidPermissionIsProjectScoped(t *testing.T) {
 func TestGlobalDynamicFormPermissionAcceptsAnyAuthorizedProject(t *testing.T) {
 	server := &Server{}
 	user := model.User{ProjectPermissions: map[int64][]string{
-		21: {authz.BusinessCode(21, model.DynamicFormDesignModule, authz.PermissionMaskCode(authz.PermQuery|authz.PermUpdate))},
+		21: {authz.BusinessCode(21, firstaid.DynamicFormDesignModule, authz.PermissionMaskCode(authz.PermQuery|authz.PermUpdate))},
 	}}
 	projectID, ok := server.requireGlobalDynamicFormPermission(httptest.NewRecorder(), user, authz.PermUpdate)
 	if !ok || projectID != 21 {

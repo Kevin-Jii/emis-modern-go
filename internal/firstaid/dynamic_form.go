@@ -4,7 +4,7 @@
 // 功能说明：定义院前急救相关的领域模型、输入结构和输出结构。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package model
+package firstaid
 
 import "encoding/json"
 

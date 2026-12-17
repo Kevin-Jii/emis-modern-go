@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/firstaid"
 	"emis-unified-go/internal/model"
 )
 
@@ -18,7 +19,7 @@ func (s *Server) apiProjectFirstAidPatients(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if r.Method == http.MethodGet {
-		if !s.requireFirstAidPermission(w, user, projectID, model.FirstAidPatientModule, authz.PermQuery) {
+		if !s.requireFirstAidPermission(w, user, projectID, firstaid.FirstAidPatientModule, authz.PermQuery) {
 			return
 		}
 		query, err := firstAidPatientQuery(r)
@@ -40,15 +41,15 @@ func (s *Server) apiProjectFirstAidPatients(w http.ResponseWriter, r *http.Reque
 		})
 		return
 	}
-	if !s.requireFirstAidPermission(w, user, projectID, model.FirstAidPatientModule, authz.PermCreate) {
+	if !s.requireFirstAidPermission(w, user, projectID, firstaid.FirstAidPatientModule, authz.PermCreate) {
 		return
 	}
-	var input model.FirstAidPatientCreateInput
+	var input firstaid.FirstAidPatientCreateInput
 	if err := decodeStrictJSON(r, &input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "请求数据格式无效")
 		return
 	}
-	if err := model.ValidateFirstAidPatientCreate(&input); err != nil {
+	if err := firstaid.ValidateFirstAidPatientCreate(&input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
@@ -77,7 +78,7 @@ func (s *Server) apiProjectFirstAidPatient(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if r.Method == http.MethodGet {
-		if !s.requireFirstAidPermission(w, user, projectID, model.FirstAidPatientModule, authz.PermQuery) {
+		if !s.requireFirstAidPermission(w, user, projectID, firstaid.FirstAidPatientModule, authz.PermQuery) {
 			return
 		}
 		detail, err := s.firstAidService.GetPatient(r.Context(), projectID, user, patientID, centerType)
@@ -88,15 +89,15 @@ func (s *Server) apiProjectFirstAidPatient(w http.ResponseWriter, r *http.Reques
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": detail})
 		return
 	}
-	if !s.requireFirstAidPermission(w, user, projectID, model.FirstAidPatientModule, authz.PermUpdate) {
+	if !s.requireFirstAidPermission(w, user, projectID, firstaid.FirstAidPatientModule, authz.PermUpdate) {
 		return
 	}
-	var input model.FirstAidPatientUpdateInput
+	var input firstaid.FirstAidPatientUpdateInput
 	if err := decodeStrictJSON(r, &input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "请求数据格式无效")
 		return
 	}
-	if err := model.ValidateFirstAidPatientUpdate(&input); err != nil {
+	if err := firstaid.ValidateFirstAidPatientUpdate(&input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
@@ -120,7 +121,7 @@ func (s *Server) apiProjectFirstAidPatientEncounters(w http.ResponseWriter, r *h
 		return
 	}
 	if r.Method == http.MethodGet {
-		if !s.requireFirstAidPermission(w, user, projectID, model.FirstAidPatientModule, authz.PermQuery) {
+		if !s.requireFirstAidPermission(w, user, projectID, firstaid.FirstAidPatientModule, authz.PermQuery) {
 			return
 		}
 		centerType, err := optionalFirstAidCenterType(r.URL.Query().Get("centerType"))
@@ -136,15 +137,15 @@ func (s *Server) apiProjectFirstAidPatientEncounters(w http.ResponseWriter, r *h
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": encounters})
 		return
 	}
-	if !s.requireFirstAidPermission(w, user, projectID, model.FirstAidPatientModule, authz.PermCreate) {
+	if !s.requireFirstAidPermission(w, user, projectID, firstaid.FirstAidPatientModule, authz.PermCreate) {
 		return
 	}
-	var input model.FirstAidEncounterCreateInput
+	var input firstaid.FirstAidEncounterCreateInput
 	if err := decodeStrictJSON(r, &input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "请求数据格式无效")
 		return
 	}
-	if err := model.ValidateFirstAidEncounterCreate(&input); err != nil {
+	if err := firstaid.ValidateFirstAidEncounterCreate(&input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
@@ -159,7 +160,7 @@ func (s *Server) apiProjectFirstAidPatientEncounters(w http.ResponseWriter, r *h
 
 func (s *Server) apiProjectFirstAidEncounterTransition(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.firstAidRequestContext(w, r)
-	if !ok || !s.requireFirstAidPermission(w, user, projectID, model.FirstAidPatientModule, authz.PermUpdate) {
+	if !ok || !s.requireFirstAidPermission(w, user, projectID, firstaid.FirstAidPatientModule, authz.PermUpdate) {
 		return
 	}
 	encounterID, err := positiveInt64(chi.URLParam(r, "encounterId"))
@@ -167,7 +168,7 @@ func (s *Server) apiProjectFirstAidEncounterTransition(w http.ResponseWriter, r 
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "encounterId 格式无效")
 		return
 	}
-	var input model.FirstAidEncounterTransitionInput
+	var input firstaid.FirstAidEncounterTransitionInput
 	if err := decodeStrictJSON(r, &input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "请求数据格式无效")
 		return
@@ -176,7 +177,7 @@ func (s *Server) apiProjectFirstAidEncounterTransition(w http.ResponseWriter, r 
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "version 必须为正整数")
 		return
 	}
-	status, err := model.NormalizeFirstAidEncounterStatus(input.TargetStatus)
+	status, err := firstaid.NormalizeFirstAidEncounterStatus(input.TargetStatus)
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
@@ -196,19 +197,19 @@ func (s *Server) apiProjectFirstAidEncounterTransition(w http.ResponseWriter, r 
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": encounter})
 }
 
-func firstAidPatientQuery(r *http.Request) (model.FirstAidPatientQuery, error) {
+func firstAidPatientQuery(r *http.Request) (firstaid.FirstAidPatientQuery, error) {
 	centerType, err := optionalFirstAidCenterType(r.URL.Query().Get("centerType"))
 	if err != nil {
-		return model.FirstAidPatientQuery{}, err
+		return firstaid.FirstAidPatientQuery{}, err
 	}
 	if centerType == "" {
-		return model.FirstAidPatientQuery{}, errors.New("centerType 不能为空")
+		return firstaid.FirstAidPatientQuery{}, errors.New("centerType 不能为空")
 	}
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	if status != "" {
-		status, err = model.NormalizeFirstAidEncounterStatus(status)
+		status, err = firstaid.NormalizeFirstAidEncounterStatus(status)
 		if err != nil {
-			return model.FirstAidPatientQuery{}, err
+			return firstaid.FirstAidPatientQuery{}, err
 		}
 	}
 	pageNum := int(int64Value(r.URL.Query().Get("pageNum")))
@@ -220,17 +221,17 @@ func firstAidPatientQuery(r *http.Request) (model.FirstAidPatientQuery, error) {
 		pageSize = 20
 	}
 	if pageNum < 1 || pageSize < 1 || pageSize > 100 {
-		return model.FirstAidPatientQuery{}, errors.New("pageNum 必须大于 0，pageSize 必须在 1 至 100 之间")
+		return firstaid.FirstAidPatientQuery{}, errors.New("pageNum 必须大于 0，pageSize 必须在 1 至 100 之间")
 	}
-	startTime, err := model.NormalizeFirstAidTimestamp(r.URL.Query().Get("startTime"), true)
+	startTime, err := firstaid.NormalizeFirstAidTimestamp(r.URL.Query().Get("startTime"), true)
 	if err != nil {
-		return model.FirstAidPatientQuery{}, errors.New("startTime 时间格式无效")
+		return firstaid.FirstAidPatientQuery{}, errors.New("startTime 时间格式无效")
 	}
-	endTime, err := model.NormalizeFirstAidTimestamp(r.URL.Query().Get("endTime"), true)
+	endTime, err := firstaid.NormalizeFirstAidTimestamp(r.URL.Query().Get("endTime"), true)
 	if err != nil {
-		return model.FirstAidPatientQuery{}, errors.New("endTime 时间格式无效")
+		return firstaid.FirstAidPatientQuery{}, errors.New("endTime 时间格式无效")
 	}
-	return model.FirstAidPatientQuery{
+	return firstaid.FirstAidPatientQuery{
 		CenterType: centerType,
 		Keyword:    strings.TrimSpace(r.URL.Query().Get("keyword")),
 		Status:     status,
@@ -246,13 +247,13 @@ func optionalFirstAidCenterType(value string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
-	return model.NormalizeFirstAidCenterType(value)
+	return firstaid.NormalizeFirstAidCenterType(value)
 }
 
 func firstAidPatientPermissions(user model.User, projectID int64) map[string]bool {
 	return map[string]bool{
-		"canQuery":  authz.HasBusinessPermission(user, projectID, model.FirstAidPatientModule, authz.PermQuery),
-		"canCreate": authz.HasBusinessPermission(user, projectID, model.FirstAidPatientModule, authz.PermCreate),
-		"canUpdate": authz.HasBusinessPermission(user, projectID, model.FirstAidPatientModule, authz.PermUpdate),
+		"canQuery":  authz.HasBusinessPermission(user, projectID, firstaid.FirstAidPatientModule, authz.PermQuery),
+		"canCreate": authz.HasBusinessPermission(user, projectID, firstaid.FirstAidPatientModule, authz.PermCreate),
+		"canUpdate": authz.HasBusinessPermission(user, projectID, firstaid.FirstAidPatientModule, authz.PermUpdate),
 	}
 }

@@ -82,7 +82,7 @@ func (s *Server) registerFirstAidRoutes(project chi.Router) {
 // apiProjectFirstAidBootstrap 处理院前急救初始化数据接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectFirstAidBootstrap(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.firstAidRequestContext(w, r)
-	if !ok || !s.requireFirstAidPermission(w, user, projectID, model.FirstAidApplicationModule, authz.PermQuery) {
+	if !ok || !s.requireFirstAidPermission(w, user, projectID, firstaid.FirstAidApplicationModule, authz.PermQuery) {
 		return
 	}
 	permission := func(module string, bit uint64) bool {
@@ -101,17 +101,17 @@ func (s *Server) apiProjectFirstAidBootstrap(w http.ResponseWriter, r *http.Requ
 		},
 		"permissions": map[string]any{
 			"bootstrap":     true,
-			"patientQuery":  permission(model.FirstAidPatientModule, authz.PermQuery),
-			"patientCreate": permission(model.FirstAidPatientModule, authz.PermCreate),
-			"patientUpdate": permission(model.FirstAidPatientModule, authz.PermUpdate),
-			"formQuery":     permission(model.DynamicFormDesignModule, authz.PermQuery),
-			"formCreate":    permission(model.DynamicFormDesignModule, authz.PermCreate),
-			"formUpdate":    permission(model.DynamicFormDesignModule, authz.PermUpdate),
-			"formDelete":    permission(model.DynamicFormDesignModule, authz.PermDelete),
-			"recordQuery":   permission(model.DynamicFormRecordModule, authz.PermQuery),
-			"recordCreate":  permission(model.DynamicFormRecordModule, authz.PermCreate),
-			"recordUpdate":  permission(model.DynamicFormRecordModule, authz.PermUpdate),
-			"recordDelete":  permission(model.DynamicFormRecordModule, authz.PermDelete),
+			"patientQuery":  permission(firstaid.FirstAidPatientModule, authz.PermQuery),
+			"patientCreate": permission(firstaid.FirstAidPatientModule, authz.PermCreate),
+			"patientUpdate": permission(firstaid.FirstAidPatientModule, authz.PermUpdate),
+			"formQuery":     permission(firstaid.DynamicFormDesignModule, authz.PermQuery),
+			"formCreate":    permission(firstaid.DynamicFormDesignModule, authz.PermCreate),
+			"formUpdate":    permission(firstaid.DynamicFormDesignModule, authz.PermUpdate),
+			"formDelete":    permission(firstaid.DynamicFormDesignModule, authz.PermDelete),
+			"recordQuery":   permission(firstaid.DynamicFormRecordModule, authz.PermQuery),
+			"recordCreate":  permission(firstaid.DynamicFormRecordModule, authz.PermCreate),
+			"recordUpdate":  permission(firstaid.DynamicFormRecordModule, authz.PermUpdate),
+			"recordDelete":  permission(firstaid.DynamicFormRecordModule, authz.PermDelete),
 		},
 	}})
 }
@@ -119,7 +119,7 @@ func (s *Server) apiProjectFirstAidBootstrap(w http.ResponseWriter, r *http.Requ
 // apiProjectFirstAidDynamicForms 处理院前急救动态表单接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectFirstAidDynamicForms(w http.ResponseWriter, r *http.Request) {
 	projectID, user, ok := s.firstAidRequestContext(w, r)
-	if !ok || !s.requireFirstAidPermission(w, user, projectID, model.DynamicFormDesignModule, authz.PermQuery) {
+	if !ok || !s.requireFirstAidPermission(w, user, projectID, firstaid.DynamicFormDesignModule, authz.PermQuery) {
 		return
 	}
 	s.writeDynamicForms(w, r)
@@ -226,7 +226,7 @@ func (s *Server) apiProjectFirstAidDynamicForm(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if r.Method == http.MethodDelete {
-		if !s.requireFirstAidPermission(w, user, projectID, model.DynamicFormDesignModule, authz.PermDelete) {
+		if !s.requireFirstAidPermission(w, user, projectID, firstaid.DynamicFormDesignModule, authz.PermDelete) {
 			return
 		}
 		version, err := positiveInt64(r.URL.Query().Get("version"))
@@ -251,7 +251,7 @@ func (s *Server) apiProjectFirstAidDynamicForm(w http.ResponseWriter, r *http.Re
 	if form.StorageVersion > 0 {
 		required = authz.PermUpdate
 	}
-	if !s.requireFirstAidPermission(w, user, projectID, model.DynamicFormDesignModule, required) {
+	if !s.requireFirstAidPermission(w, user, projectID, firstaid.DynamicFormDesignModule, required) {
 		return
 	}
 	form.Definition = definition
@@ -276,7 +276,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecords(w http.ResponseWriter, r *
 		return
 	}
 	if r.Method == http.MethodGet {
-		if !s.requireFirstAidPermission(w, user, projectID, model.DynamicFormRecordModule, authz.PermQuery) {
+		if !s.requireFirstAidPermission(w, user, projectID, firstaid.DynamicFormRecordModule, authz.PermQuery) {
 			return
 		}
 		query, err := firstAidRecordQuery(r)
@@ -294,7 +294,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecords(w http.ResponseWriter, r *
 		}})
 		return
 	}
-	if !s.requireFirstAidPermission(w, user, projectID, model.DynamicFormRecordModule, authz.PermCreate) {
+	if !s.requireFirstAidPermission(w, user, projectID, firstaid.DynamicFormRecordModule, authz.PermCreate) {
 		return
 	}
 	record, err := decodeFirstAidRecord(r, false)
@@ -324,7 +324,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecord(w http.ResponseWriter, r *h
 	}
 	switch r.Method {
 	case http.MethodGet:
-		if !s.requireFirstAidPermission(w, user, projectID, model.DynamicFormRecordModule, authz.PermQuery) {
+		if !s.requireFirstAidPermission(w, user, projectID, firstaid.DynamicFormRecordModule, authz.PermQuery) {
 			return
 		}
 		record, err := s.firstAidService.GetFormRecord(r.Context(), projectID, recordID)
@@ -334,7 +334,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecord(w http.ResponseWriter, r *h
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": firstAidRecordResponse(record)})
 	case http.MethodPut:
-		if !s.requireFirstAidPermission(w, user, projectID, model.DynamicFormRecordModule, authz.PermUpdate) {
+		if !s.requireFirstAidPermission(w, user, projectID, firstaid.DynamicFormRecordModule, authz.PermUpdate) {
 			return
 		}
 		record, err := decodeFirstAidRecord(r, true)
@@ -350,7 +350,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecord(w http.ResponseWriter, r *h
 		s.audit(r, user, "first-aid-dynamic-form-record", "update", fmt.Sprintf("更新动态表单记录 %d", recordID))
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": firstAidRecordResponse(updated)})
 	case http.MethodDelete:
-		if !s.requireFirstAidPermission(w, user, projectID, model.DynamicFormRecordModule, authz.PermDelete) {
+		if !s.requireFirstAidPermission(w, user, projectID, firstaid.DynamicFormRecordModule, authz.PermDelete) {
 			return
 		}
 		version, err := positiveInt64(r.URL.Query().Get("version"))
@@ -422,43 +422,43 @@ func (s *Server) requireGlobalDynamicFormPermission(w http.ResponseWriter, user 
 	}
 	sort.Slice(projectIDs, func(i, j int) bool { return projectIDs[i] < projectIDs[j] })
 	for _, projectID := range projectIDs {
-		if authz.HasBusinessPermission(user, projectID, model.DynamicFormDesignModule, bit) {
+		if authz.HasBusinessPermission(user, projectID, firstaid.DynamicFormDesignModule, bit) {
 			return projectID, true
 		}
 	}
 	s.writeJSON(w, http.StatusForbidden, map[string]any{
 		"code": http.StatusForbidden, "message": "没有动态表单设计权限", "errorCode": "PERMISSION_DENIED",
-		"permission": authz.NormalizeBusinessCode(model.DynamicFormDesignModule) + ":" + authz.PermissionMaskCode(bit),
+		"permission": authz.NormalizeBusinessCode(firstaid.DynamicFormDesignModule) + ":" + authz.PermissionMaskCode(bit),
 	})
 	return 0, false
 }
 
 // decodeFirstAidDynamicForm 解码院前急救动态表单，并保持调用方约定的输入、输出和错误边界。
-func decodeFirstAidDynamicForm(r *http.Request, projectID int64, formID string, user model.User) ([]byte, model.FirstAidDynamicFormDocument, error) {
+func decodeFirstAidDynamicForm(r *http.Request, projectID int64, formID string, user model.User) ([]byte, firstaid.FirstAidDynamicFormDocument, error) {
 	definition := make(map[string]any)
 	if err := decodeFirstAidJSON(r, &definition); err != nil {
-		return nil, model.FirstAidDynamicFormDocument{}, err
+		return nil, firstaid.FirstAidDynamicFormDocument{}, err
 	}
 	if bodyID := strings.TrimSpace(stringValue(definition["id"])); bodyID != "" && bodyID != formID {
-		return nil, model.FirstAidDynamicFormDocument{}, errors.New("URL 与请求体中的表单 ID 不一致")
+		return nil, firstaid.FirstAidDynamicFormDocument{}, errors.New("URL 与请求体中的表单 ID 不一致")
 	}
 	code := strings.ToUpper(strings.TrimSpace(stringValue(definition["code"])))
 	name := strings.TrimSpace(stringValue(definition["name"]))
 	status := strings.ToLower(strings.TrimSpace(stringValue(definition["status"])))
 	if !firstAidFormCodePattern.MatchString(code) {
-		return nil, model.FirstAidDynamicFormDocument{}, errors.New("表单编码格式无效")
+		return nil, firstaid.FirstAidDynamicFormDocument{}, errors.New("表单编码格式无效")
 	}
 	if name == "" || len([]rune(name)) > 120 {
-		return nil, model.FirstAidDynamicFormDocument{}, errors.New("表单名称不能为空且不能超过 120 个字符")
+		return nil, firstaid.FirstAidDynamicFormDocument{}, errors.New("表单名称不能为空且不能超过 120 个字符")
 	}
 	if status != "draft" && status != "published" && status != "archived" {
-		return nil, model.FirstAidDynamicFormDocument{}, errors.New("表单状态必须为 draft、published 或 archived")
+		return nil, firstaid.FirstAidDynamicFormDocument{}, errors.New("表单状态必须为 draft、published 或 archived")
 	}
 	if _, ok := definition["fields"].([]any); !ok {
-		return nil, model.FirstAidDynamicFormDocument{}, errors.New("表单 fields 必须为数组")
+		return nil, firstaid.FirstAidDynamicFormDocument{}, errors.New("表单 fields 必须为数组")
 	}
 	if _, ok := definition["settings"].(map[string]any); !ok {
-		return nil, model.FirstAidDynamicFormDocument{}, errors.New("表单 settings 必须为对象")
+		return nil, firstaid.FirstAidDynamicFormDocument{}, errors.New("表单 settings 必须为对象")
 	}
 	storageVersion := int64FromJSON(definition["storageVersion"])
 	now := time.Now().Format(time.RFC3339)
@@ -475,15 +475,15 @@ func decodeFirstAidDynamicForm(r *http.Request, projectID int64, formID string, 
 	delete(definition, "storageVersion")
 	encoded, err := json.Marshal(definition)
 	if err != nil || len(encoded) > firstAidJSONLimit {
-		return nil, model.FirstAidDynamicFormDocument{}, errors.New("表单定义无法序列化或超过 2 MiB")
+		return nil, firstaid.FirstAidDynamicFormDocument{}, errors.New("表单定义无法序列化或超过 2 MiB")
 	}
-	return encoded, model.FirstAidDynamicFormDocument{
+	return encoded, firstaid.FirstAidDynamicFormDocument{
 		ID: formID, ProjectID: projectID, Code: code, Name: name, Status: status, StorageVersion: storageVersion,
 	}, nil
 }
 
 // firstAidFormResponse 构建院前急救表单响应，并保持调用方约定的输入、输出和错误边界。
-func firstAidFormResponse(form model.FirstAidDynamicFormDocument) (map[string]any, error) {
+func firstAidFormResponse(form firstaid.FirstAidDynamicFormDocument) (map[string]any, error) {
 	definition := make(map[string]any)
 	decoder := json.NewDecoder(strings.NewReader(string(form.Definition)))
 	decoder.UseNumber()
@@ -502,7 +502,7 @@ func firstAidFormResponse(form model.FirstAidDynamicFormDocument) (map[string]an
 }
 
 // decodeFirstAidRecord 解码院前急救记录，并保持调用方约定的输入、输出和错误边界。
-func decodeFirstAidRecord(r *http.Request, updating bool) (model.FirstAidDynamicFormRecord, error) {
+func decodeFirstAidRecord(r *http.Request, updating bool) (firstaid.FirstAidDynamicFormRecord, error) {
 	var payload struct {
 		FormID      string          `json:"formId"`
 		SubjectType string          `json:"subjectType"`
@@ -512,42 +512,42 @@ func decodeFirstAidRecord(r *http.Request, updating bool) (model.FirstAidDynamic
 		Version     int64           `json:"version"`
 	}
 	if err := decodeFirstAidJSON(r, &payload); err != nil {
-		return model.FirstAidDynamicFormRecord{}, err
+		return firstaid.FirstAidDynamicFormRecord{}, err
 	}
 	payload.FormID = strings.TrimSpace(payload.FormID)
 	payload.SubjectType = strings.ToUpper(strings.TrimSpace(payload.SubjectType))
 	payload.SubjectID = strings.TrimSpace(payload.SubjectID)
 	payload.Status = strings.ToUpper(strings.TrimSpace(payload.Status))
 	if !updating && !firstAidIdentifierPattern.MatchString(payload.FormID) {
-		return model.FirstAidDynamicFormRecord{}, errors.New("formId 格式无效")
+		return firstaid.FirstAidDynamicFormRecord{}, errors.New("formId 格式无效")
 	}
 	if !updating && (payload.SubjectType == "" || len(payload.SubjectType) > 32 || payload.SubjectID == "" || len(payload.SubjectID) > 128) {
-		return model.FirstAidDynamicFormRecord{}, errors.New("subjectType 或 subjectId 格式无效")
+		return firstaid.FirstAidDynamicFormRecord{}, errors.New("subjectType 或 subjectId 格式无效")
 	}
 	if payload.Status == "" {
 		payload.Status = "DRAFT"
 	}
 	if payload.Status != "DRAFT" && payload.Status != "FINAL" && payload.Status != "VOID" {
-		return model.FirstAidDynamicFormRecord{}, errors.New("记录状态必须为 DRAFT、FINAL 或 VOID")
+		return firstaid.FirstAidDynamicFormRecord{}, errors.New("记录状态必须为 DRAFT、FINAL 或 VOID")
 	}
 	if updating && payload.Version <= 0 {
-		return model.FirstAidDynamicFormRecord{}, errors.New("更新记录必须提供有效 version")
+		return firstaid.FirstAidDynamicFormRecord{}, errors.New("更新记录必须提供有效 version")
 	}
 	if len(payload.Values) == 0 || len(payload.Values) > firstAidJSONLimit || !json.Valid(payload.Values) {
-		return model.FirstAidDynamicFormRecord{}, errors.New("values 必须为不超过 2 MiB 的有效 JSON")
+		return firstaid.FirstAidDynamicFormRecord{}, errors.New("values 必须为不超过 2 MiB 的有效 JSON")
 	}
 	var object map[string]any
 	if err := json.Unmarshal(payload.Values, &object); err != nil {
-		return model.FirstAidDynamicFormRecord{}, errors.New("values 必须为 JSON 对象")
+		return firstaid.FirstAidDynamicFormRecord{}, errors.New("values 必须为 JSON 对象")
 	}
-	return model.FirstAidDynamicFormRecord{
+	return firstaid.FirstAidDynamicFormRecord{
 		FormID: payload.FormID, SubjectType: payload.SubjectType, SubjectID: payload.SubjectID,
 		Values: payload.Values, Status: payload.Status, Version: payload.Version,
 	}, nil
 }
 
 // firstAidRecordQuery 解析动态表单记录筛选与分页参数，并限制单页最多 100 条。
-func firstAidRecordQuery(r *http.Request) (model.FirstAidDynamicFormRecordQuery, error) {
+func firstAidRecordQuery(r *http.Request) (firstaid.FirstAidDynamicFormRecordQuery, error) {
 	pageNum := int(int64Value(r.URL.Query().Get("pageNum")))
 	pageSize := int(int64Value(r.URL.Query().Get("pageSize")))
 	if pageNum == 0 {
@@ -557,9 +557,9 @@ func firstAidRecordQuery(r *http.Request) (model.FirstAidDynamicFormRecordQuery,
 		pageSize = 20
 	}
 	if pageNum < 1 || pageSize < 1 || pageSize > 100 {
-		return model.FirstAidDynamicFormRecordQuery{}, errors.New("pageNum 必须大于 0，pageSize 必须在 1 至 100 之间")
+		return firstaid.FirstAidDynamicFormRecordQuery{}, errors.New("pageNum 必须大于 0，pageSize 必须在 1 至 100 之间")
 	}
-	return model.FirstAidDynamicFormRecordQuery{
+	return firstaid.FirstAidDynamicFormRecordQuery{
 		FormCode:    strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("formCode"))),
 		SubjectType: strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("subjectType"))),
 		SubjectID:   strings.TrimSpace(r.URL.Query().Get("subjectId")),
@@ -568,7 +568,7 @@ func firstAidRecordQuery(r *http.Request) (model.FirstAidDynamicFormRecordQuery,
 }
 
 // firstAidRecordResponses 逐条把动态表单记录转换为接口响应结构。
-func firstAidRecordResponses(records []model.FirstAidDynamicFormRecord) []map[string]any {
+func firstAidRecordResponses(records []firstaid.FirstAidDynamicFormRecord) []map[string]any {
 	result := make([]map[string]any, 0, len(records))
 	for _, record := range records {
 		result = append(result, firstAidRecordResponse(record))
@@ -577,7 +577,7 @@ func firstAidRecordResponses(records []model.FirstAidDynamicFormRecord) []map[st
 }
 
 // firstAidRecordResponse 构建院前急救记录响应，并保持调用方约定的输入、输出和错误边界。
-func firstAidRecordResponse(record model.FirstAidDynamicFormRecord) map[string]any {
+func firstAidRecordResponse(record firstaid.FirstAidDynamicFormRecord) map[string]any {
 	var values map[string]any
 	_ = json.Unmarshal(record.Values, &values)
 	return map[string]any{

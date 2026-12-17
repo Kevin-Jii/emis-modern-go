@@ -16,13 +16,12 @@ import (
 	"github.com/go-sql-driver/mysql"
 
 	"emis-unified-go/internal/firstaid"
-	"emis-unified-go/internal/model"
 )
 
 var ErrFirstAidFormCodeConflict = firstaid.ErrFormCodeConflict
 
 // ListFirstAidDynamicForms 查询院前急救动态表单，并保持调用方约定的输入、输出和错误边界。
-func (s *Store) ListFirstAidDynamicForms(ctx context.Context) ([]model.FirstAidDynamicFormDocument, error) {
+func (s *Store) ListFirstAidDynamicForms(ctx context.Context) ([]firstaid.FirstAidDynamicFormDocument, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT form_id, project_id, form_code, form_name, status,
 		definition_json, version,
 		DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'),
@@ -33,9 +32,9 @@ func (s *Store) ListFirstAidDynamicForms(ctx context.Context) ([]model.FirstAidD
 		return nil, err
 	}
 	defer rows.Close()
-	forms := make([]model.FirstAidDynamicFormDocument, 0)
+	forms := make([]firstaid.FirstAidDynamicFormDocument, 0)
 	for rows.Next() {
-		var form model.FirstAidDynamicFormDocument
+		var form firstaid.FirstAidDynamicFormDocument
 		if err := rows.Scan(
 			&form.ID, &form.ProjectID, &form.Code, &form.Name, &form.Status,
 			&form.Definition, &form.StorageVersion, &form.CreatedAt, &form.UpdatedAt,
@@ -48,8 +47,8 @@ func (s *Store) ListFirstAidDynamicForms(ctx context.Context) ([]model.FirstAidD
 }
 
 // GetFirstAidDynamicForm 读取院前急救动态表单，并保持调用方约定的输入、输出和错误边界。
-func (s *Store) GetFirstAidDynamicForm(ctx context.Context, formID string) (model.FirstAidDynamicFormDocument, error) {
-	var form model.FirstAidDynamicFormDocument
+func (s *Store) GetFirstAidDynamicForm(ctx context.Context, formID string) (firstaid.FirstAidDynamicFormDocument, error) {
+	var form firstaid.FirstAidDynamicFormDocument
 	err := s.db.QueryRowContext(ctx, `SELECT form_id, project_id, form_code, form_name, status,
 		definition_json, version,
 		DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'),
@@ -60,7 +59,7 @@ func (s *Store) GetFirstAidDynamicForm(ctx context.Context, formID string) (mode
 		&form.Definition, &form.StorageVersion, &form.CreatedAt, &form.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return model.FirstAidDynamicFormDocument{}, ErrNotFound
+		return firstaid.FirstAidDynamicFormDocument{}, ErrNotFound
 	}
 	return form, err
 }
@@ -70,13 +69,13 @@ func (s *Store) SaveFirstAidDynamicForm(
 	ctx context.Context,
 	projectID int64,
 	actorID int64,
-	form model.FirstAidDynamicFormDocument,
-) (model.FirstAidDynamicFormDocument, error) {
+	form firstaid.FirstAidDynamicFormDocument,
+) (firstaid.FirstAidDynamicFormDocument, error) {
 	var currentVersion int64
 	err := s.db.QueryRowContext(ctx, `SELECT version FROM first_aid_dynamic_forms WHERE form_id=?`, form.ID).Scan(&currentVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		if form.StorageVersion != 0 {
-			return model.FirstAidDynamicFormDocument{}, ErrConflict
+			return firstaid.FirstAidDynamicFormDocument{}, ErrConflict
 		}
 		_, err = s.db.ExecContext(ctx, `INSERT INTO first_aid_dynamic_forms (
 			form_id, project_id, form_code, form_name, status, definition_json,
@@ -84,15 +83,15 @@ func (s *Store) SaveFirstAidDynamicForm(
 		) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
 			form.ID, projectID, form.Code, form.Name, form.Status, form.Definition, actorID, actorID)
 		if err != nil {
-			return model.FirstAidDynamicFormDocument{}, firstAidFormWriteError(err)
+			return firstaid.FirstAidDynamicFormDocument{}, firstAidFormWriteError(err)
 		}
 		return s.GetFirstAidDynamicForm(ctx, form.ID)
 	}
 	if err != nil {
-		return model.FirstAidDynamicFormDocument{}, err
+		return firstaid.FirstAidDynamicFormDocument{}, err
 	}
 	if form.StorageVersion <= 0 || form.StorageVersion != currentVersion {
-		return model.FirstAidDynamicFormDocument{}, ErrConflict
+		return firstaid.FirstAidDynamicFormDocument{}, ErrConflict
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE first_aid_dynamic_forms
 		SET form_code=?, form_name=?, status=?, definition_json=?, version=version+1, updated_by=?
@@ -100,14 +99,14 @@ func (s *Store) SaveFirstAidDynamicForm(
 		form.Code, form.Name, form.Status, form.Definition, actorID,
 		form.ID, form.StorageVersion)
 	if err != nil {
-		return model.FirstAidDynamicFormDocument{}, firstAidFormWriteError(err)
+		return firstaid.FirstAidDynamicFormDocument{}, firstAidFormWriteError(err)
 	}
 	affected, err := result.RowsAffected()
 	if err != nil {
-		return model.FirstAidDynamicFormDocument{}, err
+		return firstaid.FirstAidDynamicFormDocument{}, err
 	}
 	if affected == 0 {
-		return model.FirstAidDynamicFormDocument{}, ErrConflict
+		return firstaid.FirstAidDynamicFormDocument{}, ErrConflict
 	}
 	return s.GetFirstAidDynamicForm(ctx, form.ID)
 }
@@ -138,8 +137,8 @@ func (s *Store) DeleteFirstAidDynamicForm(ctx context.Context, formID string, ve
 func (s *Store) ListFirstAidDynamicFormRecords(
 	ctx context.Context,
 	projectID int64,
-	query model.FirstAidDynamicFormRecordQuery,
-) ([]model.FirstAidDynamicFormRecord, int64, error) {
+	query firstaid.FirstAidDynamicFormRecordQuery,
+) ([]firstaid.FirstAidDynamicFormRecord, int64, error) {
 	where := []string{"project_id=?"}
 	args := []any{projectID}
 	if query.FormCode != "" {
@@ -170,7 +169,7 @@ func (s *Store) ListFirstAidDynamicFormRecords(
 		return nil, 0, err
 	}
 	defer rows.Close()
-	records := make([]model.FirstAidDynamicFormRecord, 0)
+	records := make([]firstaid.FirstAidDynamicFormRecord, 0)
 	for rows.Next() {
 		record, err := scanFirstAidDynamicFormRecord(rows)
 		if err != nil {
@@ -182,7 +181,7 @@ func (s *Store) ListFirstAidDynamicFormRecords(
 }
 
 // GetFirstAidDynamicFormRecord 读取院前急救动态表单记录，并保持调用方约定的输入、输出和错误边界。
-func (s *Store) GetFirstAidDynamicFormRecord(ctx context.Context, projectID, recordID int64) (model.FirstAidDynamicFormRecord, error) {
+func (s *Store) GetFirstAidDynamicFormRecord(ctx context.Context, projectID, recordID int64) (firstaid.FirstAidDynamicFormRecord, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT record_id, project_id, form_id, form_code,
 		subject_type, subject_id, values_json, status, version, created_by, updated_by,
 		DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'),
@@ -190,7 +189,7 @@ func (s *Store) GetFirstAidDynamicFormRecord(ctx context.Context, projectID, rec
 		FROM first_aid_dynamic_form_records WHERE project_id=? AND record_id=?`, projectID, recordID)
 	record, err := scanFirstAidDynamicFormRecord(row)
 	if errors.Is(err, sql.ErrNoRows) {
-		return model.FirstAidDynamicFormRecord{}, ErrNotFound
+		return firstaid.FirstAidDynamicFormRecord{}, ErrNotFound
 	}
 	return record, err
 }
@@ -200,13 +199,13 @@ func (s *Store) CreateFirstAidDynamicFormRecord(
 	ctx context.Context,
 	projectID int64,
 	actorID int64,
-	record model.FirstAidDynamicFormRecord,
-) (model.FirstAidDynamicFormRecord, error) {
+	record firstaid.FirstAidDynamicFormRecord,
+) (firstaid.FirstAidDynamicFormRecord, error) {
 	var formCode string
 	if err := s.db.QueryRowContext(ctx, `SELECT form_code FROM first_aid_dynamic_forms WHERE form_id=? AND status='published'`, record.FormID).Scan(&formCode); errors.Is(err, sql.ErrNoRows) {
-		return model.FirstAidDynamicFormRecord{}, ErrNotFound
+		return firstaid.FirstAidDynamicFormRecord{}, ErrNotFound
 	} else if err != nil {
-		return model.FirstAidDynamicFormRecord{}, err
+		return firstaid.FirstAidDynamicFormRecord{}, err
 	}
 	result, err := s.db.ExecContext(ctx, `INSERT INTO first_aid_dynamic_form_records (
 		project_id, form_id, form_code, subject_type, subject_id, values_json,
@@ -215,11 +214,11 @@ func (s *Store) CreateFirstAidDynamicFormRecord(
 		projectID, record.FormID, formCode, record.SubjectType, record.SubjectID,
 		record.Values, record.Status, actorID, actorID)
 	if err != nil {
-		return model.FirstAidDynamicFormRecord{}, err
+		return firstaid.FirstAidDynamicFormRecord{}, err
 	}
 	id, err := result.LastInsertId()
 	if err != nil {
-		return model.FirstAidDynamicFormRecord{}, err
+		return firstaid.FirstAidDynamicFormRecord{}, err
 	}
 	return s.GetFirstAidDynamicFormRecord(ctx, projectID, id)
 }
@@ -230,24 +229,24 @@ func (s *Store) UpdateFirstAidDynamicFormRecord(
 	projectID int64,
 	actorID int64,
 	recordID int64,
-	record model.FirstAidDynamicFormRecord,
-) (model.FirstAidDynamicFormRecord, error) {
+	record firstaid.FirstAidDynamicFormRecord,
+) (firstaid.FirstAidDynamicFormRecord, error) {
 	result, err := s.db.ExecContext(ctx, `UPDATE first_aid_dynamic_form_records
 		SET values_json=?, status=?, version=version+1, updated_by=?
 		WHERE project_id=? AND record_id=? AND version=?`,
 		record.Values, record.Status, actorID, projectID, recordID, record.Version)
 	if err != nil {
-		return model.FirstAidDynamicFormRecord{}, err
+		return firstaid.FirstAidDynamicFormRecord{}, err
 	}
 	affected, err := result.RowsAffected()
 	if err != nil {
-		return model.FirstAidDynamicFormRecord{}, err
+		return firstaid.FirstAidDynamicFormRecord{}, err
 	}
 	if affected == 0 {
 		if _, err := s.GetFirstAidDynamicFormRecord(ctx, projectID, recordID); errors.Is(err, ErrNotFound) {
-			return model.FirstAidDynamicFormRecord{}, ErrNotFound
+			return firstaid.FirstAidDynamicFormRecord{}, ErrNotFound
 		}
-		return model.FirstAidDynamicFormRecord{}, ErrConflict
+		return firstaid.FirstAidDynamicFormRecord{}, ErrConflict
 	}
 	return s.GetFirstAidDynamicFormRecord(ctx, projectID, recordID)
 }
@@ -278,8 +277,8 @@ type firstAidRecordScanner interface {
 }
 
 // scanFirstAidDynamicFormRecord 扫描并转换院前急救动态表单记录，并保持调用方约定的输入、输出和错误边界。
-func scanFirstAidDynamicFormRecord(row firstAidRecordScanner) (model.FirstAidDynamicFormRecord, error) {
-	var record model.FirstAidDynamicFormRecord
+func scanFirstAidDynamicFormRecord(row firstAidRecordScanner) (firstaid.FirstAidDynamicFormRecord, error) {
+	var record firstaid.FirstAidDynamicFormRecord
 	err := row.Scan(
 		&record.ID, &record.ProjectID, &record.FormID, &record.FormCode,
 		&record.SubjectType, &record.SubjectID, &record.Values, &record.Status,

@@ -31,6 +31,7 @@ import (
 	"emis-unified-go/internal/dictionary"
 	"emis-unified-go/internal/equipment"
 	"emis-unified-go/internal/firstaid"
+	"emis-unified-go/internal/firstaidstore"
 	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/infusionlabel"
 	"emis-unified-go/internal/integration"
@@ -160,7 +161,7 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 			Timeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
 			MaxRetries: cfg.Integrations.MPI.RetryMax,
 		}),
-		firstAidService:     firstaid.NewService(dataStore),
+		firstAidService:     firstaid.NewService(firstaidstore.New(dataStore.DB())),
 		platformFileService: platformFileService,
 		notificationBroker:  newNotificationBroker(),
 		tokenManager:        tokenManager,

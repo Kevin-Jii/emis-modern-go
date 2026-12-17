@@ -27,12 +27,12 @@ services:
       - .env.prod
     environment:
       EMIS_AUTH_CONFIG: /app/config/config.yaml
-      # 服务间 mTLS：.env.prod 里设置 EMIS_MTLS_ENABLED=1 后生效（见 .env.prod.example）
-      EMIS_AUTH_MTLS_CA_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/ca.crt}
-      EMIS_AUTH_MTLS_CERT_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/platform.crt}
-      EMIS_AUTH_MTLS_KEY_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/platform.key}
+      # 服务间 mTLS：需先用 deploy/gen-mtls-certs.sh 生成 ./certs（见 .env.prod.example）
+      EMIS_AUTH_MTLS_CA_FILE: /app/certs/ca.crt
+      EMIS_AUTH_MTLS_CERT_FILE: /app/certs/platform.crt
+      EMIS_AUTH_MTLS_KEY_FILE: /app/certs/platform.key
       EMIS_AUTH_MTLS_SERVER_NAME: emis-platform.internal
-      EMIS_AUTH_MTLS_LISTEN: ${EMIS_MTLS_ENABLED:+0.0.0.0:8941}
+      EMIS_AUTH_MTLS_LISTEN: 0.0.0.0:8941
     volumes:
       - ./config.prod.yaml:/app/config/config.yaml:ro
       - ./certs:/app/certs:ro
@@ -55,11 +55,11 @@ services:
       - .env.prod
     environment:
       EMIS_AUTH_CONFIG: /app/config/config.yaml
-      # 服务间 mTLS：.env.prod 里设置 EMIS_MTLS_ENABLED=1 后生效（见 .env.prod.example）
-      EMIS_AUTH_MTLS_CA_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/ca.crt}
-      EMIS_AUTH_MTLS_CERT_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/emergency.crt}
-      EMIS_AUTH_INTROSPECTION_URL: ${EMIS_MTLS_ENABLED:+https://platform:8941/oauth2/introspect}
-      EMIS_AUTH_MTLS_KEY_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/emergency.key}
+      # 服务间 mTLS：需先用 deploy/gen-mtls-certs.sh 生成 ./certs（见 .env.prod.example）
+      EMIS_AUTH_MTLS_CA_FILE: /app/certs/ca.crt
+      EMIS_AUTH_MTLS_CERT_FILE: /app/certs/emergency.crt
+      EMIS_AUTH_INTROSPECTION_URL: https://platform:8941/oauth2/introspect
+      EMIS_AUTH_MTLS_KEY_FILE: /app/certs/emergency.key
       EMIS_AUTH_MTLS_SERVER_NAME: emis-platform.internal
     volumes:
       - ./config.prod.yaml:/app/config/config.yaml:ro
@@ -84,11 +84,11 @@ services:
       - .env.prod
     environment:
       EMIS_AUTH_CONFIG: /app/config/config.yaml
-      # 服务间 mTLS：.env.prod 里设置 EMIS_MTLS_ENABLED=1 后生效（见 .env.prod.example）
-      EMIS_AUTH_MTLS_CA_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/ca.crt}
-      EMIS_AUTH_MTLS_CERT_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/firstaid.crt}
-      EMIS_AUTH_INTROSPECTION_URL: ${EMIS_MTLS_ENABLED:+https://platform:8941/oauth2/introspect}
-      EMIS_AUTH_MTLS_KEY_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/firstaid.key}
+      # 服务间 mTLS：需先用 deploy/gen-mtls-certs.sh 生成 ./certs（见 .env.prod.example）
+      EMIS_AUTH_MTLS_CA_FILE: /app/certs/ca.crt
+      EMIS_AUTH_MTLS_CERT_FILE: /app/certs/firstaid.crt
+      EMIS_AUTH_INTROSPECTION_URL: https://platform:8941/oauth2/introspect
+      EMIS_AUTH_MTLS_KEY_FILE: /app/certs/firstaid.key
       EMIS_AUTH_MTLS_SERVER_NAME: emis-platform.internal
     volumes:
       - ./config.prod.yaml:/app/config/config.yaml:ro
@@ -113,11 +113,11 @@ services:
       - .env.prod
     environment:
       EMIS_AUTH_CONFIG: /app/config/config.yaml
-      # 服务间 mTLS：.env.prod 里设置 EMIS_MTLS_ENABLED=1 后生效（见 .env.prod.example）
-      EMIS_AUTH_MTLS_CA_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/ca.crt}
-      EMIS_AUTH_MTLS_CERT_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/aesthetic.crt}
-      EMIS_AUTH_INTROSPECTION_URL: ${EMIS_MTLS_ENABLED:+https://platform:8941/oauth2/introspect}
-      EMIS_AUTH_MTLS_KEY_FILE: ${EMIS_MTLS_ENABLED:+/app/certs/aesthetic.key}
+      # 服务间 mTLS：需先用 deploy/gen-mtls-certs.sh 生成 ./certs（见 .env.prod.example）
+      EMIS_AUTH_MTLS_CA_FILE: /app/certs/ca.crt
+      EMIS_AUTH_MTLS_CERT_FILE: /app/certs/aesthetic.crt
+      EMIS_AUTH_INTROSPECTION_URL: https://platform:8941/oauth2/introspect
+      EMIS_AUTH_MTLS_KEY_FILE: /app/certs/aesthetic.key
       EMIS_AUTH_MTLS_SERVER_NAME: emis-platform.internal
     volumes:
       - ./config.prod.yaml:/app/config/config.yaml:ro

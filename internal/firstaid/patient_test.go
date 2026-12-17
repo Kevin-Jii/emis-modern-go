@@ -1,4 +1,4 @@
-package model
+package firstaid
 
 import "testing"
 
