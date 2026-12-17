@@ -22,8 +22,8 @@ type profileTestVerifier struct {
 	err  error
 }
 
-func (v profileTestVerifier) Verify(context.Context, string) (model.User, error) {
-	return v.user, v.err
+func (v profileTestVerifier) Verify(context.Context, string) (identity.Principal, error) {
+	return model.PrincipalFromUser(v.user), v.err
 }
 
 func newProfileTestHandler(cfg config.Config, profile Profile, verifier identity.Verifier) http.Handler {

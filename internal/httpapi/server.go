@@ -1299,8 +1299,11 @@ func (s *Server) currentUserFromToken(ctx context.Context, token string) (model.
 	if s.identityVerifier == nil {
 		return model.User{}, false
 	}
-	user, err := s.identityVerifier.Verify(ctx, token)
-	return user, err == nil
+	principal, err := s.identityVerifier.Verify(ctx, token)
+	if err != nil {
+		return model.User{}, false
+	}
+	return model.UserFromPrincipal(principal), true
 }
 
 func (s *Server) revokeAccessToken(ctx context.Context, token string) error {

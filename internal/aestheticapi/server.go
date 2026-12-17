@@ -15,6 +15,7 @@ import (
 
 	"emis-unified-go/internal/aesthetic"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/httpresponse"
 	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/model"
 )
@@ -126,7 +127,7 @@ func NewWithRuntime(service *aesthetic.Service, verifier identity.Verifier, opti
 	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/imports/preview", server.previewImport)
 	mux.HandleFunc("POST /api/v1/projects/{projectId}/aesthetic/imports/{importJobId}/commit", server.commitImport)
 	mux.HandleFunc("GET /api/v1/projects/{projectId}/aesthetic/imports/{importJobId}/errors", server.listImportErrors)
-	return runtime.wrap(mux)
+	return runtime.wrap(httpresponse.Middleware(mux))
 }
 
 func (s *Server) list(resource string) http.HandlerFunc {
@@ -1325,12 +1326,13 @@ func (s *Server) requestPrincipal(w http.ResponseWriter, r *http.Request) (reque
 		writeError(w, http.StatusServiceUnavailable, "IDENTITY_SERVICE_UNAVAILABLE", "身份认证服务暂时不可用")
 		return requestPrincipal{}, false
 	}
-	user, err := s.verifier.Verify(r.Context(), token)
+	principal, err := s.verifier.Verify(r.Context(), token)
+	user := model.UserFromPrincipal(principal)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "访问令牌无效或已失效")
 		return requestPrincipal{}, false
 	}
-	if !identity.HasProjectAccess(user, projectID) {
+	if !identity.HasProjectAccess(principal, projectID) {
 		writeError(w, http.StatusForbidden, "PROJECT_ACCESS_DENIED", "无权访问该项目")
 		return requestPrincipal{}, false
 	}

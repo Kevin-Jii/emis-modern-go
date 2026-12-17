@@ -27,6 +27,7 @@ import (
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/config"
 	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/migration"
 	"emis-unified-go/internal/model"
 )
@@ -727,16 +728,20 @@ func (s *Store) CreateTokenSession(ctx context.Context, userID int64, sessionID 
 }
 
 // TokenUser 执行令牌用户，并保持调用方约定的输入、输出和错误边界。
-func (s *Store) TokenUser(ctx context.Context, value string) (model.User, error) {
+func (s *Store) TokenUser(ctx context.Context, value string) (identity.Principal, error) {
 	var userID int64
 	if err := s.db.QueryRowContext(ctx, `SELECT user_id FROM auth_tokens WHERE token=? AND expires_at > NOW()`, value).Scan(&userID); err != nil {
-		return model.User{}, err
+		return identity.Principal{}, err
 	}
 	user, err := s.UserByID(ctx, userID)
 	if err != nil {
-		return model.User{}, err
+		return identity.Principal{}, err
 	}
-	return s.enrichUser(ctx, user)
+	enriched, err := s.enrichUser(ctx, user)
+	if err != nil {
+		return identity.Principal{}, err
+	}
+	return model.PrincipalFromUser(enriched), nil
 }
 
 // RevokeToken 执行令牌，并保持调用方约定的输入、输出和错误边界。

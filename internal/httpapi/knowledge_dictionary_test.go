@@ -20,6 +20,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/knowledgebaseexcel"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/store"
@@ -30,8 +31,8 @@ type dictionaryTestVerifier struct {
 	err  error
 }
 
-func (v dictionaryTestVerifier) Verify(context.Context, string) (model.User, error) {
-	return v.user, v.err
+func (v dictionaryTestVerifier) Verify(context.Context, string) (identity.Principal, error) {
+	return model.PrincipalFromUser(v.user), v.err
 }
 
 type dictionaryAPIStub struct {

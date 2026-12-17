@@ -22,11 +22,11 @@ func Handler(service *firstaid.Service, verifier identity.Verifier, audit AuditF
 		if verifier == nil {
 			return model.User{}, false
 		}
-		user, err := verifier.Verify(r.Context(), bearerToken(r))
+		principal, err := verifier.Verify(r.Context(), bearerToken(r))
 		if err != nil {
 			return model.User{}, false
 		}
-		return user, true
+		return model.UserFromPrincipal(principal), true
 	}, audit)
 	router := chi.NewRouter()
 	router.Use(httpresponse.Middleware)

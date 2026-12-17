@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"emis-unified-go/internal/logging"
-	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/platformauth"
 )
 
@@ -35,11 +34,11 @@ var (
 var ErrInactiveToken = errors.New("access token is inactive")
 
 type Verifier interface {
-	Verify(context.Context, string) (model.User, error)
+	Verify(context.Context, string) (Principal, error)
 }
 
 type SessionRepository interface {
-	TokenUser(context.Context, string) (model.User, error)
+	TokenUser(context.Context, string) (Principal, error)
 }
 
 type LocalVerifier struct {
@@ -51,21 +50,21 @@ func NewLocalVerifier(tokens *platformauth.Manager, sessions SessionRepository) 
 	return &LocalVerifier{tokens: tokens, sessions: sessions}
 }
 
-func (v *LocalVerifier) Verify(ctx context.Context, value string) (model.User, error) {
+func (v *LocalVerifier) Verify(ctx context.Context, value string) (Principal, error) {
 	if v == nil || v.sessions == nil || strings.TrimSpace(value) == "" {
-		return model.User{}, ErrInactiveToken
+		return Principal{}, ErrInactiveToken
 	}
 	sessionID := value
 	if v.tokens != nil {
 		if claims, err := v.tokens.Parse(value); err == nil {
 			sessionID = claims.ID
 		} else if strings.Count(value, ".") == 2 {
-			return model.User{}, ErrInactiveToken
+			return Principal{}, ErrInactiveToken
 		}
 	}
 	user, err := v.sessions.TokenUser(ctx, sessionID)
 	if err != nil {
-		return model.User{}, fmt.Errorf("%w: %v", ErrInactiveToken, err)
+		return Principal{}, fmt.Errorf("%w: %v", ErrInactiveToken, err)
 	}
 	return user, nil
 }
@@ -86,14 +85,14 @@ type RemoteVerifier struct {
 }
 
 type remoteCacheEntry struct {
-	user      model.User
+	user      Principal
 	inactive  bool
 	fetchedAt time.Time
 }
 
 type remoteCall struct {
 	done chan struct{}
-	user model.User
+	user Principal
 	err  error
 }
 
@@ -123,9 +122,9 @@ func (v *RemoteVerifier) WithAudience(audience string) *RemoteVerifier {
 	return v
 }
 
-func (v *RemoteVerifier) Verify(ctx context.Context, value string) (model.User, error) {
+func (v *RemoteVerifier) Verify(ctx context.Context, value string) (Principal, error) {
 	if v == nil || strings.TrimSpace(value) == "" {
-		return model.User{}, ErrInactiveToken
+		return Principal{}, ErrInactiveToken
 	}
 	key := tokenCacheKey(value)
 	now := v.now()
@@ -135,7 +134,7 @@ func (v *RemoteVerifier) Verify(ctx context.Context, value string) (model.User, 
 		age := now.Sub(entry.fetchedAt)
 		if entry.inactive && age < introspectionNegativeTTL {
 			v.mu.Unlock()
-			return model.User{}, ErrInactiveToken
+			return Principal{}, ErrInactiveToken
 		}
 		if !entry.inactive && age < introspectionCacheTTL {
 			user := entry.user
@@ -150,14 +149,14 @@ func (v *RemoteVerifier) Verify(ctx context.Context, value string) (model.User, 
 		case <-call.done:
 			return call.user, call.err
 		case <-ctx.Done():
-			return model.User{}, ctx.Err()
+			return Principal{}, ctx.Err()
 		}
 	}
 	call := &remoteCall{done: make(chan struct{})}
 	v.inflight[key] = call
 	v.mu.Unlock()
 
-	var user model.User
+	var user Principal
 	var err error
 	if localErr := v.verifyJWTLocally(ctx, value); localErr != nil {
 		err = localErr
@@ -189,7 +188,7 @@ func tokenCacheKey(value string) string {
 
 // introspect 调用 platform introspection；传输错误或 5xx 最多重试 1 次，
 // 不放大 platform 故障。inactive 是明确结论，不重试。
-func (v *RemoteVerifier) introspect(ctx context.Context, value string) (model.User, error) {
+func (v *RemoteVerifier) introspect(ctx context.Context, value string) (Principal, error) {
 	user, err := v.introspectOnce(ctx, value)
 	if err == nil || errors.Is(err, ErrInactiveToken) || ctx.Err() != nil {
 		return user, err
@@ -197,16 +196,16 @@ func (v *RemoteVerifier) introspect(ctx context.Context, value string) (model.Us
 	select {
 	case <-time.After(introspectionRetryBackoff):
 	case <-ctx.Done():
-		return model.User{}, ctx.Err()
+		return Principal{}, ctx.Err()
 	}
 	return v.introspectOnce(ctx, value)
 }
 
-func (v *RemoteVerifier) introspectOnce(ctx context.Context, value string) (model.User, error) {
+func (v *RemoteVerifier) introspectOnce(ctx context.Context, value string) (Principal, error) {
 	form := url.Values{"token": {value}}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, v.endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return model.User{}, err
+		return Principal{}, err
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if v.serviceToken != "" {
@@ -217,22 +216,22 @@ func (v *RemoteVerifier) introspectOnce(ctx context.Context, value string) (mode
 	}
 	response, err := v.client.Do(request)
 	if err != nil {
-		return model.User{}, fmt.Errorf("introspect access token: %w", err)
+		return Principal{}, fmt.Errorf("introspect access token: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
-		return model.User{}, fmt.Errorf("introspect access token: platform returned %s", response.Status)
+		return Principal{}, fmt.Errorf("introspect access token: platform returned %s", response.Status)
 	}
 	var payload introspectionResponse
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 1<<20))
 	if err := decoder.Decode(&payload); err != nil {
-		return model.User{}, fmt.Errorf("decode token introspection: %w", err)
+		return Principal{}, fmt.Errorf("decode token introspection: %w", err)
 	}
 	if !payload.Active || payload.Identity.UserID <= 0 {
-		return model.User{}, ErrInactiveToken
+		return Principal{}, ErrInactiveToken
 	}
-	return payload.Identity.User(), nil
+	return payload.Identity.Principal(), nil
 }
 
 type introspectionResponse struct {
@@ -241,24 +240,24 @@ type introspectionResponse struct {
 }
 
 type introspectionIdentity struct {
-	UserID             int64                            `json:"userId"`
-	Username           string                           `json:"userName"`
-	EmployeeNo         string                           `json:"employeeNo"`
-	RealName           string                           `json:"empName"`
-	DeptID             int64                            `json:"deptId"`
-	DeptName           string                           `json:"deptName"`
-	Roles              []string                         `json:"roles"`
-	Permissions        []string                         `json:"permissions"`
-	ProjectRoles       map[int64][]string               `json:"projectRoles"`
-	ProjectPermissions map[int64][]string               `json:"projectPermissions"`
-	ProjectAdmins      map[int64]bool                   `json:"projectAdmins"`
-	ProjectMenuGrants  map[int64]map[int64]uint64       `json:"projectMenuGrants"`
-	ProjectRoleIDs     map[int64][]int64                `json:"projectRoleIds"`
-	ProjectDataScopes  map[int64][]model.DataScopeGrant `json:"projectDataScopes"`
+	UserID             int64                      `json:"userId"`
+	Username           string                     `json:"userName"`
+	EmployeeNo         string                     `json:"employeeNo"`
+	RealName           string                     `json:"empName"`
+	DeptID             int64                      `json:"deptId"`
+	DeptName           string                     `json:"deptName"`
+	Roles              []string                   `json:"roles"`
+	Permissions        []string                   `json:"permissions"`
+	ProjectRoles       map[int64][]string         `json:"projectRoles"`
+	ProjectPermissions map[int64][]string         `json:"projectPermissions"`
+	ProjectAdmins      map[int64]bool             `json:"projectAdmins"`
+	ProjectMenuGrants  map[int64]map[int64]uint64 `json:"projectMenuGrants"`
+	ProjectRoleIDs     map[int64][]int64          `json:"projectRoleIds"`
+	ProjectDataScopes  map[int64][]DataScopeGrant `json:"projectDataScopes"`
 }
 
-func (identity introspectionIdentity) User() model.User {
-	return model.User{
+func (identity introspectionIdentity) Principal() Principal {
+	return Principal{
 		ID: identity.UserID, Username: identity.Username, EmployeeNo: identity.EmployeeNo,
 		RealName: identity.RealName, DeptID: identity.DeptID, DeptName: identity.DeptName,
 		Roles: identity.Roles, Permissions: identity.Permissions,
@@ -268,7 +267,7 @@ func (identity introspectionIdentity) User() model.User {
 	}
 }
 
-func HasProjectAccess(user model.User, projectID int64) bool {
+func HasProjectAccess(user Principal, projectID int64) bool {
 	if projectID <= 0 {
 		return false
 	}

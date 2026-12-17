@@ -10,6 +10,7 @@ import (
 
 	"emis-unified-go/internal/aesthetic"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/model"
 )
 
@@ -40,10 +41,10 @@ func (r *queryCaptureRepository) List(_ context.Context, _ int64, resource strin
 	return aesthetic.Page{Items: []map[string]any{}, Page: query.Page, PageSize: query.PageSize}, nil
 }
 
-func (v *fakeVerifier) Verify(_ context.Context, token string) (model.User, error) {
+func (v *fakeVerifier) Verify(_ context.Context, token string) (identity.Principal, error) {
 	v.calls++
 	v.token = token
-	return v.user, v.err
+	return model.PrincipalFromUser(v.user), v.err
 }
 
 func TestHealthDoesNotRequireIdentity(t *testing.T) {
