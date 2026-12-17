@@ -58,6 +58,8 @@ services:
       # 服务间 mTLS：需先用 deploy/gen-mtls-certs.sh 生成 ./certs（见 .env.prod.example）
       EMIS_AUTH_MTLS_CA_FILE: /app/certs/ca.crt
       EMIS_AUTH_MTLS_CERT_FILE: /app/certs/emergency.crt
+      # 配置隔离（2d）：空值覆盖 env_file，使平台签名私钥不进业务容器环境
+      EMIS_AUTH_SIGNING_PRIVATE_KEY: ""
       EMIS_AUTH_INTROSPECTION_URL: https://platform:8941/oauth2/introspect
       EMIS_AUTH_MTLS_KEY_FILE: /app/certs/emergency.key
       EMIS_AUTH_MTLS_SERVER_NAME: emis-platform.internal
@@ -87,6 +89,8 @@ services:
       # 服务间 mTLS：需先用 deploy/gen-mtls-certs.sh 生成 ./certs（见 .env.prod.example）
       EMIS_AUTH_MTLS_CA_FILE: /app/certs/ca.crt
       EMIS_AUTH_MTLS_CERT_FILE: /app/certs/firstaid.crt
+      # 配置隔离（2d）：空值覆盖 env_file，使平台签名私钥不进业务容器环境
+      EMIS_AUTH_SIGNING_PRIVATE_KEY: ""
       EMIS_AUTH_INTROSPECTION_URL: https://platform:8941/oauth2/introspect
       EMIS_AUTH_MTLS_KEY_FILE: /app/certs/firstaid.key
       EMIS_AUTH_MTLS_SERVER_NAME: emis-platform.internal
@@ -116,6 +120,8 @@ services:
       # 服务间 mTLS：需先用 deploy/gen-mtls-certs.sh 生成 ./certs（见 .env.prod.example）
       EMIS_AUTH_MTLS_CA_FILE: /app/certs/ca.crt
       EMIS_AUTH_MTLS_CERT_FILE: /app/certs/aesthetic.crt
+      # 配置隔离（2d）：空值覆盖 env_file，使平台签名私钥不进业务容器环境
+      EMIS_AUTH_SIGNING_PRIVATE_KEY: ""
       EMIS_AUTH_INTROSPECTION_URL: https://platform:8941/oauth2/introspect
       EMIS_AUTH_MTLS_KEY_FILE: /app/certs/aesthetic.key
       EMIS_AUTH_MTLS_SERVER_NAME: emis-platform.internal

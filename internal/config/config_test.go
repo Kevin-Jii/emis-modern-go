@@ -290,3 +290,161 @@ func TestLoadForServiceUsesServiceMigrationDirectory(t *testing.T) {
 		t.Fatalf("platform migration dir = %q", platform.MySQL.MigrationDir)
 	}
 }
+
+// writeIsolationConfig 写入一份填满平台专属项与业务保留项的临时配置，
+// 并把相关环境变量固定为已知值，避免外部环境干扰隔离断言。
+func writeIsolationConfig(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "config.yaml")
+	contents := `mysql:
+  dsn: user:password@tcp(127.0.0.1:3306)/emis_auth?parseTime=true
+auth:
+  dev_password: dev-pass
+  dev_captcha: "9999"
+  issuer: test-issuer
+  audience: test-audience
+  signing_key_id: test-kid
+  introspection_url: https://platform:8941/oauth2/introspect
+  introspection_service_token: svc-token
+  mtls_ca_file: /certs/ca.crt
+  mtls_cert_file: /certs/client.crt
+  mtls_key_file: /certs/client.key
+  mtls_server_name: emis-platform.internal
+  mtls_listen: 0.0.0.0:8941
+files:
+  storage_dir: platform-files
+  max_upload_bytes: 4096
+  upload_ttl_minutes: 30
+integrations:
+  mpi:
+    enabled: true
+    base_url: http://mpi.internal
+    token: mpi-token
+  his:
+    enabled: true
+    base_url: http://his.internal
+  print:
+    enabled: true
+    chrome_path: /usr/bin/chromium
+services:
+  emergency_url: http://127.0.0.1:8922
+  first_aid_url: http://127.0.0.1:8923
+  aesthetic_url: http://127.0.0.1:8924
+`
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+	// 合法 Ed25519 seed（32 字节全零的 base64），platform 路径校验须通过。
+	t.Setenv("EMIS_AUTH_SIGNING_PRIVATE_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	for _, key := range []string{
+		"EMIS_AUTH_PORT", "EMIS_AUTH_INTROSPECTION_URL", "EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN",
+		"EMIS_AUTH_MTLS_CA_FILE", "EMIS_AUTH_MTLS_CERT_FILE", "EMIS_AUTH_MTLS_KEY_FILE",
+		"EMIS_AUTH_MTLS_SERVER_NAME", "EMIS_AUTH_MTLS_LISTEN",
+		"EMIS_FILES_STORAGE_DIR", "EMIS_FILES_MAX_UPLOAD_BYTES",
+		"EMIS_EMERGENCY_URL", "EMIS_FIRSTAID_URL", "EMIS_AESTHETIC_URL",
+		"EMIS_EMERGENCY_PORT", "EMIS_FIRSTAID_PORT", "EMIS_AESTHETIC_PORT", "EMIS_PLATFORM_PORT",
+		"EMIS_EMERGENCY_MYSQL_DSN", "EMIS_FIRSTAID_MYSQL_DSN", "EMIS_AESTHETIC_MYSQL_DSN",
+		"EMIS_EMERGENCY_MYSQL_DATABASE", "EMIS_FIRSTAID_MYSQL_DATABASE", "EMIS_AESTHETIC_MYSQL_DATABASE",
+		"EMIS_EMERGENCY_MIGRATION_DIR", "EMIS_FIRSTAID_MIGRATION_DIR", "EMIS_AESTHETIC_MIGRATION_DIR",
+	} {
+		t.Setenv(key, "")
+	}
+	return path
+}
+
+// TestLoadForServiceIsolatesBusinessConfig 验证业务服务不保留平台专属配置项，
+// 且 introspection/mTLS 客户端等业务必需项不受影响（微服务拆分 2d）。
+func TestLoadForServiceIsolatesBusinessConfig(t *testing.T) {
+	writeIsolationConfig(t)
+
+	for _, service := range []struct {
+		name string
+		port int
+	}{{"emergency", 8922}, {"firstaid", 8923}, {"aesthetic", 8924}} {
+		cfg, err := LoadForService(service.name, service.port)
+		if err != nil {
+			t.Fatalf("%s: %v", service.name, err)
+		}
+		if cfg.Auth.SigningPrivateKey != "" || cfg.Auth.DevPassword != "" ||
+			cfg.Auth.DevCaptcha != "" || cfg.Auth.MTLSListen != "" {
+			t.Errorf("%s: platform auth items not cleared: %+v", service.name, cfg.Auth)
+		}
+		if cfg.Files != (FileConfig{}) {
+			t.Errorf("%s: files config not cleared: %+v", service.name, cfg.Files)
+		}
+		if cfg.Services != (ServicesConfig{}) {
+			t.Errorf("%s: services config not cleared: %+v", service.name, cfg.Services)
+		}
+		if cfg.Auth.IntrospectionURL != "https://platform:8941/oauth2/introspect" ||
+			cfg.Auth.IntrospectionServiceToken != "svc-token" ||
+			cfg.Auth.MTLSCAFile != "/certs/ca.crt" ||
+			cfg.Auth.MTLSCertFile != "/certs/client.crt" ||
+			cfg.Auth.MTLSKeyFile != "/certs/client.key" ||
+			cfg.Auth.MTLSServerName != "emis-platform.internal" ||
+			cfg.Auth.Issuer != "test-issuer" || cfg.Auth.Audience != "test-audience" ||
+			cfg.Auth.SigningKeyID != "test-kid" {
+			t.Errorf("%s: retained auth items changed: %+v", service.name, cfg.Auth)
+		}
+		if service.name == "emergency" {
+			if cfg.Integrations.MPI.BaseURL != "http://mpi.internal" ||
+				cfg.Integrations.HIS.BaseURL != "http://his.internal" ||
+				!cfg.Integrations.Print.Enabled {
+				t.Errorf("emergency: integrations must be retained: %+v", cfg.Integrations)
+			}
+		} else if cfg.Integrations != (IntegrationsConfig{}) {
+			t.Errorf("%s: integrations not cleared: %+v", service.name, cfg.Integrations)
+		}
+	}
+}
+
+// TestLoadForServicePlatformKeepsPlatformConfig 验证 platform 与未知服务名
+// 不清除任何平台专属项（未知服务名保持现状）。
+func TestLoadForServicePlatformKeepsPlatformConfig(t *testing.T) {
+	writeIsolationConfig(t)
+
+	for _, service := range []string{"platform", "unknown-service"} {
+		cfg, err := LoadForService(service, 8921)
+		if err != nil {
+			t.Fatalf("%s: %v", service, err)
+		}
+		if cfg.Auth.SigningPrivateKey == "" || cfg.Auth.DevPassword != "dev-pass" ||
+			cfg.Auth.DevCaptcha != "9999" || cfg.Auth.MTLSListen != "0.0.0.0:8941" {
+			t.Errorf("%s: platform auth items must be retained: %+v", service, cfg.Auth)
+		}
+		if cfg.Files.MaxUploadBytes != 4096 || cfg.Services.EmergencyURL != "http://127.0.0.1:8922" ||
+			cfg.Integrations.MPI.BaseURL != "http://mpi.internal" {
+			t.Errorf("%s: platform config must be retained: files=%+v services=%+v integrations=%+v",
+				service, cfg.Files, cfg.Services, cfg.Integrations)
+		}
+	}
+}
+
+// TestLoadForServiceBusinessIgnoresInvalidSigningKey 验证业务服务不校验
+// 平台签名私钥：残留的无效私钥不阻止业务进程启动，且返回前已被清除；
+// platform 仍校验并拒绝无效私钥。
+func TestLoadForServiceBusinessIgnoresInvalidSigningKey(t *testing.T) {
+	writeIsolationConfig(t)
+	t.Setenv("EMIS_AUTH_SIGNING_PRIVATE_KEY", "not-a-valid-key!!")
+
+	for _, service := range []string{"emergency", "firstaid", "aesthetic"} {
+		cfg, err := LoadForService(service, 8922)
+		if err != nil {
+			t.Fatalf("%s: invalid platform signing key must not block business service: %v", service, err)
+		}
+		if cfg.Auth.SigningPrivateKey != "" {
+			t.Errorf("%s: signing private key not cleared", service)
+		}
+	}
+	if _, err := LoadForService("platform", 8921); err == nil {
+		t.Fatal("platform must reject invalid signing private key")
+	}
+	if _, err := Load(); err == nil {
+		t.Fatal("unified Load must reject invalid signing private key")
+	}
+}

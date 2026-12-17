@@ -112,7 +112,15 @@ type ServicesConfig struct {
 }
 
 // Load 读取 YAML 配置，应用环境变量覆盖、默认值和合法性校验，并返回最终运行配置。
+// 统一进程（cmd/server）与迁移工具走此入口，保留签名私钥校验。
 func Load() (Config, error) {
+	return load(true)
+}
+
+// load 是 Load 与 LoadForService 的共同实现。validateSigningKey 为 false 时
+// 不校验签名私钥：业务服务不持有平台私钥，其配置里即使残留该项也不应
+// 影响业务进程启动（返回前由 isolateBusinessConfig 清除）。
+func load(validateSigningKey bool) (Config, error) {
 	configPath := envString("EMIS_AUTH_CONFIG", "config/config.yaml")
 	path, content, err := readConfig(configPath)
 	if err != nil {
@@ -231,7 +239,7 @@ func Load() (Config, error) {
 		cfg.Files.StorageDir = filepath.Join(projectRoot, cfg.Files.StorageDir)
 	}
 	cfg.MySQL.SchemaFile = cfg.MySQL.MigrationDir
-	if cfg.Auth.SigningPrivateKey != "" {
+	if validateSigningKey && cfg.Auth.SigningPrivateKey != "" {
 		if _, err := platformauth.NewManager(platformauth.Options{
 			Issuer: cfg.Auth.Issuer, Audience: cfg.Auth.Audience, KeyID: cfg.Auth.SigningKeyID,
 			PrivateKeyMaterial: cfg.Auth.SigningPrivateKey,
@@ -244,8 +252,12 @@ func Load() (Config, error) {
 
 // LoadForService applies a service-specific port and optional database DSN
 // while keeping the shared configuration contract.
+//
+// 配置隔离（微服务拆分 2d）：业务服务（emergency/firstaid/aesthetic）
+// 不校验、也不保留平台专属配置项，见 isolateBusinessConfig；platform
+// 与未知服务名保持原有行为（校验签名私钥、不清除任何项）。
 func LoadForService(serviceName string, defaultPort int) (Config, error) {
-	cfg, err := Load()
+	cfg, err := load(!isBusinessService(serviceName))
 	if err != nil {
 		return Config{}, err
 	}
@@ -277,7 +289,40 @@ func LoadForService(serviceName string, defaultPort int) (Config, error) {
 	if err := applyServiceMigrationDir(&cfg, serviceName, prefix); err != nil {
 		return Config{}, err
 	}
+	isolateBusinessConfig(&cfg, serviceName)
 	return cfg, nil
+}
+
+// isBusinessService 判断是否为业务服务（非 platform、非统一进程）。
+func isBusinessService(serviceName string) bool {
+	switch serviceName {
+	case "emergency", "firstaid", "aesthetic":
+		return true
+	default:
+		return false
+	}
+}
+
+// isolateBusinessConfig 清除业务服务不应持有的平台专属配置项：签名私钥、
+// 开发口令/验证码、mTLS 服务端监听、平台文件存储、平台代理上游地址。
+// 保留业务服务仍需的 introspection 地址与服务令牌、mTLS 客户端证书三件套
+// 与 ServerName、Issuer/Audience/SigningKeyID（本地验签与远程校验要用）。
+// Integrations 中 MPI/HIS/Print 为急诊在用，emergency 保留；firstaid 与
+// aesthetic 的装配不使用 Integrations，一并清零。
+// platform 与未知服务名不清任何项。
+func isolateBusinessConfig(cfg *Config, serviceName string) {
+	if !isBusinessService(serviceName) {
+		return
+	}
+	cfg.Auth.SigningPrivateKey = ""
+	cfg.Auth.DevPassword = ""
+	cfg.Auth.DevCaptcha = ""
+	cfg.Auth.MTLSListen = ""
+	cfg.Files = FileConfig{}
+	cfg.Services = ServicesConfig{}
+	if serviceName != "emergency" {
+		cfg.Integrations = IntegrationsConfig{}
+	}
 }
 
 func applyServiceMigrationDir(cfg *Config, serviceName, prefix string) error {
