@@ -2668,3 +2668,11 @@ func boolInt(value bool) int {
 	}
 	return 0
 }
+
+// DB 暴露底层连接池，供已拆分域的独立 store 包过渡共用（第 2 步）。
+func (s *Store) DB() *sql.DB {
+	if s == nil {
+		return nil
+	}
+	return s.db
+}
