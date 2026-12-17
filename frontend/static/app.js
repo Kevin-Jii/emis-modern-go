@@ -12,9 +12,12 @@
     accountDialogInvoker: null,
     menuDialogDestination: "",
     finishedHtmxRequests: new WeakSet(),
-    htmxLoadingTimer: null,
     htmxRequests: 0,
-    pageReady: document.readyState === "complete",
+    progressTimer: null,
+    progressTrickle: null,
+    progressValue: 0,
+    progressActive: false,
+    prefetchedURLs: new Set(),
     reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   };
 
@@ -30,8 +33,8 @@
 
   // duration 根据“减少动态效果”偏好返回动画时长，启用无动画模式时统一返回零。
   const duration = (value) => (state.reducedMotion ? 0 : value);
-  // loadingElement 执行相关，并保持调用方约定的输入、输出和错误边界。
-  const loadingElement = () => document.getElementById("global-loading");
+  // progressElement 返回顶部细进度条元素，页面切换只用它做轻量反馈，不再全屏遮罩。
+  const progressElement = () => document.getElementById("nav-progress");
 
   // menuContextElement 执行菜单上下文，并保持调用方约定的输入、输出和错误边界。
   function menuContextElement() {
@@ -148,43 +151,83 @@
     writeSelectedMenu(context, currentURL);
   }
 
-  // showLoading 显示相关，并保持调用方约定的输入、输出和错误边界。
-  function showLoading() {
-    const loading = loadingElement();
-    if (!loading) return;
-    loading.setAttribute("aria-hidden", "false");
-    document.documentElement.classList.add("global-loading-active");
-    if (window.gsap) {
-      window.gsap.killTweensOf(loading);
-      window.gsap.set(loading, { autoAlpha: 1 });
-    } else {
-      loading.style.visibility = "visible";
-      loading.style.opacity = "1";
-    }
+  // renderNavProgress 把进度值写到顶部进度条，宽度过渡由 layout 内联样式负责。
+  function renderNavProgress(value) {
+    const bar = progressElement();
+    if (!bar) return;
+    bar.style.width = `${value}%`;
+    bar.setAttribute("aria-hidden", value > 0 && value < 100 ? "false" : "true");
   }
 
-  // hideLoading 执行相关，并保持调用方约定的输入、输出和错误边界。
-  function hideLoading() {
-    const loading = loadingElement();
-    if (!loading) return;
-    // complete 在退场动画结束后隐藏全局加载层并恢复页面交互状态。
-    const complete = () => {
-      loading.setAttribute("aria-hidden", "true");
-      document.documentElement.classList.remove("global-loading-active");
-    };
-    if (window.gsap) {
-      window.gsap.to(loading, {
-        autoAlpha: 0,
-        duration: duration(0.22),
-        ease: "power3.out",
-        overwrite: true,
-        onComplete: complete,
-      });
-    } else {
-      loading.style.visibility = "hidden";
-      loading.style.opacity = "0";
-      complete();
+  // startNavProgress 延迟显示顶部进度条：150ms 内完成的跳转不出现，避免闪烁；显示后缓慢爬升至 90% 等待新页。
+  function startNavProgress(delay = 150) {
+    if (state.progressActive || state.progressTimer !== null) return;
+    state.progressTimer = window.setTimeout(() => {
+      state.progressTimer = null;
+      state.progressActive = true;
+      state.progressValue = 12;
+      progressElement()?.classList.add("is-active");
+      renderNavProgress(state.progressValue);
+      state.progressTrickle = window.setInterval(() => {
+        state.progressValue = Math.min(90, state.progressValue + (90 - state.progressValue) * 0.12);
+        renderNavProgress(state.progressValue);
+      }, 240);
+    }, delay);
+  }
+
+  // finishNavProgress 完成并淡出进度条；未显示时只取消待显示定时器。
+  function finishNavProgress() {
+    if (state.progressTimer !== null) {
+      window.clearTimeout(state.progressTimer);
+      state.progressTimer = null;
     }
+    if (!state.progressActive) return;
+    state.progressActive = false;
+    if (state.progressTrickle !== null) {
+      window.clearInterval(state.progressTrickle);
+      state.progressTrickle = null;
+    }
+    renderNavProgress(100);
+    window.setTimeout(() => {
+      progressElement()?.classList.remove("is-active");
+      state.progressValue = 0;
+      renderNavProgress(0);
+    }, 220);
+  }
+
+  // showLoading 兼容旧调用方：只启动顶部进度条，不再显示全屏遮罩转圈。
+  function showLoading() {
+    startNavProgress(0);
+  }
+
+  // hideLoading 兼容旧调用方：结束顶部进度条。
+  function hideLoading() {
+    finishNavProgress();
+  }
+
+  // prefetchPage 在 hover/touch 时预取同源页面，点击时直接命中浏览器缓存；同一地址只预取一次。
+  function prefetchPage(link) {
+    if (!link?.href || link.hasAttribute("download") || link.target === "_blank") return;
+    if (link.hasAttribute("data-drawer-open")) return;
+    const connection = navigator.connection;
+    if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType || "")) return;
+    let target = new URL(link.href, window.location.href);
+    if (link.hasAttribute("data-persistent-menu")) {
+      target = menuURL(link, menuContextElement(), readSelectedMenu(menuContextElement()));
+    }
+    if (target.origin !== window.location.origin) return;
+    if (["/logout", "/login"].includes(target.pathname)) return;
+    if (target.pathname.startsWith("/api/") || target.pathname.startsWith("/static/") || target.pathname.startsWith("/swagger")) return;
+    if (["create", "edit"].includes(target.searchParams.get("form") || "")) return;
+    if (target.pathname === window.location.pathname && target.search === window.location.search) return;
+    const key = `${target.pathname}${target.search}`;
+    if (state.prefetchedURLs.has(key) || state.prefetchedURLs.size >= 30) return;
+    state.prefetchedURLs.add(key);
+    const hint = document.createElement("link");
+    hint.rel = "prefetch";
+    hint.as = "document";
+    hint.href = key;
+    document.head.append(hint);
   }
 
   // removeToast 移除相关，并保持调用方约定的输入、输出和错误边界。
@@ -621,8 +664,8 @@
     }
   }
 
-  // shouldShowLoadingForLink 执行相关，并保持调用方约定的输入、输出和错误边界。
-  function shouldShowLoadingForLink(link, event) {
+  // shouldNavigateWithProgress 执行相关，并保持调用方约定的输入、输出和错误边界。
+  function shouldNavigateWithProgress(link, event) {
     if (!link?.href || link.hasAttribute("download") || link.target === "_blank") return false;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return false;
     const target = new URL(link.href, window.location.href);
@@ -632,28 +675,19 @@
     return !(target.pathname === window.location.pathname && target.search === window.location.search && target.hash);
   }
 
-  // beginHtmxRequest 增加并发请求计数，并延迟显示加载层，避免极短请求造成界面闪烁。
+  // beginHtmxRequest 增加并发请求计数，并延迟显示顶部进度条，避免极短请求造成闪烁。
   function beginHtmxRequest() {
     state.htmxRequests += 1;
-    if (state.htmxLoadingTimer !== null) return;
-    state.htmxLoadingTimer = window.setTimeout(() => {
-      state.htmxLoadingTimer = null;
-      if (state.htmxRequests > 0) showLoading();
-    }, 160);
+    startNavProgress(160);
   }
 
-  // finishHtmxRequest 对同一请求只结算一次；全部并发请求完成且页面就绪后才隐藏加载层。
+  // finishHtmxRequest 对同一请求只结算一次；全部并发请求完成后才结束进度条。
   function finishHtmxRequest(event) {
     const request = event?.detail?.xhr;
     if (request && state.finishedHtmxRequests.has(request)) return;
     if (request) state.finishedHtmxRequests.add(request);
     state.htmxRequests = Math.max(0, state.htmxRequests - 1);
-    if (state.htmxRequests > 0) return;
-    if (state.htmxLoadingTimer !== null) {
-      window.clearTimeout(state.htmxLoadingTimer);
-      state.htmxLoadingTimer = null;
-    }
-    if (state.pageReady) hideLoading();
+    if (state.htmxRequests === 0) finishNavProgress();
   }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -664,21 +698,20 @@
     initializeToastFromPage();
     initializePortalClock();
     initializeMenuPersistence();
-    if (document.readyState === "complete") hideLoading();
   });
 
-  window.addEventListener("load", () => {
-    state.pageReady = true;
-    hideLoading();
-  }, { once: true });
-  window.addEventListener("pageshow", () => {
-    state.pageReady = true;
-    hideLoading();
-  });
+  window.addEventListener("load", finishNavProgress, { once: true });
+  // bfcache 恢复时清掉离开前未结束的进度条，避免回来还挂着。
+  window.addEventListener("pageshow", finishNavProgress);
   window.addEventListener("beforeunload", () => {
-    state.pageReady = false;
-    showLoading();
+    // 点击已排队延迟显示时保持等待（快跳转不闪条）；程序化跳转无排队则立即显示。
+    if (!state.progressActive && state.progressTimer === null) startNavProgress(0);
   });
+
+  // hover/touch/键盘聚焦即预取目标页，点击时少等一次往返。
+  document.addEventListener("pointerover", (event) => prefetchPage(event.target.closest?.("a[href]")));
+  document.addEventListener("touchstart", (event) => prefetchPage(event.target.closest?.("a[href]")), { passive: true });
+  document.addEventListener("focusin", (event) => prefetchPage(event.target.closest?.("a[href]")));
 
   document.addEventListener("click", (event) => {
     const accountMenuTrigger = event.target.closest("[data-account-menu-trigger]");
@@ -775,7 +808,7 @@
     }
 
     const link = event.target.closest("a[href]");
-    if (shouldShowLoadingForLink(link, event)) showLoading();
+    if (shouldNavigateWithProgress(link, event)) startNavProgress(150);
   });
 
   document.addEventListener("change", (event) => {
@@ -826,7 +859,7 @@
       submitDrawerForm(form);
       return;
     }
-    showLoading();
+    startNavProgress(150);
   });
 
   document.addEventListener("htmx:beforeRequest", beginHtmxRequest);

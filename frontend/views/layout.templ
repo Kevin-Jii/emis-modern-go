@@ -17,6 +17,17 @@ templ layout(title string, content templ.Component) {
 			<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png" />
 			<link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192.png" />
 			<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png" />
+			<style>
+				/* 顶部细进度条：页面切换只给轻量反馈，不再全屏遮罩转圈。内联保证首帧可用。 */
+				#nav-progress { position: fixed; z-index: 100; top: 0; left: 0; height: 3px; width: 0; opacity: 0; pointer-events: none; background: linear-gradient(90deg, #38d9e8, #2f7fe0); box-shadow: 0 0 8px rgba(56, 217, 232, 0.65); transition: width 0.25s ease, opacity 0.3s ease; }
+				#nav-progress.is-active { opacity: 1; }
+				/* 跨页 View Transition：支持的浏览器平滑过渡，不支持则普通跳转。 */
+				@media (prefers-reduced-motion: no-preference) {
+					@view-transition { navigation: auto; }
+					::view-transition-old(root) { animation-duration: 0.18s; }
+					::view-transition-new(root) { animation-duration: 0.18s; }
+				}
+			</style>
 			<link rel="stylesheet" href="/static/shoelace.css" />
 			<link rel="stylesheet" href="/static/app.css" />
 			<script src="/static/htmx.min.js"></script>
@@ -31,13 +42,9 @@ templ layout(title string, content templ.Component) {
 			<script defer src="/static/application-settings.js"></script>
 		</head>
 		<body>
-			<div id="global-loading" class="global-loading" role="status" aria-live="polite" aria-label="页面加载中" aria-hidden="false">
-				<div class="global-loading-indicator" aria-hidden="true"><span></span></div>
-				<span>正在加载</span>
-			</div>
+			<div id="nav-progress" role="progressbar" aria-label="页面加载进度" aria-hidden="true"></div>
 			<div id="global-toast-region" class="global-toast-region" aria-live="polite" aria-atomic="true"></div>
 			@content
-			<noscript><style>#global-loading { display: none; }</style></noscript>
 			<script>
 				document.addEventListener("DOMContentLoaded", () => window.lucide?.createIcons())
 				document.addEventListener("htmx:afterSwap", () => window.lucide?.createIcons())

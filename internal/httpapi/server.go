@@ -101,6 +101,9 @@ type Server struct {
 // now 定义相关使用的固定值或共享状态。
 var now = time.Now
 
+// staticAssetsHandler 复用同一静态资源处理器，避免每次请求重建文件服务。
+var staticAssetsHandler = frontend.StaticHandler()
+
 // New 使用默认禁用外部适配器和无输出日志器创建 HTTP 服务，适合未显式注入集成能力的调用方。
 func New(cfg config.Config, dataStore *store.Store) http.Handler {
 	return NewWithAdapters(cfg, dataStore, integration.NewDisabledAdapters())
@@ -371,7 +374,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.openAPIDocument(w, r)
 	// 兼容路由分支：匹配 strings.HasPrefix(r.URL.Path, "/static/") 后交由对应处理函数，未命中时继续检查后续分支。
 	case strings.HasPrefix(r.URL.Path, "/static/"):
-		http.FileServer(http.FS(frontend.Assets)).ServeHTTP(w, r)
+		staticAssetsHandler.ServeHTTP(w, r)
 	// 兼容路由分支：匹配 r.URL.Path == "/" || r.URL.Path == "/dashboard" 后交由对应处理函数，未命中时继续检查后续分支。
 	case r.URL.Path == "/" || r.URL.Path == "/dashboard":
 		s.pageDashboard(w, r)
