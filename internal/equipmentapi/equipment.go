@@ -7,18 +7,16 @@
 package equipmentapi
 
 import (
-	"errors"
-	"fmt"
-	"net/http"
-	"strconv"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/equipment"
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
+	"errors"
+	"fmt"
+	"github.com/go-chi/chi/v5"
+	"net/http"
 )
 
 const (
@@ -82,7 +80,7 @@ func (s *Server) apiProjectEquipmentDevices(w http.ResponseWriter, r *http.Reque
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": updated})
 	case deviceID > 0 && r.Method == http.MethodDelete:
-		version, err := requiredVersion(r)
+		version, err := apihelper.RequiredVersion(r)
 		if err != nil {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除必须携带有效 version")
 			return
@@ -135,7 +133,7 @@ func (s *Server) apiProjectEquipmentLoanReturn(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	loanID, err := positivePathID(chi.URLParam(r, "loanId"))
+	loanID, err := apihelper.PositivePathID(chi.URLParam(r, "loanId"))
 	if deviceID <= 0 || err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "设备或租借记录 ID 无效")
 		return
@@ -226,7 +224,7 @@ func (s *Server) apiProjectEquipmentRepairComplete(w http.ResponseWriter, r *htt
 	if !ok {
 		return
 	}
-	repairID, err := positivePathID(chi.URLParam(r, "repairId"))
+	repairID, err := apihelper.PositivePathID(chi.URLParam(r, "repairId"))
 	if deviceID <= 0 || err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "设备或维修记录 ID 无效")
 		return
@@ -294,7 +292,7 @@ func (s *Server) apiProjectEquipmentBorrowerLookup(w http.ResponseWriter, r *htt
 	if err != nil {
 		var externalError *integration.Error
 		if errors.As(err, &externalError) {
-			s.writeExternalError(w, err)
+			apihelper.WriteExternalError(w, err)
 			return
 		}
 		s.writeEquipmentError(w, err, "查询设备租借人失败")
@@ -305,14 +303,14 @@ func (s *Server) apiProjectEquipmentBorrowerLookup(w http.ResponseWriter, r *htt
 
 // equipmentRequestContext 执行设备请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) equipmentRequestContext(w http.ResponseWriter, r *http.Request, idParam string) (int64, int64, model.User, bool) {
-	projectID, err := positivePathID(chi.URLParam(r, "projectId"))
+	projectID, err := apihelper.PositivePathID(chi.URLParam(r, "projectId"))
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "项目 ID 无效")
 		return 0, 0, model.User{}, false
 	}
 	var resourceID int64
 	if idParam != "" && chi.URLParam(r, idParam) != "" {
-		resourceID, err = positivePathID(chi.URLParam(r, idParam))
+		resourceID, err = apihelper.PositivePathID(chi.URLParam(r, idParam))
 		if err != nil {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "资源 ID 无效")
 			return 0, 0, model.User{}, false
@@ -386,7 +384,7 @@ func equipmentMethodNotAllowed(w http.ResponseWriter, s *Server, detail bool, co
 
 // equipmentDeviceQuery 执行设备查询，并保持调用方约定的输入、输出和错误边界。
 func equipmentDeviceQuery(r *http.Request) (equipment.DeviceQuery, error) {
-	pageNum, pageSize, err := equipmentPageQuery(r, 20)
+	pageNum, pageSize, err := apihelper.PageQueryTrimmed(r, 20)
 	if err != nil {
 		return equipment.DeviceQuery{}, err
 	}
@@ -400,7 +398,7 @@ func equipmentDeviceQuery(r *http.Request) (equipment.DeviceQuery, error) {
 
 // equipmentLoanQuery 执行设备借用查询，并保持调用方约定的输入、输出和错误边界。
 func equipmentLoanQuery(r *http.Request) (equipment.LoanQuery, error) {
-	pageNum, pageSize, err := equipmentPageQuery(r, 20)
+	pageNum, pageSize, err := apihelper.PageQueryTrimmed(r, 20)
 	if err != nil {
 		return equipment.LoanQuery{}, err
 	}
@@ -416,7 +414,7 @@ func equipmentLoanQuery(r *http.Request) (equipment.LoanQuery, error) {
 
 // equipmentRepairQuery 执行设备维修查询，并保持调用方约定的输入、输出和错误边界。
 func equipmentRepairQuery(r *http.Request) (equipment.RepairQuery, error) {
-	pageNum, pageSize, err := equipmentPageQuery(r, 20)
+	pageNum, pageSize, err := apihelper.PageQueryTrimmed(r, 20)
 	if err != nil {
 		return equipment.RepairQuery{}, err
 	}
@@ -426,33 +424,6 @@ func equipmentRepairQuery(r *http.Request) (equipment.RepairQuery, error) {
 		PageNum:        pageNum,
 		PageSize:       pageSize,
 	}, nil
-}
-
-// equipmentPageQuery 执行设备页面查询，并保持调用方约定的输入、输出和错误边界。
-func equipmentPageQuery(r *http.Request, defaultSize int) (int, int, error) {
-	pageNum, err := positiveIntWithDefault(r.URL.Query().Get("pageNum"), 1)
-	if err != nil {
-		return 0, 0, fmt.Errorf("pageNum 无效")
-	}
-	pageSize, err := positiveIntWithDefault(r.URL.Query().Get("pageSize"), defaultSize)
-	if err != nil {
-		return 0, 0, fmt.Errorf("pageSize 无效")
-	}
-	return pageNum, pageSize, nil
-}
-
-// positivePathID 执行标识，并保持调用方约定的输入、输出和错误边界。
-func positivePathID(raw string) (int64, error) {
-	value, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || value <= 0 {
-		return 0, errors.New("invalid positive ID")
-	}
-	return value, nil
-}
-
-// requiredVersion 执行版本，并保持调用方约定的输入、输出和错误边界。
-func requiredVersion(r *http.Request) (int64, error) {
-	return positivePathID(r.URL.Query().Get("version"))
 }
 
 // equipmentAuditEvent 执行设备审计事件，并保持调用方约定的输入、输出和错误边界。

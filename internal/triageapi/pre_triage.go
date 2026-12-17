@@ -7,6 +7,12 @@
 package triageapi
 
 import (
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/triage"
+	"emis-unified-go/internal/triagestore"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,12 +20,6 @@ import (
 	"strings"
 
 	"go.uber.org/zap"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/domainerr"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/triage"
-	"emis-unified-go/internal/triagestore"
 )
 
 // apiPreTriageFormParameters 返回当前项目实际维护的预检表单控制规则，不补模拟默认值。
@@ -207,7 +207,7 @@ func (s *Server) apiPreTriageRegistrationList(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	query := patientQueryFromValues(r.URL.Query())
+	query := apihelper.PatientQueryFromValues(r.URL.Query())
 	if query.PageSize <= 0 {
 		query.PageSize = 8
 	}
@@ -216,7 +216,7 @@ func (s *Server) apiPreTriageRegistrationList(w http.ResponseWriter, r *http.Req
 		s.writePreTriageError(w, err, "查询最近预检记录失败")
 		return
 	}
-	s.writeJSON(w, http.StatusOK, patientListResponse(page))
+	s.writeJSON(w, http.StatusOK, apihelper.PatientListResponse(page))
 }
 
 // apiPreTriageRegistrationCreate 校验并保存完整预检登记，以当前登录护士和部门作为数据归属。
@@ -252,7 +252,7 @@ func (s *Server) apiPreTriageRegistrationCreate(w http.ResponseWriter, r *http.R
 
 // preTriageRequestContext 统一解析项目、登录用户、业务权限和存储可用性。
 func (s *Server) preTriageRequestContext(w http.ResponseWriter, r *http.Request, permission uint64) (int64, model.User, bool) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return 0, model.User{}, false
 	}

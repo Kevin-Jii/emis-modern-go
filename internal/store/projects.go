@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/rand"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"encoding/hex"
 	"fmt"
 	"math/big"
@@ -18,12 +19,12 @@ import (
 
 // ListProjects 查询项目，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListProjects(ctx context.Context) ([]model.Project, error) {
-	return queryRows(ctx, s.db, `SELECT project_id, code, name, COALESCE(description,''), COALESCE(base_url,''), enabled, system_id FROM projects ORDER BY project_id`, scanProject)
+	return storehelper.QueryRows(ctx, s.db, `SELECT project_id, code, name, COALESCE(description,''), COALESCE(base_url,''), enabled, system_id FROM projects ORDER BY project_id`, scanProject)
 }
 
 // ListBoundProjects 查询项目，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListBoundProjects(ctx context.Context) ([]model.Project, error) {
-	return queryRows(ctx, s.db, `SELECT DISTINCT p.project_id, p.code, p.name, COALESCE(p.description,''), COALESCE(p.base_url,''), p.enabled, p.system_id FROM projects p JOIN campus_projects cp ON cp.project_id=p.project_id JOIN campuses c ON c.campus_id=cp.campus_id WHERE c.enabled=1 ORDER BY p.project_id`, scanProject)
+	return storehelper.QueryRows(ctx, s.db, `SELECT DISTINCT p.project_id, p.code, p.name, COALESCE(p.description,''), COALESCE(p.base_url,''), p.enabled, p.system_id FROM projects p JOIN campus_projects cp ON cp.project_id=p.project_id JOIN campuses c ON c.campus_id=cp.campus_id WHERE c.enabled=1 ORDER BY p.project_id`, scanProject)
 }
 
 // BoundProjectByID 执行标识，并保持调用方约定的输入、输出和错误边界。

@@ -9,7 +9,12 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"emis-unified-go/internal/identity"
+	"emis-unified-go/internal/knowledgebaseexcel"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/store"
 	"encoding/json"
+	"github.com/go-chi/chi/v5"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -17,13 +22,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/internal/identity"
-	"emis-unified-go/internal/knowledgebaseexcel"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 )
 
 type dictionaryTestVerifier struct {

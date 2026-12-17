@@ -8,20 +8,19 @@ package registrationapi
 
 import (
 	"bytes"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"strconv"
-	"strings"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/registrationstore"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/go-chi/chi/v5"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
 )
 
 // registerRegistrationEditRoutes 注册登记编辑相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
@@ -232,7 +231,7 @@ func (s *Server) apiRegistrationEditOutcomeDelete(w http.ResponseWriter, r *http
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "sqlSeq 必须是有效的转归记录 ID")
 		return
 	}
-	version, err := requiredVersion(r)
+	version, err := apihelper.RequiredVersion(r)
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除必须携带有效 version")
 		return

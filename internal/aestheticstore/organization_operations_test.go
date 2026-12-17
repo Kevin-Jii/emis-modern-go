@@ -2,12 +2,11 @@ package aestheticstore
 
 import (
 	"context"
+	"emis-unified-go/internal/aesthetic"
 	"os"
 	"strings"
 	"testing"
 	"time"
-
-	"emis-unified-go/internal/aesthetic"
 )
 
 func TestCreateAestheticStoreGeneratesIdentityAndIgnoresLegacyProjectionFields(t *testing.T) {

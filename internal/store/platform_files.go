@@ -3,10 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/platformfiles"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"strings"
-
-	"emis-unified-go/internal/platformfiles"
 )
 
 func (s *Store) CreatePlatformFileIntent(ctx context.Context, file platformfiles.File) (platformfiles.File, error) {
@@ -19,7 +19,7 @@ func (s *Store) CreatePlatformFileIntent(ctx context.Context, file platformfiles
 		uploaded_by, upload_token_hash, upload_expires_at, version
 	) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
 		file.ProjectID, file.OriginalName, file.ObjectKey, "", file.ContentType, file.DeclaredSizeBytes,
-		file.SHA256, file.Purpose, nullableString(file.BusinessType), nullableString(file.BusinessID),
+		file.SHA256, file.Purpose, storehelper.NullableString(file.BusinessType), storehelper.NullableString(file.BusinessID),
 		platformfiles.StatusPending, file.UploadedBy, file.UploadTokenHash, file.UploadExpiresAt)
 	if err != nil {
 		return platformfiles.File{}, err

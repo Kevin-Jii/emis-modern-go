@@ -7,18 +7,18 @@
 package registrationapi
 
 import (
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/httpresponse"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/registrationstore"
 	"errors"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/domainerr"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/registrationstore"
 )
 
 // registerConsultationRegistrationRoutes 注册会诊登记相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
@@ -86,7 +86,7 @@ func (s *Server) signConsultationRegistrations(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var input model.ConsultationRegistrationSignInput
-	if err := decodeStrictJSON(r, &input); err != nil {
+	if err := httpresponse.DecodeStrictJSON(r, &input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
@@ -114,7 +114,7 @@ func (s *Server) signConsultationRegistrations(w http.ResponseWriter, r *http.Re
 
 // requireConsultationRegistrationPermission 校验并取得会诊登记权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireConsultationRegistrationPermission(w http.ResponseWriter, user model.User, projectID int64, requiredBit uint64) bool {
-	if !userCanAccessProject(user, projectID) {
+	if !apihelper.UserCanAccessProject(user, projectID) {
 		s.writeJSON(w, http.StatusForbidden, map[string]any{
 			"code": http.StatusForbidden, "message": "没有该院区访问权限", "errorCode": "PROJECT_ACCESS_DENIED", "projectId": projectID,
 		})

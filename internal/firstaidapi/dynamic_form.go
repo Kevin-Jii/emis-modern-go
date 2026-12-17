@@ -7,9 +7,15 @@
 package firstaidapi
 
 import (
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/firstaid"
+	"emis-unified-go/internal/model"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"io"
 	"net/http"
 	"regexp"
@@ -17,13 +23,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/domainerr"
-	"emis-unified-go/internal/firstaid"
-	"emis-unified-go/internal/model"
 )
 
 const firstAidJSONLimit = 2 << 20
@@ -164,7 +163,7 @@ func (s *Server) ApiGlobalDynamicForm(w http.ResponseWriter, r *http.Request) {
 		s.writeFirstAidError(w, err, "读取动态表单失败")
 		return
 	}
-	s.audit(r, user, "dynamic-form", actionForMethod(r.Method), "保存动态表单 "+saved.Code)
+	s.audit(r, user, "dynamic-form", apihelper.ActionForMethod(r.Method), "保存动态表单 "+saved.Code)
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": response})
 }
 
@@ -219,7 +218,7 @@ func (s *Server) apiProjectFirstAidDynamicForm(w http.ResponseWriter, r *http.Re
 		s.writeFirstAidError(w, err, "读取动态表单失败")
 		return
 	}
-	s.audit(r, user, "first-aid-dynamic-form", actionForMethod(r.Method), "保存动态表单 "+saved.Code)
+	s.audit(r, user, "first-aid-dynamic-form", apihelper.ActionForMethod(r.Method), "保存动态表单 "+saved.Code)
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": response})
 }
 
@@ -333,7 +332,7 @@ func (s *Server) firstAidRequestContext(w http.ResponseWriter, r *http.Request) 
 		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
 		return 0, model.User{}, false
 	}
-	if !userCanAccessProject(user, projectID) {
+	if !apihelper.UserCanAccessProject(user, projectID) {
 		s.writeAPIError(w, http.StatusForbidden, "PROJECT_ACCESS_DENIED", "没有该项目的访问权限")
 		return 0, model.User{}, false
 	}

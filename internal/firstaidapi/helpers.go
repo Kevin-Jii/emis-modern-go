@@ -2,7 +2,6 @@ package firstaidapi
 
 import (
 	"emis-unified-go/internal/httpresponse"
-	"emis-unified-go/internal/model"
 	"io"
 	"net/http"
 )
@@ -15,28 +14,6 @@ func (s *Server) writeJSON(w http.ResponseWriter, status int, value any) {
 
 func (s *Server) writeAPIError(w http.ResponseWriter, status int, errorCode, message string) {
 	httpresponse.WriteAPIError(w, status, errorCode, message)
-}
-
-func userCanAccessProject(user model.User, projectID int64) bool {
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
-		return true
-	}
-	return len(user.ProjectRoles[projectID]) > 0 || len(user.ProjectMenuGrants[projectID]) > 0
-}
-
-func actionForMethod(method string) string {
-	switch method {
-	case http.MethodGet:
-		return "read"
-	case http.MethodPost:
-		return "create"
-	case http.MethodPut:
-		return "update"
-	case http.MethodDelete:
-		return "delete"
-	default:
-		return ""
-	}
 }
 
 func int64Value(value string) int64 { return httpresponse.Int64Value(value) }

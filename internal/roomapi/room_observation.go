@@ -7,6 +7,11 @@
 package roomapi
 
 import (
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/roomstore"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,11 +21,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/domainerr"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/roomstore"
 )
 
 // registerRoomObservationRoutes 注册抢救留观相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
@@ -115,7 +115,7 @@ func (s *Server) apiProjectRoomObservationBedDelete(w http.ResponseWriter, r *ht
 	if !ok {
 		return
 	}
-	version, err := requiredVersion(r)
+	version, err := apihelper.RequiredVersion(r)
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除床位必须携带有效 version")
 		return
@@ -152,7 +152,7 @@ func (s *Server) apiProjectRoomObservationPatients(w http.ResponseWriter, r *htt
 		s.writeRoomObservationError(w, err, "查询留观患者失败")
 		return
 	}
-	s.writeJSON(w, http.StatusOK, patientListResponse(page))
+	s.writeJSON(w, http.StatusOK, apihelper.PatientListResponse(page))
 }
 
 // apiProjectRoomObservationBeds 处理抢救留观床位接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
@@ -204,7 +204,7 @@ func (s *Server) apiProjectRoomObservationWaitingPatients(w http.ResponseWriter,
 		s.writeRoomObservationError(w, err, "查询待分配患者失败")
 		return
 	}
-	s.writeJSON(w, http.StatusOK, patientListResponse(page))
+	s.writeJSON(w, http.StatusOK, apihelper.PatientListResponse(page))
 }
 
 // apiProjectRoomObservationMovePatient 处理抢救留观患者接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
@@ -283,7 +283,7 @@ func (s *Server) apiProjectRoomObservationClearBed(w http.ResponseWriter, r *htt
 
 // roomObservationRequestContext 执行抢救留观请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) roomObservationRequestContext(w http.ResponseWriter, r *http.Request, roomPermission uint64) (int64, model.User, bool) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return 0, model.User{}, false
 	}
@@ -322,12 +322,12 @@ func (s *Server) requireRoomObservationPermissions(w http.ResponseWriter, user m
 // parseRoomObservationPatientQuery 解析抢救留观患者查询，并保持调用方约定的输入、输出和错误边界。
 func parseRoomObservationPatientQuery(r *http.Request) (model.PatientListQuery, error) {
 	values := r.URL.Query()
-	query := patientQueryFromValues(values)
-	pageNum, err := positiveRoomObservationPageValue(firstValue(values, "pageNum", "page", "pageNo"), 1, 0)
+	query := apihelper.PatientQueryFromValues(values)
+	pageNum, err := apihelper.PositivePageValue(firstValue(values, "pageNum", "page", "pageNo"), 1, 0)
 	if err != nil {
 		return model.PatientListQuery{}, fmt.Errorf("pageNum %w", err)
 	}
-	pageSize, err := positiveRoomObservationPageValue(firstValue(values, "pageSize", "limit"), 20, 100)
+	pageSize, err := apihelper.PositivePageValue(firstValue(values, "pageSize", "limit"), 20, 100)
 	if err != nil {
 		return model.PatientListQuery{}, fmt.Errorf("pageSize %w", err)
 	}
@@ -356,21 +356,6 @@ func parseRoomObservationPatientQuery(r *http.Request) (model.PatientListQuery, 
 		}
 	}
 	return query, nil
-}
-
-// positiveRoomObservationPageValue 执行抢救留观页面，并保持调用方约定的输入、输出和错误边界。
-func positiveRoomObservationPageValue(value string, fallback, maximum int) (int, error) {
-	if strings.TrimSpace(value) == "" {
-		return fallback, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed <= 0 || (maximum > 0 && parsed > maximum) {
-		if maximum > 0 {
-			return 0, fmt.Errorf("必须是 1-%d 的整数", maximum)
-		}
-		return 0, errors.New("必须是正整数")
-	}
-	return parsed, nil
 }
 
 // parseRoomObservationInBed 解析抢救留观床位，并保持调用方约定的输入、输出和错误边界。

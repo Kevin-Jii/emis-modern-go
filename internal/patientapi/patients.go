@@ -7,16 +7,15 @@
 package patientapi
 
 import (
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/model"
 )
 
 const patientModuleCode = "PATIENT"
@@ -47,13 +46,13 @@ func (s *Server) apiProjectPatients(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	query := patientQueryFromValues(r.URL.Query())
+	query := apihelper.PatientQueryFromValues(r.URL.Query())
 	page, err := s.store.ListPatients(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeMessage(w, http.StatusInternalServerError, "查询患者列表失败")
 		return
 	}
-	s.writeJSON(w, http.StatusOK, patientListResponse(page))
+	s.writeJSON(w, http.StatusOK, apihelper.PatientListResponse(page))
 }
 
 // apiProjectGreenWayPatients 处理绿色通道患者接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
@@ -76,14 +75,14 @@ func (s *Server) apiProjectGreenWayPatients(w http.ResponseWriter, r *http.Reque
 	if !s.requirePatientPermission(w, r, user, projectID) {
 		return
 	}
-	query := patientQueryFromValues(r.URL.Query())
+	query := apihelper.PatientQueryFromValues(r.URL.Query())
 	query.GrnChl = "1"
 	page, err := s.store.ListPatients(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询绿色通道患者失败")
 		return
 	}
-	s.writeJSON(w, http.StatusOK, patientListResponse(page))
+	s.writeJSON(w, http.StatusOK, apihelper.PatientListResponse(page))
 }
 
 // requirePatientPermission 校验并取得患者权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
@@ -102,7 +101,7 @@ func (s *Server) requirePatientPermission(w http.ResponseWriter, r *http.Request
 func (s *Server) legacyPatientList(w http.ResponseWriter, r *http.Request, payload url.Values, path string) {
 	token := firstValue(payload, "access_token", "token")
 	if token == "" {
-		token = bearerToken(r)
+		token = apihelper.BearerToken(r)
 	}
 	user, ok := s.currentUserFromToken(r.Context(), token)
 	if !ok {
@@ -117,24 +116,24 @@ func (s *Server) legacyPatientList(w http.ResponseWriter, r *http.Request, paylo
 	if !s.requirePatientPermission(w, r, user, projectID) {
 		return
 	}
-	page, err := s.store.ListPatients(r.Context(), projectID, user, patientQueryFromValues(payload))
+	page, err := s.store.ListPatients(r.Context(), projectID, user, apihelper.PatientQueryFromValues(payload))
 	if err != nil {
 		s.writeMessage(w, http.StatusInternalServerError, "查询患者列表失败")
 		return
 	}
 	if path == "emg/pageLgLqPatient" {
-		response := patientListResponse(page)
+		response := apihelper.PatientListResponse(page)
 		response["data"] = map[string]any{"list": page.Rows, "pjZlsj": page.PjZlsj}
 		s.writeJSON(w, http.StatusOK, response)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, patientListResponse(page))
+	s.writeJSON(w, http.StatusOK, apihelper.PatientListResponse(page))
 }
 
 // resolveLegacyProject 解析旧版兼容，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
 func (s *Server) resolveLegacyProject(r *http.Request, payload url.Values, user model.User) (int64, error) {
 	if projectID := int64Value(firstValue(payload, "projectId", "project_id")); projectID > 0 {
-		if !userCanAccessProject(user, projectID) {
+		if !apihelper.UserCanAccessProject(user, projectID) {
 			return 0, fmt.Errorf("没有该院区访问权限")
 		}
 		return projectID, nil
@@ -144,7 +143,7 @@ func (s *Server) resolveLegacyProject(r *http.Request, payload url.Values, user 
 		if err != nil {
 			return 0, fmt.Errorf("院区不存在")
 		}
-		if !userCanAccessProject(user, project.ID) {
+		if !apihelper.UserCanAccessProject(user, project.ID) {
 			return 0, fmt.Errorf("没有该院区访问权限")
 		}
 		return project.ID, nil
@@ -168,7 +167,7 @@ func (s *Server) resolveLegacyProject(r *http.Request, payload url.Values, user 
 	}
 	// 关键逻辑：保留旧版数据或调用契约，并严格维持项目隔离和用户数据权限，并明确空值与回退行为。
 	project, err := s.legacy.ProjectBySystemID(r.Context(), "2001705")
-	if err == nil && userCanAccessProject(user, project.ID) {
+	if err == nil && apihelper.UserCanAccessProject(user, project.ID) {
 		return project.ID, nil
 	}
 	return 0, fmt.Errorf("患者接口需要 projectId 或 systemid")
@@ -197,52 +196,6 @@ func projectPatientPath(path string) (int64, string, bool) {
 func isProjectPatientPath(path string) bool {
 	_, _, ok := projectPatientPath(path)
 	return ok
-}
-
-// patientQueryFromValues 执行患者查询，并保持调用方约定的输入、输出和错误边界。
-func patientQueryFromValues(values url.Values) model.PatientListQuery {
-	query := model.PatientListQuery{
-		PageNum:        int(int64Value(firstValue(values, "pageNum", "page", "pageNo"))),
-		PageSize:       int(int64Value(firstValue(values, "pageSize", "limit"))),
-		StartTime:      firstValue(values, "startTime", "start_date"),
-		EndTime:        firstValue(values, "endTime", "end_date"),
-		Condition:      firstValue(values, "condition"),
-		CstNam:         firstValue(values, "cstNam"),
-		VstCad:         firstValue(values, "vstCad"),
-		CstDspCod:      firstValue(values, "cstDspCod"),
-		EmgDepCod:      firstValue(values, "emgDepCod"),
-		EmgFkCode:      firstValue(values, "emgFkCode"),
-		ArvChlCod:      firstValue(values, "arvChlCod"),
-		GrnChl:         firstValue(values, "grnChl"),
-		UsingBed:       firstValue(values, "usingBed"),
-		NoWriteWs:      firstValue(values, "noWriteWs"),
-		SzStatus:       firstValue(values, "szStatus"),
-		ShenqianStatus: firstValue(values, "shenqianStatus"),
-		Max24HzlFlag:   firstValue(values, "max24hzlflag"),
-		LssyFlag:       firstValue(values, "lssyFlag"),
-		ZlsjFlag:       firstValue(values, "zlsjFlag"),
-		DataType:       firstValue(values, "dataType"),
-		CstHzqx:        firstValue(values, "cstHzqx", "hzZgqx"),
-		ClassiFication: firstValue(values, "classiFication", "classification"),
-		HzZgqx:         firstValue(values, "hzZgqx"),
-		AgeType:        firstValue(values, "ageType"),
-		AgeOne:         firstValue(values, "ageOne"),
-		AgeTwo:         firstValue(values, "ageTwo"),
-		TwiceTriage:    firstValue(values, "twiceTriage"),
-		CqTimeSort:     firstValue(values, "cqTimeSort"),
-	}
-	return query
-}
-
-// patientListResponse 构建患者列表响应，并保持调用方约定的输入、输出和错误边界。
-func patientListResponse(page model.PatientPage) map[string]any {
-	return map[string]any{
-		"code":    200,
-		"message": "success",
-		"data":    map[string]any{"rows": page.Rows, "total": page.Total, "pageNum": page.PageNum, "pageSize": page.PageSize},
-		"page":    map[string]any{"pageNum": page.PageNum, "pageSize": page.PageSize, "total": page.Total},
-		"total":   page.Total,
-	}
 }
 
 // patientFieldDefinitions 执行患者字段定义，并保持调用方约定的输入、输出和错误边界。

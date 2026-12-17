@@ -7,22 +7,19 @@
 package httpapi
 
 import (
-	"errors"
-	"net/http"
-	"net/url"
-	"strconv"
-	"strings"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/userdirectory"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
 )
 
 // apiProjectUserDirectory 处理用户接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectUserDirectory(w http.ResponseWriter, r *http.Request) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return
 	}
@@ -51,7 +48,7 @@ func (s *Server) apiProjectUserDirectory(w http.ResponseWriter, r *http.Request)
 
 // apiProjectUserRoles 处理用户角色接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectUserRoles(w http.ResponseWriter, r *http.Request) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return
 	}
@@ -74,7 +71,7 @@ func (s *Server) apiProjectUserRoles(w http.ResponseWriter, r *http.Request) {
 func (s *Server) legacyProjectUserRoles(w http.ResponseWriter, r *http.Request, payload url.Values) {
 	token := firstValue(payload, "access_token", "token")
 	if token == "" {
-		token = bearerToken(r)
+		token = apihelper.BearerToken(r)
 	}
 	user, ok := s.currentUserFromToken(r.Context(), token)
 	if !ok {
@@ -134,14 +131,4 @@ func (s *Server) requireUserReferencePermission(w http.ResponseWriter, user mode
 	}
 	s.writeAPIError(w, http.StatusForbidden, "PERMISSION_DENIED", "没有该院区人员目录查询权限")
 	return false
-}
-
-// projectIDFromChi 执行标识，并保持调用方约定的输入、输出和错误边界。
-func projectIDFromChi(w http.ResponseWriter, r *http.Request, s *Server) (int64, bool) {
-	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
-	if err != nil || projectID <= 0 {
-		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "项目 ID 无效")
-		return 0, false
-	}
-	return projectID, true
 }

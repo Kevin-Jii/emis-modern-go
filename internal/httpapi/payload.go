@@ -133,19 +133,3 @@ var resourceTables = map[string]struct{ table, idField string }{
 func resourceTable(resource string) string { return resourceTables[resource].table }
 
 func resourceIDField(resource string) string { return resourceTables[resource].idField }
-
-// actionForMethod 执行操作，并保持调用方约定的输入、输出和错误边界。
-func actionForMethod(method string) string {
-	switch method {
-	case http.MethodGet:
-		return "read"
-	case http.MethodPost:
-		return "create"
-	case http.MethodPut:
-		return "update"
-	case http.MethodDelete:
-		return "delete"
-	default:
-		return ""
-	}
-}

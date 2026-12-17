@@ -2,13 +2,10 @@ package thirdpartyapi
 
 import (
 	"emis-unified-go/internal/httpresponse"
-	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/logging"
-	"emis-unified-go/internal/model"
-	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
 	"net/http"
-	"strconv"
+
+	"go.uber.org/zap"
 )
 
 // 公共 helper 转发 internal/httpresponse；域特有 helper 留本包。
@@ -41,25 +38,4 @@ func (s *Server) requestLogger(r *http.Request) *zap.Logger {
 		}
 	}
 	return s.zapLogger()
-}
-
-func (s *Server) writeExternalError(w http.ResponseWriter, err error) {
-	status := integration.HTTPStatus(err)
-	s.writeAPIError(w, status, integration.PublicErrorCode(err), "外部系统暂时不可用")
-}
-
-func projectIDFromChi(w http.ResponseWriter, r *http.Request, s *Server) (int64, bool) {
-	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
-	if err != nil || projectID <= 0 {
-		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "项目 ID 无效")
-		return 0, false
-	}
-	return projectID, true
-}
-
-func userCanAccessProject(user model.User, projectID int64) bool {
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
-		return true
-	}
-	return len(user.ProjectRoles[projectID]) > 0 || len(user.ProjectMenuGrants[projectID]) > 0
 }

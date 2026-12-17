@@ -3,6 +3,7 @@ package personnelstore
 import (
 	"context"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"strings"
 )
 
@@ -10,7 +11,7 @@ func (s *Store) ListPersonnelMorningMeetings(ctx context.Context, projectID int6
 	normalizePersonnelPage(&query.PageNum, &query.PageSize)
 	where := []string{"m.project_id=?", "m.status='ACTIVE'"}
 	args := []any{projectID}
-	if scope, scopeArgs := registrationScope(user, projectID, "m"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "m"); scope != "" {
 		where, args = append(where, scope), append(args, scopeArgs...)
 	}
 	if query.BeginDate != "" {
@@ -67,7 +68,7 @@ func (s *Store) SavePersonnelMorningMeetingAudited(ctx context.Context, projectI
 		input.BedPlace, input.PatientName, input.PatientSex, input.PatientAge, input.AdmissionTime, input.RescueTime,
 		input.Diagnosis, input.ChiefComplaint, input.SpecialItems, input.ConditionChange, input.EmergencyMeasures,
 		input.NursingContent, user.DeptID, user.ID)
-	if isDuplicateKey(err) {
+	if storehelper.IsDuplicateKey(err) {
 		return model.PersonnelMorningMeeting{}, ErrConflict
 	}
 	if err != nil {
@@ -101,7 +102,7 @@ func (s *Store) DeletePersonnelMorningMeetingAudited(ctx context.Context, projec
 	if err != nil {
 		return err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return ErrConflict
 	}
 	if err := writePersonnelAudit(ctx, tx, user, event, map[string]any{"meetingId": meetingID}); err != nil {
@@ -127,7 +128,7 @@ func (s *Store) updatePersonnelMorningMeeting(ctx context.Context, projectID int
 	if err != nil {
 		return model.PersonnelMorningMeeting{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return model.PersonnelMorningMeeting{}, ErrConflict
 	}
 	if err := writePersonnelAudit(ctx, tx, user, event, map[string]any{"meetingId": input.ID}); err != nil {

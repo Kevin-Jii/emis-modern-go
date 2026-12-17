@@ -8,21 +8,21 @@ package registrationapi
 
 import (
 	"bytes"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/httpresponse"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/registration"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/domainerr"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/registration"
 )
 
 var (
@@ -283,7 +283,7 @@ func (s *Server) apiRegistrationSubresource(w http.ResponseWriter, r *http.Reque
 			s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": value})
 		case http.MethodPut:
 			var value model.EpidemiologySurvey
-			if err := decodeStrictJSON(r, &value); err != nil {
+			if err := httpresponse.DecodeStrictJSON(r, &value); err != nil {
 				s.writeMessage(w, http.StatusBadRequest, err.Error())
 				return
 			}
@@ -314,7 +314,7 @@ func (s *Server) requireRegistrationPermission(w http.ResponseWriter, user model
 		s.writeMessage(w, http.StatusBadRequest, "登记资源或项目 ID 无效")
 		return false
 	}
-	bit := registrationPermissionBit(method)
+	bit := apihelper.RegistrationPermissionBit(method)
 	if bit == 0 {
 		w.Header().Set("Allow", "GET, POST, PUT, DELETE")
 		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
@@ -329,22 +329,6 @@ func (s *Server) requireRegistrationPermission(w http.ResponseWriter, user model
 		return false
 	}
 	return true
-}
-
-// registrationPermissionBit 执行登记权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
-func registrationPermissionBit(method string) uint64 {
-	switch method {
-	case http.MethodGet:
-		return authz.PermQuery
-	case http.MethodPost:
-		return authz.PermCreate
-	case http.MethodPut, http.MethodPatch:
-		return authz.PermUpdate
-	case http.MethodDelete:
-		return authz.PermDelete
-	default:
-		return 0
-	}
 }
 
 // projectRegistrationPath 生成登记，并保持调用方约定的输入、输出和错误边界。
@@ -433,7 +417,7 @@ func decodeRegistrationBody(r *http.Request, resource string) (any, error) {
 	default:
 		return nil, fmt.Errorf("不支持的登记资源")
 	}
-	if err := decodeStrictJSON(r, value); err != nil {
+	if err := httpresponse.DecodeStrictJSON(r, value); err != nil {
 		return nil, err
 	}
 	return value, nil
@@ -442,14 +426,14 @@ func decodeRegistrationBody(r *http.Request, resource string) (any, error) {
 // decodeDogVaccination 解码犬伤注射，并保持调用方约定的输入、输出和错误边界。
 func decodeDogVaccination(r *http.Request) (model.DogVaccination, error) {
 	var value model.DogVaccination
-	err := decodeStrictJSON(r, &value)
+	err := httpresponse.DecodeStrictJSON(r, &value)
 	return value, err
 }
 
 // decodeDogVaccinationBatch 解码犬伤注射批量，并保持调用方约定的输入、输出和错误边界。
 func decodeDogVaccinationBatch(r *http.Request) ([]model.DogVaccination, bool, error) {
 	var raw json.RawMessage
-	if err := decodeStrictJSON(r, &raw); err != nil {
+	if err := httpresponse.DecodeStrictJSON(r, &raw); err != nil {
 		return nil, false, err
 	}
 	trimmed := bytes.TrimSpace(raw)
@@ -458,13 +442,13 @@ func decodeDogVaccinationBatch(r *http.Request) ([]model.DogVaccination, bool, e
 	}
 	if trimmed[0] != '[' {
 		var value model.DogVaccination
-		if err := decodeStrictJSONReader(bytes.NewReader(trimmed), &value); err != nil {
+		if err := httpresponse.DecodeStrictJSONReader(bytes.NewReader(trimmed), &value); err != nil {
 			return nil, false, err
 		}
 		return []model.DogVaccination{value}, false, nil
 	}
 	var values []model.DogVaccination
-	if err := decodeStrictJSONReader(bytes.NewReader(trimmed), &values); err != nil {
+	if err := httpresponse.DecodeStrictJSONReader(bytes.NewReader(trimmed), &values); err != nil {
 		return nil, true, err
 	}
 	if len(values) == 0 || len(values) > 3 {
@@ -478,24 +462,6 @@ func decodeDogVaccinationBatch(r *http.Request) ([]model.DogVaccination, bool, e
 		seenTypes[value.VaccineType] = true
 	}
 	return values, true, nil
-}
-
-// decodeStrictJSON 解码JSON，并保持调用方约定的输入、输出和错误边界。
-func decodeStrictJSON(r *http.Request, target any) error {
-	return decodeStrictJSONReader(io.LimitReader(r.Body, 1<<20), target)
-}
-
-// decodeStrictJSONReader 解码JSON，并保持调用方约定的输入、输出和错误边界。
-func decodeStrictJSONReader(reader io.Reader, target any) error {
-	decoder := json.NewDecoder(reader)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return fmt.Errorf("请求 JSON 无效: %w", err)
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("请求体只能包含一个 JSON 对象")
-	}
-	return nil
 }
 
 // prepareRegistration 准备登记，并保持调用方约定的输入、输出和错误边界。

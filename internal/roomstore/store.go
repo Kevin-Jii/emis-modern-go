@@ -7,12 +7,6 @@ package roomstore
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"strconv"
-	"strings"
-
-	"github.com/go-sql-driver/mysql"
-
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
 )
@@ -34,11 +28,6 @@ func New(db *sql.DB) *Store {
 type sqlExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func isDuplicateKey(err error) bool {
-	var mysqlErr *mysql.MySQLError
-	return errors.As(err, &mysqlErr) && mysqlErr.Number == 1062
 }
 
 // 以下患者查询 helper 与 patientstore 同名实现保持一致
@@ -89,157 +78,4 @@ func scanPatient(scanner patientScanner) (model.Patient, error) {
 		&patient.OwnerUserID, &patient.Version, &patient.SignedByUserID, &patient.SignedAt,
 	)
 	return patient, err
-}
-
-// patientWhere 执行患者筛选条件，并保持调用方约定的输入、输出和错误边界。
-func patientWhere(user model.User, projectID int64, query model.PatientListQuery) ([]string, []any) {
-	where := []string{"project_id = ?"}
-	args := []any{projectID}
-	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
-		where = append(where, scope)
-		args = append(args, scopeArgs...)
-		if scope == "1 = 0" {
-			return where, args
-		}
-	}
-	where = append(where, "deleted_at IS NULL")
-	if query.StartTime != "" {
-		where = append(where, "emg_dat >= ?")
-		args = append(args, query.StartTime)
-	}
-	if query.EndTime != "" {
-		end := query.EndTime
-		if len(end) == 10 {
-			end += " 23:59:59"
-		}
-		where = append(where, "emg_dat <= ?")
-		args = append(args, end)
-	}
-	if query.Condition != "" {
-		where = append(where, "(cst_nam LIKE ? OR vst_cad LIKE ?)")
-		value := "%" + query.Condition + "%"
-		args = append(args, value, value)
-	}
-	if query.CstNam != "" {
-		where = append(where, "cst_nam LIKE ?")
-		args = append(args, "%"+query.CstNam+"%")
-	}
-	if query.VstCad != "" {
-		where = append(where, "vst_cad LIKE ?")
-		args = append(args, "%"+query.VstCad+"%")
-	}
-	for _, filter := range []struct {
-		value  string
-		column string
-	}{
-		{query.CstDspCod, "cst_dsp_cod"},
-		{query.EmgDepCod, "emg_dep_cod"},
-		{query.EmgFkCode, "emg_fk_code"},
-		{query.ArvChlCod, "arv_chl_cod"},
-		{query.GrnChl, "grn_chl"},
-		{query.SzStatus, "sz_status"},
-		{query.ShenqianStatus, "shenqian_status"},
-		{query.LssyFlag, "lssy_flag"},
-		{query.CstHzqx, "cst_hzqx"},
-		{query.ClassiFication, "classification"},
-	} {
-		if filter.value != "" {
-			where = append(where, filter.column+" = ?")
-			args = append(args, filter.value)
-		}
-	}
-	if isTrue(query.UsingBed) {
-		where = append(where, "(lq_bed_nam <> '' OR fss_bed_nam <> '' OR lg_bed_nam <> '' OR frlg_bed_nam <> '' OR cy_bed <> '')")
-	}
-	if isTrue(query.NoWriteWs) {
-		where = append(where, "ws_num = ''")
-	}
-	if isTrue(query.TwiceTriage) {
-		where = append(where, "twice_triage = '1'")
-	}
-	if isTrue(query.Max24HzlFlag) || strings.TrimSpace(query.Max24HzlFlag) == "2" {
-		where = append(where,
-			"cst_dsp_cod IN ('6','11')",
-			"sql_dat = ''",
-			`COALESCE(
-				STR_TO_DATE(NULLIF(CASE WHEN cst_dsp_cod='6' THEN rq_date ELSE rg_date END, ''), '%Y-%m-%d %H:%i:%s'),
-				STR_TO_DATE(NULLIF(emg_dat, ''), '%Y-%m-%d %H:%i:%s')
-			) <= DATE_SUB(NOW(), INTERVAL 72 HOUR)`,
-		)
-	}
-	appendAgeFilter(&where, &args, query.AgeType, query.AgeOne, query.AgeTwo)
-	return where, args
-}
-
-// patientScope 执行患者数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
-func patientScope(user model.User, projectID int64) (string, []any) {
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
-		return "", nil
-	}
-	grants := user.ProjectDataScopes[projectID]
-	if len(grants) == 0 {
-		return "1 = 0", nil
-	}
-	clauses := make([]string, 0)
-	args := make([]any, 0)
-	for _, grant := range grants {
-		switch grant.Scope {
-		case "ALL":
-			return "", nil
-		case "SELF":
-			clauses = append(clauses, "owner_user_id = ?")
-			args = append(args, user.ID)
-		case "DEPARTMENT", "DEPARTMENT_TREE", "CUSTOM":
-			if len(grant.DepartmentIDs) == 0 {
-				continue
-			}
-			placeholders := make([]string, len(grant.DepartmentIDs))
-			for index, departmentID := range grant.DepartmentIDs {
-				placeholders[index] = "?"
-				args = append(args, departmentID)
-			}
-			clauses = append(clauses, "department_id IN ("+strings.Join(placeholders, ",")+")")
-		}
-	}
-	if len(clauses) == 0 {
-		return "1 = 0", nil
-	}
-	return "(" + strings.Join(clauses, " OR ") + ")", args
-}
-
-// appendAgeFilter 追加年龄筛选，并保持调用方约定的输入、输出和错误边界。
-func appendAgeFilter(where *[]string, args *[]any, ageType, ageOne, ageTwo string) {
-	if ageOne == "" {
-		return
-	}
-	value, err := strconv.ParseFloat(ageOne, 64)
-	if err != nil {
-		return
-	}
-	column := "CAST(NULLIF(cst_age, '') AS DECIMAL(10,2))"
-	operator := map[string]string{"1": "<", "2": ">", "3": "=", "4": "<=", "5": ">="}[ageType]
-	if ageType == "6" {
-		second, secondErr := strconv.ParseFloat(ageTwo, 64)
-		if secondErr != nil {
-			return
-		}
-		*where = append(*where, column+" BETWEEN ? AND ?")
-		*args = append(*args, value, second)
-		return
-	}
-	if operator == "" {
-		return
-	}
-	*where = append(*where, column+" "+operator+" ?")
-	*args = append(*args, value)
-}
-
-// isTrue 兼容查询参数中的 1、true、yes 和 on 表示法，其余输入均视为 false。
-func isTrue(value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "1", "true", "yes", "on":
-		return true
-	default:
-		return false
-	}
 }

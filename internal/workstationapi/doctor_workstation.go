@@ -8,17 +8,16 @@ package workstationapi
 
 import (
 	"crypto/rand"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
 	"encoding/hex"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/model"
 )
 
 var doctorResourceModules = map[string]map[string]bool{
@@ -54,7 +53,7 @@ func (s *Server) apiProjectDoctorWorkstationPatients(w http.ResponseWriter, r *h
 		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "医生工作站数据存储不可用")
 		return
 	}
-	query := patientQueryFromValues(r.URL.Query())
+	query := apihelper.PatientQueryFromValues(r.URL.Query())
 	query.UsingBed = "true"
 	page, err := s.patientStore.ListPatients(r.Context(), projectID, user, query)
 	if err != nil {
@@ -80,7 +79,7 @@ func (s *Server) apiProjectDoctorWorkstationRecords(w http.ResponseWriter, r *ht
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "医生工作站资源不存在")
 		return
 	}
-	recordID, err := optionalPositiveID(chi.URLParam(r, "recordId"))
+	recordID, err := apihelper.OptionalPositiveID(chi.URLParam(r, "recordId"))
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "记录 ID 无效")
 		return
@@ -216,7 +215,7 @@ func (s *Server) doctorDeleteOrder(w http.ResponseWriter, r *http.Request, proje
 		s.writeAPIError(w, http.StatusConflict, "INVALID_STATE_TRANSITION", "已执行、停止或撤销的医嘱不能删除")
 		return
 	}
-	version, err := requiredVersion(r)
+	version, err := apihelper.RequiredVersionWithIfMatch(r)
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除必须携带有效 version")
 		return

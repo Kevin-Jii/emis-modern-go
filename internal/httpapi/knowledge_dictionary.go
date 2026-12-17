@@ -8,21 +8,20 @@ package httpapi
 
 import (
 	"bytes"
+	"emis-unified-go/frontend/views"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/knowledgebaseexcel"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/store"
 	"errors"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/frontend/views"
-	"emis-unified-go/internal/knowledgebaseexcel"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 )
 
 type knowledgeDictionaryDefinition struct {
@@ -262,7 +261,7 @@ func (s *Server) pageKnowledgeDictionaryImport(w http.ResponseWriter, r *http.Re
 		http.Error(w, "项目 ID 无效", http.StatusBadRequest)
 		return
 	}
-	if !resourcePermissionAllowedForProject(user, definition.PermissionResource, "update", projectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, definition.PermissionResource, "update", projectID) {
 		http.Error(w, "没有执行导入的权限", http.StatusForbidden)
 		return
 	}
@@ -336,7 +335,7 @@ func (s *Server) pageKnowledgeDictionaryExport(w http.ResponseWriter, r *http.Re
 		http.Error(w, "项目 ID 无效", http.StatusBadRequest)
 		return
 	}
-	if !resourcePermissionAllowedForProject(user, definition.PermissionResource, "read", projectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, definition.PermissionResource, "read", projectID) {
 		http.Error(w, "没有执行导出的权限", http.StatusForbidden)
 		return
 	}
@@ -376,7 +375,7 @@ func (s *Server) knowledgeDictionaryMutationContext(w http.ResponseWriter, r *ht
 		http.Error(w, "项目 ID 无效", http.StatusBadRequest)
 		return nil, model.User{}, 0, false
 	}
-	if !resourcePermissionAllowedForProject(user, definition.PermissionResource, action, projectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, definition.PermissionResource, action, projectID) {
 		http.Error(w, "没有执行该操作的权限", http.StatusForbidden)
 		return nil, model.User{}, 0, false
 	}

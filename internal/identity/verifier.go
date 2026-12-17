@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"emis-unified-go/internal/logging"
+	"emis-unified-go/internal/platformauth"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,9 +18,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"emis-unified-go/internal/logging"
-	"emis-unified-go/internal/platformauth"
 )
 
 // introspection 缓存口径（2026-12-17 拍板）：成功结果缓存 60 秒，

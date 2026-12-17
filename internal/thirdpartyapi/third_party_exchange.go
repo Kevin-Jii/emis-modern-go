@@ -3,6 +3,11 @@ package thirdpartyapi
 
 import (
 	"bytes"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/integration"
+	"emis-unified-go/internal/logging"
+	"emis-unified-go/internal/model"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,11 +20,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/integration"
-	"emis-unified-go/internal/logging"
-	"emis-unified-go/internal/model"
 )
 
 const (
@@ -55,7 +55,7 @@ func (s *Server) registerThirdPartyExchangeRoutes(project chi.Router) {
 func (s *Server) apiProjectThirdPartyExchange(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return
 	}
@@ -108,7 +108,7 @@ func (s *Server) apiProjectThirdPartyExchange(w http.ResponseWriter, r *http.Req
 			zap.String("operation", command.Operation),
 			zap.String("error_code", integration.PublicErrorCode(err)),
 		)
-		s.writeExternalError(w, err)
+		apihelper.WriteExternalError(w, err)
 		return
 	}
 	if err := validateThirdPartyExchangeResult(command, result); err != nil {
@@ -289,7 +289,7 @@ func protectedExchangeAccessToken(r *http.Request) (string, bool) {
 }
 
 func canExecuteThirdPartyExchange(user model.User, projectID int64) bool {
-	return userCanAccessProject(user, projectID) &&
+	return apihelper.UserCanAccessProject(user, projectID) &&
 		authz.HasCustomBusinessPermission(user, projectID, thirdPartyExchangeModule, thirdPartyExchangeAction)
 }
 

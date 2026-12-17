@@ -9,6 +9,7 @@ package httpapi
 import (
 	"context"
 	"crypto/subtle"
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"errors"
@@ -44,7 +45,7 @@ func (s *Server) authenticate(ctx context.Context, payload url.Values) (model.Us
 
 // currentUser 执行当前用户，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) currentUser(r *http.Request) (model.User, bool) {
-	return s.currentUserFromToken(r.Context(), bearerToken(r))
+	return s.currentUserFromToken(r.Context(), apihelper.BearerToken(r))
 }
 
 // currentUserFromToken 执行当前用户令牌，并保持调用方约定的输入、输出和错误边界。
@@ -191,14 +192,6 @@ func buildLegacyMenus(menus []model.Menu) []map[string]any {
 func buildRuoYiRoutes(menus []model.Menu) []map[string]any {
 	legacy := buildLegacyMenus(menus)
 	return legacy
-}
-
-// userCanAccessProject 执行用户，并保持调用方约定的输入、输出和错误边界。
-func userCanAccessProject(user model.User, projectID int64) bool {
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
-		return true
-	}
-	return len(user.ProjectRoles[projectID]) > 0 || len(user.ProjectMenuGrants[projectID]) > 0
 }
 
 // authorizedProjectMenus 执行菜单，严格限定当前项目和用户数据范围，避免跨项目或越权访问。

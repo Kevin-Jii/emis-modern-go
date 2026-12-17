@@ -7,18 +7,18 @@
 package patientstore
 
 import (
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"emis-unified-go/internal/model"
 )
 
 // TestPatientWhereFiltersSecondTriageWithinProjectScope 验证患者筛选条件筛选分诊数据范围的预期行为、异常边界和回归约束。
 func TestPatientWhereFiltersSecondTriageWithinProjectScope(t *testing.T) {
 	user := model.User{ProjectAdmins: map[int64]bool{12: true}}
-	where, args := patientWhere(user, 12, model.PatientListQuery{TwiceTriage: "1"})
+	where, args := storehelper.PatientWhere(user, 12, model.PatientListQuery{TwiceTriage: "1"})
 	clause := strings.Join(where, " AND ")
 	if !strings.Contains(clause, "project_id = ?") || !strings.Contains(clause, "twice_triage = '1'") {
 		t.Fatalf("second-triage filter lost project isolation: %s", clause)
@@ -31,7 +31,7 @@ func TestPatientWhereFiltersSecondTriageWithinProjectScope(t *testing.T) {
 // TestPatientWhereFiltersGreenChannelWithinProjectScope 验证患者筛选条件筛选绿色通道数据范围的预期行为、异常边界和回归约束。
 func TestPatientWhereFiltersGreenChannelWithinProjectScope(t *testing.T) {
 	user := model.User{ProjectAdmins: map[int64]bool{12: true}}
-	where, args := patientWhere(user, 12, model.PatientListQuery{GrnChl: "1"})
+	where, args := storehelper.PatientWhere(user, 12, model.PatientListQuery{GrnChl: "1"})
 	clause := strings.Join(where, " AND ")
 	if !strings.Contains(clause, "project_id = ?") || !strings.Contains(clause, "grn_chl = ?") {
 		t.Fatalf("green-channel filter lost project isolation: %s", clause)

@@ -6,6 +6,7 @@ import (
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	registrationapp "emis-unified-go/internal/registration"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
 	"strings"
@@ -16,7 +17,7 @@ func (s *Store) ListDogVaccinations(ctx context.Context, projectID int64, user m
 	normalizeRegistrationPage(&query)
 	where := []string{"v.project_id=?", "r.registration_type=?"}
 	args := []any{projectID, model.RegistrationDogInjury}
-	if scope, scopeArgs := registrationScope(user, projectID, "v"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "v"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -230,7 +231,7 @@ func (s *Store) DeleteDogVaccinationAudited(ctx context.Context, projectID, vacc
 	if err != nil {
 		return err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return err
 	}
 	if err := writeRegistrationAudit(ctx, tx, user, event); err != nil {

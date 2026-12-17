@@ -7,12 +7,11 @@
 package httpapi
 
 import (
-	"net/http"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/store"
+	"github.com/go-chi/chi/v5"
+	"net/http"
 )
 
 // notMenuPermissionAvailability 执行非菜单权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
@@ -49,7 +48,7 @@ func (s *Server) apiNotMenuPermission(w http.ResponseWriter, r *http.Request) {
 
 // apiProjectNotMenuPermissionCapability 处理非菜单权限能力状态接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNotMenuPermissionCapability(w http.ResponseWriter, r *http.Request) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return
 	}
@@ -84,7 +83,7 @@ func (s *Server) writeNotMenuPermissionUnavailable(w http.ResponseWriter, availa
 
 // canInspectNotMenuPermissionCapability 判断是否可以非菜单权限能力状态，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func canInspectNotMenuPermissionCapability(user model.User, projectID int64) bool {
-	return userCanAccessProject(user, projectID)
+	return apihelper.UserCanAccessProject(user, projectID)
 }
 
 // requireNotMenuPermissionCapabilityAccess 校验并取得非菜单权限能力状态，严格限定当前项目和用户数据范围，避免跨项目或越权访问。

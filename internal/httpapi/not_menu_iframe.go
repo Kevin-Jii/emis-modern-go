@@ -7,15 +7,14 @@
 package httpapi
 
 import (
-	"fmt"
-	"net/http"
-	"strconv"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/store"
+	"fmt"
+	"github.com/go-chi/chi/v5"
+	"net/http"
+	"strconv"
 )
 
 const notMenuIframePermissionModule = store.NotMenuIframeModuleCode
@@ -73,7 +72,7 @@ func (s *Server) apiProjectNotMenuIframe(w http.ResponseWriter, r *http.Request)
 
 // canQueryNotMenuIframe 判断是否可以查询非菜单内嵌页面，并保持调用方约定的输入、输出和错误边界。
 func canQueryNotMenuIframe(user model.User, projectID int64) bool {
-	return userCanAccessProject(user, projectID) &&
+	return apihelper.UserCanAccessProject(user, projectID) &&
 		authz.HasBusinessPermission(user, projectID, notMenuIframePermissionModule, authz.PermQuery)
 }
 

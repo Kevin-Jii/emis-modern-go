@@ -9,11 +9,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
 	"strings"
-
-	"emis-unified-go/internal/model"
 )
 
 type knowledgeDictionarySeed struct {
@@ -201,7 +201,7 @@ func (s *Store) CreateKnowledgeDictionaryEntry(ctx context.Context, projectID in
 	result, err := s.db.ExecContext(ctx, `INSERT INTO knowledge_base_node_options(
 		project_id, knowledge_base_id, node_id, option_text, option_value, pinyin_code, wubi_code, comment, order_num, status
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, library.ID, node.ID, input.Name, input.Code,
-		nullableString(input.PinyinCode), nullableString(input.WubiCode), nullableString(input.Comment), input.OrderNum, input.Status)
+		storehelper.NullableString(input.PinyinCode), storehelper.NullableString(input.WubiCode), storehelper.NullableString(input.Comment), input.OrderNum, input.Status)
 	if err != nil {
 		return model.KnowledgeDictionaryEntry{}, fmt.Errorf("create knowledge dictionary entry: %w", err)
 	}
@@ -224,7 +224,7 @@ func (s *Store) UpdateKnowledgeDictionaryEntry(ctx context.Context, projectID in
 	result, err := s.db.ExecContext(ctx, `UPDATE knowledge_base_node_options SET option_text=?, option_value=?,
 		pinyin_code=?, wubi_code=?, comment=?, order_num=?, status=?, version=version+1
 		WHERE project_id=? AND knowledge_base_id=? AND node_id=? AND option_id=? AND version=?`, input.Name, input.Code,
-		nullableString(input.PinyinCode), nullableString(input.WubiCode), nullableString(input.Comment), input.OrderNum,
+		storehelper.NullableString(input.PinyinCode), storehelper.NullableString(input.WubiCode), storehelper.NullableString(input.Comment), input.OrderNum,
 		input.Status, projectID, library.ID, node.ID, entryID, input.Version)
 	if err != nil {
 		return model.KnowledgeDictionaryEntry{}, fmt.Errorf("update knowledge dictionary entry: %w", err)

@@ -1,14 +1,13 @@
 package httpapi
 
 import (
+	"github.com/go-chi/chi/v5"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
-
-	"github.com/go-chi/chi/v5"
 )
 
 // projectRouteOwnership 是项目级路由第一段路径的显式归属登记表。

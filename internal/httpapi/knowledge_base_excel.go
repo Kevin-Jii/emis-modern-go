@@ -8,18 +8,17 @@ package httpapi
 
 import (
 	"bytes"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/knowledgebaseexcel"
+	"emis-unified-go/internal/model"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/internal/knowledgebaseexcel"
-	"emis-unified-go/internal/model"
 )
 
 const (
@@ -48,7 +47,7 @@ func (s *Server) pageKnowledgeBaseExcelImport(w http.ResponseWriter, r *http.Req
 		http.Error(w, "项目 ID 无效", http.StatusBadRequest)
 		return
 	}
-	if !resourcePermissionAllowedForProject(user, "knowledge-base", "update", projectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, "knowledge-base", "update", projectID) {
 		http.Error(w, "没有执行导入的权限", http.StatusForbidden)
 		return
 	}
@@ -85,7 +84,7 @@ func (s *Server) pageKnowledgeBaseExcelImport(w http.ResponseWriter, r *http.Req
 		s.redirectKnowledgeBaseExcelError(w, r, destination, err)
 		return
 	}
-	if len(imports) > 1 && !resourcePermissionAllowedForProject(user, "knowledge-base", "create", projectID) {
+	if len(imports) > 1 && !apihelper.ResourcePermissionAllowedForProject(user, "knowledge-base", "create", projectID) {
 		http.Error(w, "批量导入需要新增知识库权限", http.StatusForbidden)
 		return
 	}
@@ -104,7 +103,7 @@ func (s *Server) pageKnowledgeBaseExcelImport(w http.ResponseWriter, r *http.Req
 			targetNodeID = 0
 		}
 		needsCreatePermission := targetKnowledgeBaseID == 0 || (imported.Kind == knowledgebaseexcel.KindOptions && targetNodeID == 0)
-		if needsCreatePermission && !resourcePermissionAllowedForProject(user, "knowledge-base", "create", projectID) {
+		if needsCreatePermission && !apihelper.ResourcePermissionAllowedForProject(user, "knowledge-base", "create", projectID) {
 			http.Error(w, "没有新增知识库或节点的权限", http.StatusForbidden)
 			return
 		}
@@ -193,7 +192,7 @@ func (s *Server) knowledgeBaseExcelReadContext(w http.ResponseWriter, r *http.Re
 		http.Error(w, "项目 ID 无效", http.StatusBadRequest)
 		return 0, model.User{}, false
 	}
-	if !resourcePermissionAllowedForProject(user, "knowledge-base", "read", projectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, "knowledge-base", "read", projectID) {
 		http.Error(w, "没有导出知识库的权限", http.StatusForbidden)
 		return 0, model.User{}, false
 	}

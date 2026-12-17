@@ -8,12 +8,12 @@ package coordinationstore
 
 import (
 	"context"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
-
-	"emis-unified-go/internal/model"
 )
 
 var ErrEmergencyTimestampContract = errors.New("emergency patient timestamp contract is invalid")
@@ -184,7 +184,7 @@ func emergencyPatientRange(user model.User, projectID int64, start, end time.Tim
 	}
 	where := []string{"project_id = ?", "emg_dat >= ?", "emg_dat < ?"}
 	args := []any{projectID, start.Format("2006-01-02"), end.Format("2006-01-02")}
-	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
+	if scope, scopeArgs := storehelper.PatientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

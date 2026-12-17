@@ -8,6 +8,10 @@ package httpapi
 
 import (
 	"crypto/rand"
+	"emis-unified-go/internal/httpresponse"
+	"emis-unified-go/internal/logging"
+	"emis-unified-go/internal/patientapi"
+	"emis-unified-go/internal/registrationapi"
 	"encoding/hex"
 	"net"
 	"net/http"
@@ -19,11 +23,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 	"go.uber.org/zap"
-
-	"emis-unified-go/internal/httpresponse"
-	"emis-unified-go/internal/logging"
-	"emis-unified-go/internal/patientapi"
-	"emis-unified-go/internal/registrationapi"
 )
 
 const requestIDHeader = "X-Request-ID"

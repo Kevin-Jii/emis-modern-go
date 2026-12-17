@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"strings"
 )
@@ -31,7 +32,7 @@ func (s *Store) CreateMenu(ctx context.Context, menu model.Menu) (model.Menu, er
 	if err := validateMenuParentTx(ctx, tx, menu.ProjectID, menu.ParentID); err != nil {
 		return model.Menu{}, err
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO project_menus(project_id, parent_id, menu_name, path, component, menu_type, module_code, custom_action, permission_code, icon, order_num, visible, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, menu.ProjectID, menu.ParentID, menu.Name, menu.Path, menu.Component, menu.MenuType, menu.ModuleCode, nullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, menu.Visible, menu.Status)
+	result, err := tx.ExecContext(ctx, `INSERT INTO project_menus(project_id, parent_id, menu_name, path, component, menu_type, module_code, custom_action, permission_code, icon, order_num, visible, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, menu.ProjectID, menu.ParentID, menu.Name, menu.Path, menu.Component, menu.MenuType, menu.ModuleCode, storehelper.NullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, menu.Visible, menu.Status)
 	if err != nil {
 		return model.Menu{}, err
 	}
@@ -89,7 +90,7 @@ func (s *Store) UpdateMenu(ctx context.Context, menu model.Menu) error {
 			return ErrConflict
 		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE project_menus SET parent_id=?, menu_name=?, path=?, component=?, menu_type=?, module_code=?, custom_action=?, permission_code=?, icon=?, order_num=?, visible=?, status=? WHERE menu_id=? AND project_id=?`, menu.ParentID, menu.Name, menu.Path, menu.Component, menu.MenuType, menu.ModuleCode, nullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, menu.Visible, menu.Status, menu.ID, menu.ProjectID)
+	_, err = tx.ExecContext(ctx, `UPDATE project_menus SET parent_id=?, menu_name=?, path=?, component=?, menu_type=?, module_code=?, custom_action=?, permission_code=?, icon=?, order_num=?, visible=?, status=? WHERE menu_id=? AND project_id=?`, menu.ParentID, menu.Name, menu.Path, menu.Component, menu.MenuType, menu.ModuleCode, storehelper.NullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, menu.Visible, menu.Status, menu.ID, menu.ProjectID)
 	if err != nil {
 		return err
 	}

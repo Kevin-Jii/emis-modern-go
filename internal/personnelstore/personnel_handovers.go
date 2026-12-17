@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -16,7 +17,7 @@ func (s *Store) ListPersonnelHandovers(ctx context.Context, projectID int64, use
 	kind := personnelHandoverKind(query.JobFlag)
 	where := []string{"h.project_id=?", "h.handover_kind=?", "h.status='ACTIVE'"}
 	args := []any{projectID, kind}
-	if scope, scopeArgs := registrationScope(user, projectID, "h"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "h"); scope != "" {
 		where, args = append(where, scope), append(args, scopeArgs...)
 	}
 	if query.StartDate != "" {
@@ -145,7 +146,7 @@ func (s *Store) UpdatePersonnelHandoverAudited(ctx context.Context, projectID in
 	if err != nil {
 		return model.PersonnelHandover{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return model.PersonnelHandover{}, ErrConflict
 	}
 	if err := writePersonnelAudit(ctx, tx, user, event, map[string]any{"handoverId": input.JJID}); err != nil {
@@ -172,7 +173,7 @@ func (s *Store) DeletePersonnelHandoverAudited(ctx context.Context, projectID, h
 	if err != nil {
 		return err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return ErrConflict
 	}
 	if err := writePersonnelAudit(ctx, tx, user, event, map[string]any{"handoverId": handoverID}); err != nil {
@@ -205,7 +206,7 @@ func (s *Store) AffirmPersonnelHandoverAudited(ctx context.Context, projectID, h
 	if err != nil {
 		return model.PersonnelHandover{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return model.PersonnelHandover{}, ErrConflict
 	}
 	if err := writePersonnelAudit(ctx, tx, user, event, map[string]any{"handoverId": handoverID}); err != nil {
@@ -221,7 +222,7 @@ func (s *Store) AffirmPersonnelHandoverAudited(ctx context.Context, projectID, h
 func (s *Store) SearchPersonnelDoctors(ctx context.Context, projectID int64, user model.User, condition string) ([]model.PersonnelUserReference, error) {
 	where := []string{"p.project_id=?", "p.status='ACTIVE'"}
 	args := []any{projectID}
-	if scope, scopeArgs := registrationScope(user, projectID, "p"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "p"); scope != "" {
 		where, args = append(where, scope), append(args, scopeArgs...)
 	}
 	if condition = strings.TrimSpace(condition); condition != "" {

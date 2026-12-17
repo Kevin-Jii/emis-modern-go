@@ -9,15 +9,15 @@ package registrationstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	registrationapp "emis-unified-go/internal/registration"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-
-	"emis-unified-go/internal/model"
-	registrationapp "emis-unified-go/internal/registration"
 )
 
 type failingAuditExecutor struct {
@@ -46,7 +46,7 @@ func TestRegistrationScopeUsesProjectDataBoundary(t *testing.T) {
 			},
 		},
 	}
-	clause, args := registrationScope(user, 12, "r")
+	clause, args := storehelper.RegistrationScope(user, 12, "r")
 	if clause != "(r.owner_user_id=? OR r.department_id IN (?,?))" {
 		t.Fatalf("unexpected scope clause: %s", clause)
 	}
@@ -54,7 +54,7 @@ func TestRegistrationScopeUsesProjectDataBoundary(t *testing.T) {
 		t.Fatalf("unexpected scope args: %#v", args)
 	}
 
-	denied, deniedArgs := registrationScope(user, 99, "r")
+	denied, deniedArgs := storehelper.RegistrationScope(user, 99, "r")
 	if denied != "1=0" || len(deniedArgs) != 0 {
 		t.Fatalf("missing project scope must deny all rows: %s %#v", denied, deniedArgs)
 	}
@@ -112,10 +112,10 @@ func TestRegistrationVersionMigrationAndQueriesUseOptimisticConcurrency(t *testi
 // TestRegistrationCodeListsRoundTrip 验证登记编码列表的预期行为、异常边界和回归约束。
 func TestRegistrationCodeListsRoundTrip(t *testing.T) {
 	values := []string{"1", " 2 ", "", "3"}
-	if joined := joinCodes(values); joined != "1,2,3" {
+	if joined := storehelper.JoinCodes(values); joined != "1,2,3" {
 		t.Fatalf("unexpected joined values: %q", joined)
 	}
-	if split := splitCodes("1, 2,,3"); !reflect.DeepEqual(split, []string{"1", "2", "3"}) {
+	if split := storehelper.SplitCodes("1, 2,,3"); !reflect.DeepEqual(split, []string{"1", "2", "3"}) {
 		t.Fatalf("unexpected split values: %#v", split)
 	}
 }

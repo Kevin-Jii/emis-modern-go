@@ -9,12 +9,14 @@ package store
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
-	"github.com/go-sql-driver/mysql"
-	"golang.org/x/crypto/bcrypt"
 	"strings"
 	"time"
+
+	"github.com/go-sql-driver/mysql"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // CreateAdminResource 创建资源，并保持调用方约定的输入、输出和错误边界。
@@ -224,10 +226,10 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 			project_id, drug_code, drug_name, generic_name, pinyin_code, specification, dosage_form,
 			unit, manufacturer, approval_number, category, status, remark
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, drugCode, drugName,
-			nullableString(values["genericName"]), nullableString(values["pinyinCode"]), nullableString(values["specification"]),
-			nullableString(values["dosageForm"]), nullableString(values["unit"]), nullableString(values["manufacturer"]),
-			nullableString(values["approvalNumber"]), nullableString(values["category"]), defaultValue(values["status"], "0"),
-			nullableString(values["remark"]))
+			storehelper.NullableString(values["genericName"]), storehelper.NullableString(values["pinyinCode"]), storehelper.NullableString(values["specification"]),
+			storehelper.NullableString(values["dosageForm"]), storehelper.NullableString(values["unit"]), storehelper.NullableString(values["manufacturer"]),
+			storehelper.NullableString(values["approvalNumber"]), storehelper.NullableString(values["category"]), defaultValue(values["status"], "0"),
+			storehelper.NullableString(values["remark"]))
 		if err != nil {
 			return 0, err
 		}

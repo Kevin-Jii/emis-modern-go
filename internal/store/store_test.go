@@ -7,12 +7,12 @@
 package store
 
 import (
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"os"
 	"strings"
 	"testing"
 	"time"
-
-	"emis-unified-go/internal/model"
 )
 
 // TestGenerateProjectIdentifiers 验证项目编码与系统标识格式、长度和随机唯一性。
@@ -235,7 +235,7 @@ func TestPatientWhereAppliesProjectAndDelegatedScope(t *testing.T) {
 			101: {{Scope: "DEPARTMENT", DepartmentIDs: []int64{20, 21}}, {Scope: "SELF"}},
 		},
 	}
-	where, args := patientWhere(user, 101, model.PatientListQuery{CstNam: "李"})
+	where, args := storehelper.PatientWhere(user, 101, model.PatientListQuery{CstNam: "李"})
 	joined := strings.Join(where, " ")
 	if !strings.Contains(joined, "project_id = ?") || !strings.Contains(joined, "department_id IN (?,?)") || !strings.Contains(joined, "owner_user_id = ?") {
 		t.Fatalf("patient query omitted scope predicates: %s", joined)
@@ -247,7 +247,7 @@ func TestPatientWhereAppliesProjectAndDelegatedScope(t *testing.T) {
 
 // TestPatientWhereDeniesUnscopedUser 验证患者筛选条件用户的预期行为、异常边界和回归约束。
 func TestPatientWhereDeniesUnscopedUser(t *testing.T) {
-	where, args := patientWhere(model.User{}, 101, model.PatientListQuery{})
+	where, args := storehelper.PatientWhere(model.User{}, 101, model.PatientListQuery{})
 	if strings.Join(where, " AND ") != "project_id = ? AND 1 = 0" || len(args) != 1 || args[0] != int64(101) {
 		t.Fatalf("unscoped patient query must be empty: %s %#v", strings.Join(where, " AND "), args)
 	}

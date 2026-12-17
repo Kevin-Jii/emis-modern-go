@@ -9,13 +9,13 @@ package store
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
-
-	"emis-unified-go/internal/model"
 )
 
 var (
@@ -346,8 +346,8 @@ func (s *Store) CreateKnowledgeBaseNode(ctx context.Context, projectID, knowledg
 		project_id, knowledge_base_id, parent_id, identifier, node_code, node_name, business_domain, max_length,
 		value_type, dictionary_type, order_num, status, created_by, updated_by
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, knowledgeBaseID, input.ParentID,
-		nullableString(input.Identifier), input.Code, input.Name, nullableString(input.BusinessDomain), input.MaxLength,
-		input.ValueType, nullableString(input.DictionaryType),
+		storehelper.NullableString(input.Identifier), input.Code, input.Name, storehelper.NullableString(input.BusinessDomain), input.MaxLength,
+		input.ValueType, storehelper.NullableString(input.DictionaryType),
 		input.OrderNum, input.Status, userID, userID)
 	if err != nil {
 		return model.KnowledgeBaseNode{}, fmt.Errorf("create knowledge base node: %w", err)
@@ -394,9 +394,9 @@ func (s *Store) UpdateKnowledgeBaseNode(ctx context.Context, projectID, knowledg
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE knowledge_base_nodes SET parent_id=?, identifier=?, node_code=?, node_name=?,
 		business_domain=?, max_length=?, value_type=?, dictionary_type=?, order_num=?, status=?, version=version+1, updated_by=?
-		WHERE project_id=? AND knowledge_base_id=? AND node_id=? AND version=?`, input.ParentID, nullableString(input.Identifier),
-		input.Code, input.Name, nullableString(input.BusinessDomain), input.MaxLength, input.ValueType,
-		nullableString(input.DictionaryType), input.OrderNum, input.Status,
+		WHERE project_id=? AND knowledge_base_id=? AND node_id=? AND version=?`, input.ParentID, storehelper.NullableString(input.Identifier),
+		input.Code, input.Name, storehelper.NullableString(input.BusinessDomain), input.MaxLength, input.ValueType,
+		storehelper.NullableString(input.DictionaryType), input.OrderNum, input.Status,
 		userID, projectID, knowledgeBaseID, nodeID, input.Version)
 	if err != nil {
 		return model.KnowledgeBaseNode{}, fmt.Errorf("update knowledge base node: %w", err)
@@ -640,7 +640,7 @@ func replaceKnowledgeBaseNodeOptions(ctx context.Context, executor sqlExecutor, 
 			}
 			query.WriteString("(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 			args = append(args, projectID, knowledgeBaseID, nodeID, option.Text, option.Value,
-				nullableString(option.PinyinCode), nullableString(option.WubiCode), nullableString(option.Comment), option.OrderNum, option.Status)
+				storehelper.NullableString(option.PinyinCode), storehelper.NullableString(option.WubiCode), storehelper.NullableString(option.Comment), option.OrderNum, option.Status)
 		}
 		if _, err := executor.ExecContext(ctx, query.String(), args...); err != nil {
 			return fmt.Errorf("save knowledge base options: %w", err)

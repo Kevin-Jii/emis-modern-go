@@ -7,17 +7,16 @@
 package triageapi
 
 import (
-	"errors"
-	"fmt"
-	"net/http"
-	"strconv"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/triage"
+	"errors"
+	"fmt"
+	"github.com/go-chi/chi/v5"
+	"net/http"
+	"strconv"
 )
 
 var massCasualtyPermissionModules = []string{"PRE_TRIAGE_INJURY", "TRIAGE_ROOM_INJURY"}
@@ -109,11 +108,11 @@ func (s *Server) apiProjectMassCasualtyEvents(w http.ResponseWriter, r *http.Req
 
 // massCasualtyQuery 执行群伤查询，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyQuery(r *http.Request) (triage.MassCasualtyEventQuery, error) {
-	pageNum, err := positiveIntWithDefault(r.URL.Query().Get("pageNum"), 1)
+	pageNum, err := apihelper.PositiveIntWithDefault(r.URL.Query().Get("pageNum"), 1)
 	if err != nil {
 		return triage.MassCasualtyEventQuery{}, fmt.Errorf("pageNum 无效")
 	}
-	pageSize, err := positiveIntWithDefault(r.URL.Query().Get("pageSize"), 20)
+	pageSize, err := apihelper.PositiveIntWithDefault(r.URL.Query().Get("pageSize"), 20)
 	if err != nil {
 		return triage.MassCasualtyEventQuery{}, fmt.Errorf("pageSize 无效")
 	}
@@ -126,18 +125,6 @@ func optionalPositiveInt64(raw string) (int64, error) {
 		return 0, nil
 	}
 	value, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || value <= 0 {
-		return 0, errors.New("invalid positive integer")
-	}
-	return value, nil
-}
-
-// positiveIntWithDefault 解析正整数分页参数，空值使用默认值，非法输入返回校验错误。
-func positiveIntWithDefault(raw string, fallback int) (int, error) {
-	if raw == "" {
-		return fallback, nil
-	}
-	value, err := strconv.Atoi(raw)
 	if err != nil || value <= 0 {
 		return 0, errors.New("invalid positive integer")
 	}
@@ -164,7 +151,7 @@ func massCasualtyMethodNotAllowed(w http.ResponseWriter, detail bool, s *Server)
 
 // requireMassCasualtyPermission 校验并取得群伤权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func (s *Server) requireMassCasualtyPermission(w http.ResponseWriter, user model.User, projectID int64, method string) bool {
-	bit := registrationPermissionBit(method)
+	bit := apihelper.RegistrationPermissionBit(method)
 	for _, module := range massCasualtyPermissionModules {
 		if authz.HasBusinessPermission(user, projectID, module, bit) {
 			return true

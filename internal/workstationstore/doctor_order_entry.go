@@ -9,11 +9,11 @@ package workstationstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
 	"strings"
-
-	"emis-unified-go/internal/model"
 )
 
 // ListDoctorMedicationSystems 查询医生药品系统，并保持调用方约定的输入、输出和错误边界。
@@ -119,7 +119,7 @@ func (s *Store) ListDoctorParentOrders(ctx context.Context, projectID, emgSeq in
 		"COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.parentOrderId')) AS UNSIGNED),0)=0",
 	}
 	args := []any{projectID, emgSeq}
-	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "r"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

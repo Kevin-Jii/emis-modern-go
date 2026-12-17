@@ -8,17 +8,17 @@ package workstationapi
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"net/http"
-	"strconv"
-	"strings"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/dictionary"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/nurseworkstation"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
 )
 
 const doctorOrderOptionTypeCodes = "JLDW,YFXTXH,YIZHU_GYFS,YIZHU_LYPC,YIZHU_PL,YIZHU_YSZT_COD"
@@ -89,7 +89,7 @@ func (s *Server) apiProjectDoctorOrderEntryItems(w http.ResponseWriter, r *http.
 		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "医嘱项目数据存储不可用")
 		return
 	}
-	pageNum, pageSize, err := equipmentPageQuery(r, 20)
+	pageNum, pageSize, err := apihelper.PageQueryCapped(r, 20)
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "pageNum 或 pageSize 无效")
 		return

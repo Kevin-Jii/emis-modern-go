@@ -9,9 +9,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/storehelper"
 	"errors"
-	"golang.org/x/crypto/bcrypt"
 	"strings"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // UpdateAdminResource 更新资源，并保持调用方约定的输入、输出和错误边界。
@@ -211,10 +213,10 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		result, err := s.db.ExecContext(ctx, `UPDATE medications SET drug_code=?, drug_name=?, generic_name=?,
 			pinyin_code=?, specification=?, dosage_form=?, unit=?, manufacturer=?, approval_number=?, category=?,
 			status=?, remark=? WHERE medication_id=? AND project_id=?`, drugCode, drugName,
-			nullableString(values["genericName"]), nullableString(values["pinyinCode"]), nullableString(values["specification"]),
-			nullableString(values["dosageForm"]), nullableString(values["unit"]), nullableString(values["manufacturer"]),
-			nullableString(values["approvalNumber"]), nullableString(values["category"]), defaultValue(values["status"], "0"),
-			nullableString(values["remark"]), id, projectID)
+			storehelper.NullableString(values["genericName"]), storehelper.NullableString(values["pinyinCode"]), storehelper.NullableString(values["specification"]),
+			storehelper.NullableString(values["dosageForm"]), storehelper.NullableString(values["unit"]), storehelper.NullableString(values["manufacturer"]),
+			storehelper.NullableString(values["approvalNumber"]), storehelper.NullableString(values["category"]), defaultValue(values["status"], "0"),
+			storehelper.NullableString(values["remark"]), id, projectID)
 		if err != nil {
 			return err
 		}

@@ -9,6 +9,7 @@ package httpapi
 import (
 	"context"
 	"emis-unified-go/frontend/views"
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"fmt"
@@ -133,50 +134,22 @@ func (s *Server) loadRolePolicy(ctx context.Context, data *views.ResourcePageDat
 // resourcePermissionsForProject 执行资源权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func resourcePermissionsForProject(user model.User, resource string, projectID int64) views.ResourcePermissions {
 	return views.ResourcePermissions{
-		Read:   resourcePermissionAllowedForProject(user, resource, "read", projectID),
-		Create: resourcePermissionAllowedForProject(user, resource, "create", projectID),
-		Update: resourcePermissionAllowedForProject(user, resource, "update", projectID),
-		Delete: resourcePermissionAllowedForProject(user, resource, "delete", projectID),
+		Read:   apihelper.ResourcePermissionAllowedForProject(user, resource, "read", projectID),
+		Create: apihelper.ResourcePermissionAllowedForProject(user, resource, "create", projectID),
+		Update: apihelper.ResourcePermissionAllowedForProject(user, resource, "update", projectID),
+		Delete: apihelper.ResourcePermissionAllowedForProject(user, resource, "delete", projectID),
 	}
 }
 
 // resourcePermissionAllowed 执行资源权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func resourcePermissionAllowed(user model.User, resource, action string) bool {
-	allowed, err := authz.Authorize(user, authorizationObject(resource, 0), action)
+	allowed, err := authz.Authorize(user, apihelper.AuthorizationObject(resource, 0), action)
 	return err == nil && allowed
-}
-
-// resourcePermissionAllowedForProject 执行资源权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
-func resourcePermissionAllowedForProject(user model.User, resource, action string, projectID int64) bool {
-	if resource == "campuses" {
-		return isSuperAdmin(user)
-	}
-	allowed, err := authz.AuthorizeForProject(user, projectID, authorizationObject(resource, projectID), action)
-	return err == nil && allowed
-}
-
-// authorizationObject 执行授权，并保持调用方约定的输入、输出和错误边界。
-func authorizationObject(resource string, projectID int64) string {
-	if resource == "menus" {
-		return "system:project-menus"
-	}
-	if resource == "dictionary-items" {
-		return "system:dictionaries"
-	}
-	if projectID > 0 && (resource == "roles" || resource == "departments") {
-		return "project:" + resource
-	}
-	return "system:" + resource
 }
 
 // resourceUsesCampusScope 执行资源数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func resourceUsesCampusScope(resource string) bool {
 	return resource == "users" || resource == "roles" || resource == "departments" || resource == "medications"
-}
-
-// isSuperAdmin 同时兼容平台级项目管理员标记和旧版 admin 角色标识。
-func isSuperAdmin(user model.User) bool {
-	return user.ProjectAdmins[0] || slices.Contains(user.Roles, "admin")
 }
 
 func roleMutationAllowed(role model.Role, superAdmin bool) bool {

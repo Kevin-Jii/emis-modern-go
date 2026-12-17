@@ -5,13 +5,12 @@ package httpresponse
 import (
 	"bytes"
 	"crypto/rand"
+	"emis-unified-go/internal/logging"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
-
-	"emis-unified-go/internal/logging"
 )
 
 // Middleware 缓冲 JSON 对象响应并注入 requestId/timestamp；

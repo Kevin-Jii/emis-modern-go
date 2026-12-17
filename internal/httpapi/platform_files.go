@@ -1,20 +1,19 @@
 package httpapi
 
 import (
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/platformfiles"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"io"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/platformfiles"
 )
 
 const maxPlatformFileJSONBytes = 32 << 10
@@ -48,7 +47,7 @@ func (s *Server) apiPlatformFileList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !userCanAccessProject(user, projectID) {
+	if !apihelper.UserCanAccessProject(user, projectID) {
 		s.writePlatformFileError(w, http.StatusForbidden, "PROJECT_ACCESS_DENIED", "没有该项目的访问权限", nil)
 		return
 	}
@@ -83,7 +82,7 @@ func (s *Server) apiPlatformFileList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) platformFileListUnrestricted(user model.User, projectID int64) bool {
-	return isSuperAdmin(user) || user.ProjectAdmins[projectID] || resourcePermissionAllowedForProject(user, "files", "read", projectID)
+	return apihelper.IsSuperAdmin(user) || user.ProjectAdmins[projectID] || apihelper.ResourcePermissionAllowedForProject(user, "files", "read", projectID)
 }
 
 func platformFileListQueryFromRequest(r *http.Request) platformfiles.FileListQuery {
@@ -291,13 +290,13 @@ func (s *Server) platformFileExistingRequest(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) platformFilePermissionAllowed(user model.User, projectID int64, purpose string, required uint64, legacyAction string) bool {
-	if isSuperAdmin(user) || user.ProjectAdmins[projectID] {
+	if apihelper.IsSuperAdmin(user) || user.ProjectAdmins[projectID] {
 		return true
 	}
 	if module := platformFilePermissionModule(purpose); module != "" && authz.HasBusinessPermission(user, projectID, module, required) {
 		return true
 	}
-	return resourcePermissionAllowedForProject(user, "files", legacyAction, projectID)
+	return apihelper.ResourcePermissionAllowedForProject(user, "files", legacyAction, projectID)
 }
 
 func platformFilePermissionModule(purpose string) string {

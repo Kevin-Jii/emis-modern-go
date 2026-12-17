@@ -7,17 +7,16 @@
 package triageapi
 
 import (
-	"errors"
-	"fmt"
-	"net/http"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/triage"
+	"errors"
+	"fmt"
+	"github.com/go-chi/chi/v5"
+	"net/http"
 )
 
 // apiProjectMassCasualtyMembers 处理群伤成员接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
@@ -60,7 +59,7 @@ func (s *Server) apiProjectMassCasualtyMembers(w http.ResponseWriter, r *http.Re
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": updated})
 	case memberID > 0 && r.Method == http.MethodDelete:
-		version, err := requiredVersion(r)
+		version, err := apihelper.RequiredVersionWithIfMatch(r)
 		if err != nil {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除必须携带有效 version")
 			return
@@ -133,7 +132,7 @@ func (s *Server) apiProjectMassCasualtyStatistics(w http.ResponseWriter, r *http
 
 // massCasualtyMemberRequestContext 执行群伤成员请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) massCasualtyMemberRequestContext(w http.ResponseWriter, r *http.Request) (int64, int64, int64, model.User, bool) {
-	projectID, projectErr := positivePathID(chi.URLParam(r, "projectId"))
+	projectID, projectErr := apihelper.PositivePathIDTrimmed(chi.URLParam(r, "projectId"))
 	eventID, eventErr := optionalPositiveInt64(chi.URLParam(r, "eventId"))
 	memberID, memberErr := optionalPositiveInt64(chi.URLParam(r, "memberId"))
 	if projectErr != nil || eventErr != nil || memberErr != nil {
@@ -154,13 +153,13 @@ func (s *Server) massCasualtyMemberRequestContext(w http.ResponseWriter, r *http
 
 // massCasualtyMemberQuery 执行群伤成员查询，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyMemberQuery(r *http.Request) (triage.MassCasualtyMemberQuery, error) {
-	pageNum, pageSize, err := equipmentPageQuery(r, 100)
+	pageNum, pageSize, err := apihelper.PageQueryCapped(r, 100)
 	return triage.MassCasualtyMemberQuery{PageNum: pageNum, PageSize: pageSize}, err
 }
 
 // massCasualtyStatisticsQuery 执行群伤统计查询，并保持调用方约定的输入、输出和错误边界。
 func massCasualtyStatisticsQuery(r *http.Request) (triage.MassCasualtyStatisticsQuery, error) {
-	pageNum, pageSize, err := equipmentPageQuery(r, 100)
+	pageNum, pageSize, err := apihelper.PageQueryCapped(r, 100)
 	if err != nil {
 		return triage.MassCasualtyStatisticsQuery{}, err
 	}
@@ -206,7 +205,7 @@ func (s *Server) writeMassCasualtyMemberError(w http.ResponseWriter, err error, 
 	var externalErr *integration.Error
 	switch {
 	case errors.As(err, &externalErr):
-		s.writeExternalError(w, err)
+		apihelper.WriteExternalError(w, err)
 	case errors.Is(err, triage.ErrInvalidMassCasualtyMember), errors.Is(err, triage.ErrInvalidMassCasualtyMemberVersion):
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "群伤人员字段、筛选条件或 version 无效")
 	case errors.Is(err, triage.ErrMassCasualtyPatientMismatch):

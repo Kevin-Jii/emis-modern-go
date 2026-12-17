@@ -1,6 +1,7 @@
 package personnelapi
 
 import (
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
@@ -14,7 +15,7 @@ import (
 
 // personnelRequestContext 执行人员请求上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) personnelRequestContext(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return 0, model.User{}, false
 	}
@@ -74,7 +75,7 @@ func (s *Server) writePersonnelError(w http.ResponseWriter, err error, fallback 
 
 // personnelPageQuery 执行人员页面查询，并保持调用方约定的输入、输出和错误边界。
 func personnelPageQuery(r *http.Request) (model.PersonnelPageQuery, error) {
-	pageNum, pageSize, err := equipmentPageQuery(r, 20)
+	pageNum, pageSize, err := apihelper.PageQuery(r, 20)
 	if err != nil || pageSize > 200 {
 		return model.PersonnelPageQuery{}, errors.New("pageNum 或 pageSize 无效")
 	}
@@ -83,7 +84,7 @@ func personnelPageQuery(r *http.Request) (model.PersonnelPageQuery, error) {
 
 // personnelShiftQuery 执行人员班次查询，并保持调用方约定的输入、输出和错误边界。
 func personnelShiftQuery(r *http.Request) (model.PersonnelShiftQuery, error) {
-	pageNum, pageSize, err := equipmentPageQuery(r, 20)
+	pageNum, pageSize, err := apihelper.PageQuery(r, 20)
 	if err != nil || pageSize > 200 {
 		return model.PersonnelShiftQuery{}, errors.New("pageNum 或 pageSize 无效")
 	}
@@ -100,7 +101,7 @@ func personnelShiftQuery(r *http.Request) (model.PersonnelShiftQuery, error) {
 
 // personnelHandoverQuery 执行人员交接班查询，并保持调用方约定的输入、输出和错误边界。
 func personnelHandoverQuery(r *http.Request, jobFlag int) (model.PersonnelHandoverQuery, error) {
-	pageNum, pageSize, err := equipmentPageQuery(r, 20)
+	pageNum, pageSize, err := apihelper.PageQuery(r, 20)
 	if err != nil || pageSize > 200 {
 		return model.PersonnelHandoverQuery{}, errors.New("pageNum 或 pageSize 无效")
 	}
@@ -113,7 +114,7 @@ func personnelHandoverQuery(r *http.Request, jobFlag int) (model.PersonnelHandov
 
 // personnelMorningMeetingQuery 执行人员早会查询，并保持调用方约定的输入、输出和错误边界。
 func personnelMorningMeetingQuery(r *http.Request) (model.PersonnelMorningMeetingQuery, error) {
-	pageNum, pageSize, err := equipmentPageQuery(r, 20)
+	pageNum, pageSize, err := apihelper.PageQuery(r, 20)
 	if err != nil || pageSize > 200 {
 		return model.PersonnelMorningMeetingQuery{}, errors.New("pageNum 或 pageSize 无效")
 	}
@@ -251,11 +252,11 @@ func personnelDateValid(value string) bool {
 
 // personnelDeleteIdentity 执行人员，并保持调用方约定的输入、输出和错误边界。
 func personnelDeleteIdentity(r *http.Request, key string) (int64, int64, error) {
-	id, err := positivePathID(r.URL.Query().Get(key))
+	id, err := apihelper.PositivePathID(r.URL.Query().Get(key))
 	if err != nil {
 		return 0, 0, err
 	}
-	version, err := requiredVersion(r)
+	version, err := apihelper.RequiredVersion(r)
 	return id, version, err
 }
 

@@ -1,12 +1,11 @@
 package httpresponse
 
 import (
+	"emis-unified-go/internal/logging"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"emis-unified-go/internal/logging"
 )
 
 func TestMiddlewareInjectsRequestIDAndTimestamp(t *testing.T) {

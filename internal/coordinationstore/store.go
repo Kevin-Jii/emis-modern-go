@@ -8,12 +8,11 @@ package coordinationstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"strings"
-
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/triage"
+	"encoding/json"
+	"strings"
 )
 
 var (
@@ -69,76 +68,4 @@ func writeTriageAudit(ctx context.Context, executor sqlExecutor, user model.User
 	_, err = executor.ExecContext(ctx, `INSERT INTO audit_logs(user_id, username, module, action, method, path, ip, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		user.ID, user.Username, event.Module, event.Action, event.Method, event.Path, event.IP, detail)
 	return err
-}
-
-func expectAffected(result sql.Result) error {
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-func splitCodes(value string) []string {
-	if strings.TrimSpace(value) == "" {
-		return []string{}
-	}
-	parts := strings.Split(value, ",")
-	result := make([]string, 0, len(parts))
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part != "" {
-			result = append(result, part)
-		}
-	}
-	return result
-}
-
-func joinCodes(values []string) string {
-	clean := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value != "" {
-			clean = append(clean, value)
-		}
-	}
-	return strings.Join(clean, ",")
-}
-
-func patientScope(user model.User, projectID int64) (string, []any) {
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
-		return "", nil
-	}
-	grants := user.ProjectDataScopes[projectID]
-	if len(grants) == 0 {
-		return "1 = 0", nil
-	}
-	clauses := make([]string, 0)
-	args := make([]any, 0)
-	for _, grant := range grants {
-		switch grant.Scope {
-		case "ALL":
-			return "", nil
-		case "SELF":
-			clauses = append(clauses, "owner_user_id = ?")
-			args = append(args, user.ID)
-		case "DEPARTMENT", "DEPARTMENT_TREE", "CUSTOM":
-			if len(grant.DepartmentIDs) == 0 {
-				continue
-			}
-			placeholders := make([]string, len(grant.DepartmentIDs))
-			for index, departmentID := range grant.DepartmentIDs {
-				placeholders[index] = "?"
-				args = append(args, departmentID)
-			}
-			clauses = append(clauses, "department_id IN ("+strings.Join(placeholders, ",")+")")
-		}
-	}
-	if len(clauses) == 0 {
-		return "1 = 0", nil
-	}
-	return "(" + strings.Join(clauses, " OR ") + ")", args
 }

@@ -8,20 +8,19 @@ package documentapi
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"net/http"
-	"strconv"
-	"strings"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/documentstore"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/go-chi/chi/v5"
+	"net/http"
+	"strconv"
+	"strings"
 )
 
 const (
@@ -31,7 +30,7 @@ const (
 
 // apiProjectDocumentCenter 处理文档中心接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectDocumentCenter(w http.ResponseWriter, r *http.Request) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return
 	}

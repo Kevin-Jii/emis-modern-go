@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -35,7 +36,7 @@ type patientOperationRecord struct {
 func (s *Store) GetPatientByEmgSeq(ctx context.Context, projectID, emgSeq int64, user model.User) (model.Patient, error) {
 	where := []string{"project_id=?", "emg_seq=?", "deleted_at IS NULL"}
 	args := []any{projectID, emgSeq}
-	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
+	if scope, scopeArgs := storehelper.PatientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -48,7 +49,7 @@ func (s *Store) GetPatientByEmgSeq(ctx context.Context, projectID, emgSeq int64,
 
 // ListPatientStatistics 查询患者统计，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPatientStatistics(ctx context.Context, projectID int64, user model.User, query model.PatientListQuery) (model.PatientStatistics, error) {
-	where, args := patientWhere(user, projectID, query)
+	where, args := storehelper.PatientWhere(user, projectID, query)
 	rows, err := s.db.QueryContext(ctx, `SELECT cst_dsp_cod,
 		COALESCE(NULLIF(cst_dsp_cod_name_new,''), NULLIF(cst_dsp_cod_name,''), '未分类'),
 		COUNT(*),
@@ -325,7 +326,7 @@ func patientOutcomeNurseName(input model.PatientOutcomeCreateInput, user model.U
 	if value := strings.TrimSpace(input.EscortNurse); value != "" {
 		return value
 	}
-	return displayUserName(user)
+	return storehelper.DisplayUserName(user)
 }
 
 // normalizedDisposalDetails 执行详情，并保持调用方约定的输入、输出和错误边界。

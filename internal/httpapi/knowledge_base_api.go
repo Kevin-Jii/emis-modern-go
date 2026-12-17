@@ -9,18 +9,18 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/httpresponse"
+	"emis-unified-go/internal/knowledgebaseexcel"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/store"
 	"errors"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/internal/knowledgebaseexcel"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 )
 
 type knowledgeBaseManagementStore interface {
@@ -393,7 +393,7 @@ func (s *Server) apiProjectKnowledgeBaseManagementDepartmentPermissions(w http.R
 		return
 	}
 	var input knowledgeBaseDepartmentPermissionsInput
-	if err := decodeStrictJSON(r, &input); err != nil {
+	if err := httpresponse.DecodeStrictJSON(r, &input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
@@ -454,7 +454,7 @@ func (s *Server) apiProjectKnowledgeBaseManagementImport(w http.ResponseWriter, 
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	if len(imports) > 1 && !resourcePermissionAllowedForProject(user, "knowledge-base", "create", projectID) {
+	if len(imports) > 1 && !apihelper.ResourcePermissionAllowedForProject(user, "knowledge-base", "create", projectID) {
 		s.writeAPIError(w, http.StatusForbidden, "PERMISSION_DENIED", "批量导入需要新增知识库权限")
 		return
 	}
@@ -478,7 +478,7 @@ func (s *Server) apiProjectKnowledgeBaseManagementImport(w http.ResponseWriter, 
 			targetNodeID = 0
 		}
 		needsCreatePermission := targetKnowledgeBaseID == 0 || (imported.Kind == knowledgebaseexcel.KindOptions && targetNodeID == 0)
-		if needsCreatePermission && !resourcePermissionAllowedForProject(user, "knowledge-base", "create", projectID) {
+		if needsCreatePermission && !apihelper.ResourcePermissionAllowedForProject(user, "knowledge-base", "create", projectID) {
 			s.writeAPIError(w, http.StatusForbidden, "PERMISSION_DENIED", "没有新增知识库或节点的权限")
 			return
 		}
@@ -581,7 +581,7 @@ func (s *Server) knowledgeBaseManagementAPIContext(w http.ResponseWriter, r *htt
 	if !ok {
 		return 0, model.User{}, false
 	}
-	if !resourcePermissionAllowedForProject(user, "knowledge-base", action, projectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, "knowledge-base", action, projectID) {
 		message := "没有执行该操作的权限"
 		if action == "update" && strings.HasSuffix(r.URL.Path, "/import") {
 			message = "没有执行导入的权限"
@@ -609,7 +609,7 @@ func (s *Server) knowledgeBaseManagementDataStore() knowledgeBaseManagementStore
 // decodeKnowledgeBaseLibraryMutation 解码知识库目录变更请求。更新必须携带有效 version。
 func (s *Server) decodeKnowledgeBaseLibraryMutation(w http.ResponseWriter, r *http.Request, requireVersion bool) (model.KnowledgeBase, bool) {
 	var input model.KnowledgeBase
-	if err := decodeStrictJSON(r, &input); err != nil {
+	if err := httpresponse.DecodeStrictJSON(r, &input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return model.KnowledgeBase{}, false
 	}
@@ -623,7 +623,7 @@ func (s *Server) decodeKnowledgeBaseLibraryMutation(w http.ResponseWriter, r *ht
 // decodeKnowledgeBaseNodeMutation 解码知识库节点变更请求。更新必须携带有效 version。
 func (s *Server) decodeKnowledgeBaseNodeMutation(w http.ResponseWriter, r *http.Request, requireVersion bool) (model.KnowledgeBaseNodeMutation, bool) {
 	var input model.KnowledgeBaseNodeMutation
-	if err := decodeStrictJSON(r, &input); err != nil {
+	if err := httpresponse.DecodeStrictJSON(r, &input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return model.KnowledgeBaseNodeMutation{}, false
 	}

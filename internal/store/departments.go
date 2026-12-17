@@ -10,11 +10,12 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 )
 
 // ListDepartments 查询部门，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListDepartments(ctx context.Context, projectID int64) ([]model.Department, error) {
-	return queryRows(ctx, s.db, `SELECT dept_id, project_id, parent_id, dept_name, COALESCE(dept_code,''), order_num, status FROM departments WHERE project_id=? ORDER BY order_num, dept_id`, func(rows *sql.Rows) (model.Department, error) {
+	return storehelper.QueryRows(ctx, s.db, `SELECT dept_id, project_id, parent_id, dept_name, COALESCE(dept_code,''), order_num, status FROM departments WHERE project_id=? ORDER BY order_num, dept_id`, func(rows *sql.Rows) (model.Department, error) {
 		var department model.Department
 		err := rows.Scan(&department.ID, &department.ProjectID, &department.ParentID, &department.Name, &department.Code, &department.OrderNum, &department.Status)
 		return department, err

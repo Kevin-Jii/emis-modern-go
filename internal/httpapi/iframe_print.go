@@ -7,17 +7,17 @@
 package httpapi
 
 import (
-	"net/http"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
+	"net/http"
 )
 
 const iframePrintPermissionModule = "NOT_MENU_IFRAME_PRINT"
 
 // apiProjectIframePrintCapability 处理内嵌页面打印能力状态接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectIframePrintCapability(w http.ResponseWriter, r *http.Request) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return
 	}

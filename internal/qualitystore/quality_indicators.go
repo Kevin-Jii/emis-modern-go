@@ -9,13 +9,13 @@ package qualitystore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
-
-	"emis-unified-go/internal/model"
 )
 
 var ErrQualityIndicatorReportNotConfigured = errors.New("quality indicator report is not configured")
@@ -158,7 +158,7 @@ func (s *Store) evaluatePatientQualityRule(
 	}
 	where := []string{"project_id=?"}
 	args := []any{projectID}
-	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
+	if scope, scopeArgs := storehelper.PatientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

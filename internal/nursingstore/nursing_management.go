@@ -9,15 +9,15 @@ package nursingstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/nurseworkstation"
+	"emis-unified-go/internal/storehelper"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
-
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/nurseworkstation"
 )
 
 var ErrNursingManagementRecordNotFound = errors.New("nursing management record not found")
@@ -208,7 +208,7 @@ func nursingManagementWhere(projectID int64, user model.User, kind model.Nursing
 	where := []string{"r.project_id=?", "r.status='ACTIVE'", predicate}
 	args := []any{projectID}
 	args = append(args, predicateArgs...)
-	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "r"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

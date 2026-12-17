@@ -8,6 +8,11 @@ package timelineapi
 
 import (
 	"crypto/rand"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/timelinestore"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -20,11 +25,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/domainerr"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/timelinestore"
 )
 
 var (
@@ -168,7 +168,7 @@ func (s *Server) apiProjectTimelineDefinition(w http.ResponseWriter, r *http.Req
 
 // apiProjectPublishedTimeline 处理时间轴接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectPublishedTimeline(w http.ResponseWriter, r *http.Request) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return
 	}
@@ -211,7 +211,7 @@ func (s *Server) timelineMaintenanceRequest(
 	r *http.Request,
 	requiredBit uint64,
 ) (int64, model.User, bool) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return 0, model.User{}, false
 	}

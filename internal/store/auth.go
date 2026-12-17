@@ -15,10 +15,11 @@ import (
 	"emis-unified-go/internal/model"
 	"encoding/hex"
 	"errors"
-	"golang.org/x/crypto/bcrypt"
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Authenticate 按账号或工号读取用户，拒绝停用账号和密码校验失败请求，成功后加载完整角色、权限及数据范围。

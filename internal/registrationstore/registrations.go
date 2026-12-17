@@ -12,6 +12,7 @@ import (
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	registrationapp "emis-unified-go/internal/registration"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
 	"strings"
@@ -199,7 +200,7 @@ func (s *Store) DeleteRegistrationAudited(ctx context.Context, resource string, 
 	if err != nil {
 		return err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return err
 	}
 	if err := writeRegistrationAudit(ctx, tx, user, event); err != nil {

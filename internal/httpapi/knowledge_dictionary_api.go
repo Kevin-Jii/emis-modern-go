@@ -9,6 +9,11 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/httpresponse"
+	"emis-unified-go/internal/knowledgebaseexcel"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/store"
 	"errors"
 	"fmt"
 	"io"
@@ -16,13 +21,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"go.uber.org/zap"
-
 	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/internal/knowledgebaseexcel"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
+	"go.uber.org/zap"
 )
 
 type knowledgeDictionaryStore interface {
@@ -314,7 +314,7 @@ func (s *Server) knowledgeDictionaryAPIContext(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return 0, model.User{}, false
 	}
-	if !resourcePermissionAllowedForProject(user, definition.PermissionResource, action, projectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, definition.PermissionResource, action, projectID) {
 		message := "没有执行该操作的权限"
 		if action == "update" && strings.HasSuffix(r.URL.Path, "/import") {
 			message = "没有执行导入的权限"
@@ -385,7 +385,7 @@ func knowledgeDictionaryQueryFromRequest(r *http.Request) model.KnowledgeDiction
 // decodeKnowledgeDictionaryMutation 解码并校验字典变更请求。更新必须携带有效 version。
 func (s *Server) decodeKnowledgeDictionaryMutation(w http.ResponseWriter, r *http.Request, requireVersion bool) (model.KnowledgeDictionaryMutation, bool) {
 	var input model.KnowledgeDictionaryMutation
-	if err := decodeStrictJSON(r, &input); err != nil {
+	if err := httpresponse.DecodeStrictJSON(r, &input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return model.KnowledgeDictionaryMutation{}, false
 	}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"strings"
 )
@@ -16,7 +17,7 @@ func (s *Store) ListPatientHealthEducation(ctx context.Context, projectID, emgSe
 	}
 	where := []string{"project_id=?", "emg_seq=?", "status='ACTIVE'"}
 	args := []any{projectID, emgSeq}
-	if scope, scopeArgs := registrationScope(user, projectID, ""); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, ""); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

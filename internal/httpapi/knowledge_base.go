@@ -8,18 +8,17 @@ package httpapi
 
 import (
 	"context"
+	"emis-unified-go/frontend/views"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/store"
 	"errors"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/frontend/views"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 )
 
 const (
@@ -327,7 +326,7 @@ func (s *Server) knowledgeBaseMutationContext(w http.ResponseWriter, r *http.Req
 		http.Error(w, "项目 ID 无效", http.StatusBadRequest)
 		return nil, model.User{}, 0, false
 	}
-	if !resourcePermissionAllowedForProject(user, "knowledge-base", action, projectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, "knowledge-base", action, projectID) {
 		http.Error(w, "没有执行该操作的权限", http.StatusForbidden)
 		return nil, model.User{}, 0, false
 	}
@@ -444,7 +443,7 @@ func (s *Server) knowledgeBaseReadContext(w http.ResponseWriter, r *http.Request
 		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
 		return 0, model.User{}, false
 	}
-	if !userCanAccessProject(user, projectID) {
+	if !apihelper.UserCanAccessProject(user, projectID) {
 		s.writeAPIError(w, http.StatusForbidden, "PROJECT_ACCESS_DENIED", "没有该项目的访问权限")
 		return 0, model.User{}, false
 	}

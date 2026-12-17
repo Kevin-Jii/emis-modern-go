@@ -10,6 +10,8 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,8 +20,6 @@ import (
 	"time"
 
 	"github.com/go-sql-driver/mysql"
-
-	"emis-unified-go/internal/model"
 )
 
 const emergencyCoordinationSelect = `SELECT
@@ -582,7 +582,7 @@ func scanEmergencyCoordinationRecord(scanner interface{ Scan(...any) error }) (m
 func lockVisibleEmergencyPatient(ctx context.Context, tx *sql.Tx, projectID, emgSeq int64, user model.User) (emergencyPatientScope, error) {
 	where := []string{"project_id=?", "emg_seq=?", "deleted_at IS NULL"}
 	args := []any{projectID, emgSeq}
-	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
+	if scope, scopeArgs := storehelper.PatientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

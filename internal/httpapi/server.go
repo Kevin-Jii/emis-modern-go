@@ -56,11 +56,12 @@ import (
 	"emis-unified-go/internal/userdirectory"
 	"emis-unified-go/internal/workstationapi"
 	"emis-unified-go/internal/workstationstore"
-	"github.com/swaggest/swgui/v5emb"
-	"go.uber.org/zap"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/swaggest/swgui/v5emb"
+	"go.uber.org/zap"
 )
 
 type Server struct {

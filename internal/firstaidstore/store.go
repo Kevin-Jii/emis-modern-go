@@ -5,6 +5,10 @@ package firstaidstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/config"
+	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/migration"
+	"emis-unified-go/internal/model"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,11 +16,6 @@ import (
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
-
-	"emis-unified-go/internal/config"
-	"emis-unified-go/internal/domainerr"
-	"emis-unified-go/internal/migration"
-	"emis-unified-go/internal/model"
 )
 
 var (
@@ -45,13 +44,6 @@ func projectDepartmentID(_ context.Context, _ sqlExecutor, projectID, department
 	}
 	// Department IDs come from the authenticated platform identity and are stored as external identifiers.
 	return departmentID, nil
-}
-
-func nullableString(value string) any {
-	if strings.TrimSpace(value) == "" {
-		return nil
-	}
-	return value
 }
 
 // Open 按急救服务自己的 DSN 打开数据库（参照 aestheticstore.Open）：

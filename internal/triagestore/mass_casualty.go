@@ -9,13 +9,13 @@ package triagestore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
+	"emis-unified-go/internal/triage"
 	"errors"
 	"fmt"
 	"strings"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/triage"
 )
 
 var _ triage.MassCasualtyRepository = (*Store)(nil)
@@ -31,7 +31,7 @@ const massCasualtyEventSelect = `e.event_id, e.project_id,
 func (s *Store) ListMassCasualtyEvents(ctx context.Context, projectID int64, user model.User, query triage.MassCasualtyEventQuery) (triage.MassCasualtyEventPage, error) {
 	where := []string{"e.project_id=?", "e.status='ACTIVE'"}
 	args := []any{projectID}
-	if scope, scopeArgs := registrationScope(user, projectID, "e"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "e"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -113,7 +113,7 @@ func (s *Store) UpdateMassCasualtyEventAudited(ctx context.Context, projectID, e
 	if err != nil {
 		return triage.MassCasualtyEvent{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return triage.MassCasualtyEvent{}, ErrConflict
 	}
 	if err := writeTriageAudit(ctx, tx, user, event, map[string]any{"eventId": eventID}); err != nil {
@@ -141,7 +141,7 @@ func (s *Store) DeleteMassCasualtyEventAudited(ctx context.Context, projectID, e
 	if err != nil {
 		return err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return ErrConflict
 	}
 	if err := writeTriageAudit(ctx, tx, user, event, map[string]any{"eventId": eventID}); err != nil {

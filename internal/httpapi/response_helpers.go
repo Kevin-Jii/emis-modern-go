@@ -7,13 +7,15 @@
 package httpapi
 
 import (
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
 	"encoding/json"
-	"go.uber.org/zap"
 	"net/http"
 	"strings"
+
+	"go.uber.org/zap"
 )
 
 // requirePermission 校验并取得权限，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
@@ -22,9 +24,9 @@ func (s *Server) requirePermission(w http.ResponseWriter, r *http.Request, user 
 		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
 		return false
 	}
-	object := authorizationObject(resource, 0)
+	object := apihelper.AuthorizationObject(resource, 0)
 	if resource == "campuses" {
-		if isSuperAdmin(user) {
+		if apihelper.IsSuperAdmin(user) {
 			return true
 		}
 		s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": "院区配置仅限超级管理员操作", "permission": authz.ScopedPermission("system", resource, action)})
@@ -53,7 +55,7 @@ func (s *Server) requirePermissionForProject(w http.ResponseWriter, r *http.Requ
 		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
 		return false
 	}
-	object := authorizationObject(resource, projectID)
+	object := apihelper.AuthorizationObject(resource, projectID)
 	allowed, err := authz.AuthorizeForProject(user, projectID, object, action)
 	if err != nil {
 		s.requestLogger(r).Error("authorize project request",
@@ -87,20 +89,6 @@ func (s *Server) audit(r *http.Request, user model.User, module, action, detail 
 	}
 }
 
-// bearerToken 执行令牌，并保持调用方约定的输入、输出和错误边界。
-func bearerToken(r *http.Request) string {
-	if token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")); token != "" {
-		return token
-	}
-	if token := strings.TrimSpace(r.URL.Query().Get("access_token")); token != "" {
-		return token
-	}
-	if cookie, err := r.Cookie("emis_access_token"); err == nil {
-		return strings.TrimSpace(cookie.Value)
-	}
-	return ""
-}
-
 // writeCORS 写入跨域访问，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeCORS(w http.ResponseWriter, r *http.Request) {
 	origin := r.Header.Get("Origin")
@@ -131,12 +119,6 @@ func (s *Server) writeAPIError(w http.ResponseWriter, status int, errorCode, mes
 	s.writeJSON(w, status, map[string]any{
 		"code": status, "message": message, "msg": message, "errorCode": errorCode,
 	})
-}
-
-// writeExternalError 写入外部系统错误，并保持调用方约定的输入、输出和错误边界。
-func (s *Server) writeExternalError(w http.ResponseWriter, err error) {
-	status := integration.HTTPStatus(err)
-	s.writeAPIError(w, status, integration.PublicErrorCode(err), "外部系统暂时不可用")
 }
 
 // normalizedAdapters 执行适配器，并保持调用方约定的输入、输出和错误边界。

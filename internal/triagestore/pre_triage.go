@@ -9,13 +9,13 @@ package triagestore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-
-	"emis-unified-go/internal/model"
 )
 
 var ErrPreTriageBedNotFound = errors.New("pre-triage bed not found")
@@ -289,7 +289,7 @@ func linkPreTriageMassCasualtyMember(
 		triageLevelName, input.EmgFkCod, departmentName, bedNumber,
 		user.RealName, input.Ysxm, input.EmgRemark, input.EmgDat,
 		user.DeptID, user.ID)
-	if isDuplicateKey(err) {
+	if storehelper.IsDuplicateKey(err) {
 		return ErrConflict
 	}
 	if err != nil {
@@ -314,7 +314,7 @@ func (s *Store) LatestPreTriageRegistrationByCard(
 	}
 	where := []string{"project_id=?", "vst_cad=?"}
 	args := []any{projectID, visitCard}
-	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
+	if scope, scopeArgs := storehelper.PatientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -396,7 +396,7 @@ func (s *Store) SearchPreTriageImpressions(
 		where = append(where, "pre_dgn_cod LIKE ?")
 		args = append(args, "%"+condition+"%")
 	}
-	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
+	if scope, scopeArgs := storehelper.PatientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

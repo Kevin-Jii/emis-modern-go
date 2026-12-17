@@ -13,11 +13,13 @@ import (
 	"emis-unified-go/internal/config"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/migration"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
-	"golang.org/x/crypto/bcrypt"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 var ErrNotFound = domainerr.ErrNotFound
@@ -388,7 +390,7 @@ func (s *Store) backfillProjectMenuPermissionCodes(ctx context.Context) error {
 			actionCode = customAction
 		}
 		permission := authz.BusinessCode(item.projectID, moduleCode, actionCode)
-		if _, err := s.db.ExecContext(ctx, `UPDATE project_menus SET module_code=?, custom_action=?, permission_code=? WHERE menu_id=?`, moduleCode, nullableString(customAction), permission, item.id); err != nil {
+		if _, err := s.db.ExecContext(ctx, `UPDATE project_menus SET module_code=?, custom_action=?, permission_code=? WHERE menu_id=?`, moduleCode, storehelper.NullableString(customAction), permission, item.id); err != nil {
 			return err
 		}
 	}

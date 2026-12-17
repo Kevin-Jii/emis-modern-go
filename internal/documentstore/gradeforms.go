@@ -10,13 +10,13 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/model"
 )
 
 var (
@@ -74,7 +74,7 @@ func (s *Store) ListGradeforms(ctx context.Context, projectID int64, user model.
 func (s *Store) GetGradeform(ctx context.Context, projectID int64, formType string, recordID int64, user model.User) (model.GradeformRecord, error) {
 	where := []string{"g.project_id=?", "g.form_type=?", "g.record_id=?", "g.status='ACTIVE'"}
 	args := []any{projectID, formType, recordID}
-	if scope, scopeArgs := registrationScope(user, projectID, "g"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "g"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -214,7 +214,7 @@ func (s *Store) DeleteGradeformAudited(ctx context.Context, projectID int64, for
 func gradeformWhere(projectID int64, user model.User, query model.GradeformQuery) ([]string, []any) {
 	where := []string{"g.project_id=?", "g.form_type=?", "g.status='ACTIVE'"}
 	args := []any{projectID, query.FormType}
-	if scope, scopeArgs := registrationScope(user, projectID, "g"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "g"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -258,7 +258,7 @@ func scanGradeform(scanner gradeformScanner) (model.GradeformRecord, error) {
 func lockedGradeform(ctx context.Context, tx *sql.Tx, projectID int64, formType string, recordID int64, user model.User) (model.GradeformRecord, error) {
 	where := []string{"g.project_id=?", "g.form_type=?", "g.record_id=?", "g.status='ACTIVE'"}
 	args := []any{projectID, formType, recordID}
-	if scope, scopeArgs := registrationScope(user, projectID, "g"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "g"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -273,7 +273,7 @@ func lockedGradeform(ctx context.Context, tx *sql.Tx, projectID int64, formType 
 func visibleGradeformPatientDepartment(ctx context.Context, executor sqlExecutor, projectID, emgSeq int64, user model.User) (int64, error) {
 	where := []string{"p.project_id=?", "p.emg_seq=?"}
 	args := []any{projectID, emgSeq}
-	if scope, scopeArgs := registrationScope(user, projectID, "p"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "p"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

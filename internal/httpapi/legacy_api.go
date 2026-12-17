@@ -8,6 +8,7 @@ package httpapi
 
 import (
 	"context"
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/integration"
 	"encoding/base64"
 	"fmt"
@@ -51,7 +52,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 
 // logout 吊销请求携带的访问令牌；即使令牌缺失也返回兼容客户端期望的成功响应。
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	if token := bearerToken(r); token != "" {
+	if token := apihelper.BearerToken(r); token != "" {
 		_ = s.revokeAccessToken(r.Context(), token)
 	}
 	s.writeMessage(w, 200, "退出成功")
@@ -79,7 +80,7 @@ func (s *Server) ruoyiRouters(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": []any{}})
 		return
 	}
-	if !userCanAccessProject(user, project.ID) {
+	if !apihelper.UserCanAccessProject(user, project.ID) {
 		s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "msg": "没有该项目菜单权限", "data": []any{}})
 		return
 	}
@@ -128,14 +129,14 @@ func (s *Server) legacyEMIS(w http.ResponseWriter, r *http.Request) {
 			Purpose:    firstValue(payload, "purpose", "businessType"),
 		})
 		if adapterErr != nil {
-			s.writeExternalError(w, adapterErr)
+			apihelper.WriteExternalError(w, adapterErr)
 			return
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": authorization})
 	case "ca/sign/authVerify":
 		authorization, adapterErr := s.adapters.CA.VerifyAuthorization(r.Context(), firstValue(payload, "authorizationId", "authCode"))
 		if adapterErr != nil {
-			s.writeExternalError(w, adapterErr)
+			apihelper.WriteExternalError(w, adapterErr)
 			return
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": authorization})
@@ -146,7 +147,7 @@ func (s *Server) legacyEMIS(w http.ResponseWriter, r *http.Request) {
 			Algorithm:       firstValue(payload, "algorithm", "signAlgorithm"),
 		})
 		if adapterErr != nil {
-			s.writeExternalError(w, adapterErr)
+			apihelper.WriteExternalError(w, adapterErr)
 			return
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": signature})
@@ -155,7 +156,7 @@ func (s *Server) legacyEMIS(w http.ResponseWriter, r *http.Request) {
 	case "emrbase/getHzxxByVstCad":
 		patient, adapterErr := s.adapters.MPI.GetPatientByCard(r.Context(), firstValue(payload, "vstCad", "visitCard"))
 		if adapterErr != nil {
-			s.writeExternalError(w, adapterErr)
+			apihelper.WriteExternalError(w, adapterErr)
 			return
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": patient})
@@ -192,7 +193,7 @@ func (s *Server) legacyMenus(ctx context.Context, w http.ResponseWriter, payload
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{"menuDTO": map[string]any{"buttonList": []string{}, "menuList": []any{}}}})
 		return
 	}
-	if !userCanAccessProject(user, project.ID) {
+	if !apihelper.UserCanAccessProject(user, project.ID) {
 		s.writeMessage(w, http.StatusForbidden, "没有该项目菜单权限")
 		return
 	}

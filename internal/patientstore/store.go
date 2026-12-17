@@ -5,12 +5,11 @@ package patientstore
 import (
 	"context"
 	"database/sql"
-	"sort"
-	"strings"
-
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/roomstore"
+	"sort"
+	"strings"
 )
 
 var (
@@ -49,46 +48,6 @@ func New(db *sql.DB, dictionaries DictionaryStore, nurseRecords NurseRecordStore
 type sqlExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-// 与 internal/store 同名 helper 保持一致（域拆分过渡期各包一份）。
-// 与 registrationstore 同名 helper 保持一致（域拆分过渡期各包一份）。
-func registrationScope(user model.User, projectID int64, alias string) (string, []any) {
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
-		return "", nil
-	}
-	grants := user.ProjectDataScopes[projectID]
-	if len(grants) == 0 {
-		return "1=0", nil
-	}
-	prefix := ""
-	if alias != "" {
-		prefix = alias + "."
-	}
-	clauses := make([]string, 0)
-	args := make([]any, 0)
-	for _, grant := range grants {
-		switch grant.Scope {
-		case "ALL":
-			return "", nil
-		case "SELF":
-			clauses, args = append(clauses, prefix+"owner_user_id=?"), append(args, user.ID)
-		case "DEPARTMENT", "DEPARTMENT_TREE", "CUSTOM":
-			if len(grant.DepartmentIDs) == 0 {
-				continue
-			}
-			placeholders := make([]string, len(grant.DepartmentIDs))
-			for index, departmentID := range grant.DepartmentIDs {
-				placeholders[index] = "?"
-				args = append(args, departmentID)
-			}
-			clauses = append(clauses, prefix+"department_id IN ("+strings.Join(placeholders, ",")+")")
-		}
-	}
-	if len(clauses) == 0 {
-		return "1=0", nil
-	}
-	return "(" + strings.Join(clauses, " OR ") + ")", args
 }
 
 type roomObservationBedRecord struct {
@@ -219,13 +178,6 @@ func uniquePositiveRoomObservationSequences(values []int64) []int64 {
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i] < result[j] })
 	return result
-}
-
-func displayUserName(user model.User) string {
-	if strings.TrimSpace(user.RealName) != "" {
-		return strings.TrimSpace(user.RealName)
-	}
-	return strings.TrimSpace(user.Username)
 }
 
 func preTriageDictionaryLabel(ctx context.Context, tx *sql.Tx, projectID int64, code string, typeCodes []string) string {

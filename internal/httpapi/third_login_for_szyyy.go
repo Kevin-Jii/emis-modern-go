@@ -8,6 +8,10 @@ package httpapi
 
 import (
 	"bytes"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/store"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,10 +22,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 )
 
 const (
@@ -45,7 +45,7 @@ func (s *Server) registerThirdLoginForSzyyyRoutes(project chi.Router) {
 func (s *Server) apiProjectThirdLoginForSzyyy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return
 	}
@@ -76,7 +76,7 @@ func (s *Server) apiProjectThirdLoginForSzyyy(w http.ResponseWriter, r *http.Req
 		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
 		return
 	}
-	if !userCanAccessProject(user, projectID) {
+	if !apihelper.UserCanAccessProject(user, projectID) {
 		if !s.auditThirdLoginForSzyyyOrReject(w, r, user, projectID, store.ThirdLoginForSzyyyAuditProjectDenied) {
 			return
 		}
@@ -170,7 +170,7 @@ func thirdLoginForSzyyyAccessToken(r *http.Request) (string, bool) {
 
 // canEnterThirdLoginForSzyyy 判断是否可以第三方登录，并保持调用方约定的输入、输出和错误边界。
 func canEnterThirdLoginForSzyyy(user model.User, projectID int64) bool {
-	return userCanAccessProject(user, projectID) &&
+	return apihelper.UserCanAccessProject(user, projectID) &&
 		authz.HasCustomBusinessPermission(user, projectID, thirdLoginForSzyyyPermissionModule, thirdLoginForSzyyyPermissionAction)
 }
 

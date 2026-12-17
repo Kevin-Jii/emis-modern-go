@@ -9,11 +9,11 @@ package coordinationstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
+	"emis-unified-go/internal/triage"
 	"errors"
 	"fmt"
-
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/triage"
 )
 
 var _ triage.CoordinationRepository = (*Store)(nil)
@@ -64,7 +64,7 @@ func (s *Store) CreateMassCasualtyCoordinationAudited(ctx context.Context, proje
 		existing_issues, improvement_suggestions, department_id, owner_user_id,
 		status, version
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`, projectID, eventID,
-		joinCodes(input.ParticipantTypeCodes), input.ParticipantNames, input.ExistingIssues,
+		storehelper.JoinCodes(input.ParticipantTypeCodes), input.ParticipantNames, input.ExistingIssues,
 		input.ImprovementSuggestions, user.DeptID, user.ID)
 	if err != nil {
 		return triage.MassCasualtyCoordination{}, err
@@ -99,12 +99,12 @@ func (s *Store) UpdateMassCasualtyCoordinationAudited(ctx context.Context, proje
 		SET participant_type_codes=?, participant_names=?, existing_issues=?,
 			improvement_suggestions=?, version=version+1
 		WHERE coordination_id=? AND project_id=? AND event_id=? AND status='ACTIVE' AND version=?`,
-		joinCodes(input.ParticipantTypeCodes), input.ParticipantNames, input.ExistingIssues,
+		storehelper.JoinCodes(input.ParticipantTypeCodes), input.ParticipantNames, input.ExistingIssues,
 		input.ImprovementSuggestions, coordinationID, projectID, eventID, input.Version)
 	if err != nil {
 		return triage.MassCasualtyCoordination{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return triage.MassCasualtyCoordination{}, ErrConflict
 	}
 	if err := writeTriageAudit(ctx, tx, user, event, map[string]any{"eventId": eventID, "coordinationId": coordinationID}); err != nil {
@@ -134,7 +134,7 @@ func (s *Store) DeleteMassCasualtyCoordinationAudited(ctx context.Context, proje
 	if err != nil {
 		return err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return ErrConflict
 	}
 	if err := writeTriageAudit(ctx, tx, user, event, map[string]any{"eventId": eventID, "coordinationId": coordinationID}); err != nil {
@@ -169,6 +169,6 @@ func scanCoordination(scanner coordinationScanner) (triage.MassCasualtyCoordinat
 	); err != nil {
 		return triage.MassCasualtyCoordination{}, err
 	}
-	value.ParticipantTypeCodes = splitCodes(participantCodes)
+	value.ParticipantTypeCodes = storehelper.SplitCodes(participantCodes)
 	return value, nil
 }

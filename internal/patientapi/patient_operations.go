@@ -7,20 +7,19 @@
 package patientapi
 
 import (
-	"errors"
-	"fmt"
-	"net/http"
-	"strconv"
-	"strings"
-	"time"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/nurseworkstation"
 	"emis-unified-go/internal/patientstore"
+	"errors"
+	"fmt"
+	"github.com/go-chi/chi/v5"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // registerPatientOperationRoutes 注册患者操作相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
@@ -81,7 +80,7 @@ func (s *Server) apiProjectPatientStatistics(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	statistics, err := s.store.ListPatientStatistics(r.Context(), projectID, user, patientQueryFromValues(r.URL.Query()))
+	statistics, err := s.store.ListPatientStatistics(r.Context(), projectID, user, apihelper.PatientQueryFromValues(r.URL.Query()))
 	if err != nil {
 		s.writePatientOperationError(w, err, "查询患者统计失败")
 		return
@@ -95,7 +94,7 @@ func (s *Server) apiProjectPatientDelete(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	version, err := requiredVersion(r)
+	version, err := apihelper.RequiredVersion(r)
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除患者必须携带有效 version")
 		return
@@ -294,7 +293,7 @@ func (s *Server) apiProjectPatientHealthEducationDelete(w http.ResponseWriter, r
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "健康宣教记录 ID 无效")
 		return
 	}
-	version, err := requiredVersion(r)
+	version, err := apihelper.RequiredVersion(r)
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除健康宣教必须携带有效 version")
 		return
@@ -432,7 +431,7 @@ func (s *Server) apiProjectPatientPrintJobs(w http.ResponseWriter, r *http.Reque
 
 // patientOperationProjectContext 执行患者操作上下文，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) patientOperationProjectContext(w http.ResponseWriter, r *http.Request, permission uint64) (int64, model.User, bool) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return 0, model.User{}, false
 	}
@@ -480,12 +479,12 @@ func (s *Server) requirePatientOperationPermission(w http.ResponseWriter, user m
 
 // patientOperationPage 执行患者操作页面，并保持调用方约定的输入、输出和错误边界。
 func patientOperationPage(w http.ResponseWriter, r *http.Request, s *Server) (int, int, bool) {
-	pageNum, err := positiveRoomObservationPageValue(r.URL.Query().Get("pageNum"), 1, 0)
+	pageNum, err := apihelper.PositivePageValue(r.URL.Query().Get("pageNum"), 1, 0)
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "pageNum 必须是正整数")
 		return 0, 0, false
 	}
-	pageSize, err := positiveRoomObservationPageValue(r.URL.Query().Get("pageSize"), 50, 100)
+	pageSize, err := apihelper.PositivePageValue(r.URL.Query().Get("pageSize"), 50, 100)
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "pageSize 必须是 1-100 的整数")
 		return 0, 0, false

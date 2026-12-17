@@ -9,15 +9,15 @@ package equipmentstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/equipment"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/equipment"
-	"emis-unified-go/internal/model"
 )
 
 var _ equipment.Repository = (*Store)(nil)
@@ -61,7 +61,7 @@ const equipmentRepairJoins = `
 func (s *Store) ListEquipmentDevices(ctx context.Context, projectID int64, user model.User, query equipment.DeviceQuery) (equipment.DevicePage, error) {
 	where := []string{"d.project_id=?", "d.status='ACTIVE'"}
 	args := []any{projectID}
-	if scope, scopeArgs := registrationScope(user, projectID, "d"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "d"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -116,7 +116,7 @@ func (s *Store) CreateEquipmentDeviceAudited(ctx context.Context, projectID int6
 		department_id, owner_user_id, status, version
 	) VALUES (?, ?, ?, ?, 'AVAILABLE', ?, ?, 'ACTIVE', 1)`,
 		projectID, input.DeviceTypeCode, input.DeviceNumber, input.OrderNumber, user.DeptID, user.ID)
-	if isDuplicateKey(err) {
+	if storehelper.IsDuplicateKey(err) {
 		return equipment.Device{}, ErrConflict
 	}
 	if err != nil {
@@ -152,13 +152,13 @@ func (s *Store) UpdateEquipmentDeviceAudited(ctx context.Context, projectID, dev
 		SET device_type_code=?, device_no=?, order_num=?, version=version+1
 		WHERE device_id=? AND project_id=? AND status='ACTIVE' AND version=?`,
 		input.DeviceTypeCode, input.DeviceNumber, input.OrderNumber, deviceID, projectID, input.Version)
-	if isDuplicateKey(err) {
+	if storehelper.IsDuplicateKey(err) {
 		return equipment.Device{}, ErrConflict
 	}
 	if err != nil {
 		return equipment.Device{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return equipment.Device{}, ErrConflict
 	}
 	if err := writeEquipmentAudit(ctx, tx, user, event, map[string]any{"deviceId": deviceID}); err != nil {
@@ -190,7 +190,7 @@ func (s *Store) DeleteEquipmentDeviceAudited(ctx context.Context, projectID, dev
 	if err != nil {
 		return err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return ErrConflict
 	}
 	if err := writeEquipmentAudit(ctx, tx, user, event, map[string]any{"deviceId": deviceID}); err != nil {
@@ -203,7 +203,7 @@ func (s *Store) DeleteEquipmentDeviceAudited(ctx context.Context, projectID, dev
 func (s *Store) ListEquipmentLoans(ctx context.Context, projectID int64, user model.User, query equipment.LoanQuery) (equipment.LoanPage, error) {
 	where := []string{"l.project_id=?", "l.status='ACTIVE'"}
 	args := []any{projectID}
-	if scope, scopeArgs := registrationScope(user, projectID, "l"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "l"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -270,7 +270,7 @@ func (s *Store) CreateEquipmentLoanAudited(ctx context.Context, projectID, devic
 	if err != nil {
 		return equipment.Loan{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return equipment.Loan{}, ErrConflict
 	}
 	result, err = tx.ExecContext(ctx, `INSERT INTO equipment_loans(
@@ -278,7 +278,7 @@ func (s *Store) CreateEquipmentLoanAudited(ctx context.Context, projectID, devic
 		lender_user_id, lender_name, loan_state, department_id, owner_user_id, status, version
 	) VALUES (?, ?, ?, ?, ?, ?, ?, 'BORROWED', ?, ?, 'ACTIVE', 1)`, projectID, deviceID,
 		input.BorrowerName, input.BorrowerPhone, input.LentAt, lenderID, lenderName, user.DeptID, user.ID)
-	if isDuplicateKey(err) {
+	if storehelper.IsDuplicateKey(err) {
 		return equipment.Loan{}, ErrConflict
 	}
 	if err != nil {
@@ -329,7 +329,7 @@ func (s *Store) ReturnEquipmentLoanAudited(ctx context.Context, projectID, devic
 	if err != nil {
 		return equipment.Loan{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return equipment.Loan{}, ErrConflict
 	}
 	result, err = tx.ExecContext(ctx, `UPDATE equipment_devices SET device_state='AVAILABLE', version=version+1
@@ -337,7 +337,7 @@ func (s *Store) ReturnEquipmentLoanAudited(ctx context.Context, projectID, devic
 	if err != nil {
 		return equipment.Loan{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return equipment.Loan{}, ErrConflict
 	}
 	if err := writeEquipmentAudit(ctx, tx, user, event, map[string]any{"deviceId": deviceID, "loanId": loanID}); err != nil {
@@ -353,7 +353,7 @@ func (s *Store) ReturnEquipmentLoanAudited(ctx context.Context, projectID, devic
 func (s *Store) ListEquipmentRepairs(ctx context.Context, projectID int64, user model.User, query equipment.RepairQuery) (equipment.RepairPage, error) {
 	where := []string{"r.project_id=?", "r.status='ACTIVE'"}
 	args := []any{projectID}
-	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "r"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -412,16 +412,16 @@ func (s *Store) CreateEquipmentRepairAudited(ctx context.Context, projectID, dev
 	if err != nil {
 		return equipment.Repair{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return equipment.Repair{}, ErrConflict
 	}
-	senderName := displayUserName(user)
+	senderName := storehelper.DisplayUserName(user)
 	result, err = tx.ExecContext(ctx, `INSERT INTO equipment_repairs(
 		project_id, device_id, sent_at, sender_user_id, sender_name, repair_state,
 		department_id, owner_user_id, status, version
 	) VALUES (?, ?, ?, ?, ?, 'IN_PROGRESS', ?, ?, 'ACTIVE', 1)`,
 		projectID, deviceID, input.SentAt, user.ID, senderName, user.DeptID, user.ID)
-	if isDuplicateKey(err) {
+	if storehelper.IsDuplicateKey(err) {
 		return equipment.Repair{}, ErrConflict
 	}
 	if err != nil {
@@ -464,11 +464,11 @@ func (s *Store) CompleteEquipmentRepairAudited(ctx context.Context, projectID, d
 	result, err := tx.ExecContext(ctx, `UPDATE equipment_repairs
 		SET completed_at=?, confirmer_user_id=?, confirmer_name=?, repair_state='COMPLETED', version=version+1
 		WHERE repair_id=? AND project_id=? AND device_id=? AND status='ACTIVE' AND repair_state='IN_PROGRESS' AND version=?`,
-		input.CompletedAt, user.ID, displayUserName(user), repairID, projectID, deviceID, input.Version)
+		input.CompletedAt, user.ID, storehelper.DisplayUserName(user), repairID, projectID, deviceID, input.Version)
 	if err != nil {
 		return equipment.Repair{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return equipment.Repair{}, ErrConflict
 	}
 	result, err = tx.ExecContext(ctx, `UPDATE equipment_devices SET device_state='AVAILABLE', version=version+1
@@ -476,7 +476,7 @@ func (s *Store) CompleteEquipmentRepairAudited(ctx context.Context, projectID, d
 	if err != nil {
 		return equipment.Repair{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return equipment.Repair{}, ErrConflict
 	}
 	if err := writeEquipmentAudit(ctx, tx, user, event, map[string]any{"deviceId": deviceID, "repairId": repairID}); err != nil {
@@ -615,21 +615,13 @@ func requireEquipmentType(ctx context.Context, executor sqlExecutor, projectID i
 // resolveProjectEmployee 解析员工，并保持调用方约定的输入、输出和错误边界。
 func resolveProjectEmployee(ctx context.Context, executor sqlExecutor, projectID int64, employeeNo string, current model.User) (int64, string, error) {
 	if (employeeNo == current.EmployeeNo || employeeNo == current.Username) && current.ID > 0 {
-		return current.ID, displayUserName(current), nil
+		return current.ID, storehelper.DisplayUserName(current), nil
 	}
 	// Employee resolution against platform users/roles is no longer done from the emergency database.
 	_ = ctx
 	_ = executor
 	_ = projectID
 	return 0, "", equipment.ErrInvalidLoan
-}
-
-// displayUserName 生成用户，并保持调用方约定的输入、输出和错误边界。
-func displayUserName(user model.User) string {
-	if strings.TrimSpace(user.RealName) != "" {
-		return strings.TrimSpace(user.RealName)
-	}
-	return strings.TrimSpace(user.Username)
 }
 
 // writeEquipmentAudit 写入设备审计，并保持调用方约定的输入、输出和错误边界。

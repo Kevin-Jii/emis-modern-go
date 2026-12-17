@@ -7,17 +7,16 @@
 package workstationapi
 
 import (
-	"errors"
-	"fmt"
-	"net/http"
-	"strconv"
-	"strings"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/nurseworkstation"
+	"errors"
+	"fmt"
+	"github.com/go-chi/chi/v5"
+	"net/http"
+	"strconv"
+	"strings"
 )
 
 var nurseResourceModules = map[string]map[string]bool{
@@ -66,7 +65,7 @@ func (s *Server) apiProjectNurseWorkstationPatients(w http.ResponseWriter, r *ht
 		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "护士工作站数据存储不可用")
 		return
 	}
-	query := patientQueryFromValues(r.URL.Query())
+	query := apihelper.PatientQueryFromValues(r.URL.Query())
 	query.UsingBed = "true"
 	page, err := s.patientStore.ListPatients(r.Context(), projectID, user, query)
 	if err != nil {
@@ -119,7 +118,7 @@ func (s *Server) apiProjectNurseWorkstationRecords(w http.ResponseWriter, r *htt
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "护士工作站资源不存在")
 		return
 	}
-	recordID, err := optionalPositiveID(chi.URLParam(r, "recordId"))
+	recordID, err := apihelper.OptionalPositiveID(chi.URLParam(r, "recordId"))
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "记录 ID 无效")
 		return
@@ -194,7 +193,7 @@ func (s *Server) apiProjectNurseWorkstationRecords(w http.ResponseWriter, r *htt
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": updated})
 	case recordID > 0 && action == "" && r.Method == http.MethodDelete:
-		version, err := requiredVersion(r)
+		version, err := apihelper.RequiredVersionWithIfMatch(r)
 		if err != nil {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除必须携带有效 version")
 			return
@@ -285,11 +284,11 @@ func nurseRecordQuery(r *http.Request, resource string) (model.NurseRecordQuery,
 			return model.NurseRecordQuery{}, errors.New("emgSeq 无效")
 		}
 	}
-	query.PageNum, err = optionalPositiveQuery(values.Get("pageNum"), 1)
+	query.PageNum, err = apihelper.OptionalPositiveQuery(values.Get("pageNum"), 1)
 	if err != nil {
 		return model.NurseRecordQuery{}, errors.New("pageNum 无效")
 	}
-	query.PageSize, err = optionalPositiveQuery(values.Get("pageSize"), 20)
+	query.PageSize, err = apihelper.OptionalPositiveQuery(values.Get("pageSize"), 20)
 	if err != nil || query.PageSize > 100 {
 		return model.NurseRecordQuery{}, errors.New("pageSize 必须在 1 至 100 之间")
 	}
@@ -341,30 +340,6 @@ func nurseRecordAllow(recordID int64, action string) string {
 		return "GET, PUT, DELETE"
 	}
 	return "GET, POST"
-}
-
-// optionalPositiveID 执行标识，并保持调用方约定的输入、输出和错误边界。
-func optionalPositiveID(value string) (int64, error) {
-	if value == "" {
-		return 0, nil
-	}
-	parsed, err := strconv.ParseInt(value, 10, 64)
-	if err != nil || parsed <= 0 {
-		return 0, errors.New("invalid id")
-	}
-	return parsed, nil
-}
-
-// optionalPositiveQuery 执行查询，并保持调用方约定的输入、输出和错误边界。
-func optionalPositiveQuery(value string, fallback int) (int, error) {
-	if value == "" {
-		return fallback, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed <= 0 {
-		return 0, errors.New("invalid positive integer")
-	}
-	return parsed, nil
 }
 
 // nurseAuditEvent 执行护士审计事件，并保持调用方约定的输入、输出和错误边界。

@@ -2,6 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"emis-unified-go/internal/config"
+	"emis-unified-go/internal/identity"
+	"emis-unified-go/internal/integration"
+	"emis-unified-go/internal/model"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,11 +14,6 @@ import (
 	"testing"
 
 	"go.uber.org/zap"
-
-	"emis-unified-go/internal/config"
-	"emis-unified-go/internal/identity"
-	"emis-unified-go/internal/integration"
-	"emis-unified-go/internal/model"
 )
 
 type profileTestVerifier struct {

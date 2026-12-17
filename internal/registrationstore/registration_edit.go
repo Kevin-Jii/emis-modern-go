@@ -9,15 +9,15 @@ package registrationstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/model"
 )
 
 var (
@@ -240,7 +240,7 @@ func (s *Store) ListRegistrationEditBeds(ctx context.Context, projectID, emgSeq 
 	}
 	where := []string{"p.project_id=?"}
 	args := []any{projectID}
-	if scope, scopeArgs := registrationScope(user, projectID, "p"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "p"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -297,7 +297,7 @@ func (s *Store) ListRegistrationEditOutcomes(ctx context.Context, projectID, emg
 	}
 	where := []string{"o.project_id=?", "o.emg_seq=?", "o.status='ACTIVE'"}
 	args := []any{projectID, emgSeq}
-	if scope, scopeArgs := registrationScope(user, projectID, "o"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "o"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

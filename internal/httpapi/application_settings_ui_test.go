@@ -2,18 +2,18 @@ package httpapi
 
 import (
 	"context"
-	"strings"
-	"testing"
-
 	"emis-unified-go/frontend/views"
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
+	"strings"
+	"testing"
 )
 
 func TestPlatformAdministratorCanConfigureNewProjectApplications(t *testing.T) {
 	const projectID int64 = 108
 	user := model.User{ProjectAdmins: map[int64]bool{0: true}}
-	if !userCanAccessProject(user, projectID) {
+	if !apihelper.UserCanAccessProject(user, projectID) {
 		t.Fatal("platform administrator must be able to access a newly created project")
 	}
 	for _, permission := range []uint64{authz.PermQuery, authz.PermCreate, authz.PermUpdate, authz.PermDelete} {

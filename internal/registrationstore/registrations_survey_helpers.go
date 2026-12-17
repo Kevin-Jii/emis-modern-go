@@ -6,6 +6,7 @@ import (
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	registrationapp "emis-unified-go/internal/registration"
+	"emis-unified-go/internal/storehelper"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,7 +33,7 @@ func (s *Store) GetEpidemiologySurvey(ctx context.Context, projectID, feverID in
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.EpidemiologySurvey{}, ErrNotFound
 	}
-	value.RecentCOVIDSymptoms = splitCodes(symptoms)
+	value.RecentCOVIDSymptoms = storehelper.SplitCodes(symptoms)
 	return value, err
 }
 
@@ -62,7 +63,7 @@ func (s *Store) PutEpidemiologySurveyAudited(ctx context.Context, projectID, fev
 			value.RiskAreaContact, value.InfectedPersonContact, value.ClusterCase,
 			value.CohabitantCase, value.ColdChainFoodWorker, value.ObservationSiteWorker,
 			value.COVIDCareWorker, value.BorderContactWorker, value.CommunityHealthMonitoring,
-			joinCodes(value.RecentCOVIDSymptoms), value.PatientSignature,
+			storehelper.JoinCodes(value.RecentCOVIDSymptoms), value.PatientSignature,
 			nullIfBlank(value.PatientSignedAt), value.ClinicianSignature,
 			nullIfBlank(value.ClinicianSignedAt))
 		if err != nil {
@@ -85,7 +86,7 @@ func (s *Store) PutEpidemiologySurveyAudited(ctx context.Context, projectID, fev
 		value.RiskAreaContact, value.InfectedPersonContact, value.ClusterCase,
 		value.CohabitantCase, value.ColdChainFoodWorker, value.ObservationSiteWorker,
 		value.COVIDCareWorker, value.BorderContactWorker, value.CommunityHealthMonitoring,
-		joinCodes(value.RecentCOVIDSymptoms), value.PatientSignature,
+		storehelper.JoinCodes(value.RecentCOVIDSymptoms), value.PatientSignature,
 		nullIfBlank(value.PatientSignedAt), value.ClinicianSignature,
 		nullIfBlank(value.ClinicianSignedAt), feverID, value.Version)
 	if err != nil {
@@ -183,7 +184,7 @@ func symptomFilters(includeVisitType bool) func(model.RegistrationListQuery) ([]
 func registrationWhere(user model.User, projectID int64, resource string, query model.RegistrationListQuery) ([]string, []any) {
 	where := []string{"r.project_id=?", "r.registration_type=?"}
 	args := []any{projectID, resource}
-	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "r"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -206,45 +207,6 @@ func registrationWhere(user model.User, projectID int64, resource string, query 
 		args = append(args, value, value, value, value)
 	}
 	return where, args
-}
-
-// registrationScope 执行登记数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
-func registrationScope(user model.User, projectID int64, alias string) (string, []any) {
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
-		return "", nil
-	}
-	grants := user.ProjectDataScopes[projectID]
-	if len(grants) == 0 {
-		return "1=0", nil
-	}
-	prefix := ""
-	if alias != "" {
-		prefix = alias + "."
-	}
-	clauses := make([]string, 0)
-	args := make([]any, 0)
-	for _, grant := range grants {
-		switch grant.Scope {
-		case "ALL":
-			return "", nil
-		case "SELF":
-			clauses, args = append(clauses, prefix+"owner_user_id=?"), append(args, user.ID)
-		case "DEPARTMENT", "DEPARTMENT_TREE", "CUSTOM":
-			if len(grant.DepartmentIDs) == 0 {
-				continue
-			}
-			placeholders := make([]string, len(grant.DepartmentIDs))
-			for index, departmentID := range grant.DepartmentIDs {
-				placeholders[index] = "?"
-				args = append(args, departmentID)
-			}
-			clauses = append(clauses, prefix+"department_id IN ("+strings.Join(placeholders, ",")+")")
-		}
-	}
-	if len(clauses) == 0 {
-		return "1=0", nil
-	}
-	return "(" + strings.Join(clauses, " OR ") + ")", args
 }
 
 // normalizeRegistrationPage 归一化登记页面，并保持调用方约定的输入、输出和错误边界。
@@ -309,9 +271,9 @@ func symptomDestinations(value *model.SymptomRegistration, respiratory, gastroin
 
 // setSymptomCodes 设置编码，并保持调用方约定的输入、输出和错误边界。
 func setSymptomCodes(value *model.SymptomRegistration, respiratory, gastrointestinal, other string) {
-	value.RespiratorySymptoms = splitCodes(respiratory)
-	value.GastrointestinalSymptoms = splitCodes(gastrointestinal)
-	value.OtherSymptoms = splitCodes(other)
+	value.RespiratorySymptoms = storehelper.SplitCodes(respiratory)
+	value.GastrointestinalSymptoms = storehelper.SplitCodes(gastrointestinal)
+	value.OtherSymptoms = storehelper.SplitCodes(other)
 }
 
 // scanFeverRegistration 扫描并转换登记，并保持调用方约定的输入、输出和错误边界。
@@ -447,8 +409,8 @@ func writeRegistrationDetails(ctx context.Context, tx *sql.Tx, resource string, 
 			return fmt.Errorf("invalid fever registration payload")
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO fever_registration_details(registration_id, temperature, respiratory_symptoms, gastrointestinal_symptoms, other_symptoms, other_symptom_description, body_pain, similar_symptom_exposure, similar_case_contact, recent_travel_abroad, poultry_contact, suspected_infectious, visit_type, from_risk_area, health_code_color, triage_destination, other_triage_destination, precheck_employee_no, precheck_employee_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE temperature=VALUES(temperature), respiratory_symptoms=VALUES(respiratory_symptoms), gastrointestinal_symptoms=VALUES(gastrointestinal_symptoms), other_symptoms=VALUES(other_symptoms), other_symptom_description=VALUES(other_symptom_description), body_pain=VALUES(body_pain), similar_symptom_exposure=VALUES(similar_symptom_exposure), similar_case_contact=VALUES(similar_case_contact), recent_travel_abroad=VALUES(recent_travel_abroad), poultry_contact=VALUES(poultry_contact), suspected_infectious=VALUES(suspected_infectious), visit_type=VALUES(visit_type), from_risk_area=VALUES(from_risk_area), health_code_color=VALUES(health_code_color), triage_destination=VALUES(triage_destination), other_triage_destination=VALUES(other_triage_destination), precheck_employee_no=VALUES(precheck_employee_no), precheck_employee_name=VALUES(precheck_employee_name)`,
-			registrationID, item.Temperature, joinCodes(item.RespiratorySymptoms),
-			joinCodes(item.GastrointestinalSymptoms), joinCodes(item.OtherSymptoms),
+			registrationID, item.Temperature, storehelper.JoinCodes(item.RespiratorySymptoms),
+			storehelper.JoinCodes(item.GastrointestinalSymptoms), storehelper.JoinCodes(item.OtherSymptoms),
 			item.OtherSymptomDescription, item.BodyPain, item.SimilarSymptomExposure,
 			item.SimilarCaseContact, item.RecentTravelAbroad, item.PoultryContact,
 			item.SuspectedInfectious, item.VisitType, item.FromRiskArea,
@@ -461,8 +423,8 @@ func writeRegistrationDetails(ctx context.Context, tx *sql.Tx, resource string, 
 			return fmt.Errorf("invalid infectious registration payload")
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO infectious_registration_details(registration_id, temperature, respiratory_symptoms, gastrointestinal_symptoms, other_symptoms, other_symptom_description, body_pain, similar_symptom_exposure, similar_case_contact, recent_travel_abroad, poultry_contact, suspected_infectious, triage_destination, other_triage_destination, precheck_employee_no, precheck_employee_name, occupation, workplace, vector_bite_exposure, mask_worn) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE temperature=VALUES(temperature), respiratory_symptoms=VALUES(respiratory_symptoms), gastrointestinal_symptoms=VALUES(gastrointestinal_symptoms), other_symptoms=VALUES(other_symptoms), other_symptom_description=VALUES(other_symptom_description), body_pain=VALUES(body_pain), similar_symptom_exposure=VALUES(similar_symptom_exposure), similar_case_contact=VALUES(similar_case_contact), recent_travel_abroad=VALUES(recent_travel_abroad), poultry_contact=VALUES(poultry_contact), suspected_infectious=VALUES(suspected_infectious), triage_destination=VALUES(triage_destination), other_triage_destination=VALUES(other_triage_destination), precheck_employee_no=VALUES(precheck_employee_no), precheck_employee_name=VALUES(precheck_employee_name), occupation=VALUES(occupation), workplace=VALUES(workplace), vector_bite_exposure=VALUES(vector_bite_exposure), mask_worn=VALUES(mask_worn)`,
-			registrationID, item.Temperature, joinCodes(item.RespiratorySymptoms),
-			joinCodes(item.GastrointestinalSymptoms), joinCodes(item.OtherSymptoms),
+			registrationID, item.Temperature, storehelper.JoinCodes(item.RespiratorySymptoms),
+			storehelper.JoinCodes(item.GastrointestinalSymptoms), storehelper.JoinCodes(item.OtherSymptoms),
 			item.OtherSymptomDescription, item.BodyPain, item.SimilarSymptomExposure,
 			item.SimilarCaseContact, item.RecentTravelAbroad, item.PoultryContact,
 			item.SuspectedInfectious, item.TriageDestination, item.OtherTriageDestination,
@@ -505,44 +467,4 @@ func nullIfBlank(value string) any {
 		return nil
 	}
 	return value
-}
-
-// splitCodes 执行编码，并保持调用方约定的输入、输出和错误边界。
-func splitCodes(value string) []string {
-	if strings.TrimSpace(value) == "" {
-		return []string{}
-	}
-	parts := strings.Split(value, ",")
-	result := make([]string, 0, len(parts))
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part != "" {
-			result = append(result, part)
-		}
-	}
-	return result
-}
-
-// joinCodes 执行编码，并保持调用方约定的输入、输出和错误边界。
-func joinCodes(values []string) string {
-	clean := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value != "" {
-			clean = append(clean, value)
-		}
-	}
-	return strings.Join(clean, ",")
-}
-
-// expectAffected 校验写操作至少影响一行，零行时转换为记录不存在错误。
-func expectAffected(result sql.Result) error {
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return ErrNotFound
-	}
-	return nil
 }

@@ -7,17 +7,16 @@
 package coordinationapi
 
 import (
-	"errors"
-	"fmt"
-	"net/http"
-	"strconv"
-	"strings"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
+	"errors"
+	"fmt"
+	"github.com/go-chi/chi/v5"
+	"net/http"
+	"strconv"
+	"strings"
 )
 
 var emergencyCoordinationKinds = []model.EmergencyCoordinationKind{
@@ -251,7 +250,7 @@ func (s *Server) apiProjectEmergencyCoordinationTransition(w http.ResponseWriter
 
 // apiProjectEmergencyCoordinationSummary 处理急诊协同汇总接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectEmergencyCoordinationSummary(w http.ResponseWriter, r *http.Request) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return
 	}
@@ -292,7 +291,7 @@ func (s *Server) emergencyCoordinationRequest(
 	w http.ResponseWriter,
 	r *http.Request,
 ) (int64, model.User, model.EmergencyCoordinationKind, bool) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return 0, model.User{}, "", false
 	}
@@ -365,11 +364,11 @@ func parseEmergencyCoordinationQuery(r *http.Request, kind model.EmergencyCoordi
 	if err != nil {
 		return model.EmergencyCoordinationQuery{}, errors.New("emgSeq 无效")
 	}
-	pageNum, err := positiveIntWithDefault(values.Get("pageNum"), 1)
+	pageNum, err := apihelper.PositiveIntWithDefault(values.Get("pageNum"), 1)
 	if err != nil {
 		return model.EmergencyCoordinationQuery{}, errors.New("pageNum 无效")
 	}
-	pageSize, err := positiveIntWithDefault(values.Get("pageSize"), 20)
+	pageSize, err := apihelper.PositiveIntWithDefault(values.Get("pageSize"), 20)
 	if err != nil || pageSize > 100 {
 		return model.EmergencyCoordinationQuery{}, errors.New("pageSize 必须在 1 至 100 之间")
 	}

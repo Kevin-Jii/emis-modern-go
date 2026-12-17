@@ -7,12 +7,11 @@
 package qualitystore
 
 import (
+	"emis-unified-go/internal/model"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"emis-unified-go/internal/model"
 )
 
 // TestQualityIndicatorMigrationPersistsProjectRulesAndVersions 验证质控指标数据库迁移规则版本的预期行为、异常边界和回归约束。
@@ -107,7 +106,7 @@ func TestQualityIndicatorStoreSourceIncludesProjectAndDataScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(content)
-	for _, required := range []string{"project_id=?", "patientScope(user, projectID)", "FROM patients"} {
+	for _, required := range []string{"project_id=?", "storehelper.PatientScope(user, projectID)", "FROM patients"} {
 		if !strings.Contains(text, required) {
 			t.Fatalf("quality query must preserve project and delegated data scope: missing %q", required)
 		}

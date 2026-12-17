@@ -1,6 +1,7 @@
 package personnelapi
 
 import (
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"fmt"
@@ -125,7 +126,7 @@ func (s *Server) apiProjectPersonnelHandoverDetail(w http.ResponseWriter, r *htt
 	if !ok || !s.personnelRequireMethod(w, r, http.MethodGet) || !s.requirePersonnelPermission(w, user, projectID, module, authz.PermQuery) {
 		return
 	}
-	handoverID, err := positivePathID(r.URL.Query().Get("jjid"))
+	handoverID, err := apihelper.PositivePathID(r.URL.Query().Get("jjid"))
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "jjid 无效")
 		return

@@ -8,6 +8,7 @@ package httpapi
 
 import (
 	"emis-unified-go/frontend/views"
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/model"
 	"net/http"
 	"net/url"
@@ -24,7 +25,7 @@ func (s *Server) pageProjectMenus(w http.ResponseWriter, r *http.Request) {
 	}
 	projectID, _ := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("project_id")), 10, 64)
 	data := s.projectMenusPageData(r.Context(), user, projectID)
-	if !resourcePermissionAllowedForProject(user, "menus", "read", data.ProjectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, "menus", "read", data.ProjectID) {
 		http.Error(w, "没有访问该项目菜单的权限", http.StatusForbidden)
 		return
 	}
@@ -41,7 +42,7 @@ func (s *Server) pageProjectMenuAction(w http.ResponseWriter, r *http.Request, p
 		http.Redirect(w, r, "/login?redirect="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 		return
 	}
-	if !resourcePermissionAllowedForProject(user, "menus", action, projectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, "menus", action, projectID) {
 		http.Error(w, "没有执行该操作的权限", http.StatusForbidden)
 		return
 	}
@@ -108,7 +109,7 @@ func (s *Server) pageResourceAction(w http.ResponseWriter, r *http.Request, reso
 	if projectID == 0 {
 		projectID, _ = strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("project_id")), 10, 64)
 	}
-	if !resourcePermissionAllowedForProject(user, resource, action, projectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, resource, action, projectID) {
 		http.Error(w, "没有执行该操作的权限", http.StatusForbidden)
 		return
 	}

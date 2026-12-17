@@ -8,6 +8,7 @@ package httpapi
 
 import (
 	"emis-unified-go/docs"
+	"emis-unified-go/internal/apihelper"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -57,7 +58,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 
 // apiLogout 吊销当前访问令牌并返回统一退出响应。
 func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
-	if token := bearerToken(r); token != "" {
+	if token := apihelper.BearerToken(r); token != "" {
 		_ = s.revokeAccessToken(r.Context(), token)
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success"})
@@ -70,7 +71,7 @@ func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 		s.writeMessage(w, 401, "登录已失效")
 		return
 	}
-	if r.Method != http.MethodGet && !s.requirePermission(w, r, user, "projects", actionForMethod(r.Method)) {
+	if r.Method != http.MethodGet && !s.requirePermission(w, r, user, "projects", apihelper.ActionForMethod(r.Method)) {
 		return
 	}
 	if r.Method == http.MethodPost {
@@ -98,7 +99,7 @@ func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 		s.writeMessage(w, 500, "查询项目失败")
 		return
 	}
-	if !resourcePermissionAllowedForProject(user, "projects", "read", 0) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, "projects", "read", 0) {
 		projects = accessibleProjects(user, projects)
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": projects})
@@ -127,7 +128,7 @@ func (s *Server) apiProjectDetail(w http.ResponseWriter, r *http.Request) {
 			s.writeMessage(w, 404, "项目未绑定到启用院区")
 			return
 		}
-		if !userCanAccessProject(user, projectID) {
+		if !apihelper.UserCanAccessProject(user, projectID) {
 			s.writeMessage(w, http.StatusForbidden, "没有该项目的访问权限")
 			return
 		}
@@ -150,7 +151,7 @@ func (s *Server) apiProjectDetail(w http.ResponseWriter, r *http.Request) {
 			s.writeMessage(w, 400, "项目 ID 无效")
 			return
 		}
-		if !s.requirePermissionForProject(w, r, user, "menus", actionForMethod(r.Method), projectID) {
+		if !s.requirePermissionForProject(w, r, user, "menus", apihelper.ActionForMethod(r.Method), projectID) {
 			return
 		}
 		if len(parts) == 3 && parts[2] == "options" && r.Method == http.MethodGet {
@@ -223,7 +224,7 @@ func (s *Server) apiProjectDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(parts) == 1 {
-		if !s.requirePermission(w, r, user, "projects", actionForMethod(r.Method)) {
+		if !s.requirePermission(w, r, user, "projects", apihelper.ActionForMethod(r.Method)) {
 			return
 		}
 		projectID, err := strconv.ParseInt(parts[0], 10, 64)

@@ -3,15 +3,15 @@ package firstaidstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/firstaid"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/firstaid"
-	"emis-unified-go/internal/model"
 )
 
 var ErrFirstAidPatientIdentityConflict = firstaid.ErrPatientIdentityConflict
@@ -171,8 +171,8 @@ func (s *Store) CreateFirstAidPatient(
 		project_id, mpi_patient_id, medical_record_no, patient_name, gender, birth_date,
 		identity_number, phone, address, created_by, updated_by
 	) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		projectID, nullableString(input.MPIPatientID), input.MedicalRecordNo, input.PatientName,
-		input.Gender, nullableString(input.BirthDate), input.IdentityNumber, input.Phone,
+		projectID, storehelper.NullableString(input.MPIPatientID), input.MedicalRecordNo, input.PatientName,
+		input.Gender, storehelper.NullableString(input.BirthDate), input.IdentityNumber, input.Phone,
 		input.Address, user.ID, user.ID,
 	)
 	if err != nil {
@@ -224,8 +224,8 @@ func (s *Store) UpdateFirstAidPatient(
 		mpi_patient_id=?, medical_record_no=?, patient_name=?, gender=?, birth_date=?,
 		identity_number=?, phone=?, address=?, version=version+1, updated_by=?
 		WHERE project_id=? AND patient_id=? AND version=? AND deleted_at IS NULL`,
-		nullableString(input.MPIPatientID), input.MedicalRecordNo, input.PatientName, input.Gender,
-		nullableString(input.BirthDate), input.IdentityNumber, input.Phone, input.Address,
+		storehelper.NullableString(input.MPIPatientID), input.MedicalRecordNo, input.PatientName, input.Gender,
+		storehelper.NullableString(input.BirthDate), input.IdentityNumber, input.Phone, input.Address,
 		user.ID, projectID, patientID, input.PatientVersion,
 	)
 	if err != nil {
@@ -384,7 +384,7 @@ func insertFirstAidEncounter(
 		project_id, patient_id, center_type, legacy_emg_seq, visit_no, arrived_at,
 		diagnosis, status, remark, department_id, owner_user_id, created_by, updated_by
 	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		projectID, patientID, input.CenterType, nullableString(input.LegacyEmgSeq), input.VisitNo,
+		projectID, patientID, input.CenterType, storehelper.NullableString(input.LegacyEmgSeq), input.VisitNo,
 		input.ArrivedAt, input.Diagnosis, firstaid.FirstAidEncounterRegistered, input.Remark,
 		departmentID, ownerUserID, ownerUserID, ownerUserID,
 	)

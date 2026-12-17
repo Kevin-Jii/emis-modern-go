@@ -8,18 +8,17 @@ package coordinationapi
 
 import (
 	"context"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/coordinationstore"
+	"emis-unified-go/internal/model"
 	"errors"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/go-chi/chi/v5"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/coordinationstore"
-	"emis-unified-go/internal/model"
 )
 
 const emergencyHomepagePermissionModule = model.EmergencyHomepageModule
@@ -138,7 +137,7 @@ func (s *Server) emergencyHomepageRequestContext(w http.ResponseWriter, r *http.
 		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
 		return 0, model.User{}, false
 	}
-	if !userCanAccessProject(user, projectID) || !authz.HasBusinessPermission(user, projectID, emergencyHomepagePermissionModule, authz.PermQuery) {
+	if !apihelper.UserCanAccessProject(user, projectID) || !authz.HasBusinessPermission(user, projectID, emergencyHomepagePermissionModule, authz.PermQuery) {
 		s.writeJSON(w, http.StatusForbidden, map[string]any{
 			"code": http.StatusForbidden, "message": "没有急诊首页查询权限", "errorCode": "PERMISSION_DENIED",
 			"projectId":  projectID,

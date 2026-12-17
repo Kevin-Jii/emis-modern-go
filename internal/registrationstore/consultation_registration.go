@@ -9,12 +9,12 @@ package registrationstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-
-	"emis-unified-go/internal/model"
 )
 
 // ErrConsultationRegistrationExternalContractUnavailable 定义相关会诊登记外部系统不可用状态使用的固定值或共享状态。
@@ -122,7 +122,7 @@ func (s *Store) SignConsultationRegistrations(ctx context.Context, projectID int
 		if updateErr != nil {
 			return fmt.Errorf("sign consultation registration %s: %w", sequence, updateErr)
 		}
-		if err := expectAffected(result); err != nil {
+		if err := storehelper.ExpectAffected(result); err != nil {
 			return ErrConflict
 		}
 	}
@@ -179,7 +179,7 @@ func lockConsultationRegistrationCandidates(ctx context.Context, tx *sql.Tx, pro
 func consultationRegistrationWhere(projectID int64, user model.User, employeeNo string) ([]string, []any) {
 	where := []string{"cr.project_id=?", "cr.status='ACTIVE'", "cr.consultant_employee_no=?"}
 	args := []any{projectID, employeeNo}
-	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
+	if scope, scopeArgs := storehelper.PatientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

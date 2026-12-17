@@ -9,12 +9,12 @@ package roomstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
-
-	"emis-unified-go/internal/model"
 )
 
 var (
@@ -75,7 +75,7 @@ func (s *Store) CreateRoomObservationBedAudited(ctx context.Context, projectID i
 		result, insertErr := tx.ExecContext(ctx, `INSERT INTO room_observation_beds(
 			project_id, bed_num, bed_place, bed_type, order_num, status, version
 		) VALUES(?,?,?,?,?,'ACTIVE',1)`, projectID, input.BedNum, input.BedPlace, input.Type, input.OrderNum)
-		if isDuplicateKey(insertErr) {
+		if storehelper.IsDuplicateKey(insertErr) {
 			return model.RoomObservationBed{}, ErrRoomObservationBedExists
 		}
 		if insertErr != nil {
@@ -131,7 +131,7 @@ func (s *Store) UpdateRoomObservationBedAudited(ctx context.Context, projectID, 
 		SET bed_num=?, bed_place=?, bed_type=?, order_num=?, version=version+1
 		WHERE bed_id=? AND project_id=? AND status='ACTIVE' AND version=?`,
 		input.BedNum, input.BedPlace, input.Type, input.OrderNum, bedID, projectID, input.Version)
-	if isDuplicateKey(err) {
+	if storehelper.IsDuplicateKey(err) {
 		return model.RoomObservationBed{}, ErrRoomObservationBedExists
 	}
 	if err != nil {
@@ -435,7 +435,7 @@ func (s *Store) ClearRoomObservationBed(ctx context.Context, projectID int64, us
 
 // roomObservationWaitingWhere 执行抢救留观筛选条件，并保持调用方约定的输入、输出和错误边界。
 func roomObservationWaitingWhere(user model.User, projectID int64, query model.PatientListQuery) ([]string, []any) {
-	where, args := patientWhere(user, projectID, query)
+	where, args := storehelper.PatientWhere(user, projectID, query)
 	where = append(where,
 		"cst_dsp_cod IN ('6','11')",
 		"NOT EXISTS (SELECT 1 FROM room_observation_beds b WHERE b.project_id=patients.project_id AND b.emg_seq=patients.emg_seq AND b.status='ACTIVE')",
@@ -478,7 +478,7 @@ func roomObservationPatientSequenceWhere(user model.User, projectID int64, seque
 		args = append(args, sequence)
 	}
 	where := []string{"project_id=?", "deleted_at IS NULL", "emg_seq IN (" + strings.Join(placeholders, ",") + ")"}
-	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
+	if scope, scopeArgs := storehelper.PatientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

@@ -7,6 +7,9 @@
 package httpapi
 
 import (
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/store"
 	"errors"
 	"net/http"
 	"net/mail"
@@ -14,9 +17,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 )
 
 const (
@@ -90,7 +90,7 @@ func (s *Server) apiAccountPassword(w http.ResponseWriter, r *http.Request) {
 		s.writeMessage(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	err = s.store.ChangeAccountPassword(r.Context(), user.ID, input.CurrentPassword, input.NewPassword, s.tokenSessionID(bearerToken(r)))
+	err = s.store.ChangeAccountPassword(r.Context(), user.ID, input.CurrentPassword, input.NewPassword, s.tokenSessionID(apihelper.BearerToken(r)))
 	switch {
 	case errors.Is(err, store.ErrCurrentPasswordIncorrect):
 		s.writeAPIError(w, http.StatusUnauthorized, "CURRENT_PASSWORD_INCORRECT", "原密码不正确")

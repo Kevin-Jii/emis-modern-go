@@ -9,12 +9,12 @@ package personnelstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
 	"strings"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/model"
 )
 
 var ErrPersonnelInvalid = errors.New("invalid personnel maintenance data")
@@ -63,7 +63,7 @@ func (s *Store) ListPersonnelStaff(ctx context.Context, projectID int64, user mo
 	normalizePersonnelPage(&query.PageNum, &query.PageSize)
 	where := []string{"p.project_id=?", "p.status='ACTIVE'"}
 	args := []any{projectID}
-	if scope, scopeArgs := registrationScope(user, projectID, "p"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "p"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -137,7 +137,7 @@ func (s *Store) AssignPersonnelStaffAudited(ctx context.Context, projectID int64
 		_, err = tx.ExecContext(ctx, `INSERT INTO personnel_staff_profiles(
 			project_id, user_id, sort_num, department_id, owner_user_id, status, version
 		) VALUES (?, ?, ?, ?, ?, 'ACTIVE', 1)`, projectID, userID, nextSort, departmentID, userID)
-		if isDuplicateKey(err) {
+		if storehelper.IsDuplicateKey(err) {
 			return ErrConflict
 		}
 		if err != nil {
@@ -171,7 +171,7 @@ func (s *Store) UpdatePersonnelStaffAudited(ctx context.Context, projectID int64
 	if err != nil {
 		return model.PersonnelStaff{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return model.PersonnelStaff{}, ErrConflict
 	}
 	if err := writePersonnelAudit(ctx, tx, user, event, map[string]any{"staffId": input.StaffID}); err != nil {
@@ -200,7 +200,7 @@ func (s *Store) DeletePersonnelStaffAudited(ctx context.Context, projectID, staf
 	if err != nil {
 		return err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return ErrConflict
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE personnel_week_schedules
@@ -238,7 +238,7 @@ func (s *Store) ReorderPersonnelStaffAudited(ctx context.Context, projectID int6
 		if err != nil {
 			return err
 		}
-		if err := expectAffected(result); err != nil {
+		if err := storehelper.ExpectAffected(result); err != nil {
 			return ErrConflict
 		}
 	}

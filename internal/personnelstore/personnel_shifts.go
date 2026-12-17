@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"strings"
 )
@@ -63,7 +64,7 @@ func (s *Store) CreatePersonnelShiftAudited(ctx context.Context, projectID int64
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`, projectID, input.BanciName,
 		input.StartTime, input.EndTime, input.Foreground, input.Background, input.FontSize, input.Bold,
 		input.UseFlag, sortNumber, user.DeptID, user.ID)
-	if isDuplicateKey(err) {
+	if storehelper.IsDuplicateKey(err) {
 		return model.PersonnelShift{}, ErrConflict
 	}
 	if err != nil {
@@ -94,13 +95,13 @@ func (s *Store) UpdatePersonnelShiftAudited(ctx context.Context, projectID int64
 		WHERE shift_id=? AND project_id=? AND status='ACTIVE' AND version=?`, input.BanciName,
 		input.StartTime, input.EndTime, input.Foreground, input.Background, input.FontSize, input.Bold,
 		input.UseFlag, input.BanciID, projectID, input.Version)
-	if isDuplicateKey(err) {
+	if storehelper.IsDuplicateKey(err) {
 		return model.PersonnelShift{}, ErrConflict
 	}
 	if err != nil {
 		return model.PersonnelShift{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return model.PersonnelShift{}, ErrConflict
 	}
 	if err := writePersonnelAudit(ctx, tx, user, event, map[string]any{"shiftId": input.BanciID}); err != nil {
@@ -124,7 +125,7 @@ func (s *Store) SetPersonnelShiftStateAudited(ctx context.Context, projectID int
 	if err != nil {
 		return model.PersonnelShift{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return model.PersonnelShift{}, ErrConflict
 	}
 	if err := writePersonnelAudit(ctx, tx, user, event, map[string]any{"shiftId": input.BanciID, "useFlag": input.UseFlag}); err != nil {
@@ -165,7 +166,7 @@ func (s *Store) ReorderPersonnelShiftsAudited(ctx context.Context, projectID int
 		if err != nil {
 			return err
 		}
-		if err := expectAffected(result); err != nil {
+		if err := storehelper.ExpectAffected(result); err != nil {
 			return ErrConflict
 		}
 	}
@@ -187,7 +188,7 @@ func (s *Store) DeletePersonnelShiftAudited(ctx context.Context, projectID, shif
 	if err != nil {
 		return err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return ErrConflict
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE personnel_week_schedules SET shift_id=NULL, version=version+1
@@ -227,7 +228,7 @@ func (s *Store) ListPersonnelWeeklySchedule(ctx context.Context, projectID int64
 		args = append(args, date)
 	}
 	where := []string{"s.project_id=?", "s.status='ACTIVE'", "s.work_date IN (" + placeholders + ")"}
-	if scope, scopeArgs := registrationScope(user, projectID, "s"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "s"); scope != "" {
 		where, args = append(where, scope), append(args, scopeArgs...)
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT s.user_id, DATE_FORMAT(s.work_date, '%Y-%m-%d'), s.shift_id, s.version
@@ -295,7 +296,7 @@ func (s *Store) SavePersonnelWeeklyScheduleAudited(ctx context.Context, projectI
 				_, err := tx.ExecContext(ctx, `INSERT INTO personnel_week_schedules(
 					project_id, user_id, work_date, shift_id, department_id, owner_user_id, status, version
 				) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`, projectID, userID, date, *shiftID, departmentID, ownerUserID)
-				if isDuplicateKey(err) {
+				if storehelper.IsDuplicateKey(err) {
 					return model.PersonnelWeeklySchedule{}, ErrConflict
 				}
 				if err != nil {
@@ -310,7 +311,7 @@ func (s *Store) SavePersonnelWeeklyScheduleAudited(ctx context.Context, projectI
 			if err != nil {
 				return model.PersonnelWeeklySchedule{}, err
 			}
-			if err := expectAffected(result); err != nil {
+			if err := storehelper.ExpectAffected(result); err != nil {
 				return model.PersonnelWeeklySchedule{}, ErrConflict
 			}
 		}

@@ -9,15 +9,17 @@ package httpapi
 import (
 	"context"
 	"emis-unified-go/frontend/views"
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/logging"
 	"emis-unified-go/internal/model"
-	"github.com/a-h/templ"
-	"go.uber.org/zap"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/a-h/templ"
+	"go.uber.org/zap"
 )
 
 // apiPortalMenus 处理门户菜单接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
@@ -65,7 +67,7 @@ func (s *Server) portalMenuGroups(ctx context.Context, user model.User) ([]views
 // portalMenuAllowedForUser 执行门户菜单用户，并保持调用方约定的输入、输出和错误边界。
 func portalMenuAllowedForUser(user model.User, menu model.PortalMenu) bool {
 	if menu.Path == "/campuses" {
-		return isSuperAdmin(user)
+		return apihelper.IsSuperAdmin(user)
 	}
 	if menu.Permission == "" {
 		return true

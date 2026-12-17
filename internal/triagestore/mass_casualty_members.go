@@ -9,13 +9,13 @@ package triagestore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
+	"emis-unified-go/internal/triage"
 	"errors"
 	"fmt"
 	"strings"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/triage"
 )
 
 var _ triage.MassCasualtyMemberRepository = (*Store)(nil)
@@ -46,7 +46,7 @@ func (s *Store) ListMassCasualtyMembers(ctx context.Context, projectID, eventID 
 	}
 	where := []string{"m.project_id=?", "m.event_id=?", "m.status='ACTIVE'", "e.status='ACTIVE'"}
 	args := []any{projectID, eventID}
-	if scope, scopeArgs := registrationScope(user, projectID, "m"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "m"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -66,7 +66,7 @@ func (s *Store) ListMassCasualtyStatistics(ctx context.Context, projectID int64,
 		args = append(args, query.StartDate, query.EndDate)
 	}
 	for _, alias := range []string{"m", "e"} {
-		if scope, scopeArgs := registrationScope(user, projectID, alias); scope != "" {
+		if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, alias); scope != "" {
 			where = append(where, scope)
 			args = append(args, scopeArgs...)
 		}
@@ -94,7 +94,7 @@ func (s *Store) CreateMassCasualtyMemberAudited(ctx context.Context, projectID, 
 		draft.PatientName, draft.SexCode, draft.AgeValue, draft.AgeUnitCode, draft.Phone,
 		draft.DepartmentCode, draft.DepartmentName, draft.PrincipalName, draft.TriageNurseName,
 		draft.TriagedAt, user.DeptID, user.ID)
-	if isDuplicateKey(err) {
+	if storehelper.IsDuplicateKey(err) {
 		return triage.MassCasualtyMember{}, ErrConflict
 	}
 	if err != nil {
@@ -136,7 +136,7 @@ func (s *Store) UpdateMassCasualtyMemberPrincipalAudited(ctx context.Context, pr
 	if err != nil {
 		return triage.MassCasualtyMember{}, err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return triage.MassCasualtyMember{}, ErrConflict
 	}
 	if err := writeTriageAudit(ctx, tx, user, event, map[string]any{"eventId": eventID, "memberId": memberID}); err != nil {
@@ -168,7 +168,7 @@ func (s *Store) DeleteMassCasualtyMemberAudited(ctx context.Context, projectID, 
 	if err != nil {
 		return err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return ErrConflict
 	}
 	if err := refreshMassCasualtyPeopleCount(ctx, tx, projectID, eventID); err != nil {
@@ -260,7 +260,7 @@ func refreshMassCasualtyPeopleCount(ctx context.Context, tx *sql.Tx, projectID, 
 	if err != nil {
 		return err
 	}
-	if err := expectAffected(result); err != nil {
+	if err := storehelper.ExpectAffected(result); err != nil {
 		return ErrNotFound
 	}
 	return nil

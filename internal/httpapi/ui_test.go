@@ -8,15 +8,15 @@ package httpapi
 
 import (
 	"context"
+	"emis-unified-go/frontend/views"
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/model"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
-
-	"emis-unified-go/frontend/views"
-	"emis-unified-go/internal/model"
 )
 
 func TestRoleMutationAllowedProtectsAdministratorRole(t *testing.T) {
@@ -188,19 +188,19 @@ func TestProjectPermissionCodesUseExtendedMaskAndCustomButtons(t *testing.T) {
 
 // TestAuthorizationObjectsKeepSystemAndProjectDomainsSeparate 验证授权系统的预期行为、异常边界和回归约束。
 func TestAuthorizationObjectsKeepSystemAndProjectDomainsSeparate(t *testing.T) {
-	if got := authorizationObject("projects", 0); got != "system:projects" {
+	if got := apihelper.AuthorizationObject("projects", 0); got != "system:projects" {
 		t.Fatalf("unexpected project object: %s", got)
 	}
-	if got := authorizationObject("menus", 101); got != "system:project-menus" {
+	if got := apihelper.AuthorizationObject("menus", 101); got != "system:project-menus" {
 		t.Fatalf("unexpected project menu catalog object: %s", got)
 	}
-	if got := authorizationObject("roles", 101); got != "project:roles" {
+	if got := apihelper.AuthorizationObject("roles", 101); got != "project:roles" {
 		t.Fatalf("unexpected project role object: %s", got)
 	}
-	if got := authorizationObject("users", 101); got != "system:users" {
+	if got := apihelper.AuthorizationObject("users", 101); got != "system:users" {
 		t.Fatalf("unexpected user identity object: %s", got)
 	}
-	if got := authorizationObject("dictionary-items", 0); got != "system:dictionaries" {
+	if got := apihelper.AuthorizationObject("dictionary-items", 0); got != "system:dictionaries" {
 		t.Fatalf("dictionary item maintenance must use the dictionary permission domain: %s", got)
 	}
 }

@@ -9,14 +9,14 @@ package workstationstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/nurseworkstation"
+	"emis-unified-go/internal/storehelper"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
-
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/nurseworkstation"
 )
 
 const nurseRecordSelect = `
@@ -62,7 +62,7 @@ func (s *Store) ListNurseRecords(ctx context.Context, projectID int64, user mode
 func (s *Store) GetNurseRecord(ctx context.Context, projectID int64, resource string, recordID int64, user model.User) (model.NurseRecord, error) {
 	where := []string{"r.project_id=?", "r.record_type=?", "r.record_id=?", "r.status='ACTIVE'"}
 	args := []any{projectID, resource, recordID}
-	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "r"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -236,7 +236,7 @@ func nurseExecutionFields(orderFields map[string]any, user model.User, executedA
 	}
 	result["performanceTime"] = executedAt.Format("2006-01-02 15:04:05")
 	result["performanceOperCode"] = user.EmployeeNo
-	result["performanceOperName"] = displayUserName(user)
+	result["performanceOperName"] = storehelper.DisplayUserName(user)
 	return result
 }
 
@@ -244,7 +244,7 @@ func nurseExecutionFields(orderFields map[string]any, user model.User, executedA
 func (s *Store) ListNurseDepartmentStatistics(ctx context.Context, projectID int64, user model.User, startDate, endDate string) ([]model.NurseDepartmentStatistic, error) {
 	where := []string{"project_id=?"}
 	args := []any{projectID}
-	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
+	if scope, scopeArgs := storehelper.PatientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -297,7 +297,7 @@ func (s *Store) ListNurseDepartmentStatistics(ctx context.Context, projectID int
 func nurseRecordWhere(projectID int64, user model.User, query model.NurseRecordQuery) ([]string, []any) {
 	where := []string{"r.project_id=?", "r.record_type=?", "r.status='ACTIVE'"}
 	args := []any{projectID, query.Resource}
-	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "r"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
@@ -369,7 +369,7 @@ func scanNurseRecord(scanner nurseRecordScanner) (model.NurseRecord, error) {
 func lockedNurseRecord(ctx context.Context, tx *sql.Tx, projectID int64, resource string, recordID int64, user model.User) (model.NurseRecord, error) {
 	where := []string{"r.project_id=?", "r.record_type=?", "r.record_id=?", "r.status='ACTIVE'"}
 	args := []any{projectID, resource, recordID}
-	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+	if scope, scopeArgs := storehelper.RegistrationScope(user, projectID, "r"); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}

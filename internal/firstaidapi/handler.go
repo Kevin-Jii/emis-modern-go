@@ -1,15 +1,13 @@
 package firstaidapi
 
 import (
-	"net/http"
-	"strings"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/firstaid"
 	"emis-unified-go/internal/httpresponse"
 	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/model"
+	"github.com/go-chi/chi/v5"
+	"net/http"
 )
 
 // AuditFunc 写审计日志（急救独立进程写本库 audit_logs）。
@@ -22,7 +20,7 @@ func Handler(service *firstaid.Service, verifier identity.Verifier, audit AuditF
 		if verifier == nil {
 			return model.User{}, false
 		}
-		principal, err := verifier.Verify(r.Context(), bearerToken(r))
+		principal, err := verifier.Verify(r.Context(), apihelper.BearerToken(r))
 		if err != nil {
 			return model.User{}, false
 		}
@@ -40,17 +38,4 @@ func Handler(service *firstaid.Service, verifier identity.Verifier, audit AuditF
 	router.Delete("/api/v1/dynamic-forms/{formId}", server.ApiGlobalDynamicForm)
 	router.Route("/api/v1/projects/{projectId}", server.RegisterProjectRoutes)
 	return router
-}
-
-func bearerToken(r *http.Request) string {
-	if token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")); token != "" {
-		return token
-	}
-	if token := strings.TrimSpace(r.URL.Query().Get("access_token")); token != "" {
-		return token
-	}
-	if cookie, err := r.Cookie("emis_access_token"); err == nil {
-		return strings.TrimSpace(cookie.Value)
-	}
-	return ""
 }

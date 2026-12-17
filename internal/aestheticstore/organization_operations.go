@@ -4,12 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"emis-unified-go/internal/aesthetic"
 	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
-
-	"emis-unified-go/internal/aesthetic"
 )
 
 func (s *Store) CreateAestheticStore(ctx context.Context, actor aesthetic.Actor, input aesthetic.AestheticStoreInput) (aesthetic.AestheticStore, error) {

@@ -9,11 +9,10 @@ package applicationstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
 	"errors"
 	"fmt"
 	"strings"
-
-	"emis-unified-go/internal/model"
 )
 
 var (

@@ -7,6 +7,7 @@
 package httpapi
 
 import (
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/store"
@@ -36,7 +37,7 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 		s.writeMessage(w, 404, "管理资源不存在")
 		return
 	}
-	action := actionForMethod(r.Method)
+	action := apihelper.ActionForMethod(r.Method)
 	if action == "" || (info.ReadOnly && action != "read") {
 		return
 	}
@@ -91,7 +92,7 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		departments = departmentsAssignableByUser(user, projectID, departments)
 		permissions := resourcePermissionsForProject(user, "users", projectID)
-		permissions.Create = permissions.Create && isSuperAdmin(user)
+		permissions.Create = permissions.Create && apihelper.IsSuperAdmin(user)
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
 			"departments": departments, "roles": roles, "permissions": permissions,
 		}})
@@ -182,7 +183,7 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if resource == "users" {
-			if !isSuperAdmin(user) {
+			if !apihelper.IsSuperAdmin(user) {
 				s.writeMessage(w, http.StatusForbidden, "只有平台管理员可以创建全局账号")
 				return
 			}
@@ -278,7 +279,7 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 				s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "message": err.Error()})
 				return
 			}
-			if !isSuperAdmin(user) {
+			if !apihelper.IsSuperAdmin(user) {
 				if err := s.store.UpdateUserProjectRoles(r.Context(), id, projectID, adminRoleIDs(values["roleIds"])); err != nil {
 					s.writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "项目角色更新失败", "detail": err.Error()})
 					return
@@ -335,26 +336,26 @@ func (s *Server) apiAdminResources(w http.ResponseWriter, r *http.Request, user 
 	resources := make([]map[string]any, 0)
 	projectPermissions := map[string]bool{}
 	for _, action := range []string{"read", "create", "update", "delete"} {
-		projectPermissions[action] = resourcePermissionAllowedForProject(user, "projects", action, 0)
+		projectPermissions[action] = apihelper.ResourcePermissionAllowedForProject(user, "projects", action, 0)
 	}
 	resources = append(resources, map[string]any{"key": "projects", "label": "项目管理", "readOnly": false, "permissions": projectPermissions})
 	for _, key := range []string{"campuses", "users", "roles", "departments", "dictionaries", "dictionary-items", "medications", "files", "configs", "logs"} {
 		info, _ := store.AdminResource(key)
 		read, create, update, remove := false, false, false, false
 		if key == "campuses" {
-			read = isSuperAdmin(user)
+			read = apihelper.IsSuperAdmin(user)
 			create, update, remove = read, read, read
 		} else if resourceUsesCampusScope(key) {
-			object := authorizationObject(key, 1)
+			object := apihelper.AuthorizationObject(key, 1)
 			read, _ = authz.AuthorizeInAnyProject(user, object, "read")
 			create, _ = authz.AuthorizeInAnyProject(user, object, "create")
 			update, _ = authz.AuthorizeInAnyProject(user, object, "update")
 			remove, _ = authz.AuthorizeInAnyProject(user, object, "delete")
 			if key == "users" {
-				create = create && isSuperAdmin(user)
+				create = create && apihelper.IsSuperAdmin(user)
 			}
 		} else {
-			object := authorizationObject(key, 0)
+			object := apihelper.AuthorizationObject(key, 0)
 			read, _ = authz.Authorize(user, object, "read")
 			create, _ = authz.Authorize(user, object, "create")
 			update, _ = authz.Authorize(user, object, "update")

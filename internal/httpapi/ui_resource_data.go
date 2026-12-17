@@ -9,6 +9,7 @@ package httpapi
 import (
 	"context"
 	"emis-unified-go/frontend/views"
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"net/http"
@@ -55,7 +56,7 @@ func (s *Server) resourcePageData(ctx context.Context, user model.User, resource
 			data.Projects = projects
 		}
 	}
-	data.IsSuperAdmin = isSuperAdmin(user)
+	data.IsSuperAdmin = apihelper.IsSuperAdmin(user)
 	if resource == "projects" {
 		data.ApplicationSettingsProjects = make(map[int64]bool)
 		projects, err := s.store.ListProjects(ctx)

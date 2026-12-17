@@ -8,20 +8,19 @@ package documentapi
 
 import (
 	"bytes"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"strconv"
-	"strings"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/documentstore"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/go-chi/chi/v5"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
 )
 
 // registerGradeformsRoutes 注册评分表相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
@@ -43,7 +42,7 @@ func (s *Server) apiProjectGradeforms(w http.ResponseWriter, r *http.Request) {
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "评分表类型不存在")
 		return
 	}
-	recordID, err := optionalPositiveID(chi.URLParam(r, "recordId"))
+	recordID, err := apihelper.OptionalPositiveID(chi.URLParam(r, "recordId"))
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "记录 ID 无效")
 		return
@@ -72,12 +71,12 @@ func (s *Server) apiProjectGradeforms(w http.ResponseWriter, r *http.Request) {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "emgSeq 必须是有效的患者就诊序号")
 			return
 		}
-		pageNum, err := optionalPositiveQuery(r.URL.Query().Get("pageNum"), 1)
+		pageNum, err := apihelper.OptionalPositiveQuery(r.URL.Query().Get("pageNum"), 1)
 		if err != nil {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "pageNum 无效")
 			return
 		}
-		pageSize, err := optionalPositiveQuery(r.URL.Query().Get("pageSize"), 20)
+		pageSize, err := apihelper.OptionalPositiveQuery(r.URL.Query().Get("pageSize"), 20)
 		if err != nil || pageSize > 100 {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "pageSize 必须在 1 至 100 之间")
 			return
@@ -149,7 +148,7 @@ func (s *Server) apiProjectGradeforms(w http.ResponseWriter, r *http.Request) {
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": record.APIRecord()})
 	case recordID > 0 && r.Method == http.MethodDelete:
-		version, err := requiredVersion(r)
+		version, err := apihelper.RequiredVersion(r)
 		if err != nil {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除必须携带有效 version")
 			return

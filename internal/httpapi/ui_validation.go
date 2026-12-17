@@ -8,6 +8,7 @@ package httpapi
 
 import (
 	"context"
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"fmt"
@@ -18,7 +19,7 @@ import (
 // prepareRoleMutation 准备角色变更，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) prepareRoleMutation(ctx context.Context, user model.User, projectID int64, action string, roleID int64, values map[string]string) error {
 	values["actorIsSuperAdmin"] = "0"
-	if isSuperAdmin(user) {
+	if apihelper.IsSuperAdmin(user) {
 		values["actorIsSuperAdmin"] = "1"
 	}
 	if action == "create" {
@@ -31,7 +32,7 @@ func (s *Server) prepareRoleMutation(ctx context.Context, user model.User, proje
 		if err != nil || !allowed {
 			return fmt.Errorf("不能管理当前委托层级之外的角色")
 		}
-		if !isSuperAdmin(user) {
+		if !apihelper.IsSuperAdmin(user) {
 			roles, listErr := s.store.ListRoles(ctx, projectID)
 			if listErr != nil {
 				return fmt.Errorf("角色策略加载失败")

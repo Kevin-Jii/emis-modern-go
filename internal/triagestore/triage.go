@@ -9,15 +9,12 @@ package triagestore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
+	"emis-unified-go/internal/triage"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/go-sql-driver/mysql"
-
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/triage"
 )
 
 var _ triage.Repository = (*Store)(nil)
@@ -72,7 +69,7 @@ func (s *Store) PutTriageTimeoutRulesAudited(ctx context.Context, projectID int6
 				department_id, owner_user_id, status, version
 			) VALUES (?, ?, ?, ?, ?, ?, '0', 1)`,
 				projectID, input.TriageLevelCode, name, input.TimeoutMinutes, user.DeptID, user.ID)
-			if isDuplicateKey(err) {
+			if storehelper.IsDuplicateKey(err) {
 				return nil, ErrConflict
 			}
 			if err != nil {
@@ -87,7 +84,7 @@ func (s *Store) PutTriageTimeoutRulesAudited(ctx context.Context, projectID int6
 		if updateErr != nil {
 			return nil, updateErr
 		}
-		if err := expectAffected(result); err != nil {
+		if err := storehelper.ExpectAffected(result); err != nil {
 			return nil, ErrConflict
 		}
 	}
@@ -120,10 +117,4 @@ func writeTriageAudit(ctx context.Context, executor sqlExecutor, user model.User
 	_, err = executor.ExecContext(ctx, `INSERT INTO audit_logs(user_id, username, module, action, method, path, ip, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		user.ID, user.Username, event.Module, event.Action, event.Method, event.Path, event.IP, detail)
 	return err
-}
-
-// isDuplicateKey 判断数据库错误是否为 MySQL 唯一键冲突，用于转换为稳定的业务冲突错误。
-func isDuplicateKey(err error) bool {
-	var mysqlErr *mysql.MySQLError
-	return errors.As(err, &mysqlErr) && mysqlErr.Number == 1062
 }

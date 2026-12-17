@@ -2,12 +2,11 @@ package timelineapi
 
 import (
 	"emis-unified-go/internal/httpresponse"
-	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
 	"io"
 	"net/http"
-	"strconv"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 var now = time.Now
@@ -28,15 +27,6 @@ func (s *Server) zapLogger() *zap.Logger {
 		return s.logger
 	}
 	return zap.NewNop()
-}
-
-func projectIDFromChi(w http.ResponseWriter, r *http.Request, s *Server) (int64, bool) {
-	projectID, err := strconv.ParseInt(chi.URLParam(r, "projectId"), 10, 64)
-	if err != nil || projectID <= 0 {
-		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "项目 ID 无效")
-		return 0, false
-	}
-	return projectID, true
 }
 
 func decodeStrictJSON(r *http.Request, target any) error {

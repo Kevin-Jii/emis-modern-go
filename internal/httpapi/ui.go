@@ -9,6 +9,7 @@ package httpapi
 import (
 	"context"
 	"emis-unified-go/frontend/views"
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"net/http"
@@ -70,7 +71,7 @@ func loginSliderVerified(value string) bool {
 
 // pageLogout 吊销当前访问令牌、清除认证 Cookie，并重定向到登录页面。
 func (s *Server) pageLogout(w http.ResponseWriter, r *http.Request) {
-	if token := bearerToken(r); token != "" {
+	if token := apihelper.BearerToken(r); token != "" {
 		_ = s.revokeAccessToken(r.Context(), token)
 	}
 	http.SetCookie(w, &http.Cookie{Name: authCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
@@ -94,7 +95,7 @@ func (s *Server) pageDashboard(w http.ResponseWriter, r *http.Request) {
 	if projectErr != nil {
 		data.Error = "项目目录加载失败，请检查认证服务连接"
 	} else {
-		data.Projects = portalProjectCards(accessibleProjects(user, projects), bearerToken(r))
+		data.Projects = portalProjectCards(accessibleProjects(user, projects), apihelper.BearerToken(r))
 		data.ProjectPages = portalProjectPages(data.Projects)
 	}
 	groups, menuErr := s.portalMenuGroups(r.Context(), user)
@@ -139,7 +140,7 @@ func (s *Server) pageResource(w http.ResponseWriter, r *http.Request, resource s
 	}
 	projectID, _ := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("project_id")), 10, 64)
 	data := s.resourcePageData(r.Context(), user, resource, projectID)
-	if !resourcePermissionAllowedForProject(user, resource, "read", data.ProjectID) {
+	if !apihelper.ResourcePermissionAllowedForProject(user, resource, "read", data.ProjectID) {
 		http.Error(w, "没有访问该资源的权限", http.StatusForbidden)
 		return
 	}

@@ -7,15 +7,15 @@
 package registrationapi
 
 import (
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/model"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/domainerr"
-	"emis-unified-go/internal/model"
 )
 
 // TestRegistrationConflictUsesStableHTTPContract 验证登记HTTP契约的预期行为、异常边界和回归约束。
@@ -81,7 +81,7 @@ func TestRegistrationMethodsMapToPermissionBits(t *testing.T) {
 		http.MethodPatch:  authz.PermUpdate,
 	}
 	for method, expected := range tests {
-		if actual := registrationPermissionBit(method); actual != expected {
+		if actual := apihelper.RegistrationPermissionBit(method); actual != expected {
 			t.Fatalf("%s mapped to %d, want %d", method, actual, expected)
 		}
 	}

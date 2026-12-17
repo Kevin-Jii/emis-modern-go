@@ -9,11 +9,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"errors"
 	"fmt"
 	"strings"
-
-	"emis-unified-go/internal/model"
 )
 
 // ImportKnowledgeBasePackage 执行导入知识库，并保持调用方约定的输入、输出和错误边界。
@@ -100,9 +100,9 @@ func (s *Store) ImportKnowledgeBasePackage(ctx context.Context, projectID, knowl
 				project_id, knowledge_base_id, parent_id, identifier, node_code, node_name, business_domain, max_length,
 				value_type, dictionary_type, order_num, status, created_by, updated_by
 			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, knowledgeBaseID, parentID,
-				nullableString(imported.Node.Identifier), imported.Node.Code, imported.Node.Name,
-				nullableString(imported.Node.BusinessDomain), imported.Node.MaxLength, imported.Node.ValueType,
-				nullableString(imported.Node.DictionaryType), imported.Node.OrderNum, imported.Node.Status, userID, userID)
+				storehelper.NullableString(imported.Node.Identifier), imported.Node.Code, imported.Node.Name,
+				storehelper.NullableString(imported.Node.BusinessDomain), imported.Node.MaxLength, imported.Node.ValueType,
+				storehelper.NullableString(imported.Node.DictionaryType), imported.Node.OrderNum, imported.Node.Status, userID, userID)
 			if insertErr != nil {
 				return model.KnowledgeBaseImportResult{}, fmt.Errorf("create imported node %s: %w", imported.Node.Code, insertErr)
 			}

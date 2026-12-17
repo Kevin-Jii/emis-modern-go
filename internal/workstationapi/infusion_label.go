@@ -7,17 +7,16 @@
 package workstationapi
 
 import (
-	"errors"
-	"net/http"
-	"strconv"
-	"strings"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/infusionlabel"
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
+	"errors"
+	"github.com/go-chi/chi/v5"
+	"net/http"
+	"strconv"
+	"strings"
 )
 
 // apiProjectInfusionLabels 处理输液标签接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
@@ -102,11 +101,11 @@ func (s *Server) infusionLabelContext(w http.ResponseWriter, r *http.Request, pe
 // infusionLabelQuery 执行输液标签查询，并保持调用方约定的输入、输出和错误边界。
 func infusionLabelQuery(r *http.Request) (infusionlabel.Query, error) {
 	values := r.URL.Query()
-	pageNumber, err := optionalPositiveQuery(values.Get("pageNum"), 1)
+	pageNumber, err := apihelper.OptionalPositiveQuery(values.Get("pageNum"), 1)
 	if err != nil {
 		return infusionlabel.Query{}, errors.New("pageNum 无效")
 	}
-	pageSize, err := optionalPositiveQuery(values.Get("pageSize"), 15)
+	pageSize, err := apihelper.OptionalPositiveQuery(values.Get("pageSize"), 15)
 	if err != nil || pageSize > 100 {
 		return infusionlabel.Query{}, errors.New("pageSize 必须在 1 至 100 之间")
 	}
@@ -140,7 +139,7 @@ func (s *Server) writeInfusionLabelError(w http.ResponseWriter, err error, fallb
 	var externalErr *integration.Error
 	switch {
 	case errors.As(err, &externalErr):
-		s.writeExternalError(w, err)
+		apihelper.WriteExternalError(w, err)
 	case errors.Is(err, infusionlabel.ErrInvalidQuery), errors.Is(err, infusionlabel.ErrInvalidSort), errors.Is(err, infusionlabel.ErrInvalidPrint):
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	case errors.Is(err, infusionlabel.ErrDataScopeDenied):

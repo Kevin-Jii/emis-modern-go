@@ -2,16 +2,15 @@ package aestheticapi
 
 import (
 	"context"
+	"emis-unified-go/internal/aesthetic"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/identity"
+	"emis-unified-go/internal/model"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"emis-unified-go/internal/aesthetic"
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/identity"
-	"emis-unified-go/internal/model"
 )
 
 type fakeVerifier struct {

@@ -7,6 +7,10 @@
 package qualityapi
 
 import (
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/qualitystore"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,10 +21,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/qualitystore"
 )
 
 // registerQualityIndicatorRoutes 注册质控指标相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
@@ -158,7 +158,7 @@ func (s *Server) apiProjectQualityReportTableData(w http.ResponseWriter, r *http
 
 // qualityIndicatorRequestUser 执行质控指标请求用户，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) qualityIndicatorRequestUser(w http.ResponseWriter, r *http.Request, requiredBit uint64) (int64, model.User, bool) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return 0, model.User{}, false
 	}

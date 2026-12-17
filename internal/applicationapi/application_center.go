@@ -7,6 +7,11 @@
 package applicationapi
 
 import (
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/applicationstore"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/model"
 	"errors"
 	"net/http"
 	"regexp"
@@ -15,11 +20,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
-
-	"emis-unified-go/internal/applicationstore"
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/domainerr"
-	"emis-unified-go/internal/model"
 )
 
 var applicationCenterKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,63}$`)
@@ -373,7 +373,7 @@ func (s *Server) apiProjectBusinessApplicationMenuReorder(w http.ResponseWriter,
 
 // applicationCenterProjectMember 执行应用中心成员，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) applicationCenterProjectMember(w http.ResponseWriter, r *http.Request) (int64, model.User, bool) {
-	projectID, ok := projectIDFromChi(w, r, s)
+	projectID, ok := apihelper.ProjectIDFromChi(w, r)
 	if !ok {
 		return 0, model.User{}, false
 	}
@@ -382,7 +382,7 @@ func (s *Server) applicationCenterProjectMember(w http.ResponseWriter, r *http.R
 		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
 		return 0, model.User{}, false
 	}
-	if !userCanAccessProject(user, projectID) && !platformCanConfigureProjectApplications(user) {
+	if !apihelper.UserCanAccessProject(user, projectID) && !platformCanConfigureProjectApplications(user) {
 		s.writeAPIError(w, http.StatusForbidden, "PERMISSION_DENIED", "没有该项目的访问权限")
 		return 0, model.User{}, false
 	}
@@ -427,7 +427,7 @@ func (s *Server) requireApplicationCenterPermission(w http.ResponseWriter, user 
 
 // platformCanConfigureProjectApplications 允许拥有平台项目维护权限的管理员完成新项目的应用中心初始化。
 func platformCanConfigureProjectApplications(user model.User) bool {
-	return strings.TrimSpace(user.Username) != "" && resourcePermissionAllowedForProject(user, "projects", "update", 0)
+	return strings.TrimSpace(user.Username) != "" && apihelper.ResourcePermissionAllowedForProject(user, "projects", "update", 0)
 }
 
 // userCanReadApplicationCenterConfiguration 判断用户是否能进入项目级应用设置。
@@ -435,7 +435,7 @@ func userCanReadApplicationCenterConfiguration(user model.User, projectID int64)
 	if platformCanConfigureProjectApplications(user) {
 		return true
 	}
-	return userCanAccessProject(user, projectID) && authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, authz.PermQuery)
+	return apihelper.UserCanAccessProject(user, projectID) && authz.HasBusinessPermission(user, projectID, model.ApplicationCenterConfigModule, authz.PermQuery)
 }
 
 // authorizedBusinessApplications 执行业务应用，严格限定当前项目和用户数据范围，避免跨项目或越权访问。

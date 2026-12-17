@@ -7,18 +7,18 @@
 package patientstore
 
 import (
+	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/storehelper"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"emis-unified-go/internal/model"
 )
 
 // TestPatientWhereAppliesSoftDeleteAnd72HourRetention 验证患者筛选条件的预期行为、异常边界和回归约束。
 func TestPatientWhereAppliesSoftDeleteAnd72HourRetention(t *testing.T) {
 	user := model.User{ProjectAdmins: map[int64]bool{12: true}}
-	where, args := patientWhere(user, 12, model.PatientListQuery{Max24HzlFlag: "2"})
+	where, args := storehelper.PatientWhere(user, 12, model.PatientListQuery{Max24HzlFlag: "2"})
 	clause := strings.Join(where, " AND ")
 	for _, required := range []string{"deleted_at IS NULL", "cst_dsp_cod IN ('6','11')", "INTERVAL 72 HOUR", "sql_dat = ''"} {
 		if !strings.Contains(clause, required) {

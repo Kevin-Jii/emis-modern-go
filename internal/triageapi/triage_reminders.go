@@ -7,14 +7,13 @@
 package triageapi
 
 import (
-	"net/http"
-	"strconv"
-
-	"github.com/go-chi/chi/v5"
-
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/triage"
+	"github.com/go-chi/chi/v5"
+	"net/http"
+	"strconv"
 )
 
 // apiProjectTriageTimeoutReminders 处理分诊超时提醒接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
@@ -38,7 +37,7 @@ func (s *Server) apiProjectTriageTimeoutReminders(w http.ResponseWriter, r *http
 		return
 	}
 
-	query := patientQueryFromValues(r.URL.Query())
+	query := apihelper.PatientQueryFromValues(r.URL.Query())
 	candidates, err := s.patientStore.ListTriageReminderPatients(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询候诊超时患者失败")

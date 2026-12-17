@@ -7,13 +7,13 @@
 package patientapi
 
 import (
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/model"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
-
-	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/model"
 )
 
 // TestProjectPatientPath 验证患者的预期行为、异常边界和回归约束。
@@ -29,7 +29,7 @@ func TestProjectPatientPath(t *testing.T) {
 
 // TestPatientQueryFromLegacyValues 验证患者查询旧版兼容的预期行为、异常边界和回归约束。
 func TestPatientQueryFromLegacyValues(t *testing.T) {
-	query := patientQueryFromValues(url.Values{
+	query := apihelper.PatientQueryFromValues(url.Values{
 		"pageNum": {"2"}, "pageSize": {"60"}, "condition": {"张"},
 		"startTime": {"2026-07-01"}, "endTime": {"2026-07-14"},
 		"ageType": {"6"}, "ageOne": {"18"}, "ageTwo": {"65"},
@@ -42,7 +42,7 @@ func TestPatientQueryFromLegacyValues(t *testing.T) {
 
 // TestPatientListResponseKeepsLegacyPaginationShape 验证患者列表响应旧版兼容的预期行为、异常边界和回归约束。
 func TestPatientListResponseKeepsLegacyPaginationShape(t *testing.T) {
-	response := patientListResponse(model.PatientPage{Rows: []model.Patient{{EmgSeq: 7}}, Total: 1, PageNum: 1, PageSize: 20})
+	response := apihelper.PatientListResponse(model.PatientPage{Rows: []model.Patient{{EmgSeq: 7}}, Total: 1, PageNum: 1, PageSize: 20})
 	if response["total"] != 1 {
 		t.Fatalf("missing top-level total: %#v", response)
 	}
