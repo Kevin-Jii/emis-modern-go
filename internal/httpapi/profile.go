@@ -4,7 +4,10 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"sort"
 	"strings"
+
+	"github.com/go-chi/chi/v5"
 )
 
 type Profile string
@@ -26,60 +29,7 @@ func normalizeProfile(profile Profile) Profile {
 	}
 }
 
-func (s *Server) serviceBoundaryMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		profile := normalizeProfile(s.profile)
-		if r.URL.Path == "/healthz" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		kind := serviceForPath(r.URL.Path)
-		switch profile {
-		case ProfileUnified:
-			// The compatibility process still hosts the legacy emergency and
-			// first-aid handlers, but aesthetic has always been an independent
-			// service. Forward it instead of letting the generic project route
-			// misclassify the request as an unsupported project-maintenance API.
-			if kind == ProfileAesthetic {
-				s.proxyBusinessRequest(w, r, s.config.Services.AestheticURL)
-				return
-			}
-			next.ServeHTTP(w, r)
-		case ProfilePlatform:
-			switch kind {
-			case ProfileEmergency:
-				s.proxyBusinessRequest(w, r, s.config.Services.EmergencyURL)
-				return
-			case ProfileFirstAid:
-				s.proxyBusinessRequest(w, r, s.config.Services.FirstAidURL)
-				return
-			case ProfileAesthetic:
-				s.proxyBusinessRequest(w, r, s.config.Services.AestheticURL)
-				return
-			}
-			next.ServeHTTP(w, r)
-		case ProfileEmergency:
-			if kind != ProfileEmergency {
-				s.writeAPIError(w, http.StatusNotFound, "SERVICE_ROUTE_NOT_FOUND", "接口不属于急诊服务")
-				return
-			}
-			next.ServeHTTP(w, r)
-		case ProfileFirstAid:
-			if kind != ProfileFirstAid {
-				s.writeAPIError(w, http.StatusNotFound, "SERVICE_ROUTE_NOT_FOUND", "接口不属于急救服务")
-				return
-			}
-			next.ServeHTTP(w, r)
-		case ProfileAesthetic:
-			if kind != ProfileAesthetic {
-				s.writeAPIError(w, http.StatusNotFound, "SERVICE_ROUTE_NOT_FOUND", "接口不属于医美服务")
-				return
-			}
-			next.ServeHTTP(w, r)
-		}
-	})
-}
-
+// proxyBusinessRequest 把请求原样反向代理到业务服务。
 func (s *Server) proxyBusinessRequest(w http.ResponseWriter, r *http.Request, rawTarget string) {
 	target, err := url.Parse(strings.TrimSpace(rawTarget))
 	if err != nil || target.Scheme == "" || target.Host == "" {
@@ -93,50 +43,102 @@ func (s *Server) proxyBusinessRequest(w http.ResponseWriter, r *http.Request, ra
 	proxy.ServeHTTP(w, r)
 }
 
-func serviceForPath(path string) Profile {
-	if path == "/api/v1/dynamic-forms" || strings.HasPrefix(path, "/api/v1/dynamic-forms/") ||
-		strings.HasPrefix(path, "/firstaid/") || strings.HasPrefix(path, "/cdr/firstaid/") {
-		return ProfileFirstAid
+func (s *Server) proxyHandler(rawTarget string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.proxyBusinessRequest(w, r, rawTarget)
 	}
-	if strings.HasPrefix(path, "/emis/") || strings.HasPrefix(path, "/cdr/emis/") {
-		return ProfileEmergency
-	}
-	marker := "/api/v1/projects/"
-	if !strings.HasPrefix(path, marker) {
-		return ProfilePlatform
-	}
-	remainder := strings.TrimPrefix(path, marker)
-	slash := strings.IndexByte(remainder, '/')
-	if slash < 0 {
-		return ProfilePlatform
-	}
-	suffix := remainder[slash:]
-	if suffix == "/aesthetic" || strings.HasPrefix(suffix, "/aesthetic/") {
-		return ProfileAesthetic
-	}
-	if suffix == "/application-center/applications" || strings.HasPrefix(suffix, "/application-center/applications/") ||
-		suffix == "/application-center/application-catalog" || suffix == "/application-center/application-copies" {
-		return ProfilePlatform
-	}
-	for _, prefix := range []string{"/first-aid", "/dynamic-forms", "/dynamic-form-records"} {
-		if suffix == prefix || strings.HasPrefix(suffix, prefix+"/") {
-			return ProfileFirstAid
+}
+
+// routePattern 是一条已注册路由的方法与路径模式。
+type routePattern struct {
+	method  string
+	pattern string
+}
+
+// collectRoutePatterns 枚举路由器全部叶子路由（方法+模式），
+// 模式中的 chi 路由组通配段 "/*/" 还原为 "/"。
+func collectRoutePatterns(router chi.Routes) []routePattern {
+	var patterns []routePattern
+	var walk func(routes []chi.Route, prefix string)
+	walk = func(routes []chi.Route, prefix string) {
+		for _, route := range routes {
+			pattern := prefix + route.Pattern
+			if route.SubRoutes != nil {
+				walk(route.SubRoutes.Routes(), pattern)
+				continue
+			}
+			pattern = strings.ReplaceAll(pattern, "/*/", "/")
+			for method := range route.Handlers {
+				patterns = append(patterns, routePattern{method: method, pattern: pattern})
+			}
 		}
 	}
-	for _, prefix := range []string{
-		"/application-center", "/emergency-homepage", "/emergency-coordination",
-		"/timeline-maintenance", "/gradeforms", "/base-data", "/nursing-management",
-		"/personnel-maintenance", "/notification-maintenance", "/quality", "/registration-edit",
-		"/pre-triage", "/room-observation", "/patient-operations", "/document-center",
-		"/patients", "/triage-room", "/triage", "/equipment", "/nurse-workstation",
-		"/doctor-workstation", "/registrations", "/consultation-registration",
-		"/personnel", "/frist", "/rescue-observation",
-	} {
-		if suffix == prefix || strings.HasPrefix(suffix, prefix+"/") {
-			return ProfileEmergency
+	walk(router.Routes(), "")
+	sort.Slice(patterns, func(i, j int) bool {
+		if patterns[i].pattern != patterns[j].pattern {
+			return patterns[i].pattern < patterns[j].pattern
+		}
+		return patterns[i].method < patterns[j].method
+	})
+	return patterns
+}
+
+// projectRoutePatterns 在临时路由器上注册项目级路由并枚举其模式，
+// 作为 platform 代理路由的单一数据源（与 emergency/firstaid 实际注册一致）。
+func projectRoutePatterns(register func(chi.Router)) []routePattern {
+	router := chi.NewRouter()
+	router.Route("/api/v1/projects/{projectId}", register)
+	return collectRoutePatterns(router)
+}
+
+// registerProxyRoutes 按模式清单把代理 handler 注册到路由器；
+// 纯业务段（不在 excludeSegments 内）额外注册段级通配，
+// 使未登记子路径也走代理（与旧前缀分流行为一致）。
+func (s *Server) registerProxyRoutes(router chi.Router, patterns []routePattern, rawTarget string, excludeSegments map[string]bool) {
+	handler := s.proxyHandler(rawTarget)
+	registered := map[routePattern]bool{}
+	segments := map[string]bool{}
+	for _, pattern := range patterns {
+		if registered[pattern] {
+			continue
+		}
+		registered[pattern] = true
+		relative := strings.TrimPrefix(pattern.pattern, "/api/v1/projects/{projectId}")
+		if pattern.method == "*" {
+			router.Handle(relative, handler)
+		} else {
+			router.Method(pattern.method, relative, handler)
+		}
+		if segment, ok := projectSegment(pattern.pattern); ok && !excludeSegments[segment] {
+			segments[segment] = true
 		}
 	}
-	return ProfilePlatform
+	for segment := range segments {
+		base := "/" + segment
+		if !registered[routePattern{method: http.MethodGet, pattern: "/api/v1/projects/{projectId}" + base}] {
+			router.Handle(base, handler)
+		}
+		router.Handle(base+"/*", handler)
+	}
+}
+
+// projectSegment 取项目级路径模式的第一段。
+func projectSegment(pattern string) (string, bool) {
+	const marker = "/api/v1/projects/{projectId}/"
+	if !strings.HasPrefix(pattern, marker) {
+		return "", false
+	}
+	segment := strings.SplitN(strings.TrimPrefix(pattern, marker), "/", 2)[0]
+	return segment, segment != ""
+}
+
+// registerLegacyProxyRoutes 注册旧版业务入口的通配代理。
+func (s *Server) registerLegacyProxyRoutes(router chi.Router, prefixes []string, rawTarget string) {
+	handler := s.proxyHandler(rawTarget)
+	for _, prefix := range prefixes {
+		router.Handle(prefix, handler)
+		router.Handle(prefix+"/*", handler)
+	}
 }
 
 func (s *Server) apiServiceHealth(w http.ResponseWriter, _ *http.Request) {

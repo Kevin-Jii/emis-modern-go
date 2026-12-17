@@ -106,43 +106,6 @@ func TestTokenIntrospectionReturnsInactiveForInvalidToken(t *testing.T) {
 	}
 }
 
-func TestServiceForPath(t *testing.T) {
-	tests := []struct {
-		path string
-		want Profile
-	}{
-		{path: "/healthz", want: ProfilePlatform},
-		{path: "/.well-known/jwks.json", want: ProfilePlatform},
-		{path: "/api/v1/auth/me", want: ProfilePlatform},
-		{path: "/api/v1/projects/12", want: ProfilePlatform},
-		{path: "/api/v1/projects/12/users", want: ProfilePlatform},
-		{path: "/api/v1/projects/12/application-center", want: ProfileEmergency},
-		{path: "/api/v1/projects/12/application-center/applications", want: ProfilePlatform},
-		{path: "/api/v1/projects/12/application-center/applications/7/menus", want: ProfilePlatform},
-		{path: "/api/v1/projects/12/application-center/application-catalog", want: ProfilePlatform},
-		{path: "/api/v1/projects/12/application-center/application-copies", want: ProfilePlatform},
-		{path: "/api/v1/projects/12/patients", want: ProfileEmergency},
-		{path: "/api/v1/projects/12/triage/mass-casualty-events/3", want: ProfileEmergency},
-		{path: "/emis/ca/sign/createAuth.json", want: ProfileEmergency},
-		{path: "/cdr/emis/sso/check.json", want: ProfileEmergency},
-		{path: "/api/v1/dynamic-forms", want: ProfileFirstAid},
-		{path: "/api/v1/projects/12/first-aid/patients", want: ProfileFirstAid},
-		{path: "/api/v1/projects/12/dynamic-form-records/7", want: ProfileFirstAid},
-		{path: "/api/v1/projects/12/aesthetic/bootstrap", want: ProfileAesthetic},
-		{path: "/firstaid/patients.json", want: ProfileFirstAid},
-		{path: "/cdr/firstaid/patients.json", want: ProfileFirstAid},
-		{path: "/api/v1/projects/12/patients-extra", want: ProfilePlatform},
-		{path: "/api/v1/projects/12/first-aid-private", want: ProfilePlatform},
-	}
-	for _, test := range tests {
-		t.Run(test.path, func(t *testing.T) {
-			if got := serviceForPath(test.path); got != test.want {
-				t.Fatalf("serviceForPath(%q)=%q, want %q", test.path, got, test.want)
-			}
-		})
-	}
-}
-
 func TestPlatformProfileProxiesBusinessRoutes(t *testing.T) {
 	tests := []struct {
 		name       string

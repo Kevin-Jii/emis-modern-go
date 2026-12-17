@@ -28,8 +28,18 @@ var applicationCenterColorPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 
 // registerApplicationCenterRoutes 注册应用中心相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
 func (s *Server) registerApplicationCenterRoutes(project chi.Router) {
+	s.registerEmergencyApplicationCenterRoutes(project)
+	s.registerPlatformApplicationCenterRoutes(project)
+}
+
+// registerEmergencyApplicationCenterRoutes 只注册急诊侧应用中心入口。
+func (s *Server) registerEmergencyApplicationCenterRoutes(project chi.Router) {
 	// GET /application-center：查询应用中心。
 	project.Get("/application-center", s.apiProjectApplicationCenter)
+}
+
+// registerPlatformApplicationCenterRoutes 只注册平台侧应用配置路由。
+func (s *Server) registerPlatformApplicationCenterRoutes(project chi.Router) {
 	// GET /application-center/applications：查询业务应用。
 	project.Get("/application-center/applications", s.apiProjectBusinessApplications)
 	// GET /application-center/applications/options：查询原生管理页完整应用与 CRUD 能力。

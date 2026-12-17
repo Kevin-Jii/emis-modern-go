@@ -57,3 +57,13 @@ func New(store Store, currentUser func(*http.Request) (model.User, bool), audit 
 func (s *Server) RegisterProjectRoutes(project chi.Router) {
 	s.registerApplicationCenterRoutes(project)
 }
+
+// RegisterPlatformProjectRoutes 只注册平台侧应用配置路由。
+func (s *Server) RegisterPlatformProjectRoutes(project chi.Router) {
+	s.registerPlatformApplicationCenterRoutes(project)
+}
+
+// RegisterEmergencyProjectRoutes 只注册急诊侧应用中心入口。
+func (s *Server) RegisterEmergencyProjectRoutes(project chi.Router) {
+	s.registerEmergencyApplicationCenterRoutes(project)
+}

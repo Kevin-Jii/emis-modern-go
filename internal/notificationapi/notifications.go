@@ -311,6 +311,8 @@ func (s *Server) apiNotificationStream(w http.ResponseWriter, r *http.Request) {
 		s.writeAPIError(w, http.StatusInternalServerError, "STREAM_UNAVAILABLE", "当前服务不支持消息推送")
 		return
 	}
+	// SSE 长连接清除服务端 WriteTimeout 截止时间。
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	w.Header().Set("X-Accel-Buffering", "no")

@@ -1,8 +1,13 @@
 package servicehost
 
 import (
+	"context"
 	"errors"
+	"net"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"go.uber.org/zap"
@@ -69,27 +74,62 @@ func Run(profile httpapi.Profile, serviceName string, defaultPort int) int {
 		}
 	}
 	handler := httpapi.NewWithProfile(cfg, dataStore, adapters, logger.Named("http"), profile, verifier)
+	var mtlsServer *http.Server
+	var mtlsListener net.Listener
 	if profile == httpapi.ProfilePlatform {
-		mtlsServer, mtlsListener, mtlsErr := httpapi.MTLSListener(cfg, handler)
+		var mtlsErr error
+		mtlsServer, mtlsListener, mtlsErr = httpapi.MTLSListener(cfg, handler)
 		if mtlsErr != nil {
 			logger.Error("initialize mtls listener", zap.Error(mtlsErr))
 			return 1
 		}
-		if mtlsServer != nil {
-			logger.Info("mtls service starting", zap.String("address", cfg.Auth.MTLSListen))
-			go func() {
-				if err := mtlsServer.Serve(mtlsListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-					logger.Error("mtls service stopped", zap.Error(err))
-				}
-			}()
-			defer func() { _ = mtlsServer.Close() }()
-		}
 	}
-	server := &http.Server{Addr: cfg.Address(), Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	logger.Info("service starting", zap.String("service", serviceName), zap.String("address", cfg.Address()))
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		logger.Error("service stopped", zap.Error(err))
+	errorLogger, err := zap.NewStdLogAt(logger.Named("http_server"), zap.ErrorLevel)
+	if err != nil {
+		logger.Error("initialize HTTP server error logger", zap.Error(err))
 		return 1
 	}
+	server := &http.Server{
+		Addr:              cfg.Address(),
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+		ErrorLog:          errorLogger,
+	}
+	shutdownSignal, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	serverErrors := make(chan error, 2)
+	if mtlsServer != nil {
+		logger.Info("mtls service starting", zap.String("address", cfg.Auth.MTLSListen))
+		go func() { serverErrors <- mtlsServer.Serve(mtlsListener) }()
+	}
+	logger.Info("service starting", zap.String("service", serviceName), zap.String("address", cfg.Address()))
+	go func() { serverErrors <- server.ListenAndServe() }()
+
+	select {
+	case err := <-serverErrors:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("service stopped", zap.Error(err))
+			return 1
+		}
+	case <-shutdownSignal.Done():
+		logger.Info("service shutting down", zap.String("service", serviceName))
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if mtlsServer != nil {
+			if err := mtlsServer.Shutdown(shutdownCtx); err != nil {
+				logger.Error("graceful mtls shutdown failed", zap.Error(err))
+				_ = mtlsServer.Close()
+			}
+		}
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			logger.Error("graceful HTTP shutdown failed", zap.Error(err))
+			return 1
+		}
+	}
+	logger.Info("service stopped", zap.String("service", serviceName))
 	return 0
 }

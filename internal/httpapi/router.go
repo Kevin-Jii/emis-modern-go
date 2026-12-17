@@ -21,150 +21,182 @@ import (
 	"go.uber.org/zap"
 
 	"emis-unified-go/internal/logging"
+	"emis-unified-go/internal/patientapi"
+	"emis-unified-go/internal/registrationapi"
 )
 
 const requestIDHeader = "X-Request-ID"
 
 var fallbackRequestID atomic.Uint64
 
-// routes 创建 Chi 路由器，统一挂载日志、跨域、异常恢复中间件以及项目级接口，并把未迁移路径回退到旧版入口。
+// routes 按 profile 显式注册路由：platform 只注册平台路由并代理业务路由，
+// emergency 只注册急诊路由，unified 注册全部（医美始终代理）。
 func (s *Server) routes() http.Handler {
 	router := chi.NewRouter()
 	router.Use(s.accessLogMiddleware)
 	router.Use(s.corsMiddleware)
 	router.Use(s.recoveryMiddleware)
-	router.Use(s.serviceBoundaryMiddleware)
 	router.Get("/healthz", s.apiServiceHealth)
+	profile := normalizeProfile(s.profile)
+	switch profile {
+	case ProfilePlatform:
+		s.registerPlatformGlobalRoutes(router)
+		s.registerLegacyProxyRoutes(router, []string{"/emis", "/cdr/emis"}, s.config.Services.EmergencyURL)
+		router.Handle("/api/v1/dynamic-forms", s.proxyHandler(s.config.Services.FirstAidURL))
+		router.Handle("/api/v1/dynamic-forms/*", s.proxyHandler(s.config.Services.FirstAidURL))
+		s.registerLegacyProxyRoutes(router, []string{"/firstaid", "/cdr/firstaid"}, s.config.Services.FirstAidURL)
+		router.Route("/api/v1/projects/{projectId}", func(project chi.Router) {
+			s.registerPlatformProjectRoutes(project)
+			s.registerBusinessProxyProjectRoutes(project)
+		})
+		router.NotFound(s.ServeHTTP)
+		router.MethodNotAllowed(s.ServeHTTP)
+	case ProfileEmergency:
+		router.Route("/api/v1/projects/{projectId}", s.registerEmergencyProjectRoutes)
+		router.NotFound(s.emergencyNotFound)
+		router.MethodNotAllowed(s.emergencyNotFound)
+	case ProfileFirstAid:
+		s.registerFirstAidGlobalRoutes(router)
+		router.Route("/api/v1/projects/{projectId}", s.firstAidAPI.RegisterProjectRoutes)
+		router.NotFound(s.serviceNotFound("急救"))
+		router.MethodNotAllowed(s.serviceNotFound("急救"))
+	case ProfileAesthetic:
+		router.NotFound(s.serviceNotFound("医美"))
+		router.MethodNotAllowed(s.serviceNotFound("医美"))
+	default: // unified
+		s.registerPlatformGlobalRoutes(router)
+		s.registerFirstAidGlobalRoutes(router)
+		router.Route("/api/v1/projects/{projectId}", func(project chi.Router) {
+			s.registerPlatformProjectRoutes(project)
+			s.registerEmergencyProjectRoutes(project)
+			s.firstAidAPI.RegisterProjectRoutes(project)
+			s.registerAestheticProxyProjectRoutes(project)
+		})
+		router.NotFound(s.ServeHTTP)
+		router.MethodNotAllowed(s.ServeHTTP)
+	}
+	return router
+}
+
+// registerPlatformGlobalRoutes 注册 platform 全局路由。
+func (s *Server) registerPlatformGlobalRoutes(router chi.Router) {
 	router.Handle("/.well-known/jwks.json", http.HandlerFunc(s.apiJWKS))
 	router.Post("/oauth2/introspect", s.apiTokenIntrospection)
-	// 路由 /api/v1/modules/not-menu-permission：由非菜单权限处理，并按请求方法分派查询或变更操作。
 	router.Handle("/api/v1/modules/not-menu-permission", http.HandlerFunc(s.apiNotMenuPermission))
-	// GET /api/v1/notifications：查询通知。
 	router.Get("/api/v1/notifications", s.notificationAPI.ApiNotifications)
-	// GET /api/v1/notifications/stream：查询通知事件流。
 	router.Get("/api/v1/notifications/stream", s.notificationAPI.ApiNotificationStream)
-	// PUT /api/v1/notifications/read-all：全部标记已读通知。
 	router.Put("/api/v1/notifications/read-all", s.notificationAPI.ApiNotificationsReadAll)
-	// PUT /api/v1/notifications/{notificationId}/read：完整更新通知。
 	router.Put("/api/v1/notifications/{notificationId}/read", s.notificationAPI.ApiNotificationRead)
-	// GET /api/v1/dynamic-forms：查询平台级动态表单定义。
-	router.Get("/api/v1/dynamic-forms", s.firstAidAPI.ApiGlobalDynamicForms)
-	// PUT /api/v1/dynamic-forms/{formId}：创建或更新平台级动态表单定义。
-	router.Put("/api/v1/dynamic-forms/{formId}", s.firstAidAPI.ApiGlobalDynamicForm)
-	// DELETE /api/v1/dynamic-forms/{formId}：删除平台级动态表单定义。
-	router.Delete("/api/v1/dynamic-forms/{formId}", s.firstAidAPI.ApiGlobalDynamicForm)
-	// GET /knowledge-base：查询知识库。
+	s.registerKnowledgePages(router)
+}
+
+// registerKnowledgePages 注册知识库与字典的平台页面路由。
+func (s *Server) registerKnowledgePages(router chi.Router) {
 	router.Get("/knowledge-base", s.pageKnowledgeBase)
-	// POST /knowledge-base/libraries/create：创建知识库目录。
 	router.Post("/knowledge-base/libraries/create", s.pageKnowledgeBaseLibraryCreate)
-	// POST /knowledge-base/libraries/{knowledgeBaseId}/update：更新知识库目录。
 	router.Post("/knowledge-base/libraries/{knowledgeBaseId}/update", s.pageKnowledgeBaseLibraryUpdate)
-	// POST /knowledge-base/libraries/{knowledgeBaseId}/delete：删除知识库目录。
 	router.Post("/knowledge-base/libraries/{knowledgeBaseId}/delete", s.pageKnowledgeBaseLibraryDelete)
-	// POST /knowledge-base/nodes/create：创建知识库节点。
 	router.Post("/knowledge-base/nodes/create", s.pageKnowledgeBaseNodeCreate)
-	// POST /knowledge-base/nodes/{nodeId}/update：更新知识库节点。
 	router.Post("/knowledge-base/nodes/{nodeId}/update", s.pageKnowledgeBaseNodeUpdate)
-	// POST /knowledge-base/nodes/{nodeId}/delete：删除知识库节点。
 	router.Post("/knowledge-base/nodes/{nodeId}/delete", s.pageKnowledgeBaseNodeDelete)
-	// POST /knowledge-base/departments/{departmentId}/permissions：创建或提交知识库部门权限。
 	router.Post("/knowledge-base/departments/{departmentId}/permissions", s.pageKnowledgeBaseDepartmentPermissions)
-	// POST /knowledge-base/import：导入知识库表格。
 	router.Post("/knowledge-base/import", s.pageKnowledgeBaseExcelImport)
-	// GET /knowledge-base/libraries/{knowledgeBaseId}/export：导出知识库目录。
 	router.Get("/knowledge-base/libraries/{knowledgeBaseId}/export", s.pageKnowledgeBaseLibraryExport)
-	// GET /knowledge-base/nodes/{nodeId}/options/export：导出知识库节点选项。
 	router.Get("/knowledge-base/nodes/{nodeId}/options/export", s.pageKnowledgeBaseNodeOptionsExport)
-	// GET /surgery-dictionary：查询手术字典。
 	router.Get("/surgery-dictionary", s.pageSurgeryDictionary)
-	// POST /surgery-dictionary/create：创建手术字典。
 	router.Post("/surgery-dictionary/create", s.pageSurgeryDictionaryCreate)
-	// POST /surgery-dictionary/{entryId}/update：更新手术字典。
 	router.Post("/surgery-dictionary/{entryId}/update", s.pageSurgeryDictionaryUpdate)
-	// POST /surgery-dictionary/{entryId}/delete：删除手术字典。
 	router.Post("/surgery-dictionary/{entryId}/delete", s.pageSurgeryDictionaryDelete)
-	// POST /surgery-dictionary/import：导入手术字典。
 	router.Post("/surgery-dictionary/import", s.pageSurgeryDictionaryImport)
-	// GET /surgery-dictionary/export：导出手术字典。
 	router.Get("/surgery-dictionary/export", s.pageSurgeryDictionaryExport)
-	// GET /disease-dictionary：查询疾病字典。
 	router.Get("/disease-dictionary", s.pageDiseaseDictionary)
-	// POST /disease-dictionary/create：创建疾病字典。
 	router.Post("/disease-dictionary/create", s.pageDiseaseDictionaryCreate)
-	// POST /disease-dictionary/{entryId}/update：更新疾病字典。
 	router.Post("/disease-dictionary/{entryId}/update", s.pageDiseaseDictionaryUpdate)
-	// POST /disease-dictionary/{entryId}/delete：删除疾病字典。
 	router.Post("/disease-dictionary/{entryId}/delete", s.pageDiseaseDictionaryDelete)
-	// POST /disease-dictionary/import：导入疾病字典。
 	router.Post("/disease-dictionary/import", s.pageDiseaseDictionaryImport)
-	// GET /disease-dictionary/export：导出疾病字典。
 	router.Get("/disease-dictionary/export", s.pageDiseaseDictionaryExport)
-	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
-	router.Route("/api/v1/projects/{projectId}", func(project chi.Router) {
-		s.registerPlatformFileRoutes(project)
-		// GET /knowledge-base/libraries：查询知识库目录。
-		project.Get("/knowledge-base/libraries", s.apiProjectKnowledgeBaseLibraries)
-		// GET /knowledge-base/libraries/{knowledgeBaseId}/nodes：查询知识库节点。
-		project.Get("/knowledge-base/libraries/{knowledgeBaseId}/nodes", s.apiProjectKnowledgeBaseNodes)
-		s.registerKnowledgeDictionaryRoutes(project)
-		s.registerKnowledgeBaseManagementRoutes(project)
-		s.applicationAPI.RegisterProjectRoutes(project)
-		s.coordinationAPI.RegisterProjectRoutes(project)
-		s.firstAidAPI.RegisterProjectRoutes(project)
-		s.timelineAPI.RegisterProjectRoutes(project)
-		s.documentAPI.RegisterProjectRoutes(project)
-		s.baseDataAPI.RegisterProjectRoutes(project)
-		s.nursingAPI.RegisterProjectRoutes(project)
-		s.personnelAPI.RegisterProjectRoutes(project)
-		s.notificationAPI.RegisterProjectRoutes(project)
-		s.qualityAPI.RegisterProjectRoutes(project)
-		s.registrationAPI.RegisterProjectRoutes(project)
-		s.triageAPI.RegisterProjectRoutes(project)
-		s.equipmentAPI.RegisterProjectRoutes(project)
-		s.roomAPI.RegisterProjectRoutes(project)
-		s.patientAPI.RegisterProjectRoutes(project)
-		s.thirdPartyAPI.RegisterProjectRoutes(project)
-		// GET /dictionaries/items：查询字典。
-		project.Get("/dictionaries/items", s.apiProjectDictionaryItems)
-		// GET /users：查询用户。
-		project.Get("/users", s.apiProjectUserDirectory)
-		// GET /users/roles：查询用户角色。
-		project.Get("/users/roles", s.apiProjectUserRoles)
-		// 路由 /not-menu-imitate-login/entry：由模拟登录处理，并按请求方法分派查询或变更操作。
-		project.Handle("/not-menu-imitate-login/entry", http.HandlerFunc(s.apiProjectImitateLogin))
-		// 路由 /not-third-login/entry：由第三方登录处理，并按请求方法分派查询或变更操作。
-		project.Handle("/not-third-login/entry", http.HandlerFunc(s.apiProjectNotThirdLogin))
-		// 路由 /third-login-for-szyyy/entry：由第三方登录处理，并按请求方法分派查询或变更操作。
-		project.Handle("/third-login-for-szyyy/entry", http.HandlerFunc(s.apiProjectThirdLoginForSzyyy))
-		// GET /not-menu-iframe：查询非菜单内嵌页面。
-		project.Get("/not-menu-iframe", s.apiProjectNotMenuIframe)
-		// 路由 /not-menu-iframe-print/capability：由内嵌页面打印能力状态处理，并按请求方法分派查询或变更操作。
-		project.Handle("/not-menu-iframe-print/capability", http.HandlerFunc(s.apiProjectIframePrintCapability))
-		// GET /pre-triage/outtimelist：查询分诊超时提醒。
-		// GET /triage-room/outtimelist：查询分诊超时提醒。
-		// 路由 /triage/timeout-rules：由分诊超时规则处理，并按请求方法分派查询或变更操作。
-		// 路由 /triage/mass-casualty-events：由群伤事件处理，并按请求方法分派查询或变更操作。
-		// 路由 /triage/mass-casualty-events/{eventId}：由群伤事件处理，并按请求方法分派查询或变更操作。
-		// 路由 /triage/mass-casualty-events/{eventId}/coordinations：由群伤协同处理，并按请求方法分派查询或变更操作。
-		// 路由 /triage/mass-casualty-events/{eventId}/coordinations/{coordinationId}：由群伤协同处理，并按请求方法分派查询或变更操作。
-		// 路由 /triage/mass-casualty-events/{eventId}/members：由群伤成员处理，并按请求方法分派查询或变更操作。
-		// 路由 /triage/mass-casualty-events/{eventId}/members/emergency-registration：由群伤急诊登记处理，并按请求方法分派查询或变更操作。
-		// 路由 /triage/mass-casualty-events/{eventId}/members/{memberId}：由群伤成员处理，并按请求方法分派查询或变更操作。
-		// 路由 /triage/mass-casualty-statistics：由群伤统计处理，并按请求方法分派查询或变更操作。
-		// 路由 /equipment/devices：由设备处理，并按请求方法分派查询或变更操作。
-		// 路由 /equipment/devices/{deviceId}：由设备处理，并按请求方法分派查询或变更操作。
-		// 路由 /equipment/devices/{deviceId}/loans：由设备借用处理，并按请求方法分派查询或变更操作。
-		// 路由 /equipment/devices/{deviceId}/loans/{loanId}/return：由设备借用处理，并按请求方法分派查询或变更操作。
-		// 路由 /equipment/loans：由设备借用处理，并按请求方法分派查询或变更操作。
-		// 路由 /equipment/devices/{deviceId}/repairs：由设备维修处理，并按请求方法分派查询或变更操作。
-		// 路由 /equipment/devices/{deviceId}/repairs/{repairId}/complete：由设备维修处理，并按请求方法分派查询或变更操作。
-		// 路由 /equipment/repairs：由设备维修处理，并按请求方法分派查询或变更操作。
-		// 路由 /equipment/borrower-lookup：由设备借用人处理，并按请求方法分派查询或变更操作。
-		s.workstationAPI.RegisterProjectRoutes(project)
-	})
-	router.NotFound(s.ServeHTTP)
-	router.MethodNotAllowed(s.ServeHTTP)
-	return router
+}
+
+// registerPlatformProjectRoutes 注册 platform 项目级路由。
+func (s *Server) registerPlatformProjectRoutes(project chi.Router) {
+	s.registerPlatformFileRoutes(project)
+	project.Get("/knowledge-base/libraries", s.apiProjectKnowledgeBaseLibraries)
+	project.Get("/knowledge-base/libraries/{knowledgeBaseId}/nodes", s.apiProjectKnowledgeBaseNodes)
+	s.registerKnowledgeDictionaryRoutes(project)
+	s.registerKnowledgeBaseManagementRoutes(project)
+	s.applicationAPI.RegisterPlatformProjectRoutes(project)
+	s.notificationAPI.RegisterProjectRoutes(project)
+	s.thirdPartyAPI.RegisterProjectRoutes(project)
+	project.Get("/dictionaries/items", s.apiProjectDictionaryItems)
+	project.Get("/users", s.apiProjectUserDirectory)
+	project.Get("/users/roles", s.apiProjectUserRoles)
+	project.Handle("/not-menu-imitate-login/entry", http.HandlerFunc(s.apiProjectImitateLogin))
+	project.Handle("/not-third-login/entry", http.HandlerFunc(s.apiProjectNotThirdLogin))
+	project.Handle("/third-login-for-szyyy/entry", http.HandlerFunc(s.apiProjectThirdLoginForSzyyy))
+	project.Get("/not-menu-iframe", s.apiProjectNotMenuIframe)
+	project.Handle("/not-menu-iframe-print/capability", http.HandlerFunc(s.apiProjectIframePrintCapability))
+}
+
+// registerEmergencyProjectRoutes 注册急诊项目级路由（各域 API）。
+func (s *Server) registerEmergencyProjectRoutes(project chi.Router) {
+	s.applicationAPI.RegisterEmergencyProjectRoutes(project)
+	s.coordinationAPI.RegisterProjectRoutes(project)
+	s.timelineAPI.RegisterProjectRoutes(project)
+	s.documentAPI.RegisterProjectRoutes(project)
+	s.baseDataAPI.RegisterProjectRoutes(project)
+	s.nursingAPI.RegisterProjectRoutes(project)
+	s.personnelAPI.RegisterProjectRoutes(project)
+	s.qualityAPI.RegisterProjectRoutes(project)
+	s.registrationAPI.RegisterProjectRoutes(project)
+	s.triageAPI.RegisterProjectRoutes(project)
+	s.equipmentAPI.RegisterProjectRoutes(project)
+	s.roomAPI.RegisterProjectRoutes(project)
+	s.patientAPI.RegisterProjectRoutes(project)
+	s.workstationAPI.RegisterProjectRoutes(project)
+}
+
+// registerFirstAidGlobalRoutes 注册急救全局路由。
+func (s *Server) registerFirstAidGlobalRoutes(router chi.Router) {
+	router.Get("/api/v1/dynamic-forms", s.firstAidAPI.ApiGlobalDynamicForms)
+	router.Put("/api/v1/dynamic-forms/{formId}", s.firstAidAPI.ApiGlobalDynamicForm)
+	router.Delete("/api/v1/dynamic-forms/{formId}", s.firstAidAPI.ApiGlobalDynamicForm)
+}
+
+// registerBusinessProxyProjectRoutes 为 platform 注册业务服务项目级代理路由：
+// 模式由 emergency/firstaid 实际注册表枚举生成，不再维护独立前缀清单。
+func (s *Server) registerBusinessProxyProjectRoutes(project chi.Router) {
+	platformSegments := map[string]bool{}
+	for _, pattern := range projectRoutePatterns(s.registerPlatformProjectRoutes) {
+		if segment, ok := projectSegment(pattern.pattern); ok {
+			platformSegments[segment] = true
+		}
+	}
+	s.registerProxyRoutes(project, projectRoutePatterns(s.registerEmergencyProjectRoutes), s.config.Services.EmergencyURL, platformSegments)
+	s.registerProxyRoutes(project, projectRoutePatterns(s.firstAidAPI.RegisterProjectRoutes), s.config.Services.FirstAidURL, platformSegments)
+	s.registerAestheticProxyProjectRoutes(project)
+}
+
+// registerAestheticProxyProjectRoutes 注册医美项目级通配代理（医美始终独立服务）。
+func (s *Server) registerAestheticProxyProjectRoutes(project chi.Router) {
+	handler := s.proxyHandler(s.config.Services.AestheticURL)
+	project.Handle("/aesthetic", handler)
+	project.Handle("/aesthetic/*", handler)
+}
+
+// emergencyNotFound 处理 emergency 未注册路径：旧版急诊入口仍走兼容分发，其余 404。
+func (s *Server) emergencyNotFound(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/emis/") || strings.HasPrefix(r.URL.Path, "/cdr/emis/") ||
+		patientapi.IsProjectPatientPath(r.URL.Path) || registrationapi.IsProjectRegistrationPath(r.URL.Path) {
+		s.ServeHTTP(w, r)
+		return
+	}
+	s.serviceNotFound("急诊")(w, r)
+}
+
+func (s *Server) serviceNotFound(service string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		s.writeAPIError(w, http.StatusNotFound, "SERVICE_ROUTE_NOT_FOUND", "接口不属于"+service+"服务")
+	}
 }
 
 // corsMiddleware 执行跨域访问，并保持调用方约定的输入、输出和错误边界。
