@@ -43,6 +43,9 @@ func run() int {
 	defer func() { _ = logging.Sync(logger) }()
 
 	remoteVerifier, err := identity.NewRemoteVerifier(cfg.Auth.IntrospectionURL, cfg.Auth.IntrospectionServiceToken)
+	if err == nil {
+		remoteVerifier, err = remoteVerifier.WithMTLS(cfg.Auth.MTLSCAFile, cfg.Auth.MTLSCertFile, cfg.Auth.MTLSKeyFile, cfg.Auth.MTLSServerName)
+	}
 	verifier := remoteVerifier.WithAudience("emis-aesthetic")
 	if err != nil {
 		logger.Error("initialize platform identity verifier", zap.Error(err))

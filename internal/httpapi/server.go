@@ -1214,6 +1214,15 @@ func (s *Server) apiTokenIntrospection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) introspectionCallerAllowed(r *http.Request) bool {
+	// mTLS 客户端证书身份（SAN emis-<service>.internal）直接放行，
+	// 过渡期与 service token 并行，任一通过即可。
+	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+		for _, name := range r.TLS.PeerCertificates[0].DNSNames {
+			if strings.HasPrefix(name, "emis-") && strings.HasSuffix(name, ".internal") {
+				return true
+			}
+		}
+	}
 	expected := strings.TrimSpace(s.config.Auth.IntrospectionServiceToken)
 	if expected == "" {
 		host, _, err := net.SplitHostPort(r.RemoteAddr)

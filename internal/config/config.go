@@ -63,6 +63,14 @@ type AuthConfig struct {
 	SigningPrivateKey         string `yaml:"signing_private_key"`
 	IntrospectionURL          string `yaml:"introspection_url"`
 	IntrospectionServiceToken string `yaml:"introspection_service_token"`
+	// 服务间 mTLS（2026-12-17 拍板）：证书齐全时业务服务带客户端
+	// 证书调 introspection，platform 在 MTLSListen 上开 mTLS 端口；
+	// 过渡期 service token 保留回退。路径可经环境变量按服务覆盖。
+	MTLSCAFile     string `yaml:"mtls_ca_file"`
+	MTLSCertFile   string `yaml:"mtls_cert_file"`
+	MTLSKeyFile    string `yaml:"mtls_key_file"`
+	MTLSServerName string `yaml:"mtls_server_name"`
+	MTLSListen     string `yaml:"mtls_listen"`
 }
 
 type CORSConfig struct {
@@ -151,6 +159,20 @@ func Load() (Config, error) {
 	}
 	if value := os.Getenv("EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN"); value != "" {
 		cfg.Auth.IntrospectionServiceToken = value
+	}
+	for _, item := range []struct {
+		env    string
+		target *string
+	}{
+		{"EMIS_AUTH_MTLS_CA_FILE", &cfg.Auth.MTLSCAFile},
+		{"EMIS_AUTH_MTLS_CERT_FILE", &cfg.Auth.MTLSCertFile},
+		{"EMIS_AUTH_MTLS_KEY_FILE", &cfg.Auth.MTLSKeyFile},
+		{"EMIS_AUTH_MTLS_SERVER_NAME", &cfg.Auth.MTLSServerName},
+		{"EMIS_AUTH_MTLS_LISTEN", &cfg.Auth.MTLSListen},
+	} {
+		if value := os.Getenv(item.env); value != "" {
+			*item.target = value
+		}
 	}
 	if cfg.MySQL.MaxOpenConns == 0 {
 		cfg.MySQL.MaxOpenConns = 10

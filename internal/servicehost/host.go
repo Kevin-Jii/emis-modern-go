@@ -58,6 +58,9 @@ func Run(profile httpapi.Profile, serviceName string, defaultPort int) int {
 		var remote *identity.RemoteVerifier
 		remote, err = identity.NewRemoteVerifier(cfg.Auth.IntrospectionURL, cfg.Auth.IntrospectionServiceToken)
 		if err == nil {
+			remote, err = remote.WithMTLS(cfg.Auth.MTLSCAFile, cfg.Auth.MTLSCertFile, cfg.Auth.MTLSKeyFile, cfg.Auth.MTLSServerName)
+		}
+		if err == nil {
 			verifier = remote.WithAudience("emis-" + serviceName)
 		}
 		if err != nil {
@@ -66,6 +69,22 @@ func Run(profile httpapi.Profile, serviceName string, defaultPort int) int {
 		}
 	}
 	handler := httpapi.NewWithProfile(cfg, dataStore, adapters, logger.Named("http"), profile, verifier)
+	if profile == httpapi.ProfilePlatform {
+		mtlsServer, mtlsListener, mtlsErr := httpapi.MTLSListener(cfg, handler)
+		if mtlsErr != nil {
+			logger.Error("initialize mtls listener", zap.Error(mtlsErr))
+			return 1
+		}
+		if mtlsServer != nil {
+			logger.Info("mtls service starting", zap.String("address", cfg.Auth.MTLSListen))
+			go func() {
+				if err := mtlsServer.Serve(mtlsListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					logger.Error("mtls service stopped", zap.Error(err))
+				}
+			}()
+			defer func() { _ = mtlsServer.Close() }()
+		}
+	}
 	server := &http.Server{Addr: cfg.Address(), Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	logger.Info("service starting", zap.String("service", serviceName), zap.String("address", cfg.Address()))
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
