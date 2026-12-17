@@ -23,3 +23,5 @@ docs/*
 .idea/**/*
 .github/*
 .github/**/*
+.local-logs
+.local-logs/**/*

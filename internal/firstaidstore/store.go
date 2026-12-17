@@ -5,9 +5,18 @@ package firstaidstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
+	"time"
 
+	_ "github.com/go-sql-driver/mysql"
+
+	"emis-unified-go/internal/config"
 	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/migration"
+	"emis-unified-go/internal/model"
 )
 
 var (
@@ -43,4 +52,57 @@ func nullableString(value string) any {
 		return nil
 	}
 	return value
+}
+
+// Open 按急救服务自己的 DSN 打开数据库（参照 aestheticstore.Open）：
+// 建库、连接池、探活，auto_migrate 时跑本服务迁移目录。
+func Open(cfg config.Config) (*Store, error) {
+	if strings.TrimSpace(cfg.MySQL.DSN) == "" {
+		return nil, errors.New("firstaid MySQL DSN is required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := migration.EnsureDatabase(ctx, cfg.MySQL.DSN); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("mysql", cfg.MySQL.DSN)
+	if err != nil {
+		return nil, fmt.Errorf("open firstaid database: %w", err)
+	}
+	db.SetMaxOpenConns(cfg.MySQL.MaxOpenConns)
+	db.SetMaxIdleConns(cfg.MySQL.MaxIdleConns)
+	if cfg.MySQL.ConnMaxLifetime > 0 {
+		db.SetConnMaxLifetime(time.Duration(cfg.MySQL.ConnMaxLifetime) * time.Minute)
+	}
+	pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
+	if err := db.PingContext(pingCtx); err != nil {
+		cancelPing()
+		_ = db.Close()
+		return nil, fmt.Errorf("connect firstaid database: %w", err)
+	}
+	cancelPing()
+	if cfg.MySQL.AutoMigrate {
+		manager, err := migration.New(db, cfg.MySQL.MigrationDir)
+		if err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("prepare firstaid migrations: %w", err)
+		}
+		if _, err := manager.Up(ctx); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("run firstaid migrations: %w", err)
+		}
+	}
+	return &Store{db: db}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+// WriteAuditLog 写急救库本地审计表（与 internal/store 同结构）。
+func (s *Store) WriteAuditLog(ctx context.Context, user model.User, module, action, method, path, detail, ip string) error {
+	encodedDetail, err := json.Marshal(map[string]string{"message": detail})
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO audit_logs(user_id, username, module, action, method, path, ip, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, user.ID, user.Username, module, action, method, path, ip, encodedDetail)
+	return err
 }
