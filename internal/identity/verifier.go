@@ -3,6 +3,8 @@ package identity
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,10 +13,22 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"emis-unified-go/internal/logging"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/platformauth"
+)
+
+// introspection 缓存口径（2026-12-17 拍板）：成功结果缓存 60 秒，
+// 即权限回收最长延迟 60 秒生效；失败（inactive）只缓存 5 秒；
+// platform 不可达时已缓存身份可陈旧续用最长 5 分钟，超时 fail-closed。
+var (
+	introspectionCacheTTL     = 60 * time.Second
+	introspectionNegativeTTL  = 5 * time.Second
+	introspectionStaleMaxAge  = 5 * time.Minute
+	introspectionRetryBackoff = 200 * time.Millisecond
 )
 
 var ErrInactiveToken = errors.New("access token is inactive")
@@ -59,6 +73,23 @@ type RemoteVerifier struct {
 	endpoint     string
 	serviceToken string
 	client       *http.Client
+	now          func() time.Time
+
+	mu       sync.Mutex
+	cache    map[string]remoteCacheEntry
+	inflight map[string]*remoteCall
+}
+
+type remoteCacheEntry struct {
+	user      model.User
+	inactive  bool
+	fetchedAt time.Time
+}
+
+type remoteCall struct {
+	done chan struct{}
+	user model.User
+	err  error
 }
 
 func NewRemoteVerifier(endpoint, serviceToken string) (*RemoteVerifier, error) {
@@ -68,8 +99,9 @@ func NewRemoteVerifier(endpoint, serviceToken string) (*RemoteVerifier, error) {
 	}
 	return &RemoteVerifier{
 		endpoint: parsed.String(), serviceToken: strings.TrimSpace(serviceToken),
+		now: time.Now, cache: map[string]remoteCacheEntry{}, inflight: map[string]*remoteCall{},
 		client: &http.Client{
-			Timeout: 5 * time.Second,
+			Timeout: 2 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -81,6 +113,76 @@ func (v *RemoteVerifier) Verify(ctx context.Context, value string) (model.User, 
 	if v == nil || strings.TrimSpace(value) == "" {
 		return model.User{}, ErrInactiveToken
 	}
+	key := tokenCacheKey(value)
+	now := v.now()
+
+	v.mu.Lock()
+	if entry, ok := v.cache[key]; ok {
+		age := now.Sub(entry.fetchedAt)
+		if entry.inactive && age < introspectionNegativeTTL {
+			v.mu.Unlock()
+			return model.User{}, ErrInactiveToken
+		}
+		if !entry.inactive && age < introspectionCacheTTL {
+			user := entry.user
+			v.mu.Unlock()
+			return user, nil
+		}
+	}
+	if call, ok := v.inflight[key]; ok {
+		// 防击穿：同 token 并发请求合并为一次 introspection。
+		v.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.user, call.err
+		case <-ctx.Done():
+			return model.User{}, ctx.Err()
+		}
+	}
+	call := &remoteCall{done: make(chan struct{})}
+	v.inflight[key] = call
+	v.mu.Unlock()
+
+	user, err := v.introspect(ctx, value)
+
+	v.mu.Lock()
+	if err == nil {
+		v.cache[key] = remoteCacheEntry{user: user, fetchedAt: v.now()}
+	} else if errors.Is(err, ErrInactiveToken) {
+		v.cache[key] = remoteCacheEntry{inactive: true, fetchedAt: v.now()}
+	} else if entry, ok := v.cache[key]; ok && !entry.inactive &&
+		v.now().Sub(entry.fetchedAt) < introspectionStaleMaxAge {
+		// platform 故障时陈旧续用，超过上限 fail-closed。
+		user, err = entry.user, nil
+	}
+	delete(v.inflight, key)
+	call.user, call.err = user, err
+	close(call.done)
+	v.mu.Unlock()
+	return user, err
+}
+
+func tokenCacheKey(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
+}
+
+// introspect 调用 platform introspection；传输错误或 5xx 最多重试 1 次，
+// 不放大 platform 故障。inactive 是明确结论，不重试。
+func (v *RemoteVerifier) introspect(ctx context.Context, value string) (model.User, error) {
+	user, err := v.introspectOnce(ctx, value)
+	if err == nil || errors.Is(err, ErrInactiveToken) || ctx.Err() != nil {
+		return user, err
+	}
+	select {
+	case <-time.After(introspectionRetryBackoff):
+	case <-ctx.Done():
+		return model.User{}, ctx.Err()
+	}
+	return v.introspectOnce(ctx, value)
+}
+
+func (v *RemoteVerifier) introspectOnce(ctx context.Context, value string) (model.User, error) {
 	form := url.Values{"token": {value}}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, v.endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -89,6 +191,9 @@ func (v *RemoteVerifier) Verify(ctx context.Context, value string) (model.User, 
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if v.serviceToken != "" {
 		request.Header.Set("X-EMIS-Service-Token", v.serviceToken)
+	}
+	if requestID := logging.RequestID(ctx); requestID != "" {
+		request.Header.Set("X-Request-ID", requestID)
 	}
 	response, err := v.client.Do(request)
 	if err != nil {

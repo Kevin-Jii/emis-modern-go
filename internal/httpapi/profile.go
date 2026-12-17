@@ -130,6 +130,7 @@ func serviceForPath(path string) Profile {
 		"/pre-triage", "/room-observation", "/patient-operations", "/document-center",
 		"/patients", "/triage-room", "/triage", "/equipment", "/nurse-workstation",
 		"/doctor-workstation", "/registrations", "/consultation-registration",
+		"/personnel", "/frist", "/rescue-observation",
 	} {
 		if suffix == prefix || strings.HasPrefix(suffix, prefix+"/") {
 			return ProfileEmergency
