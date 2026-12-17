@@ -38,7 +38,7 @@ func TestRemoteVerifierRejectsInvalidJWTLocally(t *testing.T) {
 	}
 	sign := func(expires time.Time) string {
 		token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.RegisteredClaims{
-			Issuer: expectedIssuer, Audience: jwt.ClaimStrings{expectedAudience},
+			Issuer: expectedIssuer, Audience: jwt.ClaimStrings{"emis-services", "emis-emergency"},
 			Subject: "7", ID: "session", ExpiresAt: jwt.NewNumericDate(expires),
 		})
 		token.Header["kid"] = "k1"
@@ -65,5 +65,18 @@ func TestRemoteVerifierRejectsInvalidJWTLocally(t *testing.T) {
 	}
 	if introspections.Load() != 1 {
 		t.Fatalf("invalid tokens must not reach introspection, got %d calls", introspections.Load())
+	}
+}
+
+func TestRemoteVerifierAudiencePerService(t *testing.T) {
+	verifier := &RemoteVerifier{audience: "emis-emergency"}
+	if err := verifier.checkAudience([]string{"emis-services", "emis-emergency", "emis-firstaid"}); err != nil {
+		t.Fatalf("own audience must pass: %v", err)
+	}
+	if err := verifier.checkAudience([]string{"emis-firstaid"}); err == nil {
+		t.Fatal("other service audience must be rejected")
+	}
+	if err := verifier.checkAudience([]string{"emis-services"}); err != nil {
+		t.Fatalf("legacy audience must fall back, got %v", err)
 	}
 }

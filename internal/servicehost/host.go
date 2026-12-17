@@ -55,7 +55,11 @@ func Run(profile httpapi.Profile, serviceName string, defaultPort int) int {
 	}
 	var verifier identity.Verifier
 	if profile != httpapi.ProfilePlatform {
-		verifier, err = identity.NewRemoteVerifier(cfg.Auth.IntrospectionURL, cfg.Auth.IntrospectionServiceToken)
+		var remote *identity.RemoteVerifier
+		remote, err = identity.NewRemoteVerifier(cfg.Auth.IntrospectionURL, cfg.Auth.IntrospectionServiceToken)
+		if err == nil {
+			verifier = remote.WithAudience("emis-" + serviceName)
+		}
 		if err != nil {
 			logger.Error("initialize platform identity verifier", zap.Error(err))
 			return 1

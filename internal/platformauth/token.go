@@ -114,7 +114,7 @@ func (m *Manager) Issue(userID int64, ttl time.Duration) (IssuedToken, error) {
 	sessionID := base64.RawURLEncoding.EncodeToString(sessionBytes)
 	claims := Claims{RegisteredClaims: jwt.RegisteredClaims{
 		Issuer: m.issuer, Subject: strconv.FormatInt(userID, 10),
-		Audience: jwt.ClaimStrings{m.audience}, ID: sessionID,
+		Audience: m.audiences(), ID: sessionID,
 		IssuedAt: jwt.NewNumericDate(now), NotBefore: jwt.NewNumericDate(now.Add(-5 * time.Second)),
 		ExpiresAt: jwt.NewNumericDate(expiresAt),
 	}}
@@ -125,6 +125,20 @@ func (m *Manager) Issue(userID int64, ttl time.Duration) (IssuedToken, error) {
 		return IssuedToken{}, err
 	}
 	return IssuedToken{Value: value, SessionID: sessionID, ExpiresAt: expiresAt}, nil
+}
+
+// audiences 签发时写入全部服务 aud（aud 按服务区分，2026-12-17），
+// 并保留配置的旧 audience 作过渡；业务服务本地验签只认自己那一个。
+func (m *Manager) audiences() jwt.ClaimStrings {
+	seen := map[string]bool{}
+	var result jwt.ClaimStrings
+	for _, audience := range []string{m.audience, "emis-platform", "emis-emergency", "emis-firstaid", "emis-aesthetic"} {
+		if audience != "" && !seen[audience] {
+			seen[audience] = true
+			result = append(result, audience)
+		}
+	}
+	return result
 }
 
 func (m *Manager) Parse(value string) (Claims, error) {

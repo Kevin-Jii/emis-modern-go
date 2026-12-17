@@ -73,6 +73,7 @@ func (v *LocalVerifier) Verify(ctx context.Context, value string) (model.User, e
 type RemoteVerifier struct {
 	endpoint     string
 	serviceToken string
+	audience     string
 	client       *http.Client
 	now          func() time.Time
 
@@ -111,6 +112,15 @@ func NewRemoteVerifier(endpoint, serviceToken string) (*RemoteVerifier, error) {
 			},
 		},
 	}, nil
+}
+
+// WithAudience 设置本服务期望的 JWT aud（如 emis-emergency）。
+// 未设置时按旧口径 emis-services 处理。
+func (v *RemoteVerifier) WithAudience(audience string) *RemoteVerifier {
+	if v != nil && strings.TrimSpace(audience) != "" {
+		v.audience = strings.TrimSpace(audience)
+	}
+	return v
 }
 
 func (v *RemoteVerifier) Verify(ctx context.Context, value string) (model.User, error) {

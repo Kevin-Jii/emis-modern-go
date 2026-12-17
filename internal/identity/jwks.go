@@ -23,8 +23,13 @@ import (
 var (
 	jwksRefreshInterval = 10 * time.Minute
 	expectedIssuer      = "emis-platform"
-	expectedAudience    = "emis-services"
 )
+
+// serviceAudiences 是 aud 按服务区分后的全部服务 aud。
+var serviceAudiences = map[string]bool{
+	"emis-platform": true, "emis-emergency": true,
+	"emis-firstaid": true, "emis-aesthetic": true,
+}
 
 type jwksDocument struct {
 	Keys []struct {
@@ -64,12 +69,11 @@ func (v *RemoteVerifier) verifyJWTLocally(ctx context.Context, value string) err
 	},
 		jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}),
 		jwt.WithIssuer(expectedIssuer),
-		jwt.WithAudience(expectedAudience),
 		jwt.WithExpirationRequired(),
 		jwt.WithLeeway(5*time.Second),
 	)
 	if parseErr == nil {
-		return nil
+		return v.checkAudience(claims.Audience)
 	}
 	if errors.Is(parseErr, jwt.ErrTokenExpired) || errors.Is(parseErr, jwt.ErrTokenNotValidYet) ||
 		errors.Is(parseErr, jwt.ErrTokenSignatureInvalid) || errors.Is(parseErr, jwt.ErrTokenInvalidIssuer) ||
@@ -98,11 +102,32 @@ func (v *RemoteVerifier) verifyWithKeys(value string, keys map[string]ed25519.Pu
 	},
 		jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}),
 		jwt.WithIssuer(expectedIssuer),
-		jwt.WithAudience(expectedAudience),
 		jwt.WithExpirationRequired(),
 		jwt.WithLeeway(5*time.Second),
 	)
 	if err != nil {
+		return ErrInactiveToken
+	}
+	return v.checkAudience(claims.Audience)
+}
+
+// checkAudience：token 带服务 aud 但不含本服务 aud 时明确拒绝
+// （防跨服务误用）；只有旧 aud 的存量 token 回退 introspection。
+func (v *RemoteVerifier) checkAudience(audiences []string) error {
+	own := v.audience
+	if own == "" {
+		return nil
+	}
+	hasServiceAudience := false
+	for _, audience := range audiences {
+		if audience == own {
+			return nil
+		}
+		if serviceAudiences[audience] {
+			hasServiceAudience = true
+		}
+	}
+	if hasServiceAudience {
 		return ErrInactiveToken
 	}
 	return nil
