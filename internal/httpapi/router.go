@@ -20,6 +20,7 @@ import (
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 	"go.uber.org/zap"
 
+	"emis-unified-go/internal/httpresponse"
 	"emis-unified-go/internal/logging"
 	"emis-unified-go/internal/patientapi"
 	"emis-unified-go/internal/registrationapi"
@@ -34,6 +35,7 @@ var fallbackRequestID atomic.Uint64
 func (s *Server) routes() http.Handler {
 	router := chi.NewRouter()
 	router.Use(s.accessLogMiddleware)
+	router.Use(httpresponse.Middleware)
 	router.Use(s.corsMiddleware)
 	router.Use(s.recoveryMiddleware)
 	router.Get("/healthz", s.apiServiceHealth)

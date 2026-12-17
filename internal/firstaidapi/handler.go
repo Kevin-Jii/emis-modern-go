@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"emis-unified-go/internal/firstaid"
+	"emis-unified-go/internal/httpresponse"
 	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/model"
 )
@@ -28,6 +29,7 @@ func Handler(service *firstaid.Service, verifier identity.Verifier, audit AuditF
 		return user, true
 	}, audit)
 	router := chi.NewRouter()
+	router.Use(httpresponse.Middleware)
 	router.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		server.writeJSON(w, http.StatusOK, map[string]any{
 			"code": http.StatusOK, "service": "emis-firstaid", "status": "ok",
