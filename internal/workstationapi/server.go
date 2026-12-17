@@ -20,9 +20,9 @@ type Store interface {
 	ListDoctorParentOrders(ctx context.Context, projectID, emgSeq int64, user model.User, condition string) ([]model.DoctorParentOrder, error)
 }
 
-// LegacyStore 是尚未搬迁的患者域方法（过渡期由 httpapi 注入 dataStore，
-// 待患者域搬迁后收窄）。
-type LegacyStore interface {
+// PatientStore 是患者列表/详情查询面，由 patientstore 实现
+// （患者域搬迁后自 legacy 接口收窄）。
+type PatientStore interface {
 	ListPatients(ctx context.Context, projectID int64, user model.User, query model.PatientListQuery) (model.PatientPage, error)
 	GetPatientByEmgSeq(ctx context.Context, projectID, emgSeq int64, user model.User) (model.Patient, error)
 }
@@ -39,13 +39,13 @@ type Server struct {
 	infusionLabelService *infusionlabel.Service
 	dictionaryService    DictionaryService
 	store                Store
-	legacy               LegacyStore
+	patientStore         PatientStore
 	currentUser          func(*http.Request) (model.User, bool)
 	audit                func(*http.Request, model.User, string, string, string)
 }
 
 // New 构造工作站 API 服务；currentUser/audit 为 nil 时使用安全默认。
-func New(service *nurseworkstation.Service, infusionLabelService *infusionlabel.Service, dictionaryService DictionaryService, store Store, legacy LegacyStore, currentUser func(*http.Request) (model.User, bool), audit func(*http.Request, model.User, string, string, string)) *Server {
+func New(service *nurseworkstation.Service, infusionLabelService *infusionlabel.Service, dictionaryService DictionaryService, store Store, patientStore PatientStore, currentUser func(*http.Request) (model.User, bool), audit func(*http.Request, model.User, string, string, string)) *Server {
 	if currentUser == nil {
 		currentUser = func(*http.Request) (model.User, bool) { return model.User{}, false }
 	}
@@ -54,7 +54,7 @@ func New(service *nurseworkstation.Service, infusionLabelService *infusionlabel.
 	}
 	return &Server{
 		service: service, infusionLabelService: infusionLabelService,
-		dictionaryService: dictionaryService, store: store, legacy: legacy,
+		dictionaryService: dictionaryService, store: store, patientStore: patientStore,
 		currentUser: currentUser, audit: audit,
 	}
 }

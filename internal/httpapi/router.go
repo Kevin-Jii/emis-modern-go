@@ -40,13 +40,13 @@ func (s *Server) routes() http.Handler {
 	// 路由 /api/v1/modules/not-menu-permission：由非菜单权限处理，并按请求方法分派查询或变更操作。
 	router.Handle("/api/v1/modules/not-menu-permission", http.HandlerFunc(s.apiNotMenuPermission))
 	// GET /api/v1/notifications：查询通知。
-	router.Get("/api/v1/notifications", s.apiNotifications)
+	router.Get("/api/v1/notifications", s.notificationAPI.ApiNotifications)
 	// GET /api/v1/notifications/stream：查询通知事件流。
-	router.Get("/api/v1/notifications/stream", s.apiNotificationStream)
+	router.Get("/api/v1/notifications/stream", s.notificationAPI.ApiNotificationStream)
 	// PUT /api/v1/notifications/read-all：全部标记已读通知。
-	router.Put("/api/v1/notifications/read-all", s.apiNotificationsReadAll)
+	router.Put("/api/v1/notifications/read-all", s.notificationAPI.ApiNotificationsReadAll)
 	// PUT /api/v1/notifications/{notificationId}/read：完整更新通知。
-	router.Put("/api/v1/notifications/{notificationId}/read", s.apiNotificationRead)
+	router.Put("/api/v1/notifications/{notificationId}/read", s.notificationAPI.ApiNotificationRead)
 	// GET /api/v1/dynamic-forms：查询平台级动态表单定义。
 	router.Get("/api/v1/dynamic-forms", s.firstAidAPI.ApiGlobalDynamicForms)
 	// PUT /api/v1/dynamic-forms/{formId}：创建或更新平台级动态表单定义。
@@ -108,43 +108,22 @@ func (s *Server) routes() http.Handler {
 		project.Get("/knowledge-base/libraries/{knowledgeBaseId}/nodes", s.apiProjectKnowledgeBaseNodes)
 		s.registerKnowledgeDictionaryRoutes(project)
 		s.registerKnowledgeBaseManagementRoutes(project)
-		s.registerApplicationCenterRoutes(project)
-		s.registerEmergencyHomepageRoutes(project)
-		s.registerEmergencyCoordinationRoutes(project)
+		s.applicationAPI.RegisterProjectRoutes(project)
+		s.coordinationAPI.RegisterProjectRoutes(project)
 		s.firstAidAPI.RegisterProjectRoutes(project)
-		s.registerTimelineMaintenanceRoutes(project)
-		s.registerGradeformsRoutes(project)
-		s.registerBaseDataRoutes(project)
-		s.registerNursingManagementRoutes(project)
-		s.registerPersonnelMaintenanceRoutes(project)
-		s.registerNotificationMaintenanceRoutes(project)
-		s.registerQualityIndicatorRoutes(project)
+		s.timelineAPI.RegisterProjectRoutes(project)
+		s.documentAPI.RegisterProjectRoutes(project)
+		s.baseDataAPI.RegisterProjectRoutes(project)
+		s.nursingAPI.RegisterProjectRoutes(project)
+		s.personnelAPI.RegisterProjectRoutes(project)
+		s.notificationAPI.RegisterProjectRoutes(project)
+		s.qualityAPI.RegisterProjectRoutes(project)
 		s.registrationAPI.RegisterProjectRoutes(project)
 		s.triageAPI.RegisterProjectRoutes(project)
 		s.equipmentAPI.RegisterProjectRoutes(project)
-		s.registerRoomObservationRoutes(project)
-		s.registerPatientOperationRoutes(project)
-		s.registerThirdPartyExchangeRoutes(project)
-		// 路由 /document-center/templates：由文档中心处理，并按请求方法分派查询或变更操作。
-		project.Handle("/document-center/templates", http.HandlerFunc(s.apiProjectDocumentCenter))
-		// 路由 /document-center/templates/{templateId}：由文档中心处理，并按请求方法分派查询或变更操作。
-		project.Handle("/document-center/templates/{templateId}", http.HandlerFunc(s.apiProjectDocumentCenter))
-		// 路由 /document-center/templates/{templateId}/publish：由文档中心处理，并按请求方法分派查询或变更操作。
-		project.Handle("/document-center/templates/{templateId}/publish", http.HandlerFunc(s.apiProjectDocumentCenter))
-		// 路由 /document-center/templates/{templateId}/permissions：由文档中心处理，并按请求方法分派查询或变更操作。
-		project.Handle("/document-center/templates/{templateId}/permissions", http.HandlerFunc(s.apiProjectDocumentCenter))
-		// 路由 /document-center/documents：由文档中心处理，并按请求方法分派查询或变更操作。
-		project.Handle("/document-center/documents", http.HandlerFunc(s.apiProjectDocumentCenter))
-		// 路由 /document-center/documents/{documentId}/render：由文档中心处理，并按请求方法分派查询或变更操作。
-		project.Handle("/document-center/documents/{documentId}/render", http.HandlerFunc(s.apiProjectDocumentCenter))
-		// 路由 /document-center/documents/{documentId}：由文档中心处理，并按请求方法分派查询或变更操作。
-		project.Handle("/document-center/documents/{documentId}", http.HandlerFunc(s.apiProjectDocumentCenter))
-		// 路由 /document-center/render-jobs：由文档中心处理，并按请求方法分派查询或变更操作。
-		project.Handle("/document-center/render-jobs", http.HandlerFunc(s.apiProjectDocumentCenter))
-		// 路由 /document-center/render-jobs/{jobId}：由文档中心处理，并按请求方法分派查询或变更操作。
-		project.Handle("/document-center/render-jobs/{jobId}", http.HandlerFunc(s.apiProjectDocumentCenter))
-		// 路由 /document-center/render-jobs/{jobId}/file：由文档中心处理，并按请求方法分派查询或变更操作。
-		project.Handle("/document-center/render-jobs/{jobId}/file", http.HandlerFunc(s.apiProjectDocumentCenter))
+		s.roomAPI.RegisterProjectRoutes(project)
+		s.patientAPI.RegisterProjectRoutes(project)
+		s.thirdPartyAPI.RegisterProjectRoutes(project)
 		// GET /dictionaries/items：查询字典。
 		project.Get("/dictionaries/items", s.apiProjectDictionaryItems)
 		// GET /users：查询用户。
@@ -161,21 +140,13 @@ func (s *Server) routes() http.Handler {
 		project.Get("/not-menu-iframe", s.apiProjectNotMenuIframe)
 		// 路由 /not-menu-iframe-print/capability：由内嵌页面打印能力状态处理，并按请求方法分派查询或变更操作。
 		project.Handle("/not-menu-iframe-print/capability", http.HandlerFunc(s.apiProjectIframePrintCapability))
-		// GET /patients：查询患者。
-		project.Get("/patients", s.apiProjectPatients)
-		// GET /patients/fields：查询患者。
-		project.Get("/patients/fields", s.apiProjectPatients)
-		// GET /triage-room/emg-inf-list-by-grn-chl：查询绿色通道患者。
-		project.Get("/triage-room/emg-inf-list-by-grn-chl", s.apiProjectGreenWayPatients)
 		// GET /pre-triage/outtimelist：查询分诊超时提醒。
 		// GET /triage-room/outtimelist：查询分诊超时提醒。
 		// 路由 /triage/timeout-rules：由分诊超时规则处理，并按请求方法分派查询或变更操作。
 		// 路由 /triage/mass-casualty-events：由群伤事件处理，并按请求方法分派查询或变更操作。
 		// 路由 /triage/mass-casualty-events/{eventId}：由群伤事件处理，并按请求方法分派查询或变更操作。
 		// 路由 /triage/mass-casualty-events/{eventId}/coordinations：由群伤协同处理，并按请求方法分派查询或变更操作。
-		project.Handle("/triage/mass-casualty-events/{eventId}/coordinations", http.HandlerFunc(s.apiProjectMassCasualtyCoordinations))
 		// 路由 /triage/mass-casualty-events/{eventId}/coordinations/{coordinationId}：由群伤协同处理，并按请求方法分派查询或变更操作。
-		project.Handle("/triage/mass-casualty-events/{eventId}/coordinations/{coordinationId}", http.HandlerFunc(s.apiProjectMassCasualtyCoordinations))
 		// 路由 /triage/mass-casualty-events/{eventId}/members：由群伤成员处理，并按请求方法分派查询或变更操作。
 		// 路由 /triage/mass-casualty-events/{eventId}/members/emergency-registration：由群伤急诊登记处理，并按请求方法分派查询或变更操作。
 		// 路由 /triage/mass-casualty-events/{eventId}/members/{memberId}：由群伤成员处理，并按请求方法分派查询或变更操作。

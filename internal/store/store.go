@@ -29,8 +29,6 @@ import (
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/migration"
 	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/nurseworkstation"
-	"emis-unified-go/internal/triage"
 )
 
 var ErrNotFound = domainerr.ErrNotFound
@@ -2682,82 +2680,6 @@ func boolInt(value bool) int {
 	return 0
 }
 
-func displayUserName(user model.User) string {
-	if strings.TrimSpace(user.RealName) != "" {
-		return strings.TrimSpace(user.RealName)
-	}
-	return strings.TrimSpace(user.Username)
-}
-
-func isDuplicateKey(err error) bool {
-	var mysqlErr *mysql.MySQLError
-	return errors.As(err, &mysqlErr) && mysqlErr.Number == 1062
-}
-
-func writeTriageAudit(ctx context.Context, executor sqlExecutor, user model.User, event triage.AuditEvent, metadata map[string]any) error {
-	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
-		return nil
-	}
-	detailFields := map[string]any{"message": event.Detail}
-	for key, value := range metadata {
-		detailFields[key] = value
-	}
-	detail, err := json.Marshal(detailFields)
-	if err != nil {
-		return err
-	}
-	_, err = executor.ExecContext(ctx, `INSERT INTO audit_logs(user_id, username, module, action, method, path, ip, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		user.ID, user.Username, event.Module, event.Action, event.Method, event.Path, event.IP, detail)
-	return err
-}
-
-func (s *Store) getMassCasualtyEvent(ctx context.Context, projectID, eventID int64, user model.User) (triage.MassCasualtyEvent, error) {
-	row := s.db.QueryRowContext(ctx, "SELECT "+massCasualtyEventSelect+" FROM mass_casualty_events e WHERE e.project_id=? AND e.event_id=? AND e.status='ACTIVE'", projectID, eventID)
-	event, err := scanMassCasualtyEvent(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return triage.MassCasualtyEvent{}, ErrNotFound
-	}
-	if err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	if !authz.CanAccessRow(user, projectID, event.DepartmentID, event.OwnerUserID) {
-		return triage.MassCasualtyEvent{}, ErrAccessDenied
-	}
-	return event, nil
-}
-
-func preTriageDictionaryLabel(ctx context.Context, tx *sql.Tx, projectID int64, code string, typeCodes []string) string {
-	_ = ctx
-	_ = tx
-	_ = projectID
-	_ = typeCodes
-	return strings.TrimSpace(code)
-}
-
-type massCasualtyScanner interface {
-	Scan(...any) error
-}
-
-func scanMassCasualtyEvent(scanner massCasualtyScanner) (triage.MassCasualtyEvent, error) {
-	var event triage.MassCasualtyEvent
-	if err := scanner.Scan(
-		&event.ID, &event.ProjectID, &event.OccurredAt, &event.EventTypeCode,
-		&event.Location, &event.Content, &event.BatchCount, &event.PeopleCount,
-		&event.DepartmentID, &event.OwnerUserID, &event.Status, &event.Version,
-		&event.CreatedAt, &event.UpdatedAt,
-	); err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	return event, nil
-}
-
-const massCasualtyEventSelect = `e.event_id, e.project_id,
-	DATE_FORMAT(e.occurred_at, '%Y-%m-%d %H:%i:%s'), e.event_type_code,
-	e.location, COALESCE(e.content, ''), e.batch_count, e.people_count,
-	e.department_id, e.owner_user_id, e.status, e.version,
-	DATE_FORMAT(e.create_time, '%Y-%m-%d %H:%i:%s'),
-	DATE_FORMAT(e.update_time, '%Y-%m-%d %H:%i:%s')`
-
 // 与 registrationstore 同名 helper 保持一致（域拆分过渡期各包一份）。
 func registrationScope(user model.User, projectID int64, alias string) (string, []any) {
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
@@ -2848,251 +2770,157 @@ func joinCodes(values []string) string {
 	return strings.Join(clean, ",")
 }
 
-// 与 registrationstore 同名实现保持一致（patient_operations 仍直连 store，过渡期各包一份）。
-func registrationEditDictionaryKey(typeCode string) string {
-	upper := strings.ToUpper(strings.TrimSpace(typeCode))
-	aliases := map[string]string{
-		"QXCD": "qxcd", "SEN_RCT_COD": "qxcd",
-		"SENRCTCOD": "qxcd",
-		"YSZT":      "yszt", "SEN_STU_COD": "yszt",
-		"SENSTUCOD": "yszt",
-		"BRQX":      "brqx", "CST_DSP_COD": "brqx",
-		"CSTDSPCOD": "brqx",
-		"FZBRQX":    "fzbrqx", "FENKE": "fenke", "EMG_FK_COD": "fenke",
-		"EMGFKCOD": "fenke",
-		"GMYW":     "gmyw", "NXYJS": "nxyjs", "YCX": "ycx", "JWS": "jws",
-		"KSFZ": "ksfz", "PSRY": "psry", "CMP_PSN_COD": "psry",
-		"DYFS": "dyfs", "ARV_CHL_COD": "dyfs",
-		"ARVCHLCOD": "dyfs",
-		"NRS_TTBW":  "nrs_ttbw", "NRS_TTXZ": "nrs_ttxz", "NRS_TTSJ": "nrs_ttsj",
-		"NRS_TTKZ": "nrs_ttkz", "GCS_ZYFY": "gcs_zyfy", "NRS_YYFY": "nrs_yyfy",
-		"NRS_ZTYD": "nrs_ztyd", "CRAMS_XHJB": "crams_xhjb", "CRAMS_HXJB": "crams_hxjb",
-		"CRAMS_XFBJB": "crams_xfbjb", "CRAMS_YDJB": "crams_ydjb", "CRAMS_YYJB": "crams_yyjb",
-	}
-	if key := aliases[upper]; key != "" {
-		return key
-	}
-	var builder strings.Builder
-	for _, character := range strings.ToLower(strings.TrimSpace(typeCode)) {
-		if character >= 'a' && character <= 'z' || character >= '0' && character <= '9' {
-			builder.WriteRune(character)
-		} else if builder.Len() > 0 && !strings.HasSuffix(builder.String(), "_") {
-			builder.WriteByte('_')
-		}
-	}
-	return strings.Trim(builder.String(), "_")
-}
-
-// 与 registrationstore 同名实现保持一致（patient_operations 仍直连 store，过渡期各包一份）。
-func validRegistrationEditTypeCode(value string) bool {
-	for _, character := range value {
-		if character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' ||
-			character >= '0' && character <= '9' || strings.ContainsRune("_.:-", character) {
-			continue
-		}
-		return false
-	}
-	return true
-}
-
-var ErrRegistrationEditDictionaryType = errors.New("registration edit dictionary type is invalid")
-
-// 与 registrationstore 同名实现保持一致（patient_operations 仍直连 store，过渡期各包一份）。
-func (s *Store) ListRegistrationEditDictionaries(ctx context.Context, projectID int64, typeCode string) (map[string][]model.RegistrationEditDictionaryItem, error) {
-	typeCode = strings.TrimSpace(typeCode)
-	if len(typeCode) > 100 || !validRegistrationEditTypeCode(typeCode) {
-		return nil, ErrRegistrationEditDictionaryType
-	}
-	_ = ctx
-	_ = projectID
-	result := make(map[string][]model.RegistrationEditDictionaryItem)
-	if typeCode != "" {
-		result[registrationEditDictionaryKey(typeCode)] = []model.RegistrationEditDictionaryItem{}
-	}
-	return result, nil
-}
-
-// 以下护士记录方法供尚未搬迁的 nursing_management/patient_operations 直连
-// （与 workstationstore 同实现，域搬迁后删除）。
-const nurseRecordSelect = `
-r.record_id, r.project_id, r.record_type, r.emg_seq, r.patient_id,
-	r.visit_card, r.patient_name, r.business_no,
-	DATE_FORMAT(r.occurred_at, '%Y-%m-%d %H:%i:%s'), r.record_state, r.fields,
-	r.department_id, r.owner_user_id, r.version,
-	DATE_FORMAT(r.create_time, '%Y-%m-%d %H:%i:%s'),
-	DATE_FORMAT(r.update_time, '%Y-%m-%d %H:%i:%s')`
-
-type nurseRecordScanner interface{ Scan(...any) error }
-
-func (s *Store) ListNurseRecords(ctx context.Context, projectID int64, user model.User, query model.NurseRecordQuery) (model.NurseRecordPage, error) {
-	where, args := nurseRecordWhere(projectID, user, query)
-	whereSQL := strings.Join(where, " AND ")
-	var total int
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM nurse_workstation_records r WHERE "+whereSQL, args...).Scan(&total); err != nil {
-		return model.NurseRecordPage{}, err
-	}
-	listArgs := append([]any{}, args...)
-	listArgs = append(listArgs, query.PageSize, (query.PageNum-1)*query.PageSize)
-	rows, err := s.db.QueryContext(ctx, "SELECT "+nurseRecordSelect+" FROM nurse_workstation_records r WHERE "+whereSQL+" ORDER BY r.occurred_at DESC, r.record_id DESC LIMIT ? OFFSET ?", listArgs...)
-	if err != nil {
-		return model.NurseRecordPage{}, err
-	}
-	defer rows.Close()
-	result := make([]model.NurseRecord, 0)
-	for rows.Next() {
-		record, scanErr := scanNurseRecord(rows)
-		if scanErr != nil {
-			return model.NurseRecordPage{}, scanErr
-		}
-		result = append(result, record)
-	}
-	if err := rows.Err(); err != nil {
-		return model.NurseRecordPage{}, err
-	}
-	return model.NurseRecordPage{Rows: result, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}, nil
-}
-
-func (s *Store) CreateNurseRecordAudited(ctx context.Context, projectID int64, resource string, user model.User, input model.NurseRecordInput, state string, event nurseworkstation.AuditEvent) (model.NurseRecord, error) {
-	fields, err := json.Marshal(input.Fields)
-	if err != nil {
-		return model.NurseRecord{}, err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return model.NurseRecord{}, err
-	}
-	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `INSERT INTO nurse_workstation_records(
-		project_id, record_type, emg_seq, patient_id, visit_card, patient_name,
-		business_no, occurred_at, record_state, fields, department_id, owner_user_id
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, projectID, resource, input.EmgSeq, input.PatientID,
-		input.VstCad, input.PatientName, input.BusinessNo, input.OccurredAt, state, fields, user.DeptID, user.ID)
-	if err != nil {
-		return model.NurseRecord{}, err
-	}
-	recordID, err := result.LastInsertId()
-	if err != nil {
-		return model.NurseRecord{}, err
-	}
-	if err := writeNurseAudit(ctx, tx, user, event, resource, recordID, 1, state); err != nil {
-		return model.NurseRecord{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return model.NurseRecord{}, err
-	}
-	return s.GetNurseRecord(ctx, projectID, resource, recordID, user)
-}
-
-func nurseRecordWhere(projectID int64, user model.User, query model.NurseRecordQuery) ([]string, []any) {
-	where := []string{"r.project_id=?", "r.record_type=?", "r.status='ACTIVE'"}
-	args := []any{projectID, query.Resource}
-	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
+// 以下患者筛选 helper 供尚未搬迁的 emergency 等域与测试共用
+// （与 patientstore/roomstore 同名实现保持一致，域拆分过渡期各包一份）。
+// patientWhere 执行患者筛选条件，并保持调用方约定的输入、输出和错误边界。
+func patientWhere(user model.User, projectID int64, query model.PatientListQuery) ([]string, []any) {
+	where := []string{"project_id = ?"}
+	args := []any{projectID}
+	if scope, scopeArgs := patientScope(user, projectID); scope != "" {
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
+		if scope == "1 = 0" {
+			return where, args
+		}
+	}
+	where = append(where, "deleted_at IS NULL")
+	if query.StartTime != "" {
+		where = append(where, "emg_dat >= ?")
+		args = append(args, query.StartTime)
+	}
+	if query.EndTime != "" {
+		end := query.EndTime
+		if len(end) == 10 {
+			end += " 23:59:59"
+		}
+		where = append(where, "emg_dat <= ?")
+		args = append(args, end)
 	}
 	if query.Condition != "" {
+		where = append(where, "(cst_nam LIKE ? OR vst_cad LIKE ?)")
 		value := "%" + query.Condition + "%"
-		search := []string{"r.patient_name LIKE ?", "r.visit_card LIKE ?", "r.business_no LIKE ?"}
-		args = append(args, value, value, value)
-		switch query.Resource {
-		case model.NurseResourceOrders:
-			search = append(search, "JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.orderName')) LIKE ?")
-			args = append(args, value)
-		case model.NurseResourceCharges:
-			search = append(search,
-				"JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.fymc')) LIKE ?",
-				"JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.xmmc')) LIKE ?",
-				"JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.chargeName')) LIKE ?",
-			)
-			args = append(args, value, value, value)
-		}
-		where = append(where, "("+strings.Join(search, " OR ")+")")
+		args = append(args, value, value)
 	}
-	if query.EmgSeq > 0 {
-		where = append(where, "r.emg_seq=?")
-		args = append(args, query.EmgSeq)
+	if query.CstNam != "" {
+		where = append(where, "cst_nam LIKE ?")
+		args = append(args, "%"+query.CstNam+"%")
 	}
-	for _, filter := range []struct{ value, column string }{
-		{query.VstCad, "r.visit_card"}, {query.PatientName, "r.patient_name"},
-		{query.BusinessNo, "r.business_no"}, {query.State, "r.record_state"},
+	if query.VstCad != "" {
+		where = append(where, "vst_cad LIKE ?")
+		args = append(args, "%"+query.VstCad+"%")
+	}
+	for _, filter := range []struct {
+		value  string
+		column string
+	}{
+		{query.CstDspCod, "cst_dsp_cod"},
+		{query.EmgDepCod, "emg_dep_cod"},
+		{query.EmgFkCode, "emg_fk_code"},
+		{query.ArvChlCod, "arv_chl_cod"},
+		{query.GrnChl, "grn_chl"},
+		{query.SzStatus, "sz_status"},
+		{query.ShenqianStatus, "shenqian_status"},
+		{query.LssyFlag, "lssy_flag"},
+		{query.CstHzqx, "cst_hzqx"},
+		{query.ClassiFication, "classification"},
 	} {
 		if filter.value != "" {
-			where = append(where, filter.column+" LIKE ?")
-			args = append(args, "%"+filter.value+"%")
+			where = append(where, filter.column+" = ?")
+			args = append(args, filter.value)
 		}
 	}
-	if query.StartDate != "" {
-		where = append(where, "r.occurred_at>=?")
-		args = append(args, query.StartDate+" 00:00:00")
+	if isTrue(query.UsingBed) {
+		where = append(where, "(lq_bed_nam <> '' OR fss_bed_nam <> '' OR lg_bed_nam <> '' OR frlg_bed_nam <> '' OR cy_bed <> '')")
 	}
-	if query.EndDate != "" {
-		where = append(where, "r.occurred_at<=?")
-		args = append(args, query.EndDate+" 23:59:59")
+	if isTrue(query.NoWriteWs) {
+		where = append(where, "ws_num = ''")
 	}
-	if query.Resource == model.NurseResourceOrders && query.OrderType != "" {
-		where = append(where, "JSON_UNQUOTE(JSON_EXTRACT(r.fields, '$.yzlx'))=?")
-		args = append(args, query.OrderType)
+	if isTrue(query.TwiceTriage) {
+		where = append(where, "twice_triage = '1'")
 	}
+	if isTrue(query.Max24HzlFlag) || strings.TrimSpace(query.Max24HzlFlag) == "2" {
+		where = append(where,
+			"cst_dsp_cod IN ('6','11')",
+			"sql_dat = ''",
+			`COALESCE(
+				STR_TO_DATE(NULLIF(CASE WHEN cst_dsp_cod='6' THEN rq_date ELSE rg_date END, ''), '%Y-%m-%d %H:%i:%s'),
+				STR_TO_DATE(NULLIF(emg_dat, ''), '%Y-%m-%d %H:%i:%s')
+			) <= DATE_SUB(NOW(), INTERVAL 72 HOUR)`,
+		)
+	}
+	appendAgeFilter(&where, &args, query.AgeType, query.AgeOne, query.AgeTwo)
 	return where, args
 }
 
-func scanNurseRecord(scanner nurseRecordScanner) (model.NurseRecord, error) {
-	var record model.NurseRecord
-	var fields []byte
-	if err := scanner.Scan(&record.RecordID, &record.ProjectID, &record.Resource, &record.EmgSeq, &record.PatientID,
-		&record.VstCad, &record.PatientName, &record.BusinessNo, &record.OccurredAt, &record.State, &fields,
-		&record.DepartmentID, &record.OwnerUserID, &record.Version, &record.CreatedAt, &record.UpdatedAt); err != nil {
-		return model.NurseRecord{}, err
+// patientScope 执行患者数据范围，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
+func patientScope(user model.User, projectID int64) (string, []any) {
+	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+		return "", nil
 	}
-	if err := json.Unmarshal(fields, &record.Fields); err != nil {
-		return model.NurseRecord{}, fmt.Errorf("decode nurse workstation fields: %w", err)
+	grants := user.ProjectDataScopes[projectID]
+	if len(grants) == 0 {
+		return "1 = 0", nil
 	}
-	if record.Fields == nil {
-		record.Fields = map[string]any{}
+	clauses := make([]string, 0)
+	args := make([]any, 0)
+	for _, grant := range grants {
+		switch grant.Scope {
+		case "ALL":
+			return "", nil
+		case "SELF":
+			clauses = append(clauses, "owner_user_id = ?")
+			args = append(args, user.ID)
+		case "DEPARTMENT", "DEPARTMENT_TREE", "CUSTOM":
+			if len(grant.DepartmentIDs) == 0 {
+				continue
+			}
+			placeholders := make([]string, len(grant.DepartmentIDs))
+			for index, departmentID := range grant.DepartmentIDs {
+				placeholders[index] = "?"
+				args = append(args, departmentID)
+			}
+			clauses = append(clauses, "department_id IN ("+strings.Join(placeholders, ",")+")")
+		}
 	}
-	return record, nil
+	if len(clauses) == 0 {
+		return "1 = 0", nil
+	}
+	return "(" + strings.Join(clauses, " OR ") + ")", args
 }
 
-func writeNurseAudit(ctx context.Context, executor sqlExecutor, user model.User, event nurseworkstation.AuditEvent, resource string, recordID, version int64, state string) error {
-	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
-		return errors.New("nurse workstation audit metadata is required")
+// appendAgeFilter 追加年龄筛选，并保持调用方约定的输入、输出和错误边界。
+func appendAgeFilter(where *[]string, args *[]any, ageType, ageOne, ageTwo string) {
+	if ageOne == "" {
+		return
 	}
-	detail, err := json.Marshal(map[string]any{
-		"message": event.Detail, "resource": resource, "recordId": recordID,
-		"version": version, "state": state,
-	})
+	value, err := strconv.ParseFloat(ageOne, 64)
 	if err != nil {
-		return err
+		return
 	}
-	_, err = executor.ExecContext(ctx, `INSERT INTO audit_logs(user_id, username, module, action, method, path, ip, detail)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, user.ID, user.Username, event.Module, event.Action, event.Method, event.Path, event.IP, detail)
-	return err
+	column := "CAST(NULLIF(cst_age, '') AS DECIMAL(10,2))"
+	operator := map[string]string{"1": "<", "2": ">", "3": "=", "4": "<=", "5": ">="}[ageType]
+	if ageType == "6" {
+		second, secondErr := strconv.ParseFloat(ageTwo, 64)
+		if secondErr != nil {
+			return
+		}
+		*where = append(*where, column+" BETWEEN ? AND ?")
+		*args = append(*args, value, second)
+		return
+	}
+	if operator == "" {
+		return
+	}
+	*where = append(*where, column+" "+operator+" ?")
+	*args = append(*args, value)
 }
 
-func (s *Store) GetNurseRecord(ctx context.Context, projectID int64, resource string, recordID int64, user model.User) (model.NurseRecord, error) {
-	where := []string{"r.project_id=?", "r.record_type=?", "r.record_id=?", "r.status='ACTIVE'"}
-	args := []any{projectID, resource, recordID}
-	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
-		where = append(where, scope)
-		args = append(args, scopeArgs...)
+// isTrue 兼容查询参数中的 1、true、yes 和 on 表示法，其余输入均视为 false。
+func isTrue(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
 	}
-	record, err := scanNurseRecord(s.db.QueryRowContext(ctx, "SELECT "+nurseRecordSelect+" FROM nurse_workstation_records r WHERE "+strings.Join(where, " AND "), args...))
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.NurseRecord{}, nurseworkstation.ErrNotFound
-	}
-	return record, err
-}
-
-func lockedNurseRecord(ctx context.Context, tx *sql.Tx, projectID int64, resource string, recordID int64, user model.User) (model.NurseRecord, error) {
-	where := []string{"r.project_id=?", "r.record_type=?", "r.record_id=?", "r.status='ACTIVE'"}
-	args := []any{projectID, resource, recordID}
-	if scope, scopeArgs := registrationScope(user, projectID, "r"); scope != "" {
-		where = append(where, scope)
-		args = append(args, scopeArgs...)
-	}
-	record, err := scanNurseRecord(tx.QueryRowContext(ctx, "SELECT "+nurseRecordSelect+" FROM nurse_workstation_records r WHERE "+strings.Join(where, " AND ")+" FOR UPDATE", args...))
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.NurseRecord{}, nurseworkstation.ErrNotFound
-	}
-	return record, err
 }

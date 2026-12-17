@@ -41,7 +41,7 @@ func (s *Server) apiProjectDoctorOrderEntryPatient(w http.ResponseWriter, r *htt
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "emgSeq 必须是正整数")
 		return
 	}
-	patient, err := s.legacy.GetPatientByEmgSeq(r.Context(), projectID, emgSeq, user)
+	patient, err := s.patientStore.GetPatientByEmgSeq(r.Context(), projectID, emgSeq, user)
 	if err != nil {
 		if errors.Is(err, domainerr.ErrNotFound) {
 			s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "患者不存在或不在当前数据权限范围内")
@@ -125,7 +125,7 @@ func (s *Server) apiProjectDoctorParentOrders(w http.ResponseWriter, r *http.Req
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "emgSeq 必须是正整数")
 		return
 	}
-	if _, err := s.legacy.GetPatientByEmgSeq(r.Context(), projectID, emgSeq, user); err != nil {
+	if _, err := s.patientStore.GetPatientByEmgSeq(r.Context(), projectID, emgSeq, user); err != nil {
 		s.writeDoctorOrderPreparationError(w, err)
 		return
 	}
@@ -224,7 +224,7 @@ func (s *Server) prepareDoctorOrderCreateInput(ctx context.Context, projectID in
 	if s.store == nil || input == nil || input.EmgSeq <= 0 {
 		return fmt.Errorf("%w: emgSeq 不能为空", errDoctorOrderInput)
 	}
-	patient, err := s.legacy.GetPatientByEmgSeq(ctx, projectID, input.EmgSeq, user)
+	patient, err := s.patientStore.GetPatientByEmgSeq(ctx, projectID, input.EmgSeq, user)
 	if err != nil {
 		return err
 	}

@@ -39,7 +39,7 @@ func (s *Server) apiProjectTriageTimeoutReminders(w http.ResponseWriter, r *http
 	}
 
 	query := patientQueryFromValues(r.URL.Query())
-	candidates, err := s.legacy.ListTriageReminderPatients(r.Context(), projectID, user, query)
+	candidates, err := s.patientStore.ListTriageReminderPatients(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询候诊超时患者失败")
 		return

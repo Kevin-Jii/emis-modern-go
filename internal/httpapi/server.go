@@ -26,9 +26,17 @@ import (
 
 	"emis-unified-go/docs"
 	"emis-unified-go/frontend"
+	"emis-unified-go/internal/applicationapi"
+	"emis-unified-go/internal/applicationstore"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/basedataapi"
+	"emis-unified-go/internal/basedatastore"
 	"emis-unified-go/internal/config"
+	"emis-unified-go/internal/coordinationapi"
+	"emis-unified-go/internal/coordinationstore"
 	"emis-unified-go/internal/dictionary"
+	"emis-unified-go/internal/documentapi"
+	"emis-unified-go/internal/documentstore"
 	"emis-unified-go/internal/equipment"
 	"emis-unified-go/internal/equipmentapi"
 	"emis-unified-go/internal/equipmentstore"
@@ -40,13 +48,28 @@ import (
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/logging"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/notificationapi"
+	"emis-unified-go/internal/notificationstore"
 	"emis-unified-go/internal/nurseworkstation"
+	"emis-unified-go/internal/nursingapi"
+	"emis-unified-go/internal/nursingstore"
+	"emis-unified-go/internal/patientapi"
+	"emis-unified-go/internal/patientstore"
+	"emis-unified-go/internal/personnelapi"
+	"emis-unified-go/internal/personnelstore"
 	"emis-unified-go/internal/platformauth"
 	"emis-unified-go/internal/platformfiles"
+	"emis-unified-go/internal/qualityapi"
+	"emis-unified-go/internal/qualitystore"
 	"emis-unified-go/internal/registration"
 	"emis-unified-go/internal/registrationapi"
 	"emis-unified-go/internal/registrationstore"
+	"emis-unified-go/internal/roomapi"
+	"emis-unified-go/internal/roomstore"
 	"emis-unified-go/internal/store"
+	"emis-unified-go/internal/thirdpartyapi"
+	"emis-unified-go/internal/timelineapi"
+	"emis-unified-go/internal/timelinestore"
 	"emis-unified-go/internal/triage"
 	"emis-unified-go/internal/triageapi"
 	"emis-unified-go/internal/triagestore"
@@ -66,15 +89,24 @@ type Server struct {
 	dictionaryService          *dictionary.Service
 	userDirectoryService       *userdirectory.Service
 	registrationAPI            *registrationapi.Server
-	registrationStore          registrationapi.Store
-	nurseWorkstationService    *nurseworkstation.Service
+	patientAPI                 *patientapi.Server
+	patientStore               patientapi.Store
 	workstationAPI             *workstationapi.Server
 	triageAPI                  *triageapi.Server
-	coordinationService        *triage.CoordinationService
+	coordinationAPI            *coordinationapi.Server
 	equipmentAPI               *equipmentapi.Server
 	firstAidAPI                *firstaidapi.Server
+	documentAPI                *documentapi.Server
+	personnelAPI               *personnelapi.Server
+	nursingAPI                 *nursingapi.Server
+	roomAPI                    *roomapi.Server
+	timelineAPI                *timelineapi.Server
+	qualityAPI                 *qualityapi.Server
+	thirdPartyAPI              *thirdpartyapi.Server
+	baseDataAPI                *basedataapi.Server
 	platformFileService        *platformfiles.Service
-	notificationBroker         *notificationBroker
+	notificationAPI            *notificationapi.Server
+	applicationAPI             *applicationapi.Server
 	tokenManager               *platformauth.Manager
 	identityVerifier           identity.Verifier
 	profile                    Profile
@@ -146,9 +178,7 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 		adapters:             adapters,
 		dictionaryService:    dictionary.NewService(dataStore),
 		userDirectoryService: userdirectory.NewService(dataStore),
-		coordinationService:  triage.NewCoordinationService(dataStore),
 		platformFileService:  platformFileService,
-		notificationBroker:   newNotificationBroker(),
 		tokenManager:         tokenManager,
 		identityVerifier:     verifier,
 		profile:              profile,
@@ -161,7 +191,24 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 		server.currentUser, server.audit,
 	)
 	triageStore := triagestore.New(dataStore.DB())
+	var coordinationStore coordinationapi.Store
+	var coordinationRepository triage.CoordinationRepository
+	if dataStore != nil {
+		concreteCoordinationStore := coordinationstore.New(dataStore.DB(), triageStore)
+		coordinationStore = concreteCoordinationStore
+		coordinationRepository = concreteCoordinationStore
+	}
+	server.coordinationAPI = coordinationapi.New(
+		coordinationStore,
+		triage.NewCoordinationService(coordinationRepository),
+		server.currentUser,
+	)
 	registrationStore := registrationstore.New(dataStore.DB())
+	workstationStore := workstationstore.New(dataStore.DB())
+	patientStore := patientstore.New(dataStore.DB(), registrationStore, workstationStore)
+	if dataStore != nil {
+		server.patientStore = patientStore
+	}
 	server.triageAPI = triageapi.New(
 		triage.NewService(triageStore),
 		triage.NewMassCasualtyService(triageStore),
@@ -170,30 +217,108 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,
 			MPIMaxRetries: cfg.Integrations.MPI.RetryMax,
 		}),
-		triageStore, dataStore, registrationStore,
+		triageStore, patientStore, registrationStore,
 		server.currentUser, server.audit,
 	)
-	server.registrationStore = registrationStore
 	server.registrationAPI = registrationapi.New(
 		registration.NewService(registrationStore),
 		registrationStore,
 		server.currentUser, server.audit,
 	)
-	workstationStore := workstationstore.New(dataStore.DB())
-	server.nurseWorkstationService = nurseworkstation.NewService(workstationStore)
+	nurseWorkstationService := nurseworkstation.NewService(workstationStore)
 	server.workstationAPI = workstationapi.New(
-		server.nurseWorkstationService,
+		nurseWorkstationService,
 		infusionlabel.NewService(workstationStore, adapters.HIS, adapters.Print, infusionlabel.ExternalPolicy{
 			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,
 			PrintTimeout:  time.Duration(cfg.Integrations.Print.TimeoutSeconds) * time.Second,
 			HISMaxRetries: cfg.Integrations.HIS.RetryMax,
 		}),
-		server.dictionaryService, workstationStore, dataStore,
+		server.dictionaryService, workstationStore, patientStore,
 		server.currentUser, server.audit,
+	)
+	server.patientAPI = patientapi.New(
+		server.patientStore, registrationStore, nurseWorkstationService, dataStore,
+		server.currentUser, server.currentUserFromToken, server.audit,
 	)
 	server.firstAidAPI = firstaidapi.New(
 		firstaid.NewService(firstaidstore.New(dataStore.DB())),
 		server.currentUser, server.audit,
+	)
+	var documentStore documentapi.Store
+	if dataStore != nil {
+		documentStore = documentstore.New(dataStore.DB())
+	}
+	server.documentAPI = documentapi.New(
+		documentStore, adapters,
+		server.currentUser, server.audit,
+	)
+	var personnelStore personnelapi.Store
+	if dataStore != nil {
+		personnelStore = personnelstore.New(dataStore.DB())
+	}
+	server.personnelAPI = personnelapi.New(
+		personnelStore,
+		server.currentUser,
+	)
+	var nursingStore nursingapi.Store
+	if dataStore != nil {
+		nursingStore = nursingstore.New(dataStore.DB(), workstationStore)
+	}
+	server.nursingAPI = nursingapi.New(
+		nursingStore,
+		server.currentUser,
+	)
+	var roomStore roomapi.Store
+	if dataStore != nil {
+		roomStore = roomstore.New(dataStore.DB())
+	}
+	server.roomAPI = roomapi.New(
+		roomStore, server.patientStore,
+		server.currentUser, logger,
+	)
+	var timelineStore timelineapi.Store
+	if dataStore != nil {
+		timelineStore = timelinestore.New(dataStore.DB())
+	}
+	server.timelineAPI = timelineapi.New(
+		timelineStore,
+		server.currentUser, logger,
+	)
+	var qualityStore qualityapi.Store
+	if dataStore != nil {
+		qualityStore = qualitystore.New(dataStore.DB())
+	}
+	server.qualityAPI = qualityapi.New(
+		qualityStore,
+		server.currentUser, logger,
+	)
+	server.thirdPartyAPI = thirdpartyapi.New(
+		adapters.ThirdParty,
+		server.currentUserFromToken, logger,
+	)
+	var baseDataStore basedataapi.Store
+	if dataStore != nil {
+		baseDataStore = basedatastore.New(dataStore.DB())
+	}
+	server.baseDataAPI = basedataapi.New(
+		baseDataStore,
+		server.currentUser,
+	)
+	var notificationStore notificationapi.Store
+	if dataStore != nil {
+		notificationStore = notificationstore.New(dataStore.DB())
+	}
+	server.notificationAPI = notificationapi.New(
+		notificationStore,
+		server.currentUser,
+	)
+	var applicationStore applicationapi.Store
+	if dataStore != nil {
+		applicationStore = applicationstore.New(dataStore.DB())
+	}
+	server.applicationAPI = applicationapi.New(
+		applicationStore,
+		server.currentUser, server.audit, logger,
 	)
 	return server.routes()
 }
@@ -310,8 +435,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/v1/projects":
 		s.apiProjects(w, r)
 	// 兼容路由分支：匹配 isProjectPatientPath(r.URL.Path) 后交由对应处理函数，未命中时继续检查后续分支。
-	case isProjectPatientPath(r.URL.Path):
-		s.apiProjectPatients(w, r)
+	case patientapi.IsProjectPatientPath(r.URL.Path):
+		s.patientAPI.ApiProjectPatients(w, r)
 	// 兼容路由分支：匹配 isProjectRegistrationPath(r.URL.Path) 后交由对应处理函数，未命中时继续检查后续分支。
 	case registrationapi.IsProjectRegistrationPath(r.URL.Path):
 		s.registrationAPI.ApiProjectRegistrations(w, r)
@@ -1081,7 +1206,7 @@ func (s *Server) legacyEMIS(w http.ResponseWriter, r *http.Request) {
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": signature})
 	case "emg/getemplistbypage", "emg/getemplistbypageEmgDatAsc", "emg/getLqEmgListByPageAndConditons", "emg/pageLgLqPatient":
-		s.legacyPatientList(w, r, payload, path)
+		s.patientAPI.LegacyPatientList(w, r, payload, path)
 	case "emrbase/getHzxxByVstCad":
 		patient, adapterErr := s.adapters.MPI.GetPatientByCard(r.Context(), firstValue(payload, "vstCad", "visitCard"))
 		if adapterErr != nil {

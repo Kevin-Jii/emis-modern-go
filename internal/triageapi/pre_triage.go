@@ -211,7 +211,7 @@ func (s *Server) apiPreTriageRegistrationList(w http.ResponseWriter, r *http.Req
 	if query.PageSize <= 0 {
 		query.PageSize = 8
 	}
-	page, err := s.legacy.ListPatients(r.Context(), projectID, user, query)
+	page, err := s.patientStore.ListPatients(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writePreTriageError(w, err, "查询最近预检记录失败")
 		return

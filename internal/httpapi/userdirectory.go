@@ -81,7 +81,7 @@ func (s *Server) legacyProjectUserRoles(w http.ResponseWriter, r *http.Request, 
 		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
 		return
 	}
-	projectID, err := s.resolveLegacyProject(r, payload, user)
+	projectID, err := s.patientAPI.ResolveLegacyProject(r, payload, user)
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return

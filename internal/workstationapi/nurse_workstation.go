@@ -68,7 +68,7 @@ func (s *Server) apiProjectNurseWorkstationPatients(w http.ResponseWriter, r *ht
 	}
 	query := patientQueryFromValues(r.URL.Query())
 	query.UsingBed = "true"
-	page, err := s.legacy.ListPatients(r.Context(), projectID, user, query)
+	page, err := s.patientStore.ListPatients(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询在床患者失败")
 		return

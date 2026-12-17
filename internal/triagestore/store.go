@@ -13,6 +13,7 @@ import (
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
+	"emis-unified-go/internal/roomstore"
 )
 
 var (
@@ -84,7 +85,8 @@ func expectAffected(result sql.Result) error {
 	return nil
 }
 
-var ErrRoomObservationBedOccupied = errors.New("room observation bed is occupied")
+// 床位错误唯一定义在 roomstore，此处别名引用保证 errors.Is 身份一致。
+var ErrRoomObservationBedOccupied = roomstore.ErrRoomObservationBedOccupied
 
 type roomObservationBedRecord struct {
 	BedID      int64
