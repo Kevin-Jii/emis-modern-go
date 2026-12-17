@@ -24,4 +24,6 @@ docs/*
 .github/*
 .github/**/*
 .local-logs
-.local-logs/**/*
+.local-logs/**/*.codex-tmp/
+.idea/
+.ralph/
