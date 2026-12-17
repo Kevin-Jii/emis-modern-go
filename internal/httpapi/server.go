@@ -46,6 +46,8 @@ import (
 	"emis-unified-go/internal/registration"
 	"emis-unified-go/internal/store"
 	"emis-unified-go/internal/triage"
+	"emis-unified-go/internal/triageapi"
+	"emis-unified-go/internal/triagestore"
 	"emis-unified-go/internal/userdirectory"
 )
 
@@ -62,10 +64,8 @@ type Server struct {
 	registrationService        *registration.Service
 	nurseWorkstationService    *nurseworkstation.Service
 	infusionLabelService       *infusionlabel.Service
-	triageService              *triage.Service
-	massCasualtyService        *triage.MassCasualtyService
+	triageAPI                  *triageapi.Server
 	coordinationService        *triage.CoordinationService
-	massCasualtyMemberService  *triage.MassCasualtyMemberService
 	equipmentAPI               *equipmentapi.Server
 	firstAidAPI                *firstaidapi.Server
 	platformFileService        *platformfiles.Service
@@ -152,14 +152,7 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 			PrintTimeout:  time.Duration(cfg.Integrations.Print.TimeoutSeconds) * time.Second,
 			HISMaxRetries: cfg.Integrations.HIS.RetryMax,
 		}),
-		triageService:       triage.NewService(dataStore),
-		massCasualtyService: triage.NewMassCasualtyService(dataStore),
 		coordinationService: triage.NewCoordinationService(dataStore),
-		massCasualtyMemberService: triage.NewMassCasualtyMemberService(dataStore, adapters.MPI, adapters.HIS, triage.MassCasualtyExternalPolicy{
-			MPITimeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
-			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,
-			MPIMaxRetries: cfg.Integrations.MPI.RetryMax,
-		}),
 		platformFileService: platformFileService,
 		notificationBroker:  newNotificationBroker(),
 		tokenManager:        tokenManager,
@@ -171,6 +164,18 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 			Timeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
 			MaxRetries: cfg.Integrations.MPI.RetryMax,
 		}),
+		server.currentUser, server.audit,
+	)
+	triageStore := triagestore.New(dataStore.DB())
+	server.triageAPI = triageapi.New(
+		triage.NewService(triageStore),
+		triage.NewMassCasualtyService(triageStore),
+		triage.NewMassCasualtyMemberService(triageStore, adapters.MPI, adapters.HIS, triage.MassCasualtyExternalPolicy{
+			MPITimeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
+			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,
+			MPIMaxRetries: cfg.Integrations.MPI.RetryMax,
+		}),
+		triageStore, dataStore,
 		server.currentUser, server.audit,
 	)
 	server.firstAidAPI = firstaidapi.New(

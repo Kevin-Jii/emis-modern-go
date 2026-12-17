@@ -4,7 +4,7 @@
 // 功能说明：验证群伤的业务行为、异常边界和兼容约束。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package store
+package triagestore
 
 import (
 	"os"

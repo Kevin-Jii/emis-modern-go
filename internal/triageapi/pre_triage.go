@@ -4,7 +4,7 @@
 // 功能说明：负责预检分诊相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package triageapi
 
 import (
 	"errors"
@@ -13,34 +13,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 	"emis-unified-go/internal/triage"
+	"emis-unified-go/internal/triagestore"
 )
-
-// registerPreTriageRoutes 注册迁移后预检登记页使用的全部项目级接口。
-func (s *Server) registerPreTriageRoutes(project chi.Router) {
-	// GET /pre-triage/dictionaries：查询预检分诊字典。
-	project.Get("/pre-triage/dictionaries", s.apiPreTriageDictionaries)
-	// GET /pre-triage/base-parm-code：查询预检分诊表单参数。
-	project.Get("/pre-triage/base-parm-code", s.apiPreTriageFormParameters)
-	// GET /pre-triage/impressions：查询预检分诊。
-	project.Get("/pre-triage/impressions", s.apiPreTriageImpressions)
-	// POST /pre-triage/impressions：创建预检分诊。
-	project.Post("/pre-triage/impressions", s.apiPreTriageImpressionCreate)
-	// GET /pre-triage/mass-casualty-events：查询预检分诊群伤事件。
-	project.Get("/pre-triage/mass-casualty-events", s.apiPreTriageMassCasualtyEvents)
-	// GET /pre-triage/patients/lookup：查询预检分诊患者。
-	project.Get("/pre-triage/patients/lookup", s.apiPreTriagePatientLookup)
-	// GET /pre-triage/registrations：查询预检分诊登记。
-	project.Get("/pre-triage/registrations", s.apiPreTriageRegistrationList)
-	// POST /pre-triage/registrations：创建预检分诊登记。
-	project.Post("/pre-triage/registrations", s.apiPreTriageRegistrationCreate)
-}
 
 // apiPreTriageFormParameters 返回当前项目实际维护的预检表单控制规则，不补模拟默认值。
 func (s *Server) apiPreTriageFormParameters(w http.ResponseWriter, r *http.Request) {
@@ -63,12 +43,12 @@ func (s *Server) apiPreTriageDictionaries(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	dictionaries, err := s.store.ListRegistrationEditDictionaries(r.Context(), projectID, "")
+	dictionaries, err := s.legacy.ListRegistrationEditDictionaries(r.Context(), projectID, "")
 	if err != nil {
 		s.writePreTriageError(w, err, "查询预检分诊字典失败")
 		return
 	}
-	departments, err := s.store.ListRegistrationEditDepartments(r.Context(), projectID, "", 1, 100)
+	departments, err := s.legacy.ListRegistrationEditDepartments(r.Context(), projectID, "", 1, 100)
 	if err != nil {
 		s.writePreTriageError(w, err, "查询预检分科列表失败")
 		return
@@ -231,7 +211,7 @@ func (s *Server) apiPreTriageRegistrationList(w http.ResponseWriter, r *http.Req
 	if query.PageSize <= 0 {
 		query.PageSize = 8
 	}
-	page, err := s.store.ListPatients(r.Context(), projectID, user, query)
+	page, err := s.legacy.ListPatients(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writePreTriageError(w, err, "查询最近预检记录失败")
 		return
@@ -307,15 +287,15 @@ func (s *Server) requirePreTriagePermission(w http.ResponseWriter, user model.Us
 // writePreTriageError 把存储层及数据权限错误转换为 Vue 页面使用的结构化 REST 错误。
 func (s *Server) writePreTriageError(w http.ResponseWriter, err error, fallback string) {
 	switch {
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, domainerr.ErrNotFound):
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "未找到患者预检记录")
-	case errors.Is(err, store.ErrAccessDenied):
+	case errors.Is(err, domainerr.ErrAccessDenied):
 		s.writeAPIError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "患者记录不在当前数据权限范围内")
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, domainerr.ErrConflict):
 		s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "预检记录已被其他用户修改")
-	case errors.Is(err, store.ErrPreTriageBedNotFound):
+	case errors.Is(err, triagestore.ErrPreTriageBedNotFound):
 		s.writeAPIError(w, http.StatusConflict, "BED_NOT_AVAILABLE", "所选床位不存在或已停用，请刷新床位列表后重试")
-	case errors.Is(err, store.ErrRoomObservationBedOccupied):
+	case errors.Is(err, triagestore.ErrRoomObservationBedOccupied):
 		s.writeAPIError(w, http.StatusConflict, "BED_OCCUPIED", "所选床位已被其他患者占用，请刷新床位列表后重试")
 	default:
 		s.zapLogger().Error("pre-triage store operation", zap.Error(err))

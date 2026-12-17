@@ -4,7 +4,7 @@
 // 功能说明：负责群伤相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package triageapi
 
 import (
 	"errors"
@@ -15,8 +15,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 	"emis-unified-go/internal/triage"
 )
 
@@ -184,11 +184,11 @@ func (s *Server) writeMassCasualtyError(w http.ResponseWriter, err error, fallba
 	switch {
 	case errors.Is(err, triage.ErrInvalidMassCasualtyEvent), errors.Is(err, triage.ErrInvalidMassCasualtyVersion):
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "群伤事件字段或 version 无效")
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, domainerr.ErrConflict):
 		s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "群伤事件已被其他用户修改，请刷新后重试")
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, domainerr.ErrNotFound):
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "群伤事件不存在")
-	case errors.Is(err, store.ErrAccessDenied):
+	case errors.Is(err, domainerr.ErrAccessDenied):
 		s.writeAPIError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "群伤事件不在当前数据权限范围内")
 	default:
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", fallback)

@@ -120,7 +120,7 @@ func (s *Server) routes() http.Handler {
 		s.registerNotificationMaintenanceRoutes(project)
 		s.registerQualityIndicatorRoutes(project)
 		s.registerRegistrationEditRoutes(project)
-		s.registerPreTriageRoutes(project)
+		s.triageAPI.RegisterProjectRoutes(project)
 		s.registerRoomObservationRoutes(project)
 		s.registerPatientOperationRoutes(project)
 		s.registerThirdPartyExchangeRoutes(project)
@@ -167,27 +167,18 @@ func (s *Server) routes() http.Handler {
 		// GET /triage-room/emg-inf-list-by-grn-chl：查询绿色通道患者。
 		project.Get("/triage-room/emg-inf-list-by-grn-chl", s.apiProjectGreenWayPatients)
 		// GET /pre-triage/outtimelist：查询分诊超时提醒。
-		project.Get("/pre-triage/outtimelist", s.apiProjectTriageTimeoutReminders)
 		// GET /triage-room/outtimelist：查询分诊超时提醒。
-		project.Get("/triage-room/outtimelist", s.apiProjectTriageTimeoutReminders)
 		// 路由 /triage/timeout-rules：由分诊超时规则处理，并按请求方法分派查询或变更操作。
-		project.Handle("/triage/timeout-rules", http.HandlerFunc(s.apiProjectTriageTimeoutRules))
 		// 路由 /triage/mass-casualty-events：由群伤事件处理，并按请求方法分派查询或变更操作。
-		project.Handle("/triage/mass-casualty-events", http.HandlerFunc(s.apiProjectMassCasualtyEvents))
 		// 路由 /triage/mass-casualty-events/{eventId}：由群伤事件处理，并按请求方法分派查询或变更操作。
-		project.Handle("/triage/mass-casualty-events/{eventId}", http.HandlerFunc(s.apiProjectMassCasualtyEvents))
 		// 路由 /triage/mass-casualty-events/{eventId}/coordinations：由群伤协同处理，并按请求方法分派查询或变更操作。
 		project.Handle("/triage/mass-casualty-events/{eventId}/coordinations", http.HandlerFunc(s.apiProjectMassCasualtyCoordinations))
 		// 路由 /triage/mass-casualty-events/{eventId}/coordinations/{coordinationId}：由群伤协同处理，并按请求方法分派查询或变更操作。
 		project.Handle("/triage/mass-casualty-events/{eventId}/coordinations/{coordinationId}", http.HandlerFunc(s.apiProjectMassCasualtyCoordinations))
 		// 路由 /triage/mass-casualty-events/{eventId}/members：由群伤成员处理，并按请求方法分派查询或变更操作。
-		project.Handle("/triage/mass-casualty-events/{eventId}/members", http.HandlerFunc(s.apiProjectMassCasualtyMembers))
 		// 路由 /triage/mass-casualty-events/{eventId}/members/emergency-registration：由群伤急诊登记处理，并按请求方法分派查询或变更操作。
-		project.Handle("/triage/mass-casualty-events/{eventId}/members/emergency-registration", http.HandlerFunc(s.apiProjectMassCasualtyEmergencyRegistration))
 		// 路由 /triage/mass-casualty-events/{eventId}/members/{memberId}：由群伤成员处理，并按请求方法分派查询或变更操作。
-		project.Handle("/triage/mass-casualty-events/{eventId}/members/{memberId}", http.HandlerFunc(s.apiProjectMassCasualtyMembers))
 		// 路由 /triage/mass-casualty-statistics：由群伤统计处理，并按请求方法分派查询或变更操作。
-		project.Handle("/triage/mass-casualty-statistics", http.HandlerFunc(s.apiProjectMassCasualtyStatistics))
 		// 路由 /equipment/devices：由设备处理，并按请求方法分派查询或变更操作。
 		s.equipmentAPI.RegisterProjectRoutes(project)
 		// 路由 /equipment/devices/{deviceId}：由设备处理，并按请求方法分派查询或变更操作。

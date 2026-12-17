@@ -4,7 +4,7 @@
 // 功能说明：负责分诊相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package triageapi
 
 import (
 	"errors"
@@ -15,8 +15,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 	"emis-unified-go/internal/triage"
 )
 
@@ -43,7 +43,7 @@ func (s *Server) apiProjectTriageTimeoutRules(w http.ResponseWriter, r *http.Req
 	}
 	switch r.Method {
 	case http.MethodGet:
-		rules, listErr := s.triageService.List(r.Context(), projectID)
+		rules, listErr := s.service.List(r.Context(), projectID)
 		if listErr != nil {
 			s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询分诊超时规则失败")
 			return
@@ -63,12 +63,12 @@ func (s *Server) apiProjectTriageTimeoutRules(w http.ResponseWriter, r *http.Req
 			Detail: fmt.Sprintf("更新 %d 条分诊超时规则", len(payload.Rules)),
 			IP:     r.RemoteAddr,
 		}
-		rules, putErr := s.triageService.Put(r.Context(), projectID, user, payload.Rules, event)
+		rules, putErr := s.service.Put(r.Context(), projectID, user, payload.Rules, event)
 		if errors.Is(putErr, triage.ErrInvalidTimeoutRules) {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "规则必须包含唯一的分诊等级、有效版本，并至少配置一个 1 至 1440 分钟的超时时间")
 			return
 		}
-		if errors.Is(putErr, store.ErrConflict) {
+		if errors.Is(putErr, domainerr.ErrConflict) {
 			s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "规则已被其他用户修改，请刷新后重试")
 			return
 		}

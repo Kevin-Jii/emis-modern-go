@@ -4,7 +4,7 @@
 // 功能说明：负责分诊提醒相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package triageapi
 
 import (
 	"net/http"
@@ -39,12 +39,12 @@ func (s *Server) apiProjectTriageTimeoutReminders(w http.ResponseWriter, r *http
 	}
 
 	query := patientQueryFromValues(r.URL.Query())
-	candidates, err := s.store.ListTriageReminderPatients(r.Context(), projectID, user, query)
+	candidates, err := s.legacy.ListTriageReminderPatients(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询候诊超时患者失败")
 		return
 	}
-	rules, err := s.triageService.List(r.Context(), projectID)
+	rules, err := s.service.List(r.Context(), projectID)
 	if err != nil {
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询分诊超时规则失败")
 		return
