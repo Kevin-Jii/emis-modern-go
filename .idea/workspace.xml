@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="e8a6ac62-3e0f-4f02-82d4-d2623745dfb4" name="更改" comment="" />
+    <list default="true" id="e8a6ac62-3e0f-4f02-82d4-d2623745dfb4" name="更改" comment="">
+      <change beforePath="$PROJECT_DIR$/desktop/.mygo/dev/darwin-arm64/EMIS 主身份认证平台 Dev.app/Contents/MacOS/EMIS 主身份认证平台 Dev" beforeDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -10,21 +12,21 @@
   <component name="Git.Settings">
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
-  <component name="GitHubPullRequestSearchHistory"><![CDATA[{
-  "lastFilter": {
-    "state": "OPEN",
-    "assignee": "Kevin-Jii"
+  <component name="GitHubPullRequestSearchHistory">{
+  &quot;lastFilter&quot;: {
+    &quot;state&quot;: &quot;OPEN&quot;,
+    &quot;assignee&quot;: &quot;Kevin-Jii&quot;
   }
-}]]></component>
-  <component name="GithubPullRequestsUISettings"><![CDATA[{
-  "selectedUrlAndAccountId": {
-    "url": "https://github.com/Kevin-Jii/emis-modern-go.git",
-    "accountId": "f2ee61b5-028d-4161-b907-2230e844121a"
+}</component>
+  <component name="GithubPullRequestsUISettings">{
+  &quot;selectedUrlAndAccountId&quot;: {
+    &quot;url&quot;: &quot;https://github.com/Kevin-Jii/emis-modern-go.git&quot;,
+    &quot;accountId&quot;: &quot;f2ee61b5-028d-4161-b907-2230e844121a&quot;
   }
-}]]></component>
-  <component name="ProjectColorInfo"><![CDATA[{
-  "associatedIndex": 4
-}]]></component>
+}</component>
+  <component name="ProjectColorInfo">{
+  &quot;associatedIndex&quot;: 4
+}</component>
   <component name="ProjectId" id="3GTi6vUB1ISYBmiRhH7bmai0xsv" />
   <component name="ProjectLevelVcsManager" settingsEditedManually="true" />
   <component name="ProjectViewState">
@@ -34,6 +36,7 @@
   <component name="PropertiesComponent"><![CDATA[{
   "keyToString": {
     "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.git.unshallow": "true",
     "git-widget-placeholder": "master",
     "last_opened_file_path": "/Volumes/Application projects/project/emis-Unified-go",
     "nodejs_package_manager_path": "npm",
@@ -56,6 +59,7 @@
       <option name="presentableId" value="Default" />
       <updated>1784001788131</updated>
       <workItem from="1784001789485" duration="145000" />
+      <workItem from="1796839311579" duration="6000" />
     </task>
     <servers />
   </component>

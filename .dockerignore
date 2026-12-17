@@ -1,0 +1,8 @@
+.git
+var
+deploy/.env.prod
+deploy/config.prod.yaml
+config/config.yaml
+dist/images
+*.tar
+*.log

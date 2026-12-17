@@ -1,0 +1,88 @@
+# EMIS 生产配置模板（四服务共用一份，端口由各服务入口按服务名覆盖）
+# 服务器上复制为 config.prod.yaml 后按注释修改；该文件含数据库口令，权限设 600，不要提交进仓库。
+# 签名私钥与 service token 不写在这里，走 .env.prod 环境变量注入。
+
+server:
+  # 容器内监听全部网卡；宿主机侧只绑 127.0.0.1（见 docker-compose.prod.yml ports）
+  host: 0.0.0.0
+  port: 8921
+
+mysql:
+  # 第一期 MySQL 在宿主机，容器经 host.containers.internal 访问。
+  # 若该域名在服务器上解析不通，临时改回现网 DSN 的地址，迁移完成后再收紧。
+  # 账号建议为 EMIS 专用账号，不要用 root；四库权限见 deploy/README.md。
+  dsn: "emis:CHANGE_ME@tcp(host.containers.internal:3306)/emis_auth?charset=utf8mb4&parseTime=true&loc=Local"
+  service_databases:
+    emergency: emis_emergency
+    firstaid: emis_firstaid
+    aesthetic: emis_aesthetic
+  migration_dir: migrations
+  # 生产关闭自动迁移，迁移用 compose 的 migrate 一次性任务手动执行
+  auto_migrate: false
+  max_open_conns: 20
+  max_idle_conns: 5
+  conn_max_lifetime_minutes: 60
+
+files:
+  storage_dir: var/platform-files
+  max_upload_bytes: 26214400
+  upload_ttl_minutes: 15
+
+auth:
+  token_ttl_hours: 8
+  # 生产必须改掉开发口令/验证码；确认无开发登录入口依赖后再上线
+  dev_password: CHANGE_ME
+  dev_captcha: "CHANGE_ME"
+  issuer: emis-platform
+  audience: emis-services
+  signing_key_id: emis-platform-1
+  # 由 EMIS_AUTH_SIGNING_PRIVATE_KEY 注入（.env.prod），这里留空
+  signing_private_key: ""
+  # 业务服务经容器网络调 platform introspection
+  introspection_url: http://platform:8921/oauth2/introspect
+  # 由 EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN 注入（.env.prod），这里留空
+  introspection_service_token: ""
+
+cors:
+  # 按服务器 nginx 实际前端端口补齐（18705/18706/18710/18711/18712/18921）
+  allowed_origins:
+    - https://tower.usove.online:18705
+    - https://tower.usove.online:18706
+    - https://tower.usove.online:18710
+    - https://tower.usove.online:18711
+    - https://tower.usove.online:18712
+    - https://tower.usove.online:18921
+
+services:
+  # platform 反向代理业务服务时走容器网络
+  emergency_url: http://emergency:8922
+  first_aid_url: http://firstaid:8923
+  aesthetic_url: http://aesthetic:8924
+
+logging:
+  level: info
+  encoding: json
+  development: false
+  output_paths:
+    - stdout
+  error_output_paths:
+    - stderr
+
+integrations:
+  mpi: &disabled_external
+    enabled: false
+    base_url: ""
+    token: ""
+    timeout_seconds: 5
+    retry_max: 1
+  his: *disabled_external
+  lis: *disabled_external
+  pacs: *disabled_external
+  ca: *disabled_external
+  print:
+    enabled: false
+    base_url: ""
+    token: ""
+    chrome_path: ""
+    timeout_seconds: 30
+    retry_max: 0

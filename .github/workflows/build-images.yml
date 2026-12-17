@@ -1,0 +1,137 @@
+# EMIS 镜像构建与发布（GitHub Actions + GHCR）
+#
+# 触发:
+#   - push 到 main/master: 跑测试，构建五镜像推 GHCR（标签 latest + sha-<短哈希>）
+#   - push v* 标签: 额外打版本标签（如 v1.2.0）
+#   - 手动 workflow_dispatch: 可选直接 SSH 部署到生产服务器（需配 Secrets，见 deploy/README.md）
+#
+# 镜像名: ghcr.io/<owner>/<repo>/<service>:<tag>（全小写）
+# 服务器 .env.prod 里 EMIS_IMAGE_PREFIX=ghcr.io/<owner>/<repo>、EMIS_IMAGE_TAG=sha-<短哈希> 或 latest。
+
+name: build-images
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "构建后部署到生产服务器"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./... -count=1
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [platform, emergency, firstaid, aesthetic, migrate]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 交叉编译 linux/amd64 二进制
+        run: |
+          mkdir -p dist/linux-amd64
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -trimpath -ldflags="-s -w" \
+            -o dist/linux-amd64/${{ matrix.service }} ./cmd/${{ matrix.service }}
+
+      - name: 计算镜像名与标签
+        id: meta
+        run: |
+          image="ghcr.io/${{ github.repository }}/${{ matrix.service }}"
+          image="$(echo "$image" | tr '[:upper:]' '[:lower:]')"
+          short_sha="${GITHUB_SHA::7}"
+          tags="${image}:sha-${short_sha}"
+          if [ "${{ github.ref_type }}" = "branch" ]; then
+            tags="${tags},${image}:latest"
+          fi
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            tags="${tags},${image}:${{ github.ref_name }}"
+          fi
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${short_sha}" >> "$GITHUB_OUTPUT"
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 构建并推送镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.prebuilt
+          platforms: linux/amd64
+          build-args: |
+            SERVICE=${{ matrix.service }}
+          tags: ${{ steps.meta.outputs.tags }}
+          push: true
+
+  deploy:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: SSH 部署到生产服务器
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.EMIS_DEPLOY_HOST }}
+          username: ${{ secrets.EMIS_DEPLOY_USER }}
+          key: ${{ secrets.EMIS_DEPLOY_SSH_KEY }}
+          port: ${{ secrets.EMIS_DEPLOY_PORT || 22 }}
+          script: |
+            set -e
+            cd /opt/emis
+            short_sha="${{ github.sha }}"
+            short_sha="${short_sha:0:7}"
+            sed -i "s/^EMIS_IMAGE_TAG=.*/EMIS_IMAGE_TAG=sha-${short_sha}/" .env.prod
+            podman compose --env-file .env.prod -f docker-compose.prod.yml pull
+            podman compose --env-file .env.prod -f docker-compose.prod.yml up -d
+            for p in 8921 8922 8923 8924; do
+              ok=""
+              for i in $(seq 1 15); do
+                if curl -fs "http://127.0.0.1:$p/healthz" >/dev/null; then ok=1; break; fi
+                sleep 2
+              done
+              if [ -z "$ok" ]; then
+                echo "健康检查失败: 端口 $p"
+                podman ps
+                exit 1
+              fi
+              echo "端口 $p 健康"
+            done
+            echo "部署完成: sha-${short_sha}"

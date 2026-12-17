@@ -1,0 +1,21 @@
+# EMIS 服务镜像（预编译二进制版）
+# 由 deploy/build-images.sh 在 Mac 上交叉编译 linux/amd64 二进制后打包，
+# 镜像内不含 Go 工具链，体积小、可离线导入生产服务器（Podman）。
+# 用法: podman build -f deploy/Dockerfile.prebuilt --build-arg SERVICE=platform -t emis/platform:latest .
+
+ARG ALPINE_VERSION=3.20
+
+FROM alpine:${ALPINE_VERSION}
+ARG SERVICE=platform
+RUN apk add --no-cache ca-certificates tzdata wget \
+ && addgroup -S emis && adduser -S -G emis emis \
+ && mkdir -p /app/bin /app/config /app/var/platform-files \
+ && chown -R emis:emis /app
+ENV TZ=Asia/Shanghai \
+    EMIS_AUTH_CONFIG=/app/config/config.yaml \
+    EMIS_SERVICE=${SERVICE}
+WORKDIR /app
+COPY dist/linux-amd64/${SERVICE} /app/bin/service
+COPY migrations /app/migrations
+USER emis
+ENTRYPOINT ["/app/bin/service"]

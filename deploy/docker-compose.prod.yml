@@ -1,0 +1,124 @@
+# EMIS 生产编排（Podman Compose / Docker Compose 通用子集）
+#
+# 形态: platform(8921) / emergency(8922) / firstaid(8923) / aesthetic(8924) 四容器，
+# MySQL 第一期继续使用宿主机实例，容器经 host.containers.internal 连接
+# （Podman 自动注入该域名；若用 Docker Desktop 亦可解析）。
+#
+# 使用前（服务器 /opt/emis 目录下）:
+#   cp config.prod.example.yaml config.prod.yaml   # 按 Runbook 改 DSN 等
+#   cp .env.prod.example .env.prod                 # 填签名私钥与 service token
+#   podman compose --env-file .env.prod -f docker-compose.prod.yml up -d
+#
+# 影子验证时把宿主机端口改到空闲段，避免与现网单进程 8921 冲突:
+#   PLATFORM_PORT=28921 EMERGENCY_PORT=28922 FIRSTAID_PORT=28923 AESTHETIC_PORT=28924 \
+#     podman compose --env-file .env.prod -f docker-compose.prod.yml up -d
+#
+# 语法约束: 服务器 podman-compose 1.0.6，仅用基础字段；
+# healthcheck / depends_on 条件等待不依赖其实现，启动顺序靠应用内重试与人工核对。
+
+services:
+  platform:
+    image: ${EMIS_IMAGE_PREFIX:-emis}/platform:${EMIS_IMAGE_TAG:-latest}
+    container_name: emis-platform
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      EMIS_AUTH_CONFIG: /app/config/config.yaml
+    volumes:
+      - ./config.prod.yaml:/app/config/config.yaml:ro
+      - platform-files:/app/var/platform-files
+    ports:
+      - "127.0.0.1:${PLATFORM_PORT:-8921}:8921"
+    mem_limit: 512m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  emergency:
+    image: ${EMIS_IMAGE_PREFIX:-emis}/emergency:${EMIS_IMAGE_TAG:-latest}
+    container_name: emis-emergency
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      EMIS_AUTH_CONFIG: /app/config/config.yaml
+    volumes:
+      - ./config.prod.yaml:/app/config/config.yaml:ro
+    ports:
+      - "127.0.0.1:${EMERGENCY_PORT:-8922}:8922"
+    depends_on:
+      - platform
+    mem_limit: 384m
+    cpus: 0.75
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  firstaid:
+    image: ${EMIS_IMAGE_PREFIX:-emis}/firstaid:${EMIS_IMAGE_TAG:-latest}
+    container_name: emis-firstaid
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      EMIS_AUTH_CONFIG: /app/config/config.yaml
+    volumes:
+      - ./config.prod.yaml:/app/config/config.yaml:ro
+    ports:
+      - "127.0.0.1:${FIRSTAID_PORT:-8923}:8923"
+    depends_on:
+      - platform
+    mem_limit: 384m
+    cpus: 0.75
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  aesthetic:
+    image: ${EMIS_IMAGE_PREFIX:-emis}/aesthetic:${EMIS_IMAGE_TAG:-latest}
+    container_name: emis-aesthetic
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      EMIS_AUTH_CONFIG: /app/config/config.yaml
+    volumes:
+      - ./config.prod.yaml:/app/config/config.yaml:ro
+    ports:
+      - "127.0.0.1:${AESTHETIC_PORT:-8924}:8924"
+    depends_on:
+      - platform
+    mem_limit: 384m
+    cpus: 0.75
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # 数据库迁移（手动一次性执行，不随 up 启动）:
+  #   podman compose --env-file .env.prod -f docker-compose.prod.yml --profile migrate run --rm migrate up
+  # GOOSE_DBSTRING 由 .env.prod 提供，指向目标库；四个库分别执行一次（改 GOOSE_DBSTRING 的库名）。
+  migrate:
+    image: ${EMIS_IMAGE_PREFIX:-emis}/migrate:${EMIS_IMAGE_TAG:-latest}
+    profiles:
+      - migrate
+    env_file:
+      - .env.prod
+    environment:
+      EMIS_AUTH_CONFIG: /app/config/config.yaml
+      GOOSE_MIGRATION_DIR: /app/migrations
+    volumes:
+      - ./config.prod.yaml:/app/config/config.yaml:ro
+
+volumes:
+  platform-files:
+    name: emis-platform-files
