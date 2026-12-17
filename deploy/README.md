@@ -224,3 +224,32 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18921/api/v1/notificat
 
 回滚：目标 server 块切回 `location /api/ { proxy_pass http://127.0.0.1:8921; }`
 （或恢复备份文件），`nginx -t && nginx -s reload`，秒级生效，不影响容器。
+
+## 9. mTLS 证书轮换（90 天服务证书）
+
+服务证书有效期 90 天，CA 3650 天。`deploy/renew-mtls-certs.sh` 检查四张
+服务证书剩余天数，少于 14 天（`RENEW_THRESHOLD_DAYS` 可调）时自动备份旧
+证书到 `certs/backup-<时间戳>/` 并保留 CA 重签；不自动重启，只打印重启
+命令。`--check-only` 只检查、需轮换时退出码 3，可接告警。
+
+```bash
+cd /opt/emis/deploy
+./renew-mtls-certs.sh ./certs            # 检查，需要时轮换
+./renew-mtls-certs.sh --check-only ./certs
+# 轮换后重启加载新证书并验证
+chown -R 10001:10001 certs
+podman compose --env-file .env.prod -f docker-compose.prod.yml restart
+for p in 8921 8922 8923 8924; do curl -s http://127.0.0.1:$p/healthz; echo; done
+```
+
+cron 每周检查一次（自动轮换、日志留档；重启仍人工确认后执行，避免
+无人值守时四服务同时重启）：
+
+```cron
+# 每周一 03:30 检查 mTLS 证书，临近到期自动备份重签
+30 3 * * 1 cd /opt/emis/deploy && ./renew-mtls-certs.sh ./certs >> /var/log/emis-mtls-renew.log 2>&1
+```
+
+装 cron 后留意日志出现「轮换完成」即需尽快按上面命令重启；旧证书备份
+确认新证书稳定一周后再删。CA 剩余不足 365 天脚本会警告，需另行规划
+整套重建（新 CA 逐服务换信任），不在自动轮换范围内。
