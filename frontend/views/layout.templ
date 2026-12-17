@@ -64,16 +64,31 @@ templ layout(title string, content templ.Component) {
 			</style>
 			<link rel="stylesheet" href="/static/shoelace.css" />
 			<link rel="stylesheet" href="/static/app.css" />
-			<script src="/static/htmx.min.js"></script>
-			<script src="/static/gsap.min.js"></script>
+			<script defer src="/static/htmx.min.js"></script>
+			<script defer src="/static/gsap.min.js"></script>
 			<script defer src="/static/alpine.min.js"></script>
-			<script src="/static/lucide.min.js"></script>
+			<script defer src="/static/lucide.min.js"></script>
 			<script type="module" src="/static/shoelace.js"></script>
 			<script defer src="/static/app.js"></script>
 			<script defer src="/static/lit-drawer.js"></script>
-			<script defer src="/static/notification-center.js"></script>
-			<script defer src="/static/registration-page.js"></script>
-			<script defer src="/static/application-settings.js"></script>
+			<script>
+				// 非首屏脚本按页面元素条件懒加载：登记/应用配置/通知中心只在对应页面出现时才下载，
+				// 避免每页串行拉取用不到的 JS（此前三脚本合计约 100KB 且阻塞 load）。
+				document.addEventListener("DOMContentLoaded", () => {
+					const lazyScripts = [
+						["[data-notification-center]", "/static/notification-center.js"],
+						["emis-registration-page", "/static/registration-page.js"],
+						["emis-application-settings", "/static/application-settings.js"],
+					];
+					for (const [selector, src] of lazyScripts) {
+						if (!document.querySelector(selector)) continue;
+						const script = document.createElement("script");
+						script.src = src;
+						script.defer = true;
+						document.head.appendChild(script);
+					}
+				});
+			</script>
 		</head>
 		<body>
 			<div id="nav-progress" role="progressbar" aria-label="页面加载进度" aria-hidden="true"></div>
@@ -119,5 +134,5 @@ templ layout(title string, content templ.Component) {
 
 // brandMark 渲染共享的 EMIS 品牌图标；相邻品牌文字负责提供可访问名称。
 templ brandMark(className string) {
-	<img class={ className } src="/static/emis-logo.png" width="512" height="512" alt="" aria-hidden="true" />
+	<img class={ className } src="/static/emis-logo.png" width="256" height="256" alt="" aria-hidden="true" />
 }
