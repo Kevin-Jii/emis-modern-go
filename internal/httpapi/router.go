@@ -189,23 +189,15 @@ func (s *Server) routes() http.Handler {
 		// 路由 /triage/mass-casualty-statistics：由群伤统计处理，并按请求方法分派查询或变更操作。
 		project.Handle("/triage/mass-casualty-statistics", http.HandlerFunc(s.apiProjectMassCasualtyStatistics))
 		// 路由 /equipment/devices：由设备处理，并按请求方法分派查询或变更操作。
-		project.Handle("/equipment/devices", http.HandlerFunc(s.apiProjectEquipmentDevices))
+		s.equipmentAPI.RegisterProjectRoutes(project)
 		// 路由 /equipment/devices/{deviceId}：由设备处理，并按请求方法分派查询或变更操作。
-		project.Handle("/equipment/devices/{deviceId}", http.HandlerFunc(s.apiProjectEquipmentDevices))
 		// 路由 /equipment/devices/{deviceId}/loans：由设备借用处理，并按请求方法分派查询或变更操作。
-		project.Handle("/equipment/devices/{deviceId}/loans", http.HandlerFunc(s.apiProjectEquipmentDeviceLoans))
 		// 路由 /equipment/devices/{deviceId}/loans/{loanId}/return：由设备借用处理，并按请求方法分派查询或变更操作。
-		project.Handle("/equipment/devices/{deviceId}/loans/{loanId}/return", http.HandlerFunc(s.apiProjectEquipmentLoanReturn))
 		// 路由 /equipment/loans：由设备借用处理，并按请求方法分派查询或变更操作。
-		project.Handle("/equipment/loans", http.HandlerFunc(s.apiProjectEquipmentLoans))
 		// 路由 /equipment/devices/{deviceId}/repairs：由设备维修处理，并按请求方法分派查询或变更操作。
-		project.Handle("/equipment/devices/{deviceId}/repairs", http.HandlerFunc(s.apiProjectEquipmentDeviceRepairs))
 		// 路由 /equipment/devices/{deviceId}/repairs/{repairId}/complete：由设备维修处理，并按请求方法分派查询或变更操作。
-		project.Handle("/equipment/devices/{deviceId}/repairs/{repairId}/complete", http.HandlerFunc(s.apiProjectEquipmentRepairComplete))
 		// 路由 /equipment/repairs：由设备维修处理，并按请求方法分派查询或变更操作。
-		project.Handle("/equipment/repairs", http.HandlerFunc(s.apiProjectEquipmentRepairs))
 		// 路由 /equipment/borrower-lookup：由设备借用人处理，并按请求方法分派查询或变更操作。
-		project.Handle("/equipment/borrower-lookup", http.HandlerFunc(s.apiProjectEquipmentBorrowerLookup))
 		// GET /nurse-workstation/status：查询护士工作站状态。
 		project.Get("/nurse-workstation/status", http.HandlerFunc(s.apiProjectNurseWorkstationStatus))
 		// GET /nurse-workstation/patients：查询护士工作站患者。

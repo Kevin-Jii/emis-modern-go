@@ -1,10 +1,10 @@
-// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+// Package equipmentapi（设备 HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
 //
 // 文件名称：equipment.go
 // 功能说明：负责设备相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package equipmentapi
 
 import (
 	"errors"
@@ -15,10 +15,10 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/equipment"
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 )
 
 const (
@@ -47,7 +47,7 @@ func (s *Server) apiProjectEquipmentDevices(w http.ResponseWriter, r *http.Reque
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		page, err := s.equipmentService.ListDevices(r.Context(), projectID, user, query)
+		page, err := s.service.ListDevices(r.Context(), projectID, user, query)
 		if err != nil {
 			s.writeEquipmentError(w, err, "查询设备列表失败")
 			return
@@ -63,7 +63,7 @@ func (s *Server) apiProjectEquipmentDevices(w http.ResponseWriter, r *http.Reque
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		created, err := s.equipmentService.CreateDevice(r.Context(), projectID, user, input, equipmentAuditEvent(r, "EQUIPMENT_DEVICES", "create", "创建设备"))
+		created, err := s.service.CreateDevice(r.Context(), projectID, user, input, equipmentAuditEvent(r, "EQUIPMENT_DEVICES", "create", "创建设备"))
 		if err != nil {
 			s.writeEquipmentError(w, err, "创建设备失败")
 			return
@@ -75,7 +75,7 @@ func (s *Server) apiProjectEquipmentDevices(w http.ResponseWriter, r *http.Reque
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		updated, err := s.equipmentService.UpdateDevice(r.Context(), projectID, deviceID, user, input, equipmentAuditEvent(r, "EQUIPMENT_DEVICES", "update", fmt.Sprintf("更新设备 %d", deviceID)))
+		updated, err := s.service.UpdateDevice(r.Context(), projectID, deviceID, user, input, equipmentAuditEvent(r, "EQUIPMENT_DEVICES", "update", fmt.Sprintf("更新设备 %d", deviceID)))
 		if err != nil {
 			s.writeEquipmentError(w, err, "更新设备失败")
 			return
@@ -87,7 +87,7 @@ func (s *Server) apiProjectEquipmentDevices(w http.ResponseWriter, r *http.Reque
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除必须携带有效 version")
 			return
 		}
-		if err := s.equipmentService.DeleteDevice(r.Context(), projectID, deviceID, version, user, equipmentAuditEvent(r, "EQUIPMENT_DEVICES", "delete", fmt.Sprintf("删除设备 %d", deviceID))); err != nil {
+		if err := s.service.DeleteDevice(r.Context(), projectID, deviceID, version, user, equipmentAuditEvent(r, "EQUIPMENT_DEVICES", "delete", fmt.Sprintf("删除设备 %d", deviceID))); err != nil {
 			s.writeEquipmentError(w, err, "删除设备失败")
 			return
 		}
@@ -121,7 +121,7 @@ func (s *Server) apiProjectEquipmentDeviceLoans(w http.ResponseWriter, r *http.R
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	created, err := s.equipmentService.CreateLoan(r.Context(), projectID, deviceID, user, input, equipmentAuditEvent(r, "EQUIPMENT_LOANS", "create", fmt.Sprintf("借出设备 %d", deviceID)))
+	created, err := s.service.CreateLoan(r.Context(), projectID, deviceID, user, input, equipmentAuditEvent(r, "EQUIPMENT_LOANS", "create", fmt.Sprintf("借出设备 %d", deviceID)))
 	if err != nil {
 		s.writeEquipmentError(w, err, "借出设备失败")
 		return
@@ -152,7 +152,7 @@ func (s *Server) apiProjectEquipmentLoanReturn(w http.ResponseWriter, r *http.Re
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	returned, err := s.equipmentService.ReturnLoan(r.Context(), projectID, deviceID, loanID, user, input, equipmentAuditEvent(r, "EQUIPMENT_LOANS", "return", fmt.Sprintf("归还设备 %d 的租借记录 %d", deviceID, loanID)))
+	returned, err := s.service.ReturnLoan(r.Context(), projectID, deviceID, loanID, user, input, equipmentAuditEvent(r, "EQUIPMENT_LOANS", "return", fmt.Sprintf("归还设备 %d 的租借记录 %d", deviceID, loanID)))
 	if err != nil {
 		s.writeEquipmentError(w, err, "归还设备失败")
 		return
@@ -178,7 +178,7 @@ func (s *Server) apiProjectEquipmentLoans(w http.ResponseWriter, r *http.Request
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	page, err := s.equipmentService.ListLoans(r.Context(), projectID, user, query)
+	page, err := s.service.ListLoans(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeEquipmentError(w, err, "查询设备租借记录失败")
 		return
@@ -212,7 +212,7 @@ func (s *Server) apiProjectEquipmentDeviceRepairs(w http.ResponseWriter, r *http
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	created, err := s.equipmentService.CreateRepair(r.Context(), projectID, deviceID, user, input, equipmentAuditEvent(r, "EQUIPMENT_REPAIRS", "create", fmt.Sprintf("送修设备 %d", deviceID)))
+	created, err := s.service.CreateRepair(r.Context(), projectID, deviceID, user, input, equipmentAuditEvent(r, "EQUIPMENT_REPAIRS", "create", fmt.Sprintf("送修设备 %d", deviceID)))
 	if err != nil {
 		s.writeEquipmentError(w, err, "送修设备失败")
 		return
@@ -243,7 +243,7 @@ func (s *Server) apiProjectEquipmentRepairComplete(w http.ResponseWriter, r *htt
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	completed, err := s.equipmentService.CompleteRepair(r.Context(), projectID, deviceID, repairID, user, input, equipmentAuditEvent(r, "EQUIPMENT_REPAIRS", "complete", fmt.Sprintf("完成设备 %d 的维修记录 %d", deviceID, repairID)))
+	completed, err := s.service.CompleteRepair(r.Context(), projectID, deviceID, repairID, user, input, equipmentAuditEvent(r, "EQUIPMENT_REPAIRS", "complete", fmt.Sprintf("完成设备 %d 的维修记录 %d", deviceID, repairID)))
 	if err != nil {
 		s.writeEquipmentError(w, err, "完成设备维修失败")
 		return
@@ -269,7 +269,7 @@ func (s *Server) apiProjectEquipmentRepairs(w http.ResponseWriter, r *http.Reque
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	page, err := s.equipmentService.ListRepairs(r.Context(), projectID, user, query)
+	page, err := s.service.ListRepairs(r.Context(), projectID, user, query)
 	if err != nil {
 		s.writeEquipmentError(w, err, "查询设备维修记录失败")
 		return
@@ -290,7 +290,7 @@ func (s *Server) apiProjectEquipmentBorrowerLookup(w http.ResponseWriter, r *htt
 	if !s.requireEquipmentPermission(w, user, projectID, equipmentLeaseModule, authz.PermQuery) {
 		return
 	}
-	borrower, err := s.equipmentService.LookupBorrower(r.Context(), user, r.URL.Query().Get("visitCard"), equipmentAuditEvent(r, "EQUIPMENT_BORROWER_LOOKUP", "query", "通过 MPI 查询设备租借人"))
+	borrower, err := s.service.LookupBorrower(r.Context(), user, r.URL.Query().Get("visitCard"), equipmentAuditEvent(r, "EQUIPMENT_BORROWER_LOOKUP", "query", "通过 MPI 查询设备租借人"))
 	if err != nil {
 		var externalError *integration.Error
 		if errors.As(err, &externalError) {
@@ -467,11 +467,11 @@ func (s *Server) writeEquipmentError(w http.ResponseWriter, err error, fallback 
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "设备字段、筛选条件或 version 无效")
 	case errors.Is(err, equipment.ErrDeviceUnavailable):
 		s.writeAPIError(w, http.StatusConflict, "EQUIPMENT_STATE_CONFLICT", "设备当前状态不允许该操作，请刷新后重试")
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, domainerr.ErrConflict):
 		s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "设备或业务记录已被其他用户修改，请刷新后重试")
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, domainerr.ErrNotFound):
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "设备或业务记录不存在")
-	case errors.Is(err, store.ErrAccessDenied):
+	case errors.Is(err, domainerr.ErrAccessDenied):
 		s.writeAPIError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "设备或业务记录不在当前数据权限范围内")
 	default:
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", fallback)

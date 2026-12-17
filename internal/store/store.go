@@ -2676,3 +2676,10 @@ func (s *Store) DB() *sql.DB {
 	}
 	return s.db
 }
+
+func displayUserName(user model.User) string {
+	if strings.TrimSpace(user.RealName) != "" {
+		return strings.TrimSpace(user.RealName)
+	}
+	return strings.TrimSpace(user.Username)
+}

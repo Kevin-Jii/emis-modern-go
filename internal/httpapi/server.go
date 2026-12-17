@@ -30,6 +30,8 @@ import (
 	"emis-unified-go/internal/config"
 	"emis-unified-go/internal/dictionary"
 	"emis-unified-go/internal/equipment"
+	"emis-unified-go/internal/equipmentapi"
+	"emis-unified-go/internal/equipmentstore"
 	"emis-unified-go/internal/firstaid"
 	"emis-unified-go/internal/firstaidapi"
 	"emis-unified-go/internal/firstaidstore"
@@ -64,7 +66,7 @@ type Server struct {
 	massCasualtyService        *triage.MassCasualtyService
 	coordinationService        *triage.CoordinationService
 	massCasualtyMemberService  *triage.MassCasualtyMemberService
-	equipmentService           *equipment.Service
+	equipmentAPI               *equipmentapi.Server
 	firstAidAPI                *firstaidapi.Server
 	platformFileService        *platformfiles.Service
 	notificationBroker         *notificationBroker
@@ -158,16 +160,19 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,
 			MPIMaxRetries: cfg.Integrations.MPI.RetryMax,
 		}),
-		equipmentService: equipment.NewService(dataStore, adapters.MPI, equipment.ExternalPolicy{
-			Timeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
-			MaxRetries: cfg.Integrations.MPI.RetryMax,
-		}),
 		platformFileService: platformFileService,
 		notificationBroker:  newNotificationBroker(),
 		tokenManager:        tokenManager,
 		identityVerifier:    verifier,
 		profile:             profile,
 	}
+	server.equipmentAPI = equipmentapi.New(
+		equipment.NewService(equipmentstore.New(dataStore.DB()), adapters.MPI, equipment.ExternalPolicy{
+			Timeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
+			MaxRetries: cfg.Integrations.MPI.RetryMax,
+		}),
+		server.currentUser, server.audit,
+	)
 	server.firstAidAPI = firstaidapi.New(
 		firstaid.NewService(firstaidstore.New(dataStore.DB())),
 		server.currentUser, server.audit,

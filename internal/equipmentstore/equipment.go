@@ -1,10 +1,10 @@
-// Package store（存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
+// Package equipmentstore（设备存储）提供的能力包括：数据持久化、项目隔离、事务与审计处理能力。
 //
 // 文件名称：equipment.go
 // 功能说明：负责设备相关的数据查询、事务写入、项目隔离和审计落库。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package store
+package equipmentstore
 
 import (
 	"context"
