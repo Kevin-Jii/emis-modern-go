@@ -36,15 +36,18 @@ EMIS_IMAGE_TAG=$(date +%Y%m%d) ./deploy/build-images.sh
 
 ```bash
 mkdir -p /opt/emis && cd /opt/emis
-# 镜像 tar 路线:
+# 镜像 tar 路线（另需把仓库 deploy/ 下三个文件 scp 到 /opt/emis/deploy/）:
 for f in emis-*-*.tar; do podman load -i "$f"; done
-# 或部署包路线（<tag> 换成实际标签）:
+mkdir -p deploy  # scp docker-compose.prod.yml config.prod.example.yaml .env.prod.example 到这里
+# 或部署包路线（<tag> 换成实际标签，包内自带 deploy/ 目录）:
 tar -xzf emis-bundle-<tag>.tar.gz
 for svc in platform emergency firstaid aesthetic migrate; do
   podman build -f deploy/Dockerfile.prebuilt --build-arg SERVICE=$svc -t emis/$svc:<tag> .
 done
 podman images | grep emis
 
+# 以下统一在 /opt/emis/deploy 目录操作（compose 与配置同目录，相对路径对齐）
+cd /opt/emis/deploy
 cp config.prod.example.yaml config.prod.yaml
 cp .env.prod.example .env.prod
 chmod 600 config.prod.yaml .env.prod
@@ -82,7 +85,7 @@ FLUSH PRIVILEGES;
 用备份恢复一份影子库（`emis_auth_shadow` 等）验证，或在维护窗口内直接走第 4 步。
 
 ```bash
-cd /opt/emis
+cd /opt/emis/deploy
 PLATFORM_PORT=28921 EMERGENCY_PORT=28922 FIRSTAID_PORT=28923 AESTHETIC_PORT=28924 \
   podman compose --env-file .env.prod -f docker-compose.prod.yml up -d
 podman ps
@@ -111,7 +114,7 @@ curl -s http://127.0.0.1:28921/.well-known/jwks.json; echo
 3. 跑迁移（四库各一次，改 `.env.prod` 里 `GOOSE_DBSTRING` 的库名后重复执行）：
 
    ```bash
-   cd /opt/emis
+   cd /opt/emis/deploy
    podman compose --env-file .env.prod -f docker-compose.prod.yml \
      --profile migrate run --rm migrate up
    ```
@@ -131,7 +134,7 @@ curl -s http://127.0.0.1:28921/.well-known/jwks.json; echo
 任一步失败且短时间修不好：
 
 ```bash
-cd /opt/emis
+cd /opt/emis/deploy
 podman compose --env-file .env.prod -f docker-compose.prod.yml down
 systemctl start emis-go
 curl -s http://127.0.0.1:8921/healthz
@@ -161,13 +164,21 @@ workflow 写 packages（默认 `GITHUB_TOKEN` 已在 workflow 里声明 `package
 
 服务器首次接入（一次性）：
 
+先把仓库 `deploy/` 下三个文件放到服务器（之后 compose 更新时同步覆盖）:
+
+```bash
+ssh <server> 'mkdir -p /opt/emis/deploy'
+scp deploy/docker-compose.prod.yml deploy/config.prod.example.yaml deploy/.env.prod.example \
+  <server>:/opt/emis/deploy/
+```
+
 ```bash
 # 在 GitHub 生成仅 read:packages 权限的 PAT（classic），服务器上登录 GHCR
 podman login ghcr.io -u <github-username>   # 密码处粘贴 PAT
 # .env.prod 里设置（全小写）:
 #   EMIS_IMAGE_PREFIX=ghcr.io/<owner>/<repo>
 #   EMIS_IMAGE_TAG=sha-<短哈希>
-cd /opt/emis
+cd /opt/emis/deploy
 podman compose --env-file .env.prod -f docker-compose.prod.yml pull
 podman compose --env-file .env.prod -f docker-compose.prod.yml up -d
 ```

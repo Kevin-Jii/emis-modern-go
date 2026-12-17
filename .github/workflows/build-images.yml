@@ -115,7 +115,7 @@ jobs:
           port: ${{ secrets.EMIS_DEPLOY_PORT || 22 }}
           script: |
             set -e
-            cd /opt/emis
+            cd /opt/emis/deploy
             short_sha="${{ github.sha }}"
             short_sha="${short_sha:0:7}"
             sed -i "s/^EMIS_IMAGE_TAG=.*/EMIS_IMAGE_TAG=sha-${short_sha}/" .env.prod

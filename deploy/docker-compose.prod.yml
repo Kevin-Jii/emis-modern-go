@@ -4,7 +4,7 @@
 # MySQL 第一期继续使用宿主机实例，容器经 host.containers.internal 连接
 # （Podman 自动注入该域名；若用 Docker Desktop 亦可解析）。
 #
-# 使用前（服务器 /opt/emis 目录下）:
+# 使用前（服务器 /opt/emis/deploy 目录下）:
 #   cp config.prod.example.yaml config.prod.yaml   # 按 Runbook 改 DSN 等
 #   cp .env.prod.example .env.prod                 # 填签名私钥与 service token
 #   podman compose --env-file .env.prod -f docker-compose.prod.yml up -d

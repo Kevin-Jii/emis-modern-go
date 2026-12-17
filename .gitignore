@@ -16,3 +16,10 @@ docs/*
 !docs/diagrams/*.mmd
 !docs/assets/
 !docs/assets/*.png
+.codex-tmp/*
+.codex-tmp/**/*
+.ralph
+.idea/*
+.idea/**/*
+.github/*
+.github/**/*
