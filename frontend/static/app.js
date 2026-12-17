@@ -18,8 +18,13 @@
     progressValue: 0,
     progressActive: false,
     prefetchedURLs: new Set(),
+    loadingTextTimer: null,
+    loadingBpmTimer: null,
+    loadingTextIndex: 0,
     reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   };
+
+  const loadingTexts = ["正在加载病历…", "正在同步医嘱…", "正在核对检验结果…", "正在准备诊疗工作台…", "正在连接医疗服务…"];
 
   const menuStoragePrefix = "emis:selected-menu:";
   const projectScopedMenuPaths = new Set(["/project-menus", "/roles", "/departments", "/knowledge-base", "/surgery-dictionary", "/disease-dictionary", "/medications"]);
@@ -33,8 +38,10 @@
 
   // duration 根据“减少动态效果”偏好返回动画时长，启用无动画模式时统一返回零。
   const duration = (value) => (state.reducedMotion ? 0 : value);
-  // progressElement 返回顶部细进度条元素，页面切换只用它做轻量反馈，不再全屏遮罩。
+  // progressElement 返回顶部细进度条元素，与医疗全屏 loading 并存做即时反馈。
   const progressElement = () => document.getElementById("nav-progress");
+  // loadingElement 返回医疗主题全屏 loading 遮罩。
+  const loadingElement = () => document.getElementById("global-loading");
 
   // menuContextElement 执行菜单上下文，并保持调用方约定的输入、输出和错误边界。
   function menuContextElement() {
@@ -195,14 +202,56 @@
     }, 220);
   }
 
-  // showLoading 兼容旧调用方：只启动顶部进度条，不再显示全屏遮罩转圈。
-  function showLoading() {
-    startNavProgress(0);
+  // startLoadingAnimation 启动全屏 loading 的文案轮换与心率跳动；减少动态效果时保持静态。
+  function startLoadingAnimation() {
+    if (state.reducedMotion || state.loadingTextTimer !== null) return;
+    const text = loadingElement()?.querySelector("[data-loading-text]");
+    const bpm = loadingElement()?.querySelector("[data-loading-bpm]");
+    if (text) {
+      state.loadingTextTimer = window.setInterval(() => {
+        text.classList.add("is-swapping");
+        window.setTimeout(() => {
+          state.loadingTextIndex = (state.loadingTextIndex + 1) % loadingTexts.length;
+          text.textContent = loadingTexts[state.loadingTextIndex];
+          text.classList.remove("is-swapping");
+        }, 300);
+      }, 1600);
+    }
+    if (bpm) {
+      state.loadingBpmTimer = window.setInterval(() => {
+        bpm.textContent = String(70 + Math.round(Math.random() * 6));
+      }, 900);
+    }
   }
 
-  // hideLoading 兼容旧调用方：结束顶部进度条。
+  // stopLoadingAnimation 停止文案轮换与心率定时器，避免遮罩隐藏后空转。
+  function stopLoadingAnimation() {
+    if (state.loadingTextTimer !== null) window.clearInterval(state.loadingTextTimer);
+    if (state.loadingBpmTimer !== null) window.clearInterval(state.loadingBpmTimer);
+    state.loadingTextTimer = null;
+    state.loadingBpmTimer = null;
+  }
+
+  // showLoading 显示医疗主题全屏 loading 并同步顶部进度条，页面切换点击链接时调用。
+  function showLoading() {
+    startNavProgress(0);
+    const overlay = loadingElement();
+    if (!overlay) return;
+    overlay.classList.add("is-active");
+    overlay.setAttribute("aria-hidden", "false");
+    document.documentElement.classList.add("global-loading-active");
+    startLoadingAnimation();
+  }
+
+  // hideLoading 淡出全屏 loading 并结束进度条，新页面 load 后调用。
   function hideLoading() {
     finishNavProgress();
+    const overlay = loadingElement();
+    if (!overlay) return;
+    overlay.classList.remove("is-active");
+    overlay.setAttribute("aria-hidden", "true");
+    document.documentElement.classList.remove("global-loading-active");
+    window.setTimeout(stopLoadingAnimation, state.reducedMotion ? 0 : 460);
   }
 
   // prefetchPage 在 hover/touch 时预取同源页面，点击时直接命中浏览器缓存；同一地址只预取一次。
@@ -691,6 +740,8 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    // 首帧遮罩已由 layout 渲染为激活态，这里接管文案轮换，load 后淡出。
+    if (loadingElement()?.classList.contains("is-active")) startLoadingAnimation();
     animateDrawerEntrance();
     initializeAccountControls();
     initializeMenuDialog();
@@ -700,13 +751,12 @@
     initializeMenuPersistence();
   });
 
-  window.addEventListener("load", finishNavProgress, { once: true });
-  // bfcache 恢复时清掉离开前未结束的进度条，避免回来还挂着。
-  window.addEventListener("pageshow", finishNavProgress);
-  window.addEventListener("beforeunload", () => {
-    // 点击已排队延迟显示时保持等待（快跳转不闪条）；程序化跳转无排队则立即显示。
-    if (!state.progressActive && state.progressTimer === null) startNavProgress(0);
+  window.addEventListener("load", hideLoading, { once: true });
+  // bfcache 恢复时淡出离开前未结束的全屏 loading，避免回来还挂着。
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) hideLoading();
   });
+  window.addEventListener("beforeunload", showLoading);
 
   // hover/touch/键盘聚焦即预取目标页，点击时少等一次往返。
   document.addEventListener("pointerover", (event) => prefetchPage(event.target.closest?.("a[href]")));
@@ -808,7 +858,7 @@
     }
 
     const link = event.target.closest("a[href]");
-    if (shouldNavigateWithProgress(link, event)) startNavProgress(150);
+    if (shouldNavigateWithProgress(link, event)) showLoading();
   });
 
   document.addEventListener("change", (event) => {
@@ -859,7 +909,7 @@
       submitDrawerForm(form);
       return;
     }
-    startNavProgress(150);
+    showLoading();
   });
 
   document.addEventListener("htmx:beforeRequest", beginHtmxRequest);

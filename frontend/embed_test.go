@@ -9,6 +9,8 @@ package frontend
 import (
 	"bytes"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -90,6 +92,64 @@ func TestLoginCredentialsUseNativeBrowserPasswordManager(t *testing.T) {
 	} {
 		if strings.Contains(content, forbidden) {
 			t.Fatalf("login script must not use incompatible or unsafe credential path %q", forbidden)
+		}
+	}
+}
+
+// TestStaticHandlerCacheHeadersAndETag 验证静态资源带分级缓存头且 ETag 命中时只回 304。
+func TestStaticHandlerCacheHeadersAndETag(t *testing.T) {
+	handler := StaticHandler()
+
+	appRequest := httptest.NewRequest(http.MethodGet, "/static/app.js", nil)
+	appResponse := httptest.NewRecorder()
+	handler.ServeHTTP(appResponse, appRequest)
+	if appResponse.Code != http.StatusOK {
+		t.Fatalf("app.js status=%d, want 200", appResponse.Code)
+	}
+	if cache := appResponse.Header().Get("Cache-Control"); !strings.Contains(cache, "max-age=300") {
+		t.Fatalf("app.js Cache-Control=%q, want max-age=300", cache)
+	}
+	etag := appResponse.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("app.js missing ETag")
+	}
+
+	revalidate := httptest.NewRequest(http.MethodGet, "/static/app.js", nil)
+	revalidate.Header.Set("If-None-Match", etag)
+	revalidateResponse := httptest.NewRecorder()
+	handler.ServeHTTP(revalidateResponse, revalidate)
+	if revalidateResponse.Code != http.StatusNotModified || revalidateResponse.Body.Len() != 0 {
+		t.Fatalf("revalidate status=%d body=%d, want 304 empty", revalidateResponse.Code, revalidateResponse.Body.Len())
+	}
+
+	vendorRequest := httptest.NewRequest(http.MethodGet, "/static/htmx.min.js", nil)
+	vendorResponse := httptest.NewRecorder()
+	handler.ServeHTTP(vendorResponse, vendorRequest)
+	if cache := vendorResponse.Header().Get("Cache-Control"); !strings.Contains(cache, "max-age=604800") {
+		t.Fatalf("htmx.min.js Cache-Control=%q, want max-age=604800", cache)
+	}
+}
+
+// TestNavigationProgressAndPrefetch 验证页面切换使用医疗全屏 loading、顶部进度条与 hover 预取。
+func TestNavigationProgressAndPrefetch(t *testing.T) {
+	script, err := Assets.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(script)
+	for _, expected := range []string{
+		"function startNavProgress(delay = 150)",
+		"function prefetchPage(link)",
+		`hint.rel = "prefetch"`,
+		`document.addEventListener("pointerover"`,
+		`document.addEventListener("touchstart"`,
+		`document.getElementById("global-loading")`,
+		"正在加载病历",
+		"正在同步医嘱",
+		`window.addEventListener("load", hideLoading`,
+	} {
+		if !strings.Contains(content, expected) {
+			t.Fatalf("app.js is missing %q", expected)
 		}
 	}
 }
