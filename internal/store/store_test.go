@@ -117,7 +117,7 @@ func TestPrepareMenuPermissionValidatesTreeInput(t *testing.T) {
 }
 
 func TestMenuMutationsEnforceTransactionalTreeGuards(t *testing.T) {
-	source, err := os.ReadFile("store.go")
+	source, err := os.ReadFile("menus.go")
 	if err != nil {
 		t.Fatal(err)
 	}
