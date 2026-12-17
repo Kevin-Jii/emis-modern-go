@@ -18,7 +18,7 @@ import (
 // TestBrandAssetsAreEmbeddedWithExpectedDimensions 验证页面 Logo 和浏览器图标均随 Go 服务嵌入，并保持预期尺寸。
 func TestBrandAssetsAreEmbeddedWithExpectedDimensions(t *testing.T) {
 	for path, size := range map[string]int{
-		"static/emis-logo.png":        512,
+		"static/emis-logo.png":        256,
 		"static/favicon-32.png":       32,
 		"static/favicon-192.png":      192,
 		"static/apple-touch-icon.png": 180,
@@ -151,5 +151,32 @@ func TestNavigationProgressAndPrefetch(t *testing.T) {
 		if !strings.Contains(content, expected) {
 			t.Fatalf("app.js is missing %q", expected)
 		}
+	}
+}
+
+// TestStaticHandlerGzip 验证文本静态资源预压缩传输且 ETag/304 不受影响。
+func TestStaticHandlerGzip(t *testing.T) {
+	handler := StaticHandler()
+	request := httptest.NewRequest(http.MethodGet, "/static/app.css", nil)
+	request.Header.Set("Accept-Encoding", "gzip, deflate")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if encoding := response.Header().Get("Content-Encoding"); encoding != "gzip" {
+		t.Fatalf("app.css Content-Encoding=%q, want gzip", encoding)
+	}
+	if vary := response.Header().Get("Vary"); !strings.Contains(vary, "Accept-Encoding") {
+		t.Fatalf("app.css Vary=%q, want Accept-Encoding", vary)
+	}
+	raw, err := Assets.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Body.Len() >= len(raw) {
+		t.Fatalf("gzip body=%d, want < raw %d", response.Body.Len(), len(raw))
+	}
+	plain := httptest.NewRecorder()
+	handler.ServeHTTP(plain, httptest.NewRequest(http.MethodGet, "/static/app.css", nil))
+	if plain.Header().Get("Content-Encoding") != "" || plain.Body.Len() != len(raw) {
+		t.Fatal("without Accept-Encoding must serve identity body")
 	}
 }
