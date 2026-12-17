@@ -43,6 +43,7 @@ func TestIndependentMigrationDirectoriesExist(t *testing.T) {
 		filepath.Join("..", "..", "migrations", "emergency", "001_baseline.sql"),
 		filepath.Join("..", "..", "migrations", "firstaid", "001_baseline.sql"),
 		filepath.Join("..", "..", "migrations", "aesthetic", "001_baseline.sql"),
+		filepath.Join("..", "..", "migrations", "forms", "001_baseline.sql"),
 	} {
 		if _, err := os.Stat(rel); err != nil {
 			t.Errorf("missing independent migration baseline %s: %v", rel, err)

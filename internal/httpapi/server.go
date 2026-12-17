@@ -24,6 +24,8 @@ import (
 	"emis-unified-go/internal/firstaid"
 	"emis-unified-go/internal/firstaidapi"
 	"emis-unified-go/internal/firstaidstore"
+	"emis-unified-go/internal/forms"
+	"emis-unified-go/internal/formsapi"
 	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/infusionlabel"
 	"emis-unified-go/internal/integration"
@@ -82,6 +84,7 @@ type Server struct {
 	coordinationAPI            *coordinationapi.Server
 	equipmentAPI               *equipmentapi.Server
 	firstAidAPI                *firstaidapi.Server
+	formsAPI                   *formsapi.Server
 	documentAPI                *documentapi.Server
 	personnelAPI               *personnelapi.Server
 	nursingAPI                 *nursingapi.Server
@@ -113,16 +116,29 @@ func NewWithAdapters(cfg config.Config, dataStore *store.Store, adapters integra
 
 // NewWithAdaptersAndLogger 创建适配器，并保持调用方约定的输入、输出和错误边界。
 func NewWithAdaptersAndLogger(cfg config.Config, dataStore *store.Store, adapters integration.Adapters, logger *zap.Logger) http.Handler {
-	return newHandler(cfg, dataStore, adapters, logger, ProfileUnified, nil)
+	return newHandler(cfg, dataStore, adapters, logger, ProfileUnified, nil, nil)
+}
+
+// NewWithAdaptersAndLoggerAndForms 同 NewWithAdaptersAndLogger，另注入
+// 平台动态表单服务（独立库 emis_forms，formsService 为 nil 时动态
+// 表单接口返回 500，平台其余功能不受影响）。
+func NewWithAdaptersAndLoggerAndForms(cfg config.Config, dataStore *store.Store, adapters integration.Adapters, logger *zap.Logger, formsService *forms.Service) http.Handler {
+	return newHandler(cfg, dataStore, adapters, logger, ProfileUnified, nil, formsService)
 }
 
 // NewWithProfile creates one independently deployable service surface. A
 // business profile normally receives a remote platform identity verifier.
 func NewWithProfile(cfg config.Config, dataStore *store.Store, adapters integration.Adapters, logger *zap.Logger, profile Profile, verifier identity.Verifier) http.Handler {
-	return newHandler(cfg, dataStore, adapters, logger, profile, verifier)
+	return newHandler(cfg, dataStore, adapters, logger, profile, verifier, nil)
 }
 
-func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.Adapters, logger *zap.Logger, profile Profile, verifier identity.Verifier) http.Handler {
+// NewWithProfileAndForms 同 NewWithProfile，另注入平台动态表单服务
+// （platform profile 直服动态表单路由，见 formsapi）。
+func NewWithProfileAndForms(cfg config.Config, dataStore *store.Store, adapters integration.Adapters, logger *zap.Logger, profile Profile, verifier identity.Verifier, formsService *forms.Service) http.Handler {
+	return newHandler(cfg, dataStore, adapters, logger, profile, verifier, formsService)
+}
+
+func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.Adapters, logger *zap.Logger, profile Profile, verifier identity.Verifier, formsService *forms.Service) http.Handler {
 	adapters = normalizedAdapters(adapters)
 	if logger == nil {
 		logger = zap.NewNop()
@@ -230,6 +246,7 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 		firstaid.NewService(firstaidstore.New(dataStore.DB())),
 		server.currentUser, server.audit,
 	)
+	server.formsAPI = formsapi.New(formsService, server.currentUser, server.audit)
 	var documentStore documentapi.Store
 	if dataStore != nil {
 		documentStore = documentstore.New(dataStore.DB())

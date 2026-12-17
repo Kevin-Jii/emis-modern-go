@@ -19,27 +19,27 @@ import (
 	"emis-unified-go/internal/model"
 )
 
-// TestFirstAidRoutesRequireAuthentication 验证院前急救路由认证的预期行为、异常边界和回归约束。
+// TestFirstAidRoutesRequireAuthentication 验证急救路由认证；动态表单
+// 路由已迁 platform，本服务不再注册（404）。
 func TestFirstAidRoutesRequireAuthentication(t *testing.T) {
 	server := New(nil, nil, nil)
 	router := chi.NewRouter()
-	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.RegisterProjectRoutes)
-	for _, request := range []struct{ method, path string }{
-		{http.MethodGet, "/api/v1/projects/12/first-aid/bootstrap"},
-		{http.MethodGet, "/api/v1/projects/12/dynamic-forms"},
-		{http.MethodPut, "/api/v1/projects/12/dynamic-forms/form_1"},
-		{http.MethodGet, "/api/v1/projects/12/dynamic-form-records"},
-		{http.MethodPost, "/api/v1/projects/12/dynamic-form-records"},
-		{http.MethodGet, "/api/v1/projects/12/first-aid/dynamic-forms"},
-		{http.MethodPut, "/api/v1/projects/12/first-aid/dynamic-forms/form_1"},
-		{http.MethodGet, "/api/v1/projects/12/first-aid/dynamic-form-records"},
-		{http.MethodPost, "/api/v1/projects/12/first-aid/dynamic-form-records"},
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/projects/12/first-aid/bootstrap", nil))
+	if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), "AUTHENTICATION_REQUIRED") {
+		t.Fatalf("bootstrap: status=%d body=%s", response.Code, response.Body.String())
+	}
+	for _, path := range []string{
+		"/api/v1/projects/12/dynamic-forms",
+		"/api/v1/projects/12/dynamic-form-records",
+		"/api/v1/projects/12/first-aid/dynamic-forms",
+		"/api/v1/projects/12/first-aid/dynamic-form-records",
 	} {
 		response := httptest.NewRecorder()
-		router.ServeHTTP(response, httptest.NewRequest(request.method, request.path, nil))
-		if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), "AUTHENTICATION_REQUIRED") {
-			t.Fatalf("%s %s: status=%d body=%s", request.method, request.path, response.Code, response.Body.String())
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("%s should not be registered on firstaid: status=%d body=%s", path, response.Code, response.Body.String())
 		}
 	}
 }

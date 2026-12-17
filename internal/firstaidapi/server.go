@@ -41,37 +41,8 @@ func (s *Server) RegisterProjectRoutes(project chi.Router) {
 	project.Get("/first-aid/patients/{patientId}/encounters", s.apiProjectFirstAidPatientEncounters)
 	project.Post("/first-aid/patients/{patientId}/encounters", s.apiProjectFirstAidPatientEncounters)
 	project.Post("/first-aid/encounters/{encounterId}/transitions", s.apiProjectFirstAidEncounterTransition)
-	// GET /dynamic-forms：查询院前急救动态表单。
-	project.Get("/dynamic-forms", s.apiProjectFirstAidDynamicForms)
-	// PUT /dynamic-forms/{formId}：完整更新院前急救动态表单。
-	project.Put("/dynamic-forms/{formId}", s.apiProjectFirstAidDynamicForm)
-	// DELETE /dynamic-forms/{formId}：删除院前急救动态表单。
-	project.Delete("/dynamic-forms/{formId}", s.apiProjectFirstAidDynamicForm)
-	// GET /dynamic-form-records：查询院前急救动态表单记录。
-	project.Get("/dynamic-form-records", s.apiProjectFirstAidDynamicFormRecords)
-	// POST /dynamic-form-records：创建或提交院前急救动态表单记录。
-	project.Post("/dynamic-form-records", s.apiProjectFirstAidDynamicFormRecords)
-	// GET /dynamic-form-records/{recordId}：查询院前急救动态表单记录。
-	project.Get("/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
-	// PUT /dynamic-form-records/{recordId}：完整更新院前急救动态表单记录。
-	project.Put("/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
-	// DELETE /dynamic-form-records/{recordId}：删除院前急救动态表单记录。
-	project.Delete("/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
-	// 关键逻辑：保留旧版数据或调用契约。
-	// GET /first-aid/dynamic-forms：查询院前急救动态表单。
-	project.Get("/first-aid/dynamic-forms", s.apiProjectFirstAidDynamicForms)
-	// PUT /first-aid/dynamic-forms/{formId}：完整更新院前急救动态表单。
-	project.Put("/first-aid/dynamic-forms/{formId}", s.apiProjectFirstAidDynamicForm)
-	// DELETE /first-aid/dynamic-forms/{formId}：删除院前急救动态表单。
-	project.Delete("/first-aid/dynamic-forms/{formId}", s.apiProjectFirstAidDynamicForm)
-	// GET /first-aid/dynamic-form-records：查询院前急救动态表单记录。
-	project.Get("/first-aid/dynamic-form-records", s.apiProjectFirstAidDynamicFormRecords)
-	// POST /first-aid/dynamic-form-records：创建或提交院前急救动态表单记录。
-	project.Post("/first-aid/dynamic-form-records", s.apiProjectFirstAidDynamicFormRecords)
-	// GET /first-aid/dynamic-form-records/{recordId}：查询院前急救动态表单记录。
-	project.Get("/first-aid/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
-	// PUT /first-aid/dynamic-form-records/{recordId}：完整更新院前急救动态表单记录。
-	project.Put("/first-aid/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
-	// DELETE /first-aid/dynamic-form-records/{recordId}：删除院前急救动态表单记录。
-	project.Delete("/first-aid/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
+	// Deprecated: dynamic-forms / dynamic-form-records（含 first-aid/
+	// 别名）已迁 platform 直服（internal/formsapi，独立库 emis_forms），
+	// 本服务不再注册；旧 handler 保留至数据迁移完成以便回滚。
+
 }

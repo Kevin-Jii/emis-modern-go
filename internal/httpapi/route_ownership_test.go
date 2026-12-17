@@ -29,10 +29,13 @@ var projectRouteOwnership = map[string]Profile{
 	"notifications":          ProfilePlatform,
 	"surgery-dictionary":     ProfilePlatform,
 	"users":                  ProfilePlatform,
+	// 动态表单平台化：dynamic-forms/dynamic-form-records 归 platform
+	// 直服；first-aid 段下同名别名亦 platform 直服，其余 first-aid/*
+	// 仍归 firstaid（双注册段，校验时单独放行）。
+	"dynamic-form-records": ProfilePlatform,
+	"dynamic-forms":        ProfilePlatform,
 	// firstaid
-	"dynamic-form-records": ProfileFirstAid,
-	"dynamic-forms":        ProfileFirstAid,
-	"first-aid":            ProfileFirstAid,
+	"first-aid": ProfileFirstAid,
 	// emergency
 	"base-data":                 ProfileEmergency,
 	"consultation-registration": ProfileEmergency,
@@ -88,8 +91,9 @@ func TestProfileRouteRegistrationOwnership(t *testing.T) {
 				continue
 			}
 			// application-center 内部按子路径分属 platform/emergency，
+			// first-aid 段下动态表单别名归 platform、其余归 firstaid，
 			// 注册函数已拆分，这里只校验其余段。
-			if segment != "application-center" && owner != profile {
+			if segment != "application-center" && segment != "first-aid" && owner != profile {
 				t.Errorf("路由段 %s 登记归属 %s，却注册在 %s（%s %s）", segment, owner, profile, pattern.method, pattern.pattern)
 			}
 			if previous, exists := seen[pattern]; exists && previous != profile {

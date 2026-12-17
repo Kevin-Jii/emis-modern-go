@@ -43,8 +43,9 @@ func (s *Server) routes() http.Handler {
 	case ProfilePlatform:
 		s.registerPlatformGlobalRoutes(router)
 		s.registerLegacyProxyRoutes(router, []string{"/emis", "/cdr/emis"}, s.config.Services.EmergencyURL)
-		router.Handle("/api/v1/dynamic-forms", s.proxyHandler(s.config.Services.FirstAidURL))
-		router.Handle("/api/v1/dynamic-forms/*", s.proxyHandler(s.config.Services.FirstAidURL))
+		// 动态表单已平台化：全局与项目级路由均由 platform 直服
+		// （registerPlatformGlobalRoutes / registerPlatformProjectRoutes），
+		// 不再代理 firstaid。
 		s.registerLegacyProxyRoutes(router, []string{"/firstaid", "/cdr/firstaid"}, s.config.Services.FirstAidURL)
 		router.Route("/api/v1/projects/{projectId}", func(project chi.Router) {
 			s.registerPlatformProjectRoutes(project)
@@ -57,7 +58,6 @@ func (s *Server) routes() http.Handler {
 		router.NotFound(s.emergencyNotFound)
 		router.MethodNotAllowed(s.emergencyNotFound)
 	case ProfileFirstAid:
-		s.registerFirstAidGlobalRoutes(router)
 		router.Route("/api/v1/projects/{projectId}", s.firstAidAPI.RegisterProjectRoutes)
 		router.NotFound(s.serviceNotFound("急救"))
 		router.MethodNotAllowed(s.serviceNotFound("急救"))
@@ -66,7 +66,6 @@ func (s *Server) routes() http.Handler {
 		router.MethodNotAllowed(s.serviceNotFound("医美"))
 	default: // unified
 		s.registerPlatformGlobalRoutes(router)
-		s.registerFirstAidGlobalRoutes(router)
 		router.Route("/api/v1/projects/{projectId}", func(project chi.Router) {
 			s.registerPlatformProjectRoutes(project)
 			s.registerEmergencyProjectRoutes(project)
@@ -88,6 +87,7 @@ func (s *Server) registerPlatformGlobalRoutes(router chi.Router) {
 	router.Get("/api/v1/notifications/stream", s.notificationAPI.ApiNotificationStream)
 	router.Put("/api/v1/notifications/read-all", s.notificationAPI.ApiNotificationsReadAll)
 	router.Put("/api/v1/notifications/{notificationId}/read", s.notificationAPI.ApiNotificationRead)
+	s.formsAPI.RegisterGlobalRoutes(router)
 	s.registerKnowledgePages(router)
 }
 
@@ -126,6 +126,7 @@ func (s *Server) registerPlatformProjectRoutes(project chi.Router) {
 	s.registerKnowledgeDictionaryRoutes(project)
 	s.registerKnowledgeBaseManagementRoutes(project)
 	s.applicationAPI.RegisterPlatformProjectRoutes(project)
+	s.formsAPI.RegisterProjectRoutes(project)
 	s.notificationAPI.RegisterProjectRoutes(project)
 	s.thirdPartyAPI.RegisterProjectRoutes(project)
 	project.Get("/dictionaries/items", s.apiProjectDictionaryItems)
@@ -156,13 +157,6 @@ func (s *Server) registerEmergencyProjectRoutes(project chi.Router) {
 	s.workstationAPI.RegisterProjectRoutes(project)
 }
 
-// registerFirstAidGlobalRoutes 注册急救全局路由。
-func (s *Server) registerFirstAidGlobalRoutes(router chi.Router) {
-	router.Get("/api/v1/dynamic-forms", s.firstAidAPI.ApiGlobalDynamicForms)
-	router.Put("/api/v1/dynamic-forms/{formId}", s.firstAidAPI.ApiGlobalDynamicForm)
-	router.Delete("/api/v1/dynamic-forms/{formId}", s.firstAidAPI.ApiGlobalDynamicForm)
-}
-
 // registerBusinessProxyProjectRoutes 为 platform 注册业务服务项目级代理路由：
 // 模式由 emergency/firstaid 实际注册表枚举生成，不再维护独立前缀清单。
 func (s *Server) registerBusinessProxyProjectRoutes(project chi.Router) {
@@ -173,6 +167,10 @@ func (s *Server) registerBusinessProxyProjectRoutes(project chi.Router) {
 		}
 	}
 	s.registerProxyRoutes(project, projectRoutePatterns(s.registerEmergencyProjectRoutes), s.config.Services.EmergencyURL, platformSegments)
+	// first-aid 段下仅 dynamic-forms/dynamic-form-records 别名由
+	// platform 直服，其余 first-aid/* 仍代理急救并保留通配代理；
+	// 静态别名路由优先于通配代理命中。
+	delete(platformSegments, "first-aid")
 	s.registerProxyRoutes(project, projectRoutePatterns(s.firstAidAPI.RegisterProjectRoutes), s.config.Services.FirstAidURL, platformSegments)
 	s.registerAestheticProxyProjectRoutes(project)
 }

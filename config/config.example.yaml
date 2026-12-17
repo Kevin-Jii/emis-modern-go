@@ -13,6 +13,7 @@ mysql:
     emergency: emis_emergency
     firstaid: emis_firstaid
     aesthetic: emis_aesthetic
+    forms: emis_forms
   migration_dir: migrations
   auto_migrate: true
   max_open_conns: 20

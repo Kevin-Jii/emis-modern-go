@@ -6,6 +6,12 @@
 // 记录时间：2026-07-29 03:22:48 +0800
 package firstaidapi
 
+// Deprecated: 本文件动态表单 handler 已迁 internal/formsapi 并由
+// platform 直服，本服务不再注册其路由；保留至数据迁移完成以便
+// 回滚。bootstrap 与共享 helper（firstAidRequestContext /
+// requireFirstAidPermission / writeFirstAidError / positiveInt64）
+// 仍为急救在用，不在废弃范围。
+
 import (
 	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"

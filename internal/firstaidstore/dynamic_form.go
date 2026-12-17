@@ -6,6 +6,9 @@
 // 记录时间：2026-07-29 03:22:48 +0800
 package firstaidstore
 
+// Deprecated: 动态表单已平台化（internal/formsstore，独立库
+// emis_forms）。本文件保留至数据迁移完成以便回滚，勿新增引用。
+
 import (
 	"context"
 	"database/sql"

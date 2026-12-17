@@ -15,6 +15,8 @@ import (
 	"go.uber.org/zap"
 
 	"emis-unified-go/internal/config"
+	"emis-unified-go/internal/forms"
+	"emis-unified-go/internal/formsstore"
 	"emis-unified-go/internal/httpapi"
 	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/logging"
@@ -71,6 +73,16 @@ func run() int {
 		}
 	}
 
+	// 动态表单平台化：统一进程直服动态表单，独立库 emis_forms；
+	// 打开失败只降级动态表单接口，不拖垮进程。
+	var formsService *forms.Service
+	if formsStore, formsErr := formsstore.Open(cfg); formsErr != nil {
+		logger.Error("open forms database; dynamic form routes degraded", zap.Error(formsErr))
+	} else {
+		defer func() { _ = formsStore.Close() }()
+		formsService = forms.NewService(formsStore)
+	}
+
 	logger.Info("manager API starting",
 		zap.String("address", cfg.Address()),
 		zap.String("swagger_url", "http://"+cfg.Address()+"/swagger/"),
@@ -83,7 +95,7 @@ func run() int {
 	}
 	httpServer := &http.Server{
 		Addr:     cfg.Address(),
-		Handler:  httpapi.NewWithAdaptersAndLogger(cfg, dataStore, adapters, logger.Named("http")),
+		Handler:  httpapi.NewWithAdaptersAndLoggerAndForms(cfg, dataStore, adapters, logger.Named("http"), formsService),
 		ErrorLog: serverErrorLog,
 	}
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

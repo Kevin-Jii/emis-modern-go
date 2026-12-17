@@ -12,6 +12,7 @@ func TestIndependentBaselinesMatchOwnedTables(t *testing.T) {
 	t.Parallel()
 	assertBaselineTables(t, filepath.Join("..", "..", "migrations", "emergency", "001_baseline.sql"), EmergencySchemaTables)
 	assertBaselineTables(t, filepath.Join("..", "..", "migrations", "firstaid", "001_baseline.sql"), FirstAidSchemaTables)
+	assertBaselineTables(t, filepath.Join("..", "..", "migrations", "forms", "001_baseline.sql"), FormsSchemaTables)
 }
 
 func TestBusinessBaselinesForbidPlatformForeignKeys(t *testing.T) {
@@ -21,6 +22,7 @@ func TestBusinessBaselinesForbidPlatformForeignKeys(t *testing.T) {
 		filepath.Join("..", "..", "migrations", "emergency"),
 		filepath.Join("..", "..", "migrations", "firstaid"),
 		filepath.Join("..", "..", "migrations", "aesthetic"),
+		filepath.Join("..", "..", "migrations", "forms"),
 	} {
 		entries, err := os.ReadDir(rel)
 		if err != nil {

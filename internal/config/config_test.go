@@ -240,10 +240,63 @@ func TestExampleConfigDeclaresIndependentServiceDatabases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, service := range []string{"emergency", "firstaid", "aesthetic"} {
+	for _, service := range []string{"emergency", "firstaid", "aesthetic", "forms"} {
 		if strings.TrimSpace(cfg.MySQL.ServiceDatabases[service]) == "" {
 			t.Fatalf("example config missing service database for %s: %+v", service, cfg.MySQL.ServiceDatabases)
 		}
+	}
+}
+
+// TestFormsDatabaseResolution 验证动态表单独立库 DSN 解析：默认
+// emis_forms、service_databases.forms、env 覆盖，以及业务服务隔离清除。
+func TestFormsDatabaseResolution(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "config.yaml")
+	contents := "mysql:\n  dsn: user:password@tcp(127.0.0.1:3306)/emis_auth?parseTime=true\n  service_databases:\n    firstaid: emis_firstaid\n"
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+
+	platform, err := LoadForService("platform", 8921)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if platform.MySQL.FormsDSN != "user:password@tcp(127.0.0.1:3306)/emis_forms?parseTime=true" {
+		t.Fatalf("default forms DSN = %q", platform.MySQL.FormsDSN)
+	}
+	if filepath.Base(platform.MySQL.FormsMigrationDir) != "forms" {
+		t.Fatalf("forms migration dir = %q", platform.MySQL.FormsMigrationDir)
+	}
+
+	t.Setenv("EMIS_FORMS_MYSQL_DATABASE", "emis_forms_test")
+	platform, err = LoadForService("platform", 8921)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(platform.MySQL.FormsDSN, "/emis_forms_test?") {
+		t.Fatalf("env forms database not applied: %q", platform.MySQL.FormsDSN)
+	}
+
+	t.Setenv("EMIS_FORMS_MYSQL_DSN", "forms-user:secret@tcp(127.0.0.1:3306)/custom_forms")
+	platform, err = LoadForService("platform", 8921)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if platform.MySQL.FormsDSN != "forms-user:secret@tcp(127.0.0.1:3306)/custom_forms" {
+		t.Fatalf("env forms DSN not applied: %q", platform.MySQL.FormsDSN)
+	}
+
+	firstaid, err := LoadForService("firstaid", 8923)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstaid.MySQL.FormsDSN != "" || firstaid.MySQL.FormsMigrationDir != "" {
+		t.Fatalf("business service must not retain forms config: %+v", firstaid.MySQL)
 	}
 }
 

@@ -16,6 +16,7 @@ mysql:
     emergency: emis_emergency
     firstaid: emis_firstaid
     aesthetic: emis_aesthetic
+    forms: emis_forms
   migration_dir: migrations
   # 生产关闭自动迁移，迁移用 compose 的 migrate 一次性任务手动执行
   auto_migrate: false

@@ -45,6 +45,13 @@ type MySQLConfig struct {
 	DSN              string            `yaml:"dsn"`
 	ServiceDatabases map[string]string `yaml:"service_databases"`
 	MigrationDir     string            `yaml:"migration_dir"`
+	// FormsDSN / FormsMigrationDir 是平台动态表单独立库 emis_forms 的
+	// 连接与迁移目录（动态表单平台化第 1 步）。解析顺序：env
+	// EMIS_FORMS_MYSQL_DSN > yaml forms_dsn > service_databases.forms
+	// （env EMIS_FORMS_MYSQL_DATABASE 可覆盖库名）> 默认库 emis_forms
+	// （以主 DSN 换库名）。业务服务装配时被 isolateBusinessConfig 清除。
+	FormsDSN          string `yaml:"forms_dsn"`
+	FormsMigrationDir string `yaml:"forms_migration_dir"`
 	// SchemaFile 表示数据库结构文件，具体取值受所属结构的业务规则约束。
 	SchemaFile      string `yaml:"schema_file"`
 	AutoMigrate     bool   `yaml:"auto_migrate"`
@@ -239,6 +246,7 @@ func load(validateSigningKey bool) (Config, error) {
 		cfg.Files.StorageDir = filepath.Join(projectRoot, cfg.Files.StorageDir)
 	}
 	cfg.MySQL.SchemaFile = cfg.MySQL.MigrationDir
+	resolveFormsDatabase(&cfg, path)
 	if validateSigningKey && cfg.Auth.SigningPrivateKey != "" {
 		if _, err := platformauth.NewManager(platformauth.Options{
 			Issuer: cfg.Auth.Issuer, Audience: cfg.Auth.Audience, KeyID: cfg.Auth.SigningKeyID,
@@ -248,6 +256,42 @@ func load(validateSigningKey bool) (Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// resolveFormsDatabase 解析动态表单独立库 emis_forms 的 DSN 与迁移目录。
+// 主 DSN 为空或不可解析且未显式配置 forms_dsn 时 FormsDSN 保持为空，
+// platform 装配时降级（动态表单接口 500）而不是拖垮整个平台进程。
+func resolveFormsDatabase(cfg *Config, configPath string) {
+	if value := strings.TrimSpace(os.Getenv("EMIS_FORMS_MYSQL_DSN")); value != "" {
+		cfg.MySQL.FormsDSN = value
+	}
+	if strings.TrimSpace(cfg.MySQL.FormsDSN) == "" && strings.TrimSpace(cfg.MySQL.DSN) != "" {
+		databaseName := strings.TrimSpace(cfg.MySQL.ServiceDatabases["forms"])
+		if value := strings.TrimSpace(os.Getenv("EMIS_FORMS_MYSQL_DATABASE")); value != "" {
+			databaseName = value
+		}
+		if databaseName == "" {
+			databaseName = "emis_forms"
+		}
+		if dsn, err := mysql.ParseDSN(cfg.MySQL.DSN); err == nil {
+			dsn.DBName = databaseName
+			cfg.MySQL.FormsDSN = dsn.FormatDSN()
+		}
+	}
+	if value := strings.TrimSpace(os.Getenv("EMIS_FORMS_MIGRATION_DIR")); value != "" {
+		cfg.MySQL.FormsMigrationDir = value
+	}
+	if cfg.MySQL.FormsMigrationDir == "" {
+		if filepath.Base(cfg.MySQL.MigrationDir) == "forms" {
+			cfg.MySQL.FormsMigrationDir = cfg.MySQL.MigrationDir
+		} else {
+			cfg.MySQL.FormsMigrationDir = filepath.Join(cfg.MySQL.MigrationDir, "forms")
+		}
+	}
+	if !filepath.IsAbs(cfg.MySQL.FormsMigrationDir) {
+		projectRoot := filepath.Dir(filepath.Dir(configPath))
+		cfg.MySQL.FormsMigrationDir = filepath.Join(projectRoot, cfg.MySQL.FormsMigrationDir)
+	}
 }
 
 // LoadForService applies a service-specific port and optional database DSN
@@ -318,6 +362,8 @@ func isolateBusinessConfig(cfg *Config, serviceName string) {
 	cfg.Auth.DevPassword = ""
 	cfg.Auth.DevCaptcha = ""
 	cfg.Auth.MTLSListen = ""
+	cfg.MySQL.FormsDSN = ""
+	cfg.MySQL.FormsMigrationDir = ""
 	cfg.Files = FileConfig{}
 	cfg.Services = ServicesConfig{}
 	if serviceName != "emergency" {
