@@ -32,14 +32,14 @@ func (s *Server) registerApplicationCenterRoutes(project chi.Router) {
 	s.registerPlatformApplicationCenterRoutes(project)
 }
 
-// registerEmergencyApplicationCenterRoutes 只注册急诊侧应用中心入口。
-func (s *Server) registerEmergencyApplicationCenterRoutes(project chi.Router) {
-	// GET /application-center：查询应用中心。
-	project.Get("/application-center", s.apiProjectApplicationCenter)
-}
+// registerEmergencyApplicationCenterRoutes 急诊侧暂无应用中心路由。
+// 根入口读平台库 project_business_applications，归平台注册。
+func (s *Server) registerEmergencyApplicationCenterRoutes(project chi.Router) {}
 
 // registerPlatformApplicationCenterRoutes 只注册平台侧应用配置路由。
 func (s *Server) registerPlatformApplicationCenterRoutes(project chi.Router) {
+	// GET /application-center：查询应用中心（读平台库业务应用表）。
+	project.Get("/application-center", s.apiProjectApplicationCenter)
 	// GET /application-center/applications：查询业务应用。
 	project.Get("/application-center/applications", s.apiProjectBusinessApplications)
 	// GET /application-center/applications/options：查询原生管理页完整应用与 CRUD 能力。

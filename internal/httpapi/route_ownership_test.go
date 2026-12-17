@@ -115,8 +115,8 @@ func TestProfileRouteRegistrationOwnership(t *testing.T) {
 			t.Errorf("登记段 %s（%s）无实际注册", segment, owner)
 		}
 	}
-	if !registeredSegments["application-center"][ProfileEmergency] {
-		t.Errorf("application-center 急诊入口未注册")
+	if registeredSegments["application-center"][ProfileEmergency] {
+		t.Errorf("application-center 不得注册在急诊（根入口读平台库）")
 	}
 }
 
@@ -183,7 +183,7 @@ func TestPlatformProxyRoutesMatchEmergencyRegistration(t *testing.T) {
 
 // TestNginxGatewaySegmentsMatchOwnership 校验 deploy/nginx-emis-locations.conf
 // 的项目级段清单与登记表一致：emergency/firstaid 段必须出现在对应端口的
-// 正则组里（application-center 根入口随急诊、平台子路径规则在前），
+// 正则组里（application-center 全段归平台、平台规则在前），
 // platform 段不得出现在业务端口规则里，多余段同样失败。
 func TestNginxGatewaySegmentsMatchOwnership(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "nginx-emis-locations.conf"))
@@ -211,16 +211,13 @@ func TestNginxGatewaySegmentsMatchOwnership(t *testing.T) {
 			}
 		}
 		for segment := range byPort[port] {
-			if segment == "application-center" && profile == ProfileEmergency {
-				continue // 根入口属急诊，平台子路径由前置规则拦截
-			}
 			if projectRouteOwnership[segment] != profile {
 				t.Errorf("nginx 草案 %s 规则多出段 %s（登记归属 %s）", port, segment, projectRouteOwnership[segment])
 			}
 		}
 	}
 	// application-center 平台子路径规则必须在急诊规则之前。
-	platformRule := strings.Index(conf, "application-center/(applications")
+	platformRule := strings.Index(conf, "application-center($|/(applications")
 	emergencyRule := strings.Index(conf, ":8922")
 	if platformRule < 0 || emergencyRule < 0 || platformRule > emergencyRule {
 		t.Errorf("application-center 平台子路径规则必须位于急诊规则之前")
