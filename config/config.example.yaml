@@ -49,6 +49,7 @@ services:
   emergency_url: http://127.0.0.1:8922
   first_aid_url: http://127.0.0.1:8923
   aesthetic_url: http://127.0.0.1:8924
+  forms_url: http://127.0.0.1:8900
 
 logging:
   level: info

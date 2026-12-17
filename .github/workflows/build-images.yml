@@ -1,7 +1,7 @@
 # EMIS 镜像构建与发布（GitHub Actions + GHCR）
 #
 # 触发:
-#   - push 到 main/master: 跑测试，构建五镜像推 GHCR（标签 latest + sha-<短哈希>）
+#   - push 到 main/master: 跑测试，构建六镜像推 GHCR（标签 latest + sha-<短哈希>）
 #   - push v* 标签: 额外打版本标签（如 v1.2.0）
 #   - 手动 workflow_dispatch: 可选直接 SSH 部署到生产服务器（需配 Secrets，见 deploy/README.md）
 #
@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [platform, emergency, firstaid, aesthetic, migrate]
+        service: [platform, emergency, firstaid, aesthetic, forms, migrate]
     steps:
       - uses: actions/checkout@v4
 
@@ -121,7 +121,7 @@ jobs:
             sed -i "s/^EMIS_IMAGE_TAG=.*/EMIS_IMAGE_TAG=sha-${short_sha}/" .env.prod
             podman compose --env-file .env.prod -f docker-compose.prod.yml pull
             podman compose --env-file .env.prod -f docker-compose.prod.yml up -d
-            for p in 8921 8922 8923 8924; do
+            for p in 8921 8922 8923 8924 8900; do
               ok=""
               for i in $(seq 1 15); do
                 if curl -fs "http://127.0.0.1:$p/healthz" >/dev/null; then ok=1; break; fi

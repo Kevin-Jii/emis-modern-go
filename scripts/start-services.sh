@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 文件名称：start-services.sh
-# 功能说明：一键启动平台、急诊、急救、医美四个本地进程，Ctrl+C 或执行 stop 时一并停止。
+# 功能说明：一键启动平台、急诊、急救、医美、动态表单五个本地进程，Ctrl+C 或执行 stop 时一并停止。
 # Git 用户：Sigma <jeckwell@126.com>
 # 记录时间：2026-11-16 21:44:39 +0800
 
@@ -8,8 +8,8 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN_DIR="${ROOT_DIR}/tmp/services"
-SERVICES=(platform emergency firstaid aesthetic)
-PORTS=(8921 8922 8923 8924)
+SERVICES=(platform emergency firstaid aesthetic forms)
+PORTS=(8921 8922 8923 8924 8900)
 PIDS=()
 STARTED=0
 
@@ -60,7 +60,7 @@ stop_pid() {
 	echo "[services] 已强制停止 ${label} (pid ${pid})"
 }
 
-# stop_services 根据 pid 文件和端口，停止本脚本拉起的四个服务。
+# stop_services 根据 pid 文件和端口，停止本脚本拉起的五个服务。
 stop_services() {
 	local i svc port pidfile pid listener
 	mkdir -p "${RUN_DIR}"
@@ -81,7 +81,7 @@ stop_services() {
 	done
 }
 
-# print_status 打印四个服务的监听状态。
+# print_status 打印五个服务的监听状态。
 print_status() {
 	local i svc port
 	for i in "${!SERVICES[@]}"; do
@@ -111,7 +111,7 @@ cleanup() {
 				wait "${pid}" 2>/dev/null || true
 			fi
 		done
-		echo "[services] 四个服务已全部停止"
+		echo "[services] 五个服务已全部停止"
 	fi
 	exit "${status}"
 }
@@ -140,7 +140,7 @@ wait_for_health() {
 	return 1
 }
 
-# start_services 编译并以前台方式拉起四个服务，按 Ctrl+C 结束。
+# start_services 编译并以前台方式拉起五个服务，按 Ctrl+C 结束。
 start_services() {
 	local i svc port occupied pid
 	mkdir -p "${RUN_DIR}"
@@ -159,7 +159,7 @@ start_services() {
 		exit 1
 	fi
 
-	echo "[services] 正在编译四个服务"
+	echo "[services] 正在编译五个服务"
 	for svc in "${SERVICES[@]}"; do
 		echo "[services] 编译 ${svc}"
 		go build -o "${RUN_DIR}/${svc}" "./cmd/${svc}"
@@ -182,7 +182,7 @@ start_services() {
 		wait_for_health "${SERVICES[$i]}" "${PORTS[$i]}" "${PIDS[$i]}"
 	done
 
-	echo "[services] 四个服务已全部就绪。按 Ctrl+C 停止。"
+	echo "[services] 五个服务已全部就绪。按 Ctrl+C 停止。"
 	echo "[services] 日志目录：${RUN_DIR}"
 	while true; do
 		for i in "${!PIDS[@]}"; do

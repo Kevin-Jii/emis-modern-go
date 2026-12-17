@@ -3,6 +3,7 @@ package formsstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"emis-unified-go/internal/config"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/migration"
+	"emis-unified-go/internal/model"
 )
 
 var (
@@ -71,3 +73,14 @@ func Open(cfg config.Config) (*Store, error) {
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// WriteAuditLog 写动态表单库本地审计表（与 internal/store 同结构，
+// 表由 migrations/forms 基线/002 迁移创建）。
+func (s *Store) WriteAuditLog(ctx context.Context, user model.User, module, action, method, path, detail, ip string) error {
+	encodedDetail, err := json.Marshal(map[string]string{"message": detail})
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO audit_logs(user_id, username, module, action, method, path, ip, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, user.ID, user.Username, module, action, method, path, ip, encodedDetail)
+	return err
+}

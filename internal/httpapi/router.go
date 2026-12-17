@@ -8,6 +8,7 @@ package httpapi
 
 import (
 	"crypto/rand"
+	"emis-unified-go/internal/formsapi"
 	"emis-unified-go/internal/httpresponse"
 	"emis-unified-go/internal/logging"
 	"emis-unified-go/internal/patientapi"
@@ -43,9 +44,9 @@ func (s *Server) routes() http.Handler {
 	case ProfilePlatform:
 		s.registerPlatformGlobalRoutes(router)
 		s.registerLegacyProxyRoutes(router, []string{"/emis", "/cdr/emis"}, s.config.Services.EmergencyURL)
-		// 动态表单已平台化：全局与项目级路由均由 platform 直服
-		// （registerPlatformGlobalRoutes / registerPlatformProjectRoutes），
-		// 不再代理 firstaid。
+		// 动态表单为独立服务（cmd/forms，默认 8900）：全局与项目级
+		// 路由均代理到 forms 服务。
+		s.registerFormsProxyGlobalRoutes(router)
 		s.registerLegacyProxyRoutes(router, []string{"/firstaid", "/cdr/firstaid"}, s.config.Services.FirstAidURL)
 		router.Route("/api/v1/projects/{projectId}", func(project chi.Router) {
 			s.registerPlatformProjectRoutes(project)
@@ -66,10 +67,12 @@ func (s *Server) routes() http.Handler {
 		router.MethodNotAllowed(s.serviceNotFound("医美"))
 	default: // unified
 		s.registerPlatformGlobalRoutes(router)
+		s.registerFormsProxyGlobalRoutes(router)
 		router.Route("/api/v1/projects/{projectId}", func(project chi.Router) {
 			s.registerPlatformProjectRoutes(project)
 			s.registerEmergencyProjectRoutes(project)
 			s.firstAidAPI.RegisterProjectRoutes(project)
+			s.registerFormsProxyProjectRoutes(project)
 			s.registerAestheticProxyProjectRoutes(project)
 		})
 		router.NotFound(s.ServeHTTP)
@@ -87,7 +90,6 @@ func (s *Server) registerPlatformGlobalRoutes(router chi.Router) {
 	router.Get("/api/v1/notifications/stream", s.notificationAPI.ApiNotificationStream)
 	router.Put("/api/v1/notifications/read-all", s.notificationAPI.ApiNotificationsReadAll)
 	router.Put("/api/v1/notifications/{notificationId}/read", s.notificationAPI.ApiNotificationRead)
-	s.formsAPI.RegisterGlobalRoutes(router)
 	s.registerKnowledgePages(router)
 }
 
@@ -126,7 +128,6 @@ func (s *Server) registerPlatformProjectRoutes(project chi.Router) {
 	s.registerKnowledgeDictionaryRoutes(project)
 	s.registerKnowledgeBaseManagementRoutes(project)
 	s.applicationAPI.RegisterPlatformProjectRoutes(project)
-	s.formsAPI.RegisterProjectRoutes(project)
 	s.notificationAPI.RegisterProjectRoutes(project)
 	s.thirdPartyAPI.RegisterProjectRoutes(project)
 	project.Get("/dictionaries/items", s.apiProjectDictionaryItems)
@@ -167,12 +168,26 @@ func (s *Server) registerBusinessProxyProjectRoutes(project chi.Router) {
 		}
 	}
 	s.registerProxyRoutes(project, projectRoutePatterns(s.registerEmergencyProjectRoutes), s.config.Services.EmergencyURL, platformSegments)
-	// first-aid 段下仅 dynamic-forms/dynamic-form-records 别名由
-	// platform 直服，其余 first-aid/* 仍代理急救并保留通配代理；
-	// 静态别名路由优先于通配代理命中。
-	delete(platformSegments, "first-aid")
+	s.registerFormsProxyProjectRoutes(project)
 	s.registerProxyRoutes(project, projectRoutePatterns(s.firstAidAPI.RegisterProjectRoutes), s.config.Services.FirstAidURL, platformSegments)
 	s.registerAestheticProxyProjectRoutes(project)
+}
+
+// registerFormsProxyGlobalRoutes 把全局动态表单路由代理到 forms
+// 独立服务（cmd/forms，默认 http://127.0.0.1:8900）。
+func (s *Server) registerFormsProxyGlobalRoutes(router chi.Router) {
+	handler := s.proxyHandler(s.config.Services.FormsURL)
+	router.Handle("/api/v1/dynamic-forms", handler)
+	router.Handle("/api/v1/dynamic-forms/*", handler)
+}
+
+// registerFormsProxyProjectRoutes 把项目级动态表单路由（含
+// first-aid/dynamic-forms 旧别名）代理到 forms 独立服务。模式由
+// formsapi 实际注册表枚举生成；first-aid 段不注册通配，避免吞掉
+// 其余 first-aid/* 急救路由（静态别名优先于急救通配命中）。
+func (s *Server) registerFormsProxyProjectRoutes(project chi.Router) {
+	patterns := projectRoutePatterns(formsapi.New(nil, nil, nil).RegisterProjectRoutes)
+	s.registerProxyRoutes(project, patterns, s.config.Services.FormsURL, map[string]bool{"first-aid": true})
 }
 
 // registerAestheticProxyProjectRoutes 注册医美项目级通配代理（医美始终独立服务）。

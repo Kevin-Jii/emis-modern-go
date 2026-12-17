@@ -9,8 +9,9 @@ import (
 	"emis-unified-go/internal/model"
 )
 
-// Server 是平台动态表单 API 服务。currentUser/audit 由 platform
-// 装配方注入，签名与原 firstaidapi.Server 一致。service 为 nil 时
+// Server 是动态表单独立服务（cmd/forms，默认端口 8900）的 API 服务。
+// currentUser/audit 由装配方注入，签名与原 firstaidapi.Server 一致。
+// service 为 nil 时
 // 构造空服务，handler 返回 500 而不是 panic。
 type Server struct {
 	service     *forms.Service
@@ -40,7 +41,7 @@ func (s *Server) RegisterGlobalRoutes(router chi.Router) {
 
 // RegisterProjectRoutes 注册项目级动态表单路由，含旧别名
 // first-aid/dynamic-forms 与 first-aid/dynamic-form-records
-// （原 firstaid 注册的全部动态表单路由，platform 直服）。
+// （原 firstaid 注册的全部动态表单路由，现由 forms 服务直服）。
 func (s *Server) RegisterProjectRoutes(project chi.Router) {
 	project.Get("/dynamic-forms", s.apiProjectDynamicForms)
 	project.Put("/dynamic-forms/{formId}", s.apiProjectDynamicForm)

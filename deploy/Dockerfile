@@ -1,6 +1,6 @@
 # EMIS 服务镜像（源码构建版，CI 或本地 Docker 使用）
 # 用法: docker build -f deploy/Dockerfile --build-arg SERVICE=platform -t emis/platform:latest .
-# SERVICE 取值: platform / emergency / firstaid / aesthetic / migrate
+# SERVICE 取值: platform / emergency / firstaid / aesthetic / forms / migrate
 # 生产服务器不做源码构建（2 核 3.5G），走 deploy/build-images.sh 交叉编译 + Dockerfile.prebuilt。
 
 ARG GO_VERSION=1.26

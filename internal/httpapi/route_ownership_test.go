@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"emis-unified-go/internal/formsapi"
 	"github.com/go-chi/chi/v5"
 	"os"
 	"path/filepath"
@@ -29,11 +30,12 @@ var projectRouteOwnership = map[string]Profile{
 	"notifications":          ProfilePlatform,
 	"surgery-dictionary":     ProfilePlatform,
 	"users":                  ProfilePlatform,
-	// 动态表单平台化：dynamic-forms/dynamic-form-records 归 platform
-	// 直服；first-aid 段下同名别名亦 platform 直服，其余 first-aid/*
+	// 动态表单独立服务（cmd/forms，默认 8900）：
+	// dynamic-forms/dynamic-form-records 归 forms 直服，platform 只代理；
+	// first-aid 段下同名别名亦 forms 直服，其余 first-aid/*
 	// 仍归 firstaid（双注册段，校验时单独放行）。
-	"dynamic-form-records": ProfilePlatform,
-	"dynamic-forms":        ProfilePlatform,
+	"dynamic-form-records": ProfileForms,
+	"dynamic-forms":        ProfileForms,
 	// firstaid
 	"first-aid": ProfileFirstAid,
 	// emergency
@@ -68,6 +70,8 @@ func profileProjectPatterns(server *Server, profile Profile) []routePattern {
 		return projectRoutePatterns(server.registerEmergencyProjectRoutes)
 	case ProfileFirstAid:
 		return projectRoutePatterns(server.firstAidAPI.RegisterProjectRoutes)
+	case ProfileForms:
+		return projectRoutePatterns(formsapi.New(nil, nil, nil).RegisterProjectRoutes)
 	}
 	return nil
 }
@@ -76,7 +80,7 @@ func TestProfileRouteRegistrationOwnership(t *testing.T) {
 	server := &Server{}
 	byProfile := map[Profile][]routePattern{}
 	seen := map[routePattern]Profile{}
-	for _, profile := range []Profile{ProfilePlatform, ProfileEmergency, ProfileFirstAid} {
+	for _, profile := range []Profile{ProfilePlatform, ProfileEmergency, ProfileFirstAid, ProfileForms} {
 		patterns := profileProjectPatterns(server, profile)
 		byProfile[profile] = patterns
 		for _, pattern := range patterns {
@@ -91,7 +95,7 @@ func TestProfileRouteRegistrationOwnership(t *testing.T) {
 				continue
 			}
 			// application-center 内部按子路径分属 platform/emergency，
-			// first-aid 段下动态表单别名归 platform、其余归 firstaid，
+			// first-aid 段下动态表单别名归 forms、其余归 firstaid，
 			// 注册函数已拆分，这里只校验其余段。
 			if segment != "application-center" && segment != "first-aid" && owner != profile {
 				t.Errorf("路由段 %s 登记归属 %s，却注册在 %s（%s %s）", segment, owner, profile, pattern.method, pattern.pattern)
@@ -126,7 +130,7 @@ func TestProfileRouteRegistrationOwnership(t *testing.T) {
 func TestUnifiedRoutesEqualProfileUnion(t *testing.T) {
 	server := &Server{}
 	union := map[routePattern]bool{}
-	for _, profile := range []Profile{ProfilePlatform, ProfileEmergency, ProfileFirstAid} {
+	for _, profile := range []Profile{ProfilePlatform, ProfileEmergency, ProfileFirstAid, ProfileForms} {
 		for _, pattern := range profileProjectPatterns(server, profile) {
 			union[pattern] = true
 		}
@@ -151,7 +155,9 @@ func TestUnifiedRoutesEqualProfileUnion(t *testing.T) {
 		}
 	}
 	for pattern := range unified {
-		if !union[pattern] && !strings.Contains(pattern.pattern, "/aesthetic") {
+		if !union[pattern] && !strings.Contains(pattern.pattern, "/aesthetic") &&
+			!strings.HasSuffix(pattern.pattern, "/dynamic-forms/*") &&
+			!strings.HasSuffix(pattern.pattern, "/dynamic-form-records/*") {
 			extra = append(extra, pattern.method+" "+pattern.pattern)
 		}
 	}
@@ -175,7 +181,7 @@ func TestPlatformProxyRoutesMatchEmergencyRegistration(t *testing.T) {
 	for _, pattern := range collectRoutePatterns(router) {
 		platform[pattern] = true
 	}
-	for _, profile := range []Profile{ProfileEmergency, ProfileFirstAid} {
+	for _, profile := range []Profile{ProfileEmergency, ProfileFirstAid, ProfileForms} {
 		for _, pattern := range profileProjectPatterns(server, profile) {
 			if !platform[pattern] {
 				t.Errorf("platform 缺少 %s 代理路由 %s %s", profile, pattern.method, pattern.pattern)
@@ -206,7 +212,7 @@ func TestNginxGatewaySegmentsMatchOwnership(t *testing.T) {
 			byPort[port][segment] = true
 		}
 	}
-	expect := map[string]Profile{"8922": ProfileEmergency, "8923": ProfileFirstAid}
+	expect := map[string]Profile{"8922": ProfileEmergency, "8923": ProfileFirstAid, "8900": ProfileForms}
 	for port, profile := range expect {
 		for segment, owner := range projectRouteOwnership {
 			if owner == profile && !byPort[port][segment] {

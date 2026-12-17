@@ -13,8 +13,6 @@ import (
 	"go.uber.org/zap"
 
 	"emis-unified-go/internal/config"
-	"emis-unified-go/internal/forms"
-	"emis-unified-go/internal/formsstore"
 	"emis-unified-go/internal/httpapi"
 	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/integration"
@@ -75,19 +73,8 @@ func Run(profile httpapi.Profile, serviceName string, defaultPort int) int {
 			return 1
 		}
 	}
-	// 动态表单平台化：platform 直服动态表单，独立库 emis_forms。
-	// 打开失败只降级动态表单接口（500），不拖垮平台进程。
-	var formsService *forms.Service
-	if profile == httpapi.ProfilePlatform {
-		formsStore, formsErr := formsstore.Open(cfg)
-		if formsErr != nil {
-			logger.Error("open forms database; dynamic form routes degraded", zap.Error(formsErr))
-		} else {
-			defer func() { _ = formsStore.Close() }()
-			formsService = forms.NewService(formsStore)
-		}
-	}
-	handler := httpapi.NewWithProfileAndForms(cfg, dataStore, adapters, logger.Named("http"), profile, verifier, formsService)
+	// 动态表单为独立服务（cmd/forms，默认 8900），platform 只代理。
+	handler := httpapi.NewWithProfile(cfg, dataStore, adapters, logger.Named("http"), profile, verifier)
 	var mtlsServer *http.Server
 	var mtlsListener net.Listener
 	if profile == httpapi.ProfilePlatform {

@@ -14,7 +14,7 @@ import (
 type AuditFunc func(r *http.Request, user model.User, module, action, detail string)
 
 // Handler 组装急救独立进程的路由：健康检查、项目级急救路由。
-// Deprecated: 全局动态表单已迁 platform 直服（internal/formsapi），
+// Deprecated: 全局动态表单已迁独立 forms 服务（cmd/forms，默认 8900，internal/formsapi），
 // 本服务不再注册 /api/v1/dynamic-forms。
 // 认证走 platform introspection（identity.Verifier，含 JWKS 本地验签与缓存）。
 func Handler(service *firstaid.Service, verifier identity.Verifier, audit AuditFunc) http.Handler {

@@ -132,7 +132,7 @@ func (m *Manager) Issue(userID int64, ttl time.Duration) (IssuedToken, error) {
 func (m *Manager) audiences() jwt.ClaimStrings {
 	seen := map[string]bool{}
 	var result jwt.ClaimStrings
-	for _, audience := range []string{m.audience, "emis-platform", "emis-emergency", "emis-firstaid", "emis-aesthetic"} {
+	for _, audience := range []string{m.audience, "emis-platform", "emis-emergency", "emis-firstaid", "emis-aesthetic", "emis-forms"} {
 		if audience != "" && !seen[audience] {
 			seen[audience] = true
 			result = append(result, audience)

@@ -13,7 +13,7 @@ if [ ! -f ca.key ]; then
     -subj "/CN=emis-internal-ca" -out ca.crt
 fi
 
-for svc in platform emergency firstaid aesthetic; do
+for svc in platform emergency firstaid aesthetic forms; do
   openssl genrsa -out "$svc.key" 2048
   openssl req -new -key "$svc.key" -subj "/CN=emis-$svc.internal" -out "$svc.csr"
   printf 'subjectAltName=DNS:emis-%s.internal,DNS:%s,DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth,clientAuth\n' "$svc" "$svc" > "$svc.ext"

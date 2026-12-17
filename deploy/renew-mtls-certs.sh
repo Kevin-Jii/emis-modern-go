@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # EMIS 服务间 mTLS 证书轮换：检查服务证书剩余天数，少于阈值（默认 14 天）
-# 时备份旧证书并重签（保留现有 CA，只换 platform/emergency/firstaid/aesthetic
-# 四张服务证书，有效期 90 天，与 gen-mtls-certs.sh 一致）。
+# 时备份旧证书并重签（保留现有 CA，只换 platform/emergency/firstaid/aesthetic/forms
+# 五张服务证书，有效期 90 天，与 gen-mtls-certs.sh 一致）。
 #
 # 用法:
 #   ./renew-mtls-certs.sh [certs目录]            # 默认 ./certs，需要时自动轮换
@@ -24,7 +24,7 @@ for arg in "$@"; do
   esac
 done
 THRESHOLD_DAYS="${RENEW_THRESHOLD_DAYS:-14}"
-SERVICES="platform emergency firstaid aesthetic"
+SERVICES="platform emergency firstaid aesthetic forms"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 if [ ! -f "$CERT_DIR/ca.crt" ] || [ ! -f "$CERT_DIR/ca.key" ]; then

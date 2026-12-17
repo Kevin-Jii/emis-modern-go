@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# EMIS 本地一键启动：后端四服务 + 前端五应用
+# EMIS 本地一键启动：后端五服务 + 前端五应用
 # 用法：./start-local.sh [backend|frontend|all]（默认 all），Ctrl+C 全部停止
 set -u
 
@@ -53,9 +53,11 @@ if [ "$MODE" = "all" ] || [ "$MODE" = "backend" ]; then
   start_backend emergency 8922
   start_backend firstaid 8923
   start_backend aesthetic 8924
+  start_backend forms 8900
   wait_health emergency 8922
   wait_health firstaid 8923
   wait_health aesthetic 8924
+  wait_health forms 8900
 fi
 
 if [ "$MODE" = "all" ] || [ "$MODE" = "frontend" ]; then

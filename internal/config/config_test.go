@@ -248,7 +248,8 @@ func TestExampleConfigDeclaresIndependentServiceDatabases(t *testing.T) {
 }
 
 // TestFormsDatabaseResolution 验证动态表单独立库 DSN 解析：默认
-// emis_forms、service_databases.forms、env 覆盖，以及业务服务隔离清除。
+// emis_forms、service_databases.forms、env 覆盖、forms 服务保留
+// 自身配置（端口 8900）而其他业务服务隔离清除。
 func TestFormsDatabaseResolution(t *testing.T) {
 	dir := t.TempDir()
 	configDir := filepath.Join(dir, "config")
@@ -298,6 +299,17 @@ func TestFormsDatabaseResolution(t *testing.T) {
 	if firstaid.MySQL.FormsDSN != "" || firstaid.MySQL.FormsMigrationDir != "" {
 		t.Fatalf("business service must not retain forms config: %+v", firstaid.MySQL)
 	}
+
+	forms, err := LoadForService("forms", 8900)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forms.Server.Port != 8900 || forms.MySQL.FormsDSN == "" || filepath.Base(forms.MySQL.FormsMigrationDir) != "forms" {
+		t.Fatalf("forms service must retain forms config on port 8900: port=%d mysql=%+v", forms.Server.Port, forms.MySQL)
+	}
+	if forms.Auth.SigningPrivateKey != "" || forms.Services != (ServicesConfig{}) {
+		t.Fatalf("forms service must not retain platform config: auth=%+v services=%+v", forms.Auth, forms.Services)
+	}
 }
 
 func TestLoadForServiceUsesServiceMigrationDirectory(t *testing.T) {
@@ -316,7 +328,7 @@ func TestLoadForServiceUsesServiceMigrationDirectory(t *testing.T) {
 	for _, service := range []struct {
 		name string
 		port int
-	}{{"emergency", 8922}, {"firstaid", 8923}, {"aesthetic", 8924}} {
+	}{{"emergency", 8922}, {"firstaid", 8923}, {"aesthetic", 8924}, {"forms", 8900}} {
 		cfg, err := LoadForService(service.name, service.port)
 		if err != nil {
 			t.Fatal(err)
@@ -400,11 +412,11 @@ services:
 		"EMIS_AUTH_MTLS_CA_FILE", "EMIS_AUTH_MTLS_CERT_FILE", "EMIS_AUTH_MTLS_KEY_FILE",
 		"EMIS_AUTH_MTLS_SERVER_NAME", "EMIS_AUTH_MTLS_LISTEN",
 		"EMIS_FILES_STORAGE_DIR", "EMIS_FILES_MAX_UPLOAD_BYTES",
-		"EMIS_EMERGENCY_URL", "EMIS_FIRSTAID_URL", "EMIS_AESTHETIC_URL",
-		"EMIS_EMERGENCY_PORT", "EMIS_FIRSTAID_PORT", "EMIS_AESTHETIC_PORT", "EMIS_PLATFORM_PORT",
-		"EMIS_EMERGENCY_MYSQL_DSN", "EMIS_FIRSTAID_MYSQL_DSN", "EMIS_AESTHETIC_MYSQL_DSN",
-		"EMIS_EMERGENCY_MYSQL_DATABASE", "EMIS_FIRSTAID_MYSQL_DATABASE", "EMIS_AESTHETIC_MYSQL_DATABASE",
-		"EMIS_EMERGENCY_MIGRATION_DIR", "EMIS_FIRSTAID_MIGRATION_DIR", "EMIS_AESTHETIC_MIGRATION_DIR",
+		"EMIS_EMERGENCY_URL", "EMIS_FIRSTAID_URL", "EMIS_AESTHETIC_URL", "EMIS_FORMS_URL",
+		"EMIS_EMERGENCY_PORT", "EMIS_FIRSTAID_PORT", "EMIS_AESTHETIC_PORT", "EMIS_PLATFORM_PORT", "EMIS_FORMS_PORT",
+		"EMIS_EMERGENCY_MYSQL_DSN", "EMIS_FIRSTAID_MYSQL_DSN", "EMIS_AESTHETIC_MYSQL_DSN", "EMIS_FORMS_MYSQL_DSN",
+		"EMIS_EMERGENCY_MYSQL_DATABASE", "EMIS_FIRSTAID_MYSQL_DATABASE", "EMIS_AESTHETIC_MYSQL_DATABASE", "EMIS_FORMS_MYSQL_DATABASE",
+		"EMIS_EMERGENCY_MIGRATION_DIR", "EMIS_FIRSTAID_MIGRATION_DIR", "EMIS_AESTHETIC_MIGRATION_DIR", "EMIS_FORMS_MIGRATION_DIR",
 	} {
 		t.Setenv(key, "")
 	}
@@ -419,7 +431,7 @@ func TestLoadForServiceIsolatesBusinessConfig(t *testing.T) {
 	for _, service := range []struct {
 		name string
 		port int
-	}{{"emergency", 8922}, {"firstaid", 8923}, {"aesthetic", 8924}} {
+	}{{"emergency", 8922}, {"firstaid", 8923}, {"aesthetic", 8924}, {"forms", 8900}} {
 		cfg, err := LoadForService(service.name, service.port)
 		if err != nil {
 			t.Fatalf("%s: %v", service.name, err)
@@ -485,7 +497,7 @@ func TestLoadForServiceBusinessIgnoresInvalidSigningKey(t *testing.T) {
 	writeIsolationConfig(t)
 	t.Setenv("EMIS_AUTH_SIGNING_PRIVATE_KEY", "not-a-valid-key!!")
 
-	for _, service := range []string{"emergency", "firstaid", "aesthetic"} {
+	for _, service := range []string{"emergency", "firstaid", "aesthetic", "forms"} {
 		cfg, err := LoadForService(service, 8922)
 		if err != nil {
 			t.Fatalf("%s: invalid platform signing key must not block business service: %v", service, err)

@@ -1,6 +1,7 @@
 # EMIS 生产编排（Podman Compose / Docker Compose 通用子集）
 #
-# 形态: platform(8921) / emergency(8922) / firstaid(8923) / aesthetic(8924) 四容器，
+# 形态: platform(8921) / emergency(8922) / firstaid(8923) / aesthetic(8924) /
+# forms(8900) 五容器，
 # MySQL 第一期继续使用宿主机实例，容器经 host.containers.internal 连接
 # （Podman 自动注入该域名；若用 Docker Desktop 亦可解析）。
 #
@@ -10,7 +11,7 @@
 #   podman compose --env-file .env.prod -f docker-compose.prod.yml up -d
 #
 # 影子验证时把宿主机端口改到空闲段，避免与现网单进程 8921 冲突:
-#   PLATFORM_PORT=28921 EMERGENCY_PORT=28922 FIRSTAID_PORT=28923 AESTHETIC_PORT=28924 \
+#   PLATFORM_PORT=28921 EMERGENCY_PORT=28922 FIRSTAID_PORT=28923 AESTHETIC_PORT=28924 FORMS_PORT=28900 \
 #     podman compose --env-file .env.prod -f docker-compose.prod.yml up -d
 #
 # 语法约束: 服务器 podman-compose 1.0.6 不支持 profiles（1.1.0 才加入），
@@ -33,6 +34,8 @@ services:
       EMIS_AUTH_MTLS_KEY_FILE: /app/certs/platform.key
       EMIS_AUTH_MTLS_SERVER_NAME: emis-platform.internal
       EMIS_AUTH_MTLS_LISTEN: 0.0.0.0:8941
+      # 动态表单独立服务上游（现网 config.prod.yaml 未配 forms_url 时靠此覆盖）
+      EMIS_FORMS_URL: http://forms:8900
     volumes:
       - ./config.prod.yaml:/app/config/config.yaml:ro
       - ./certs:/app/certs:ro
@@ -130,6 +133,38 @@ services:
       - ./certs:/app/certs:ro
     ports:
       - "127.0.0.1:${AESTHETIC_PORT:-8924}:8924"
+    depends_on:
+      - platform
+    mem_limit: 384m
+    cpus: 0.75
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+
+  forms:
+    image: ${EMIS_IMAGE_PREFIX:-emis}/forms:${EMIS_IMAGE_TAG:-latest}
+    container_name: emis-forms
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      EMIS_AUTH_CONFIG: /app/config/config.yaml
+      # 服务间 mTLS：需先用 deploy/gen-mtls-certs.sh 生成 ./certs（含 forms 证书）
+      EMIS_AUTH_MTLS_CA_FILE: /app/certs/ca.crt
+      EMIS_AUTH_MTLS_CERT_FILE: /app/certs/forms.crt
+      # 配置隔离（2d）：空值覆盖 env_file，使平台签名私钥不进业务容器环境
+      EMIS_AUTH_SIGNING_PRIVATE_KEY: ""
+      EMIS_AUTH_INTROSPECTION_URL: https://platform:8941/oauth2/introspect
+      EMIS_AUTH_MTLS_KEY_FILE: /app/certs/forms.key
+      EMIS_AUTH_MTLS_SERVER_NAME: emis-platform.internal
+    volumes:
+      - ./config.prod.yaml:/app/config/config.yaml:ro
+      - ./certs:/app/certs:ro
+    ports:
+      - "127.0.0.1:${FORMS_PORT:-8900}:8900"
     depends_on:
       - platform
     mem_limit: 384m

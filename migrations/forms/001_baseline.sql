@@ -8,6 +8,20 @@
 
 -- +goose Up
 
+CREATE TABLE IF NOT EXISTS audit_logs (
+  log_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  user_id BIGINT NULL,
+  username VARCHAR(64) NULL,
+  module VARCHAR(100) NOT NULL,
+  action VARCHAR(100) NOT NULL,
+  method VARCHAR(10) NOT NULL,
+  path VARCHAR(500) NOT NULL,
+  ip VARCHAR(64) NULL,
+  detail JSON NULL,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_audit_logs_create_time (create_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS first_aid_dynamic_forms (
   form_id VARCHAR(64) NOT NULL,
   project_id BIGINT NOT NULL COMMENT 'External platform project identifier; no foreign key',
@@ -54,3 +68,4 @@ CREATE TABLE IF NOT EXISTS first_aid_dynamic_form_records (
 
 DROP TABLE IF EXISTS first_aid_dynamic_form_records;
 DROP TABLE IF EXISTS first_aid_dynamic_forms;
+DROP TABLE IF EXISTS audit_logs;

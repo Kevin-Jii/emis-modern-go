@@ -28,7 +28,7 @@ var (
 // serviceAudiences 是 aud 按服务区分后的全部服务 aud。
 var serviceAudiences = map[string]bool{
 	"emis-platform": true, "emis-emergency": true,
-	"emis-firstaid": true, "emis-aesthetic": true,
+	"emis-firstaid": true, "emis-aesthetic": true, "emis-forms": true,
 }
 
 type jwksDocument struct {

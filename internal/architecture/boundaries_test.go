@@ -73,34 +73,41 @@ func isEmergencyPackage(name string) bool {
 	return hasAnyPrefix(name, emergencyPackagePrefixes)
 }
 
+// businessDomain 返回业务服务包所属域（firstaid/aesthetic/forms），
+// 非业务服务包返回空字符串。
+func businessDomain(name string) string {
+	for _, domain := range []string{"firstaid", "aesthetic", "forms"} {
+		if strings.HasPrefix(name, domain) {
+			return domain
+		}
+	}
+	return ""
+}
+
 // forbiddenImport 返回 source 包 import imported 时违反的边界规则说明，
 // 合规时返回空字符串。规则（微服务拆分 2e）：
-//   - 急救/医美包不得 import 平台装配与巨型存储（httpapi/store）、
+//   - 急救/医美/动态表单包不得 import 平台装配与巨型存储（httpapi/store）、
 //     平台签名私钥代码（platformauth）、任何急诊域包及对方业务包；
-//   - 急诊域包不得 import httpapi/store/platformauth 与急救/医美包；
+//   - 急诊域包不得 import httpapi/store/platformauth 与急救/医美/动态表单包；
 //   - identity/config 作为共享契约不得反向依赖 httpapi/store
 //     （config 目前仍 import platformauth 做签名私钥校验，本批不断此条）。
 func forbiddenImport(source, imported string) string {
 	switch {
-	case strings.HasPrefix(source, "firstaid"), strings.HasPrefix(source, "aesthetic"):
-		other := "aesthetic"
-		if strings.HasPrefix(source, "aesthetic") {
-			other = "firstaid"
-		}
+	case businessDomain(source) != "":
 		switch {
 		case imported == "httpapi" || imported == "store" || imported == "platformauth":
 			return "业务服务包不得 import 平台装配/存储/签名私钥包"
 		case isEmergencyPackage(imported):
-			return "急救/医美包不得 import 急诊域包"
-		case strings.HasPrefix(imported, other):
+			return "业务服务包不得 import 急诊域包"
+		case businessDomain(imported) != "" && businessDomain(imported) != businessDomain(source):
 			return "业务服务包不得 import 其他业务服务包"
 		}
 	case isEmergencyPackage(source):
 		switch {
 		case imported == "httpapi" || imported == "store" || imported == "platformauth":
 			return "急诊域包不得 import 平台装配/存储/签名私钥包"
-		case strings.HasPrefix(imported, "firstaid") || strings.HasPrefix(imported, "aesthetic"):
-			return "急诊域包不得 import 急救/医美包"
+		case businessDomain(imported) != "":
+			return "急诊域包不得 import 急救/医美/动态表单包"
 		}
 	case source == "identity" || source == "config":
 		if imported == "httpapi" || imported == "store" {
@@ -162,6 +169,7 @@ func TestServicePackageBoundaries(t *testing.T) {
 	for _, source := range []string{
 		"firstaid", "firstaidapi", "firstaidstore",
 		"aesthetic", "aestheticapi", "aestheticstore",
+		"forms", "formsapi", "formsstore",
 		"identity", "config",
 	} {
 		if !seenSources[source] {

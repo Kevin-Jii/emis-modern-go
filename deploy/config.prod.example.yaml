@@ -59,6 +59,7 @@ services:
   emergency_url: http://emergency:8922
   first_aid_url: http://firstaid:8923
   aesthetic_url: http://aesthetic:8924
+  forms_url: http://forms:8900
 
 logging:
   level: info

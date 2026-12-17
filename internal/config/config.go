@@ -45,11 +45,12 @@ type MySQLConfig struct {
 	DSN              string            `yaml:"dsn"`
 	ServiceDatabases map[string]string `yaml:"service_databases"`
 	MigrationDir     string            `yaml:"migration_dir"`
-	// FormsDSN / FormsMigrationDir 是平台动态表单独立库 emis_forms 的
-	// 连接与迁移目录（动态表单平台化第 1 步）。解析顺序：env
+	// FormsDSN / FormsMigrationDir 是动态表单独立服务（cmd/forms，
+	// 默认端口 8900）独立库 emis_forms 的连接与迁移目录。解析顺序：env
 	// EMIS_FORMS_MYSQL_DSN > yaml forms_dsn > service_databases.forms
 	// （env EMIS_FORMS_MYSQL_DATABASE 可覆盖库名）> 默认库 emis_forms
-	// （以主 DSN 换库名）。业务服务装配时被 isolateBusinessConfig 清除。
+	// （以主 DSN 换库名）。除 forms 外的业务服务装配时被
+	// isolateBusinessConfig 清除。
 	FormsDSN          string `yaml:"forms_dsn"`
 	FormsMigrationDir string `yaml:"forms_migration_dir"`
 	// SchemaFile 表示数据库结构文件，具体取值受所属结构的业务规则约束。
@@ -116,6 +117,7 @@ type ServicesConfig struct {
 	EmergencyURL string `yaml:"emergency_url"`
 	FirstAidURL  string `yaml:"first_aid_url"`
 	AestheticURL string `yaml:"aesthetic_url"`
+	FormsURL     string `yaml:"forms_url"`
 }
 
 // Load 读取 YAML 配置，应用环境变量覆盖、默认值和合法性校验，并返回最终运行配置。
@@ -260,7 +262,7 @@ func load(validateSigningKey bool) (Config, error) {
 
 // resolveFormsDatabase 解析动态表单独立库 emis_forms 的 DSN 与迁移目录。
 // 主 DSN 为空或不可解析且未显式配置 forms_dsn 时 FormsDSN 保持为空，
-// platform 装配时降级（动态表单接口 500）而不是拖垮整个平台进程。
+// forms 服务装配时以明确错误退出。
 func resolveFormsDatabase(cfg *Config, configPath string) {
 	if value := strings.TrimSpace(os.Getenv("EMIS_FORMS_MYSQL_DSN")); value != "" {
 		cfg.MySQL.FormsDSN = value
@@ -297,7 +299,7 @@ func resolveFormsDatabase(cfg *Config, configPath string) {
 // LoadForService applies a service-specific port and optional database DSN
 // while keeping the shared configuration contract.
 //
-// 配置隔离（微服务拆分 2d）：业务服务（emergency/firstaid/aesthetic）
+// 配置隔离（微服务拆分 2d）：业务服务（emergency/firstaid/aesthetic/forms）
 // 不校验、也不保留平台专属配置项，见 isolateBusinessConfig；platform
 // 与未知服务名保持原有行为（校验签名私钥、不清除任何项）。
 func LoadForService(serviceName string, defaultPort int) (Config, error) {
@@ -340,7 +342,7 @@ func LoadForService(serviceName string, defaultPort int) (Config, error) {
 // isBusinessService 判断是否为业务服务（非 platform、非统一进程）。
 func isBusinessService(serviceName string) bool {
 	switch serviceName {
-	case "emergency", "firstaid", "aesthetic":
+	case "emergency", "firstaid", "aesthetic", "forms":
 		return true
 	default:
 		return false
@@ -362,8 +364,10 @@ func isolateBusinessConfig(cfg *Config, serviceName string) {
 	cfg.Auth.DevPassword = ""
 	cfg.Auth.DevCaptcha = ""
 	cfg.Auth.MTLSListen = ""
-	cfg.MySQL.FormsDSN = ""
-	cfg.MySQL.FormsMigrationDir = ""
+	if serviceName != "forms" {
+		cfg.MySQL.FormsDSN = ""
+		cfg.MySQL.FormsMigrationDir = ""
+	}
 	cfg.Files = FileConfig{}
 	cfg.Services = ServicesConfig{}
 	if serviceName != "emergency" {
@@ -373,7 +377,7 @@ func isolateBusinessConfig(cfg *Config, serviceName string) {
 
 func applyServiceMigrationDir(cfg *Config, serviceName, prefix string) error {
 	switch serviceName {
-	case "emergency", "firstaid", "aesthetic":
+	case "emergency", "firstaid", "aesthetic", "forms":
 	default:
 		return nil
 	}
@@ -418,6 +422,9 @@ func applyServiceDefaults(services *ServicesConfig) {
 	if services.AestheticURL == "" {
 		services.AestheticURL = "http://127.0.0.1:8924"
 	}
+	if services.FormsURL == "" {
+		services.FormsURL = "http://127.0.0.1:8900"
+	}
 	if value := os.Getenv("EMIS_EMERGENCY_URL"); value != "" {
 		services.EmergencyURL = value
 	}
@@ -426,6 +433,9 @@ func applyServiceDefaults(services *ServicesConfig) {
 	}
 	if value := os.Getenv("EMIS_AESTHETIC_URL"); value != "" {
 		services.AestheticURL = value
+	}
+	if value := os.Getenv("EMIS_FORMS_URL"); value != "" {
+		services.FormsURL = value
 	}
 }
 

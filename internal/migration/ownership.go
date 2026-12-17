@@ -110,14 +110,16 @@ var FirstAidSchemaTables = []string{
 // FirstAidDataTables are copied from a shared database into emis_firstaid.
 var FirstAidDataTables = append([]string{}, FirstAidSchemaTables[1:]...)
 
-// FormsSchemaTables is the dynamic-forms platform baseline (emis_forms).
+// FormsSchemaTables is the dynamic-forms service baseline (emis_forms).
 // Table names keep the historical first_aid_ prefix so rows copy
 // table-for-table from emis_firstaid; the firstaid copies stay until
 // the data migration completes (rollback), then are dropped there.
 var FormsSchemaTables = []string{
+	"audit_logs",
 	"first_aid_dynamic_forms",
 	"first_aid_dynamic_form_records",
 }
 
-// FormsDataTables are copied from emis_firstaid into emis_forms.
-var FormsDataTables = append([]string{}, FormsSchemaTables...)
+// FormsDataTables are copied from emis_firstaid into emis_forms
+// (audit_logs is local to the forms service and starts empty).
+var FormsDataTables = append([]string{}, FormsSchemaTables[1:]...)

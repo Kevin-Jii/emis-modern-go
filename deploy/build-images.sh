@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TAG="${EMIS_IMAGE_TAG:-latest}"
-SERVICES=(platform emergency firstaid aesthetic migrate)
+SERVICES=(platform emergency firstaid aesthetic forms migrate)
 BIN_DIR="dist/linux-amd64"
 IMG_DIR="dist/images"
 
@@ -71,7 +71,7 @@ else
   echo
   echo "上传到服务器 /opt/emis 后执行:"
   echo "  tar -xzf emis-bundle-$TAG.tar.gz"
-  echo "  for svc in platform emergency firstaid aesthetic migrate; do"
+  echo "  for svc in platform emergency firstaid aesthetic forms migrate; do"
   echo "    podman build -f deploy/Dockerfile.prebuilt --build-arg SERVICE=\$svc -t emis/\$svc:$TAG ."
   echo "  done"
 fi

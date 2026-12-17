@@ -1,11 +1,11 @@
-# EMIS 生产部署 Runbook（systemd 单进程 → Podman Compose 四服务）
+# EMIS 生产部署 Runbook（systemd 单进程 → Podman Compose 五服务）
 
 现状（2026-12-17 盘点）：生产为 `emis-go.service` 单进程旧版二进制（2026-07-29），
 监听 127.0.0.1:8921，单库 `emis_auth`，nginx 六个前端端口全部转发到 8921。
 服务器无 Docker，只有 Podman 4.9.4 + podman-compose 1.0.6；2 核 / 3.5GiB / 磁盘剩约 7.7G，
 与 Nova POS、tower-go 等共机，操作时不要影响它们。
 
-目标：platform(8921) / emergency(8922) / firstaid(8923) / aesthetic(8924) 四容器，
+目标：platform(8921) / emergency(8922) / firstaid(8923) / aesthetic(8924) / forms(8900) 五容器，
 MySQL 第一期沿用宿主机实例。整体方案见 `docs/microservice-split-plan.md`。
 
 ## 0. 备份（不可跳过）
@@ -82,20 +82,20 @@ FLUSH PRIVILEGES;
 
 ## 3. 影子验证（不动现网流量）
 
-先在影子端口拉起四容器，验证新代码能连库、能登录、业务接口通。
+先在影子端口拉起五容器，验证新代码能连库、能登录、业务接口通。
 注意：新代码对 `emis_auth` 的表结构预期新于现网旧库，**影子验证不要直接连现网库写数据**，
 用备份恢复一份影子库（`emis_auth_shadow` 等）验证，或在维护窗口内直接走第 4 步。
 
 ```bash
 cd /opt/emis/deploy
-PLATFORM_PORT=28921 EMERGENCY_PORT=28922 FIRSTAID_PORT=28923 AESTHETIC_PORT=28924 \
+PLATFORM_PORT=28921 EMERGENCY_PORT=28922 FIRSTAID_PORT=28923 AESTHETIC_PORT=28924 FORMS_PORT=28900 \
   podman compose --env-file .env.prod -f docker-compose.prod.yml up -d
 podman ps
-for p in 28921 28922 28923 28924; do curl -s http://127.0.0.1:$p/healthz; echo; done
+for p in 28921 28922 28923 28924 28900; do curl -s http://127.0.0.1:$p/healthz; echo; done
 curl -s http://127.0.0.1:28921/.well-known/jwks.json; echo
 ```
 
-验收：四服务 healthz 正常、JWKS 有输出、用真实账号登录成功、
+验收：五服务 healthz 正常、JWKS 有输出、用真实账号登录成功、
 急诊/急救/医美各打开一个列表页无 5xx。看日志：`podman logs emis-platform` 等。
 
 ## 4. 正式切换（维护窗口）
@@ -124,7 +124,7 @@ curl -s http://127.0.0.1:28921/.well-known/jwks.json; echo
 
    ```bash
    podman compose --env-file .env.prod -f docker-compose.prod.yml up -d
-   for p in 8921 8922 8923 8924; do curl -s http://127.0.0.1:$p/healthz; echo; done
+   for p in 8921 8922 8923 8924 8900; do curl -s http://127.0.0.1:$p/healthz; echo; done
    ```
 
    nginx 无需改动（仍转发 8921，由 platform 反向代理业务服务）。
@@ -159,7 +159,7 @@ podman compose --env-file .env.prod -f docker-compose.prod.yml restart platform
 ## 7. GitHub Actions + GHCR 自动化（已选定路线）
 
 `.github/workflows/build-images.yml`：push 到 main/master 先跑 `go vet` + `go test`，
-通过后矩阵构建五镜像推 GHCR（`ghcr.io/<owner>/<repo>/<service>:latest` 与 `:sha-<短哈希>`，
+通过后矩阵构建六镜像推 GHCR（`ghcr.io/<owner>/<repo>/<service>:latest` 与 `:sha-<短哈希>`，
 打 `v*` 标签时多一个版本标签）。仓库 Settings → Actions → General 需允许
 workflow 写 packages（默认 `GITHUB_TOKEN` 已在 workflow 里声明 `packages: write`）。
 
@@ -239,11 +239,11 @@ cd /opt/emis/deploy
 # 轮换后重启加载新证书并验证
 chown -R 10001:10001 certs
 podman compose --env-file .env.prod -f docker-compose.prod.yml restart
-for p in 8921 8922 8923 8924; do curl -s http://127.0.0.1:$p/healthz; echo; done
+for p in 8921 8922 8923 8924 8900; do curl -s http://127.0.0.1:$p/healthz; echo; done
 ```
 
 cron 每周检查一次（自动轮换、日志留档；重启仍人工确认后执行，避免
-无人值守时四服务同时重启）：
+无人值守时五服务同时重启）：
 
 ```cron
 # 每周一 03:30 检查 mTLS 证书，临近到期自动备份重签

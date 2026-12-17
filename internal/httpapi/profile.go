@@ -18,11 +18,12 @@ const (
 	ProfileEmergency Profile = "emergency"
 	ProfileFirstAid  Profile = "firstaid"
 	ProfileAesthetic Profile = "aesthetic"
+	ProfileForms     Profile = "forms"
 )
 
 func normalizeProfile(profile Profile) Profile {
 	switch profile {
-	case ProfilePlatform, ProfileEmergency, ProfileFirstAid, ProfileAesthetic:
+	case ProfilePlatform, ProfileEmergency, ProfileFirstAid, ProfileAesthetic, ProfileForms:
 		return profile
 	default:
 		return ProfileUnified
@@ -152,6 +153,8 @@ func (s *Server) apiServiceHealth(w http.ResponseWriter, _ *http.Request) {
 		service = "emis-firstaid"
 	case ProfileAesthetic:
 		service = "emis-aesthetic"
+	case ProfileForms:
+		service = "emis-forms"
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "status": "ok", "service": service})
 }
