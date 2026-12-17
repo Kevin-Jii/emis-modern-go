@@ -1,6 +1,6 @@
 # EMIS 医疗业务平台与服务
 
-统一身份平台 + 急诊 / 院前急救 / 医美四个粗粒度微服务，一套认证（Ed25519 JWT + JWKS + introspection），四库独立。
+统一身份平台 + 急诊 / 院前急救 / 医美 / 动态表单五个粗粒度微服务，一套认证（Ed25519 JWT + JWKS + introspection），五库独立。
 
 ![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
 ![chi](https://img.shields.io/badge/chi-v5-00ADD8?logo=go&logoColor=white)
@@ -24,6 +24,7 @@
 | 急诊 | `cmd/emergency` | 8922 | `emis_emergency` |
 | 急救 | `cmd/firstaid` | 8923 | `emis_firstaid` |
 | 医美 | `cmd/aesthetic` | 8924 | `emis_aesthetic` |
+| 动态表单 | `cmd/forms` | 8900 | `emis_forms` |
 
 ## 文档
 
@@ -32,3 +33,9 @@
 - [微服务拆分方案](docs/microservice-split-plan.md) · [微服务迁移说明](docs/microservice-migration.md)
 - [开发与部署](docs/development.md) · [生产部署 Runbook](deploy/README.md)
 - [API 文档](docs/api.md) · [OpenAPI](docs/openapi.yaml)
+
+完整文档：https://tower.usove.online:18714/
+
+## License
+
+[MIT](LICENSE)
