@@ -1,6 +1,9 @@
 package httpapi
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -175,5 +178,58 @@ func TestPlatformProxyRoutesMatchEmergencyRegistration(t *testing.T) {
 				t.Errorf("platform 缺少 %s 代理路由 %s %s", profile, pattern.method, pattern.pattern)
 			}
 		}
+	}
+}
+
+// TestNginxGatewaySegmentsMatchOwnership 校验 deploy/nginx-emis-locations.conf
+// 的项目级段清单与登记表一致：emergency/firstaid 段必须出现在对应端口的
+// 正则组里（application-center 根入口随急诊、平台子路径规则在前），
+// platform 段不得出现在业务端口规则里，多余段同样失败。
+func TestNginxGatewaySegmentsMatchOwnership(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "nginx-emis-locations.conf"))
+	if err != nil {
+		t.Fatalf("读取 nginx 草案失败: %v", err)
+	}
+	conf := string(raw)
+	// 项目级正则组：/projects/[^/]+/(段|段)(/|$) 后跟 proxy_pass 端口。
+	groupPattern := regexp.MustCompile(`projects/\[\^/\]\+/\(([^)]+)\)\(/\|\$\) \{\s*\n\s*proxy_pass http://127\.0\.0\.1:(\d+);`)
+	byPort := map[string]map[string]bool{}
+	for _, match := range groupPattern.FindAllStringSubmatch(conf, -1) {
+		port := match[2]
+		if byPort[port] == nil {
+			byPort[port] = map[string]bool{}
+		}
+		for _, segment := range strings.Split(match[1], "|") {
+			byPort[port][segment] = true
+		}
+	}
+	expect := map[string]Profile{"8922": ProfileEmergency, "8923": ProfileFirstAid}
+	for port, profile := range expect {
+		for segment, owner := range projectRouteOwnership {
+			if owner == profile && !byPort[port][segment] {
+				t.Errorf("nginx 草案 %s 规则缺段 %s", port, segment)
+			}
+		}
+		for segment := range byPort[port] {
+			if segment == "application-center" && profile == ProfileEmergency {
+				continue // 根入口属急诊，平台子路径由前置规则拦截
+			}
+			if projectRouteOwnership[segment] != profile {
+				t.Errorf("nginx 草案 %s 规则多出段 %s（登记归属 %s）", port, segment, projectRouteOwnership[segment])
+			}
+		}
+	}
+	// application-center 平台子路径规则必须在急诊规则之前。
+	platformRule := strings.Index(conf, "application-center/(applications")
+	emergencyRule := strings.Index(conf, ":8922")
+	if platformRule < 0 || emergencyRule < 0 || platformRule > emergencyRule {
+		t.Errorf("application-center 平台子路径规则必须位于急诊规则之前")
+	}
+	// SSE 关缓冲与默认 platform 兜底必须存在。
+	if !strings.Contains(conf, "/api/v1/notifications/stream") || !strings.Contains(conf, "proxy_buffering off;") {
+		t.Errorf("nginx 草案缺通知 SSE 关缓冲规则")
+	}
+	if !strings.Contains(conf, "location /api/ { proxy_pass http://127.0.0.1:8921; }") {
+		t.Errorf("nginx 草案缺 platform 兜底规则")
 	}
 }

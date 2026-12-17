@@ -195,3 +195,32 @@ podman compose --env-file .env.prod -f docker-compose.prod.yml up -d
 
 回滚：`.env.prod` 的 `EMIS_IMAGE_TAG` 改回上一版 `sha-<短哈希>`，pull + up -d 即可，
 旧镜像在 GHCR 上保留，不依赖服务器本地缓存。
+
+## 8. 第 3 步 nginx 网关灰度（分发片段启用）
+
+`deploy/nginx-emis-locations.conf` 是按 route_ownership 登记表生成的分发片段
+（段清单由 `TestNginxGatewaySegmentsMatchOwnership` 校验，改路由先改登记表）：
+急诊段→8922、急救段/动态表单→8923、医美→8924、其余→8921，
+application-center 平台子路径规则在急诊规则之前，通知 SSE 关缓冲。
+启用后请求直达业务服务，不再经 platform 内置代理（代理保留作回滚）。
+
+灰度步骤（逐端口，一次一个前端 server 块）：
+
+```bash
+# 1. 备份现网配置
+cp /etc/nginx/conf.d/emis-frontend.conf /etc/nginx/conf.d/emis-frontend.conf.bak-$(date +%F)
+# 2. 把片段插入目标 server 块，替换原 location /api/ 转发（静态 location 不动），
+#    通用 proxy 头按片段头部注释补齐；access log 临时加 $upstream_addr
+nginx -t && nginx -s reload
+# 3. 验证（以灰度端口为例，未带 token 业务接口应 401 而非 404/502）
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18921/api/v1/projects/1/patients
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18921/api/v1/projects/1/first-aid/patients
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18921/api/v1/projects/1/application-center/applications
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18921/api/v1/notifications/stream
+# 4. 浏览器登录走一遍急诊/急救/医美页面，查 access log $upstream_addr 分发符合预期
+```
+
+无异常再逐端口重复；全部端口切完并稳定一周后，再删 platform 内置代理。
+
+回滚：目标 server 块切回 `location /api/ { proxy_pass http://127.0.0.1:8921; }`
+（或恢复备份文件），`nginx -t && nginx -s reload`，秒级生效，不影响容器。
