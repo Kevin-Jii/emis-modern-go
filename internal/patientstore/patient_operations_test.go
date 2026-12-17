@@ -65,7 +65,7 @@ func TestOutcomeHelpersKeepLegacyNursingAndDisposalSemantics(t *testing.T) {
 
 // TestPatientOutcomeBedAssignmentKeepsCurrentBedUntilExplicitClear 验证患者去向床位当前床位的预期行为、异常边界和回归约束。
 func TestPatientOutcomeBedAssignmentKeepsCurrentBedUntilExplicitClear(t *testing.T) {
-	content, err := os.ReadFile("patient_operations.go")
+	content, err := os.ReadFile("patient_helpers.go")
 	if err != nil {
 		t.Fatal(err)
 	}

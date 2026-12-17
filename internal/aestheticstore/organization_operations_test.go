@@ -63,11 +63,15 @@ func TestWorkforceTransactionsContainRequiredConcurrencyLocks(t *testing.T) {
 			t.Errorf("organization operations missing %q", fragment)
 		}
 	}
-	content, err := os.ReadFile("workforce_operations.go")
-	if err != nil {
-		t.Fatal(err)
+	sourceBuilder.Reset()
+	for _, name := range []string{"workforce_operations.go", "workforce_assignments.go", "workforce_transfers.go"} {
+		part, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sourceBuilder.Write(part)
 	}
-	text = string(content)
+	text = sourceBuilder.String()
 	for _, fragment := range []string{"ensureSinglePrimaryAssignment", "status='ACTIVE'", "customer_service_assignment_transfer_batches", "idempotency_key", "FOR UPDATE", "lockActiveCustomerOwnerships"} {
 		if !strings.Contains(text, fragment) {
 			t.Errorf("workforce operations missing %q", fragment)
