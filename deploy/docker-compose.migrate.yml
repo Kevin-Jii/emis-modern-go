@@ -1,0 +1,18 @@
+# EMIS 数据库迁移（手动一次性执行，不随生产 compose up 启动）
+#
+# 单独成文件的原因: 服务器 podman-compose 1.0.6 不支持 profiles，
+# 若 migrate 写在 docker-compose.prod.yml 里，up -d 会把它一并拉起。
+#
+# 用法（服务器 /opt/emis/deploy，GOOSE_DBSTRING 在 .env.prod 里按目标库改库名，四库各执行一次）:
+#   podman compose --env-file .env.prod -f docker-compose.migrate.yml run --rm migrate up
+
+services:
+  migrate:
+    image: ${EMIS_IMAGE_PREFIX:-emis}/migrate:${EMIS_IMAGE_TAG:-latest}
+    env_file:
+      - .env.prod
+    environment:
+      EMIS_AUTH_CONFIG: /app/config/config.yaml
+      GOOSE_MIGRATION_DIR: /app/migrations
+    volumes:
+      - ./config.prod.yaml:/app/config/config.yaml:ro

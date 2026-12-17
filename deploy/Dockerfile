@@ -17,8 +17,9 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" \
 
 FROM alpine:${ALPINE_VERSION}
 ARG SERVICE=platform
+# 固定 uid/gid 10001: 服务器 bind mount 的 config.prod.yaml 需 chown 10001:10001 才能被非 root 容器读
 RUN apk add --no-cache ca-certificates tzdata wget \
- && addgroup -S emis && adduser -S -G emis emis \
+ && addgroup -g 10001 emis && adduser -D -u 10001 -G emis emis \
  && mkdir -p /app/bin /app/config /app/var/platform-files \
  && chown -R emis:emis /app
 ENV TZ=Asia/Shanghai \

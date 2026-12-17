@@ -61,6 +61,7 @@ else
     migrations \
     deploy/Dockerfile.prebuilt \
     deploy/docker-compose.prod.yml \
+    deploy/docker-compose.migrate.yml \
     deploy/config.prod.example.yaml \
     deploy/.env.prod.example \
     deploy/README.md

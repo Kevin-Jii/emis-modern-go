@@ -36,9 +36,9 @@ EMIS_IMAGE_TAG=$(date +%Y%m%d) ./deploy/build-images.sh
 
 ```bash
 mkdir -p /opt/emis && cd /opt/emis
-# 镜像 tar 路线（另需把仓库 deploy/ 下三个文件 scp 到 /opt/emis/deploy/）:
+# 镜像 tar 路线（另需把仓库 deploy/ 下四个文件 scp 到 /opt/emis/deploy/）:
 for f in emis-*-*.tar; do podman load -i "$f"; done
-mkdir -p deploy  # scp docker-compose.prod.yml config.prod.example.yaml .env.prod.example 到这里
+mkdir -p deploy  # scp docker-compose.prod.yml docker-compose.migrate.yml config.prod.example.yaml .env.prod.example 到这里
 # 或部署包路线（<tag> 换成实际标签，包内自带 deploy/ 目录）:
 tar -xzf emis-bundle-<tag>.tar.gz
 for svc in platform emergency firstaid aesthetic migrate; do
@@ -50,7 +50,9 @@ podman images | grep emis
 cd /opt/emis/deploy
 cp config.prod.example.yaml config.prod.yaml
 cp .env.prod.example .env.prod
-chmod 600 config.prod.yaml .env.prod
+chmod 600 .env.prod
+# 容器以固定 uid 10001 非 root 运行，config 归它所有才能读（root 仍可编辑）:
+chown 10001:10001 config.prod.yaml && chmod 600 config.prod.yaml
 ```
 
 填配置：
@@ -115,8 +117,7 @@ curl -s http://127.0.0.1:28921/.well-known/jwks.json; echo
 
    ```bash
    cd /opt/emis/deploy
-   podman compose --env-file .env.prod -f docker-compose.prod.yml \
-     --profile migrate run --rm migrate up
+   podman compose --env-file .env.prod -f docker-compose.migrate.yml run --rm migrate up
    ```
 
 4. 正式端口拉起：
@@ -164,11 +165,11 @@ workflow 写 packages（默认 `GITHUB_TOKEN` 已在 workflow 里声明 `package
 
 服务器首次接入（一次性）：
 
-先把仓库 `deploy/` 下三个文件放到服务器（之后 compose 更新时同步覆盖）:
+先把仓库 `deploy/` 下四个文件放到服务器（之后 compose 更新时同步覆盖）:
 
 ```bash
 ssh <server> 'mkdir -p /opt/emis/deploy'
-scp deploy/docker-compose.prod.yml deploy/config.prod.example.yaml deploy/.env.prod.example \
+scp deploy/docker-compose.prod.yml deploy/docker-compose.migrate.yml deploy/config.prod.example.yaml deploy/.env.prod.example \
   <server>:/opt/emis/deploy/
 ```
 
