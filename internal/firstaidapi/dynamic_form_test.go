@@ -4,7 +4,7 @@
 // 功能说明：验证院前急救的业务行为、异常边界和兼容约束。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package firstaidapi
 
 import (
 	"net/http"
@@ -21,10 +21,10 @@ import (
 
 // TestFirstAidRoutesRequireAuthentication 验证院前急救路由认证的预期行为、异常边界和回归约束。
 func TestFirstAidRoutesRequireAuthentication(t *testing.T) {
-	server := &Server{}
+	server := New(nil, nil, nil)
 	router := chi.NewRouter()
 	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
-	router.Route("/api/v1/projects/{projectId}", server.registerFirstAidRoutes)
+	router.Route("/api/v1/projects/{projectId}", server.RegisterProjectRoutes)
 	for _, request := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/projects/12/first-aid/bootstrap"},
 		{http.MethodGet, "/api/v1/projects/12/dynamic-forms"},
@@ -46,10 +46,10 @@ func TestFirstAidRoutesRequireAuthentication(t *testing.T) {
 
 // TestGlobalDynamicFormRoutesRequireAuthentication 验证平台级动态表单定义接口必须登录。
 func TestGlobalDynamicFormRoutesRequireAuthentication(t *testing.T) {
-	server := &Server{}
+	server := New(nil, nil, nil)
 	router := chi.NewRouter()
-	router.Get("/api/v1/dynamic-forms", server.apiGlobalDynamicForms)
-	router.Put("/api/v1/dynamic-forms/{formId}", server.apiGlobalDynamicForm)
+	router.Get("/api/v1/dynamic-forms", server.ApiGlobalDynamicForms)
+	router.Put("/api/v1/dynamic-forms/{formId}", server.ApiGlobalDynamicForm)
 	for _, request := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/dynamic-forms"},
 		{http.MethodPut, "/api/v1/dynamic-forms/form_1"},
@@ -64,7 +64,7 @@ func TestGlobalDynamicFormRoutesRequireAuthentication(t *testing.T) {
 
 // TestFirstAidPermissionIsProjectScoped 验证院前急救权限的预期行为、异常边界和回归约束。
 func TestFirstAidPermissionIsProjectScoped(t *testing.T) {
-	server := &Server{}
+	server := New(nil, nil, nil)
 	user := model.User{ProjectPermissions: map[int64][]string{
 		12: {authz.BusinessCode(12, firstaid.DynamicFormDesignModule, authz.PermissionMaskCode(authz.PermQuery|authz.PermUpdate))},
 	}}
@@ -81,7 +81,7 @@ func TestFirstAidPermissionIsProjectScoped(t *testing.T) {
 
 // TestGlobalDynamicFormPermissionAcceptsAnyAuthorizedProject 验证平台级设计权限可由任一项目授权。
 func TestGlobalDynamicFormPermissionAcceptsAnyAuthorizedProject(t *testing.T) {
-	server := &Server{}
+	server := New(nil, nil, nil)
 	user := model.User{ProjectPermissions: map[int64][]string{
 		21: {authz.BusinessCode(21, firstaid.DynamicFormDesignModule, authz.PermissionMaskCode(authz.PermQuery|authz.PermUpdate))},
 	}}

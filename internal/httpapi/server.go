@@ -31,6 +31,7 @@ import (
 	"emis-unified-go/internal/dictionary"
 	"emis-unified-go/internal/equipment"
 	"emis-unified-go/internal/firstaid"
+	"emis-unified-go/internal/firstaidapi"
 	"emis-unified-go/internal/firstaidstore"
 	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/infusionlabel"
@@ -64,7 +65,7 @@ type Server struct {
 	coordinationService        *triage.CoordinationService
 	massCasualtyMemberService  *triage.MassCasualtyMemberService
 	equipmentService           *equipment.Service
-	firstAidService            *firstaid.Service
+	firstAidAPI                *firstaidapi.Server
 	platformFileService        *platformfiles.Service
 	notificationBroker         *notificationBroker
 	tokenManager               *platformauth.Manager
@@ -161,13 +162,16 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 			Timeout:    time.Duration(cfg.Integrations.MPI.TimeoutSeconds) * time.Second,
 			MaxRetries: cfg.Integrations.MPI.RetryMax,
 		}),
-		firstAidService:     firstaid.NewService(firstaidstore.New(dataStore.DB())),
 		platformFileService: platformFileService,
 		notificationBroker:  newNotificationBroker(),
 		tokenManager:        tokenManager,
 		identityVerifier:    verifier,
 		profile:             profile,
 	}
+	server.firstAidAPI = firstaidapi.New(
+		firstaid.NewService(firstaidstore.New(dataStore.DB())),
+		server.currentUser, server.audit,
+	)
 	return server.routes()
 }
 

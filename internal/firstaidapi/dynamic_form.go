@@ -1,10 +1,10 @@
-// Package httpapi（HTTP 接口层）提供的能力包括：HTTP 接口、路由、权限边界与统一响应处理能力。
+// Package firstaidapi 是急救域 HTTP 接口层（第 2a 步自 internal/httpapi 搬出）。
 //
 // 文件名称：first_aid.go
 // 功能说明：负责院前急救相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package firstaidapi
 
 import (
 	"encoding/json"
@@ -32,52 +32,6 @@ var (
 	firstAidIdentifierPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	firstAidFormCodePattern   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
 )
-
-// registerFirstAidRoutes 注册院前急救相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
-func (s *Server) registerFirstAidRoutes(project chi.Router) {
-	// GET /first-aid/bootstrap：查询院前急救初始化数据。
-	project.Get("/first-aid/bootstrap", s.apiProjectFirstAidBootstrap)
-	project.Get("/first-aid/patients", s.apiProjectFirstAidPatients)
-	project.Post("/first-aid/patients", s.apiProjectFirstAidPatients)
-	project.Get("/first-aid/patients/{patientId}", s.apiProjectFirstAidPatient)
-	project.Put("/first-aid/patients/{patientId}", s.apiProjectFirstAidPatient)
-	project.Get("/first-aid/patients/{patientId}/encounters", s.apiProjectFirstAidPatientEncounters)
-	project.Post("/first-aid/patients/{patientId}/encounters", s.apiProjectFirstAidPatientEncounters)
-	project.Post("/first-aid/encounters/{encounterId}/transitions", s.apiProjectFirstAidEncounterTransition)
-	// GET /dynamic-forms：查询院前急救动态表单。
-	project.Get("/dynamic-forms", s.apiProjectFirstAidDynamicForms)
-	// PUT /dynamic-forms/{formId}：完整更新院前急救动态表单。
-	project.Put("/dynamic-forms/{formId}", s.apiProjectFirstAidDynamicForm)
-	// DELETE /dynamic-forms/{formId}：删除院前急救动态表单。
-	project.Delete("/dynamic-forms/{formId}", s.apiProjectFirstAidDynamicForm)
-	// GET /dynamic-form-records：查询院前急救动态表单记录。
-	project.Get("/dynamic-form-records", s.apiProjectFirstAidDynamicFormRecords)
-	// POST /dynamic-form-records：创建或提交院前急救动态表单记录。
-	project.Post("/dynamic-form-records", s.apiProjectFirstAidDynamicFormRecords)
-	// GET /dynamic-form-records/{recordId}：查询院前急救动态表单记录。
-	project.Get("/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
-	// PUT /dynamic-form-records/{recordId}：完整更新院前急救动态表单记录。
-	project.Put("/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
-	// DELETE /dynamic-form-records/{recordId}：删除院前急救动态表单记录。
-	project.Delete("/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
-	// 关键逻辑：保留旧版数据或调用契约。
-	// GET /first-aid/dynamic-forms：查询院前急救动态表单。
-	project.Get("/first-aid/dynamic-forms", s.apiProjectFirstAidDynamicForms)
-	// PUT /first-aid/dynamic-forms/{formId}：完整更新院前急救动态表单。
-	project.Put("/first-aid/dynamic-forms/{formId}", s.apiProjectFirstAidDynamicForm)
-	// DELETE /first-aid/dynamic-forms/{formId}：删除院前急救动态表单。
-	project.Delete("/first-aid/dynamic-forms/{formId}", s.apiProjectFirstAidDynamicForm)
-	// GET /first-aid/dynamic-form-records：查询院前急救动态表单记录。
-	project.Get("/first-aid/dynamic-form-records", s.apiProjectFirstAidDynamicFormRecords)
-	// POST /first-aid/dynamic-form-records：创建或提交院前急救动态表单记录。
-	project.Post("/first-aid/dynamic-form-records", s.apiProjectFirstAidDynamicFormRecords)
-	// GET /first-aid/dynamic-form-records/{recordId}：查询院前急救动态表单记录。
-	project.Get("/first-aid/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
-	// PUT /first-aid/dynamic-form-records/{recordId}：完整更新院前急救动态表单记录。
-	project.Put("/first-aid/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
-	// DELETE /first-aid/dynamic-form-records/{recordId}：删除院前急救动态表单记录。
-	project.Delete("/first-aid/dynamic-form-records/{recordId}", s.apiProjectFirstAidDynamicFormRecord)
-}
 
 // apiProjectFirstAidBootstrap 处理院前急救初始化数据接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectFirstAidBootstrap(w http.ResponseWriter, r *http.Request) {
@@ -125,8 +79,8 @@ func (s *Server) apiProjectFirstAidDynamicForms(w http.ResponseWriter, r *http.R
 	s.writeDynamicForms(w, r)
 }
 
-// apiGlobalDynamicForms 查询平台级动态表单定义，任何已登录项目均可作为运行时调用方。
-func (s *Server) apiGlobalDynamicForms(w http.ResponseWriter, r *http.Request) {
+// ApiGlobalDynamicForms 查询平台级动态表单定义，任何已登录项目均可作为运行时调用方。
+func (s *Server) ApiGlobalDynamicForms(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.currentUser(r); !ok {
 		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
 		return
@@ -136,7 +90,7 @@ func (s *Server) apiGlobalDynamicForms(w http.ResponseWriter, r *http.Request) {
 
 // writeDynamicForms 输出不按项目过滤的动态表单定义列表。
 func (s *Server) writeDynamicForms(w http.ResponseWriter, r *http.Request) {
-	forms, err := s.firstAidService.ListForms(r.Context())
+	forms, err := s.service.ListForms(r.Context())
 	if err != nil {
 		s.writeFirstAidError(w, err, "查询动态表单失败")
 		return
@@ -153,8 +107,8 @@ func (s *Server) writeDynamicForms(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": result})
 }
 
-// apiGlobalDynamicForm 创建、更新或删除平台级动态表单定义。
-func (s *Server) apiGlobalDynamicForm(w http.ResponseWriter, r *http.Request) {
+// ApiGlobalDynamicForm 创建、更新或删除平台级动态表单定义。
+func (s *Server) ApiGlobalDynamicForm(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
 		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
@@ -174,7 +128,7 @@ func (s *Server) apiGlobalDynamicForm(w http.ResponseWriter, r *http.Request) {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除表单必须提供有效 version")
 			return
 		}
-		if err := s.firstAidService.DeleteForm(r.Context(), formID, version); err != nil {
+		if err := s.service.DeleteForm(r.Context(), formID, version); err != nil {
 			s.writeFirstAidError(w, err, "删除动态表单失败")
 			return
 		}
@@ -184,7 +138,7 @@ func (s *Server) apiGlobalDynamicForm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	required := authz.PermCreate
-	if _, err := s.firstAidService.GetForm(r.Context(), formID); err == nil {
+	if _, err := s.service.GetForm(r.Context(), formID); err == nil {
 		required = authz.PermUpdate
 	} else if !errors.Is(err, domainerr.ErrNotFound) {
 		s.writeFirstAidError(w, err, "读取动态表单失败")
@@ -200,7 +154,7 @@ func (s *Server) apiGlobalDynamicForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form.Definition = definition
-	saved, err := s.firstAidService.SaveForm(r.Context(), ownerProjectID, user.ID, form)
+	saved, err := s.service.SaveForm(r.Context(), ownerProjectID, user.ID, form)
 	if err != nil {
 		s.writeFirstAidError(w, err, "保存动态表单失败")
 		return
@@ -234,7 +188,7 @@ func (s *Server) apiProjectFirstAidDynamicForm(w http.ResponseWriter, r *http.Re
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除表单必须提供有效 version")
 			return
 		}
-		if err := s.firstAidService.DeleteForm(r.Context(), formID, version); err != nil {
+		if err := s.service.DeleteForm(r.Context(), formID, version); err != nil {
 			s.writeFirstAidError(w, err, "删除动态表单失败")
 			return
 		}
@@ -255,7 +209,7 @@ func (s *Server) apiProjectFirstAidDynamicForm(w http.ResponseWriter, r *http.Re
 		return
 	}
 	form.Definition = definition
-	saved, err := s.firstAidService.SaveForm(r.Context(), projectID, user.ID, form)
+	saved, err := s.service.SaveForm(r.Context(), projectID, user.ID, form)
 	if err != nil {
 		s.writeFirstAidError(w, err, "保存动态表单失败")
 		return
@@ -284,7 +238,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecords(w http.ResponseWriter, r *
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		records, total, err := s.firstAidService.ListFormRecords(r.Context(), projectID, query)
+		records, total, err := s.service.ListFormRecords(r.Context(), projectID, query)
 		if err != nil {
 			s.writeFirstAidError(w, err, "查询动态表单记录失败")
 			return
@@ -302,7 +256,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecords(w http.ResponseWriter, r *
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	created, err := s.firstAidService.CreateFormRecord(r.Context(), projectID, user.ID, record)
+	created, err := s.service.CreateFormRecord(r.Context(), projectID, user.ID, record)
 	if err != nil {
 		s.writeFirstAidError(w, err, "创建动态表单记录失败")
 		return
@@ -327,7 +281,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecord(w http.ResponseWriter, r *h
 		if !s.requireFirstAidPermission(w, user, projectID, firstaid.DynamicFormRecordModule, authz.PermQuery) {
 			return
 		}
-		record, err := s.firstAidService.GetFormRecord(r.Context(), projectID, recordID)
+		record, err := s.service.GetFormRecord(r.Context(), projectID, recordID)
 		if err != nil {
 			s.writeFirstAidError(w, err, "查询动态表单记录失败")
 			return
@@ -342,7 +296,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecord(w http.ResponseWriter, r *h
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
 		}
-		updated, err := s.firstAidService.UpdateFormRecord(r.Context(), projectID, user.ID, recordID, record)
+		updated, err := s.service.UpdateFormRecord(r.Context(), projectID, user.ID, recordID, record)
 		if err != nil {
 			s.writeFirstAidError(w, err, "更新动态表单记录失败")
 			return
@@ -358,7 +312,7 @@ func (s *Server) apiProjectFirstAidDynamicFormRecord(w http.ResponseWriter, r *h
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "删除记录必须提供有效 version")
 			return
 		}
-		if err := s.firstAidService.DeleteFormRecord(r.Context(), projectID, recordID, version); err != nil {
+		if err := s.service.DeleteFormRecord(r.Context(), projectID, recordID, version); err != nil {
 			s.writeFirstAidError(w, err, "删除动态表单记录失败")
 			return
 		}

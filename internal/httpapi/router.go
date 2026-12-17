@@ -48,11 +48,11 @@ func (s *Server) routes() http.Handler {
 	// PUT /api/v1/notifications/{notificationId}/read：完整更新通知。
 	router.Put("/api/v1/notifications/{notificationId}/read", s.apiNotificationRead)
 	// GET /api/v1/dynamic-forms：查询平台级动态表单定义。
-	router.Get("/api/v1/dynamic-forms", s.apiGlobalDynamicForms)
+	router.Get("/api/v1/dynamic-forms", s.firstAidAPI.ApiGlobalDynamicForms)
 	// PUT /api/v1/dynamic-forms/{formId}：创建或更新平台级动态表单定义。
-	router.Put("/api/v1/dynamic-forms/{formId}", s.apiGlobalDynamicForm)
+	router.Put("/api/v1/dynamic-forms/{formId}", s.firstAidAPI.ApiGlobalDynamicForm)
 	// DELETE /api/v1/dynamic-forms/{formId}：删除平台级动态表单定义。
-	router.Delete("/api/v1/dynamic-forms/{formId}", s.apiGlobalDynamicForm)
+	router.Delete("/api/v1/dynamic-forms/{formId}", s.firstAidAPI.ApiGlobalDynamicForm)
 	// GET /knowledge-base：查询知识库。
 	router.Get("/knowledge-base", s.pageKnowledgeBase)
 	// POST /knowledge-base/libraries/create：创建知识库目录。
@@ -111,7 +111,7 @@ func (s *Server) routes() http.Handler {
 		s.registerApplicationCenterRoutes(project)
 		s.registerEmergencyHomepageRoutes(project)
 		s.registerEmergencyCoordinationRoutes(project)
-		s.registerFirstAidRoutes(project)
+		s.firstAidAPI.RegisterProjectRoutes(project)
 		s.registerTimelineMaintenanceRoutes(project)
 		s.registerGradeformsRoutes(project)
 		s.registerBaseDataRoutes(project)

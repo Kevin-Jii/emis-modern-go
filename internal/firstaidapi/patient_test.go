@@ -1,4 +1,4 @@
-package httpapi
+package firstaidapi
 
 import (
 	"net/http"
@@ -10,9 +10,9 @@ import (
 )
 
 func TestFirstAidPatientRoutesRequireAuthentication(t *testing.T) {
-	server := &Server{}
+	server := New(nil, nil, nil)
 	router := chi.NewRouter()
-	router.Route("/api/v1/projects/{projectId}", server.registerFirstAidRoutes)
+	router.Route("/api/v1/projects/{projectId}", server.RegisterProjectRoutes)
 	for _, request := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/projects/12/first-aid/patients?centerType=stroke"},
 		{http.MethodPost, "/api/v1/projects/12/first-aid/patients"},
