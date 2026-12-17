@@ -4,7 +4,7 @@
 // 功能说明：验证登记编辑的业务行为、异常边界和兼容约束。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package registrationapi
 
 import (
 	"net/http"
@@ -20,7 +20,7 @@ import (
 
 // TestRegistrationEditRoutesRequireAuthentication 验证登记编辑路由认证的预期行为、异常边界和回归约束。
 func TestRegistrationEditRoutesRequireAuthentication(t *testing.T) {
-	server := &Server{}
+	server := New(nil, nil, nil, nil)
 	router := chi.NewRouter()
 	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerRegistrationEditRoutes)
@@ -50,7 +50,7 @@ func TestRegistrationEditRoutesRequireAuthentication(t *testing.T) {
 
 // TestRegistrationEditLegacyDeleteAliasRejectsGET 验证登记编辑旧版兼容的预期行为、异常边界和回归约束。
 func TestRegistrationEditLegacyDeleteAliasRejectsGET(t *testing.T) {
-	server := &Server{}
+	server := New(nil, nil, nil, nil)
 	router := chi.NewRouter()
 	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerRegistrationEditRoutes)
@@ -80,7 +80,7 @@ func TestDecodeRegistrationEditInputAcceptsNestedAndLegacyTopLevelFields(t *test
 
 // TestRegistrationEditPermissionIsProjectScopedAndUsesCRUDMask 验证登记编辑权限增删改查的预期行为、异常边界和回归约束。
 func TestRegistrationEditPermissionIsProjectScopedAndUsesCRUDMask(t *testing.T) {
-	server := &Server{}
+	server := New(nil, nil, nil, nil)
 	user := model.User{ProjectPermissions: map[int64][]string{
 		12: {authz.BusinessCode(12, model.RegistrationEditPermissionModule,
 			authz.PermissionMaskCode(authz.PermQuery|authz.PermUpdate))},

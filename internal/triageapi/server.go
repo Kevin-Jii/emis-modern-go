@@ -12,15 +12,20 @@ import (
 )
 
 // Store 是 handler 直接调用的持久化面（过渡期由 httpapi 注入 dataStore，
-// 其中 ListPatients/ListRegistrationEdit*/ListTriageReminderPatients 属其他域，
+// 其中 ListPatients/ListTriageReminderPatients 属其他域，
 // 待对应域搬迁后收窄；其余方法已在 triagestore 实现）。
 // 注意：ListPatients/ListTriageReminderPatients/ListRegistrationEditDepartments
 // 的参数与返回类型按调用点推断，Mac 编译时核对。
 type Store interface {
-	ListRegistrationEditDictionaries(ctx context.Context, projectID int64, typeCode string) (map[string][]model.RegistrationEditDictionaryItem, error)
-	ListRegistrationEditDepartments(ctx context.Context, projectID int64, condition string, pageNum, pageSize int) (model.RegistrationEditDepartmentPage, error)
 	ListPatients(ctx context.Context, projectID int64, user model.User, query model.PatientListQuery) (model.PatientPage, error)
 	ListTriageReminderPatients(ctx context.Context, projectID int64, user model.User, query model.PatientListQuery) ([]model.Patient, error)
+}
+
+// RegistrationStore 是登记域已搬出的持久化面（原 legacy 接口中的
+// ListRegistrationEdit* 两方法，登记域搬迁后改走 registrationstore）。
+type RegistrationStore interface {
+	ListRegistrationEditDictionaries(ctx context.Context, projectID int64, typeCode string) (map[string][]model.RegistrationEditDictionaryItem, error)
+	ListRegistrationEditDepartments(ctx context.Context, projectID int64, condition string, pageNum, pageSize int) (model.RegistrationEditDepartmentPage, error)
 }
 
 type TriageStore interface {
@@ -40,6 +45,7 @@ type Server struct {
 	massCasualtyMemberService *triage.MassCasualtyMemberService
 	store                     TriageStore
 	legacy                    Store
+	registrationStore         RegistrationStore
 	currentUser               func(*http.Request) (model.User, bool)
 	audit                     func(*http.Request, model.User, string, string, string)
 	logger                    *zap.Logger
@@ -53,14 +59,14 @@ func (s *Server) zapLogger() *zap.Logger {
 }
 
 // New 构造分诊 API 服务；currentUser/audit 为 nil 时使用安全默认。
-func New(service *triage.Service, massCasualty *triage.MassCasualtyService, members *triage.MassCasualtyMemberService, store TriageStore, legacy Store, currentUser func(*http.Request) (model.User, bool), audit func(*http.Request, model.User, string, string, string)) *Server {
+func New(service *triage.Service, massCasualty *triage.MassCasualtyService, members *triage.MassCasualtyMemberService, store TriageStore, legacy Store, registrationStore RegistrationStore, currentUser func(*http.Request) (model.User, bool), audit func(*http.Request, model.User, string, string, string)) *Server {
 	if currentUser == nil {
 		currentUser = func(*http.Request) (model.User, bool) { return model.User{}, false }
 	}
 	if audit == nil {
 		audit = func(*http.Request, model.User, string, string, string) {}
 	}
-	return &Server{service: service, massCasualtyService: massCasualty, massCasualtyMemberService: members, store: store, legacy: legacy, currentUser: currentUser, audit: audit}
+	return &Server{service: service, massCasualtyService: massCasualty, massCasualtyMemberService: members, store: store, legacy: legacy, registrationStore: registrationStore, currentUser: currentUser, audit: audit}
 }
 
 // RegisterProjectRoutes 注册项目级分诊/预检/群伤路由（原 registerPreTriageRoutes

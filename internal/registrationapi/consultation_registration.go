@@ -4,7 +4,7 @@
 // 功能说明：负责会诊登记相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package registrationapi
 
 import (
 	"errors"
@@ -16,8 +16,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
+	"emis-unified-go/internal/registrationstore"
 )
 
 // registerConsultationRegistrationRoutes 注册会诊登记相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
@@ -140,11 +141,11 @@ func (s *Server) writeConsultationRegistrationError(w http.ResponseWriter, err e
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", message)
 	case errors.Is(err, model.ErrConsultationRegistrationIdentityMismatch):
 		s.writeAPIError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "只能查询或审签当前登录工号的会诊记录")
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, domainerr.ErrNotFound):
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "会诊记录不存在或不在当前患者数据权限范围内")
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, domainerr.ErrConflict):
 		s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "会诊记录已审签或已被其他用户修改，请刷新后重试")
-	case errors.Is(err, store.ErrConsultationRegistrationExternalContractUnavailable):
+	case errors.Is(err, registrationstore.ErrConsultationRegistrationExternalContractUnavailable):
 		s.writeAPIError(w, http.StatusNotImplemented, "EXTERNAL_CONTRACT_NOT_IMPLEMENTED", "金云会诊需先读取到站详情，Vue3 请求尚未提供该外部契约，当前不能审签")
 	default:
 		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", fallback)

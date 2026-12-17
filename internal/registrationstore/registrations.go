@@ -4,7 +4,7 @@
 // 功能说明：负责登记相关的数据查询、事务写入、项目隔离和审计落库。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package store
+package registrationstore
 
 import (
 	"context"
@@ -16,12 +16,9 @@ import (
 	"time"
 
 	"emis-unified-go/internal/authz"
-	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
 	registrationapp "emis-unified-go/internal/registration"
 )
-
-var ErrAccessDenied = domainerr.ErrAccessDenied
 
 var _ registrationapp.Repository = (*Store)(nil)
 

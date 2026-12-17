@@ -4,7 +4,7 @@
 // 功能说明：负责登记编辑相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package registrationapi
 
 import (
 	"bytes"
@@ -19,8 +19,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
+	"emis-unified-go/internal/registrationstore"
 )
 
 // registerRegistrationEditRoutes 注册登记编辑相关路由，并把 HTTP 方法与路径绑定到对应处理函数。
@@ -299,15 +300,15 @@ func registrationEditAuditEvent(r *http.Request, action, detail string) model.Re
 // writeRegistrationEditError 写入登记编辑错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeRegistrationEditError(w http.ResponseWriter, err error, fallback string) {
 	switch {
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, domainerr.ErrConflict):
 		s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "记录已被其他用户修改，请刷新后重试")
-	case errors.Is(err, store.ErrRegistrationEditOutcomePatientMismatch):
+	case errors.Is(err, registrationstore.ErrRegistrationEditOutcomePatientMismatch):
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "转归记录不能变更所属患者")
-	case errors.Is(err, store.ErrRegistrationEditDictionaryType), errors.Is(err, store.ErrRegistrationEditBedType):
+	case errors.Is(err, registrationstore.ErrRegistrationEditDictionaryType), errors.Is(err, registrationstore.ErrRegistrationEditBedType):
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
-	case errors.Is(err, store.ErrAccessDenied):
+	case errors.Is(err, domainerr.ErrAccessDenied):
 		s.writeAPIError(w, http.StatusForbidden, "DATA_SCOPE_DENIED", "患者或转归记录不在当前数据权限范围内")
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, domainerr.ErrNotFound):
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "患者或转归记录不存在")
 	default:
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", fallback)

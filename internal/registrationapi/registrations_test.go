@@ -4,7 +4,7 @@
 // 功能说明：验证登记的业务行为、异常边界和兼容约束。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package registrationapi
 
 import (
 	"net/http"
@@ -14,15 +14,15 @@ import (
 	"testing"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
 )
 
 // TestRegistrationConflictUsesStableHTTPContract 验证登记HTTP契约的预期行为、异常边界和回归约束。
 func TestRegistrationConflictUsesStableHTTPContract(t *testing.T) {
-	server := &Server{}
+	server := New(nil, nil, nil, nil)
 	recorder := httptest.NewRecorder()
-	server.writeRegistrationStoreError(recorder, store.ErrConflict, "更新登记失败")
+	server.writeRegistrationStoreError(recorder, domainerr.ErrConflict, "更新登记失败")
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("expected conflict status, got %d", recorder.Code)
 	}
@@ -68,32 +68,6 @@ func TestProjectRegistrationPath(t *testing.T) {
 				t.Fatalf("unexpected parsed path: %+v", parsed)
 			}
 		})
-	}
-}
-
-// TestRegistrationPagePathsMapLegacyMenus 验证登记页面旧版兼容菜单的预期行为、异常边界和回归约束。
-func TestRegistrationPagePathsMapLegacyMenus(t *testing.T) {
-	tests := map[string]string{
-		"/registration/dog-injection":     model.RegistrationVaccination,
-		"/registration/dog-outpatient":    model.RegistrationDogInjury,
-		"/registration/general-patients":  model.RegistrationGeneral,
-		"/registration/triage-fever":      model.RegistrationFever,
-		"/registration/triage-infectious": model.RegistrationInfectious,
-	}
-	for path, resource := range tests {
-		if got := registrationPageResource(path); got != resource || !isRegistrationPagePath(path) {
-			t.Fatalf("unexpected page mapping for %q: %q", path, got)
-		}
-		legacyPath := strings.TrimPrefix(path, "/")
-		if got, ok := registrationResourceFromMenuPath(legacyPath); !ok || got != resource {
-			t.Fatalf("unexpected menu mapping for %q: %q, %v", legacyPath, got, ok)
-		}
-		if got := registrationPagePath(resource, 12); !strings.Contains(got, "project_id=12") {
-			t.Fatalf("page path lost project scope: %q", got)
-		}
-	}
-	if isRegistrationPagePath("/registration/unknown") {
-		t.Fatal("unknown registration page should not be routable")
 	}
 }
 

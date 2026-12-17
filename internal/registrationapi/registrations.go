@@ -4,7 +4,7 @@
 // 功能说明：负责登记相关的路由注册、请求校验、权限检查和响应输出。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package registrationapi
 
 import (
 	"bytes"
@@ -20,9 +20,9 @@ import (
 	"time"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/registration"
-	"emis-unified-go/internal/store"
 )
 
 var (
@@ -94,7 +94,7 @@ func (s *Server) apiRegistrationRecords(w http.ResponseWriter, r *http.Request, 
 			s.writeMessage(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		page, err := s.registrationService.List(r.Context(), path.Resource, path.ProjectID, user, query)
+		page, err := s.service.List(r.Context(), path.Resource, path.ProjectID, user, query)
 		if err != nil {
 			s.writeMessage(w, http.StatusInternalServerError, "查询登记列表失败")
 			return
@@ -111,14 +111,14 @@ func (s *Server) apiRegistrationRecords(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		event := registrationAuditEvent(r, registrationModules[path.Resource], "create", fmt.Sprintf("创建 %s 登记", path.Resource))
-		created, err := s.registrationService.Create(r.Context(), path.Resource, user, value, event)
+		created, err := s.service.Create(r.Context(), path.Resource, user, value, event)
 		if err != nil {
 			s.writeRegistrationStoreError(w, err, "创建登记失败")
 			return
 		}
 		s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": created})
 	case path.ID > 0 && r.Method == http.MethodGet:
-		value, err := s.registrationService.Get(r.Context(), path.Resource, path.ProjectID, path.ID, user)
+		value, err := s.service.Get(r.Context(), path.Resource, path.ProjectID, path.ID, user)
 		if err != nil {
 			s.writeRegistrationStoreError(w, err, "查询登记详情失败")
 			return
@@ -135,7 +135,7 @@ func (s *Server) apiRegistrationRecords(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		event := registrationAuditEvent(r, registrationModules[path.Resource], "update", fmt.Sprintf("更新登记 %d", path.ID))
-		updated, err := s.registrationService.Update(r.Context(), path.Resource, path.ProjectID, path.ID, user, value, event)
+		updated, err := s.service.Update(r.Context(), path.Resource, path.ProjectID, path.ID, user, value, event)
 		if err != nil {
 			s.writeRegistrationStoreError(w, err, "更新登记失败")
 			return
@@ -143,7 +143,7 @@ func (s *Server) apiRegistrationRecords(w http.ResponseWriter, r *http.Request, 
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": updated})
 	case path.ID > 0 && r.Method == http.MethodDelete:
 		event := registrationAuditEvent(r, registrationModules[path.Resource], "delete", fmt.Sprintf("删除登记 %d", path.ID))
-		if err := s.registrationService.Delete(r.Context(), path.Resource, path.ProjectID, path.ID, user, event); err != nil {
+		if err := s.service.Delete(r.Context(), path.Resource, path.ProjectID, path.ID, user, event); err != nil {
 			s.writeRegistrationStoreError(w, err, "删除登记失败")
 			return
 		}
@@ -162,7 +162,7 @@ func (s *Server) apiDogVaccinations(w http.ResponseWriter, r *http.Request, user
 			s.writeMessage(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		page, err := s.registrationService.ListVaccinations(r.Context(), path.ProjectID, user, query)
+		page, err := s.service.ListVaccinations(r.Context(), path.ProjectID, user, query)
 		if err != nil {
 			s.writeMessage(w, http.StatusInternalServerError, "查询犬伤注射列表失败")
 			return
@@ -179,14 +179,14 @@ func (s *Server) apiDogVaccinations(w http.ResponseWriter, r *http.Request, user
 			return
 		}
 		event := registrationAuditEvent(r, registrationModules[path.Resource], "create", "创建犬伤注射")
-		created, err := s.registrationService.CreateVaccination(r.Context(), path.ProjectID, user, value, event)
+		created, err := s.service.CreateVaccination(r.Context(), path.ProjectID, user, value, event)
 		if err != nil {
 			s.writeRegistrationStoreError(w, err, "创建犬伤注射记录失败")
 			return
 		}
 		s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": created})
 	case path.ID > 0 && r.Method == http.MethodGet:
-		value, err := s.registrationService.GetVaccination(r.Context(), path.ProjectID, path.ID, user)
+		value, err := s.service.GetVaccination(r.Context(), path.ProjectID, path.ID, user)
 		if err != nil {
 			s.writeRegistrationStoreError(w, err, "查询犬伤注射详情失败")
 			return
@@ -203,7 +203,7 @@ func (s *Server) apiDogVaccinations(w http.ResponseWriter, r *http.Request, user
 			return
 		}
 		event := registrationAuditEvent(r, registrationModules[path.Resource], "update", fmt.Sprintf("更新犬伤注射 %d", path.ID))
-		updated, err := s.registrationService.UpdateVaccination(r.Context(), path.ProjectID, path.ID, user, value, event)
+		updated, err := s.service.UpdateVaccination(r.Context(), path.ProjectID, path.ID, user, value, event)
 		if err != nil {
 			s.writeRegistrationStoreError(w, err, "更新犬伤注射记录失败")
 			return
@@ -211,7 +211,7 @@ func (s *Server) apiDogVaccinations(w http.ResponseWriter, r *http.Request, user
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": updated})
 	case path.ID > 0 && r.Method == http.MethodDelete:
 		event := registrationAuditEvent(r, registrationModules[path.Resource], "delete", fmt.Sprintf("删除犬伤注射 %d", path.ID))
-		if err := s.registrationService.DeleteVaccination(r.Context(), path.ProjectID, path.ID, user, event); err != nil {
+		if err := s.service.DeleteVaccination(r.Context(), path.ProjectID, path.ID, user, event); err != nil {
 			s.writeRegistrationStoreError(w, err, "删除犬伤注射记录失败")
 			return
 		}
@@ -233,11 +233,11 @@ func (s *Server) apiRegistrationSubresource(w http.ResponseWriter, r *http.Reque
 				return
 			}
 			query.DogInjuryID = path.ID
-			if _, err := s.registrationService.Get(r.Context(), model.RegistrationDogInjury, path.ProjectID, path.ID, user); err != nil {
+			if _, err := s.service.Get(r.Context(), model.RegistrationDogInjury, path.ProjectID, path.ID, user); err != nil {
 				s.writeRegistrationStoreError(w, err, "犬伤门诊登记不存在")
 				return
 			}
-			page, err := s.registrationService.ListVaccinations(r.Context(), path.ProjectID, user, query)
+			page, err := s.service.ListVaccinations(r.Context(), path.ProjectID, user, query)
 			if err != nil {
 				s.writeMessage(w, http.StatusInternalServerError, "查询犬伤注射列表失败")
 				return
@@ -258,7 +258,7 @@ func (s *Server) apiRegistrationSubresource(w http.ResponseWriter, r *http.Reque
 			}
 			detail := fmt.Sprintf("为犬伤登记 %d 创建 %d 条注射记录", path.ID, len(values))
 			event := registrationAuditEvent(r, registrationModules[model.RegistrationVaccination], "create", detail)
-			created, err := s.registrationService.CreateVaccinations(r.Context(), path.ProjectID, user, values, event)
+			created, err := s.service.CreateVaccinations(r.Context(), path.ProjectID, user, values, event)
 			if err != nil {
 				s.writeRegistrationStoreError(w, err, "创建犬伤注射记录失败")
 				return
@@ -275,7 +275,7 @@ func (s *Server) apiRegistrationSubresource(w http.ResponseWriter, r *http.Reque
 	case "epidemiology":
 		switch r.Method {
 		case http.MethodGet:
-			value, err := s.registrationService.GetEpidemiology(r.Context(), path.ProjectID, path.ID, user)
+			value, err := s.service.GetEpidemiology(r.Context(), path.ProjectID, path.ID, user)
 			if err != nil {
 				s.writeRegistrationStoreError(w, err, "流行病学调查不存在")
 				return
@@ -294,7 +294,7 @@ func (s *Server) apiRegistrationSubresource(w http.ResponseWriter, r *http.Reque
 			value.FeverRegistrationID = path.ID
 			detail := fmt.Sprintf("保存发热登记 %d 的流行病学调查", path.ID)
 			event := registrationAuditEvent(r, registrationModules[model.RegistrationFever], "update", detail)
-			updated, err := s.registrationService.PutEpidemiology(r.Context(), path.ProjectID, path.ID, user, value, event)
+			updated, err := s.service.PutEpidemiology(r.Context(), path.ProjectID, path.ID, user, value, event)
 			if err != nil {
 				s.writeRegistrationStoreError(w, err, "保存流行病学调查失败")
 				return
@@ -748,11 +748,11 @@ func registrationPathMethodNotAllowed(w http.ResponseWriter, path registrationAP
 // writeRegistrationStoreError 写入登记存储错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeRegistrationStoreError(w http.ResponseWriter, err error, fallback string) {
 	switch {
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, domainerr.ErrConflict):
 		s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "记录已被其他用户修改，请刷新后重试")
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, domainerr.ErrNotFound):
 		s.writeMessage(w, http.StatusNotFound, "登记记录不存在")
-	case errors.Is(err, store.ErrAccessDenied):
+	case errors.Is(err, domainerr.ErrAccessDenied):
 		s.writeMessage(w, http.StatusForbidden, "登记记录不在当前数据权限范围内")
 	default:
 		s.writeMessage(w, http.StatusInternalServerError, fallback)

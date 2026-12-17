@@ -119,8 +119,9 @@ func (s *Server) routes() http.Handler {
 		s.registerPersonnelMaintenanceRoutes(project)
 		s.registerNotificationMaintenanceRoutes(project)
 		s.registerQualityIndicatorRoutes(project)
-		s.registerRegistrationEditRoutes(project)
+		s.registrationAPI.RegisterProjectRoutes(project)
 		s.triageAPI.RegisterProjectRoutes(project)
+		s.equipmentAPI.RegisterProjectRoutes(project)
 		s.registerRoomObservationRoutes(project)
 		s.registerPatientOperationRoutes(project)
 		s.registerThirdPartyExchangeRoutes(project)
@@ -180,7 +181,6 @@ func (s *Server) routes() http.Handler {
 		// 路由 /triage/mass-casualty-events/{eventId}/members/{memberId}：由群伤成员处理，并按请求方法分派查询或变更操作。
 		// 路由 /triage/mass-casualty-statistics：由群伤统计处理，并按请求方法分派查询或变更操作。
 		// 路由 /equipment/devices：由设备处理，并按请求方法分派查询或变更操作。
-		s.equipmentAPI.RegisterProjectRoutes(project)
 		// 路由 /equipment/devices/{deviceId}：由设备处理，并按请求方法分派查询或变更操作。
 		// 路由 /equipment/devices/{deviceId}/loans：由设备借用处理，并按请求方法分派查询或变更操作。
 		// 路由 /equipment/devices/{deviceId}/loans/{loanId}/return：由设备借用处理，并按请求方法分派查询或变更操作。
@@ -226,15 +226,10 @@ func (s *Server) routes() http.Handler {
 		// 路由 /doctor-workstation/{resource}/{recordId}/{action}：由医生工作站记录处理，并按请求方法分派查询或变更操作。
 		project.Handle("/doctor-workstation/{resource}/{recordId}/{action}", http.HandlerFunc(s.apiProjectDoctorWorkstationRecords))
 		// 路由 /registrations/{resource}：由登记处理，并按请求方法分派查询或变更操作。
-		project.Handle("/registrations/{resource}", http.HandlerFunc(s.apiProjectRegistrations))
 		// 路由 /registrations/{resource}/{resourceId}：由登记处理，并按请求方法分派查询或变更操作。
-		project.Handle("/registrations/{resource}/{resourceId}", http.HandlerFunc(s.apiProjectRegistrations))
 		// 路由 /registrations/{resource}/{resourceId}/{subresource}：由登记处理，并按请求方法分派查询或变更操作。
-		project.Handle("/registrations/{resource}/{resourceId}/{subresource}", http.HandlerFunc(s.apiProjectRegistrations))
 		// 路由 /consultation-registration/consultants：由会诊登记处理，并按请求方法分派查询或变更操作。
-		project.Handle("/consultation-registration/consultants", http.HandlerFunc(s.apiProjectConsultationRegistration))
 		// 路由 /consultation-registration/sign：由会诊登记处理，并按请求方法分派查询或变更操作。
-		project.Handle("/consultation-registration/sign", http.HandlerFunc(s.apiProjectConsultationRegistration))
 	})
 	router.NotFound(s.ServeHTTP)
 	router.MethodNotAllowed(s.ServeHTTP)

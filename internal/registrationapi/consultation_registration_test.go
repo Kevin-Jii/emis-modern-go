@@ -4,7 +4,7 @@
 // 功能说明：验证会诊登记的业务行为、异常边界和兼容约束。
 // Git 用户：Sigma <jeckwell@126.com>
 // 记录时间：2026-07-29 03:22:48 +0800
-package httpapi
+package registrationapi
 
 import (
 	"net/http"
@@ -15,8 +15,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/model"
-	"emis-unified-go/internal/store"
+	"emis-unified-go/internal/registrationstore"
 )
 
 // TestConsultationRegistrationPermissionsUseQueryAndApproveBits 验证会诊登记权限查询的预期行为、异常边界和回归约束。
@@ -24,7 +25,7 @@ func TestConsultationRegistrationPermissionsUseQueryAndApproveBits(t *testing.T)
 	user := model.User{ProjectPermissions: map[int64][]string{
 		12: {authz.BusinessCode(12, model.ConsultationRegistrationModule, authz.PermissionMaskCode(authz.PermQuery|authz.PermApprove))},
 	}, ProjectRoles: map[int64][]string{12: {"consultation-signer"}}}
-	server := &Server{}
+	server := New(nil, nil, nil, nil)
 	if !server.requireConsultationRegistrationPermission(httptest.NewRecorder(), user, 12, authz.PermQuery) {
 		t.Fatal("query permission should pass")
 	}
@@ -42,16 +43,16 @@ func TestConsultationRegistrationPermissionsUseQueryAndApproveBits(t *testing.T)
 
 // TestConsultationRegistrationErrorsExposeSafeStatusCodes 验证会诊登记错误状态编码的预期行为、异常边界和回归约束。
 func TestConsultationRegistrationErrorsExposeSafeStatusCodes(t *testing.T) {
-	server := &Server{}
+	server := New(nil, nil, nil, nil)
 	tests := []struct {
 		err      error
 		status   int
 		codePart string
 	}{
 		{model.ErrConsultationRegistrationIdentityMismatch, http.StatusForbidden, "DATA_SCOPE_DENIED"},
-		{store.ErrNotFound, http.StatusNotFound, "RESOURCE_NOT_FOUND"},
-		{store.ErrConflict, http.StatusConflict, "CONCURRENT_MODIFICATION"},
-		{store.ErrConsultationRegistrationExternalContractUnavailable, http.StatusNotImplemented, "EXTERNAL_CONTRACT_NOT_IMPLEMENTED"},
+		{domainerr.ErrNotFound, http.StatusNotFound, "RESOURCE_NOT_FOUND"},
+		{domainerr.ErrConflict, http.StatusConflict, "CONCURRENT_MODIFICATION"},
+		{registrationstore.ErrConsultationRegistrationExternalContractUnavailable, http.StatusNotImplemented, "EXTERNAL_CONTRACT_NOT_IMPLEMENTED"},
 	}
 	for _, test := range tests {
 		recorder := httptest.NewRecorder()
@@ -64,7 +65,7 @@ func TestConsultationRegistrationErrorsExposeSafeStatusCodes(t *testing.T) {
 
 // TestConsultationRegistrationModuleRouteRegistration 验证会诊登记模块路由登记的预期行为、异常边界和回归约束。
 func TestConsultationRegistrationModuleRouteRegistration(t *testing.T) {
-	server := &Server{}
+	server := New(nil, nil, nil, nil)
 	router := chi.NewRouter()
 	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.registerConsultationRegistrationRoutes)
@@ -86,7 +87,9 @@ func TestConsultationRegistrationModuleRouteRegistration(t *testing.T) {
 
 // TestConsultationRegistrationRoutesAreProjectScoped 验证会诊登记路由的预期行为、异常边界和回归约束。
 func TestConsultationRegistrationRoutesAreProjectScoped(t *testing.T) {
-	handler := (&Server{}).routes()
+	router := chi.NewRouter()
+	router.Route("/api/v1/projects/{projectId}", New(nil, nil, nil, nil).RegisterProjectRoutes)
+	handler := router
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/projects/12/consultation-registration/consultants", nil)
 	handler.ServeHTTP(recorder, request)

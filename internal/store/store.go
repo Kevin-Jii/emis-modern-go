@@ -37,8 +37,19 @@ var ErrNotFound = domainerr.ErrNotFound
 // ErrConflict 定义相关使用的固定值或共享状态。
 var ErrConflict = domainerr.ErrConflict
 
+// ErrAccessDenied 定义相关使用的固定值或共享状态。
+var ErrAccessDenied = domainerr.ErrAccessDenied
+
 type Store struct {
 	db *sql.DB
+}
+
+// DB 返回底层连接（域拆分过渡期供域 store 共用）。
+func (s *Store) DB() *sql.DB {
+	if s == nil {
+		return nil
+	}
+	return s.db
 }
 
 type sqlExecutor interface {
@@ -2670,24 +2681,18 @@ func boolInt(value bool) int {
 	return 0
 }
 
-// DB 暴露底层连接池，供已拆分域的独立 store 包过渡共用（第 2 步）。
-func (s *Store) DB() *sql.DB {
-	if s == nil {
-		return nil
-	}
-	return s.db
-}
-
 func displayUserName(user model.User) string {
 	if strings.TrimSpace(user.RealName) != "" {
 		return strings.TrimSpace(user.RealName)
 	}
 	return strings.TrimSpace(user.Username)
 }
+
 func isDuplicateKey(err error) bool {
 	var mysqlErr *mysql.MySQLError
 	return errors.As(err, &mysqlErr) && mysqlErr.Number == 1062
 }
+
 func writeTriageAudit(ctx context.Context, executor sqlExecutor, user model.User, event triage.AuditEvent, metadata map[string]any) error {
 	if strings.TrimSpace(event.Module) == "" || strings.TrimSpace(event.Action) == "" {
 		return nil
@@ -2704,6 +2709,7 @@ func writeTriageAudit(ctx context.Context, executor sqlExecutor, user model.User
 		user.ID, user.Username, event.Module, event.Action, event.Method, event.Path, event.IP, detail)
 	return err
 }
+
 func (s *Store) getMassCasualtyEvent(ctx context.Context, projectID, eventID int64, user model.User) (triage.MassCasualtyEvent, error) {
 	row := s.db.QueryRowContext(ctx, "SELECT "+massCasualtyEventSelect+" FROM mass_casualty_events e WHERE e.project_id=? AND e.event_id=? AND e.status='ACTIVE'", projectID, eventID)
 	event, err := scanMassCasualtyEvent(row)
@@ -2718,6 +2724,7 @@ func (s *Store) getMassCasualtyEvent(ctx context.Context, projectID, eventID int
 	}
 	return event, nil
 }
+
 func preTriageDictionaryLabel(ctx context.Context, tx *sql.Tx, projectID int64, code string, typeCodes []string) string {
 	_ = ctx
 	_ = tx
@@ -2726,142 +2733,10 @@ func preTriageDictionaryLabel(ctx context.Context, tx *sql.Tx, projectID int64, 
 	return strings.TrimSpace(code)
 }
 
-const massCasualtyEventSelect = `e.event_id, e.project_id,
-	DATE_FORMAT(e.occurred_at, '%Y-%m-%d %H:%i:%s'), e.event_type_code,
-	e.location, COALESCE(e.content, ''), e.batch_count, e.people_count,
-	e.department_id, e.owner_user_id, e.status, e.version,
-	DATE_FORMAT(e.create_time, '%Y-%m-%d %H:%i:%s'),
-	DATE_FORMAT(e.update_time, '%Y-%m-%d %H:%i:%s')`
-
-// ListMassCasualtyEvents 查询群伤事件，并保持调用方约定的输入、输出和错误边界。
-func (s *Store) ListMassCasualtyEvents(ctx context.Context, projectID int64, user model.User, query triage.MassCasualtyEventQuery) (triage.MassCasualtyEventPage, error) {
-	where := []string{"e.project_id=?", "e.status='ACTIVE'"}
-	args := []any{projectID}
-	if scope, scopeArgs := registrationScope(user, projectID, "e"); scope != "" {
-		where = append(where, scope)
-		args = append(args, scopeArgs...)
-	}
-	if query.Condition != "" {
-		condition := "%" + query.Condition + "%"
-		where = append(where, "(e.event_type_code LIKE ? OR e.location LIKE ? OR e.content LIKE ?)")
-		args = append(args, condition, condition, condition)
-	}
-	whereSQL := strings.Join(where, " AND ")
-	var total int
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM mass_casualty_events e WHERE "+whereSQL, args...).Scan(&total); err != nil {
-		return triage.MassCasualtyEventPage{}, fmt.Errorf("count mass casualty events: %w", err)
-	}
-	page := triage.MassCasualtyEventPage{Rows: []triage.MassCasualtyEvent{}, Total: total, PageNum: query.PageNum, PageSize: query.PageSize}
-	if total == 0 {
-		return page, nil
-	}
-	listArgs := append(append([]any{}, args...), query.PageSize, (query.PageNum-1)*query.PageSize)
-	rows, err := s.db.QueryContext(ctx, "SELECT "+massCasualtyEventSelect+" FROM mass_casualty_events e WHERE "+whereSQL+" ORDER BY e.occurred_at DESC, e.event_id DESC LIMIT ? OFFSET ?", listArgs...)
-	if err != nil {
-		return triage.MassCasualtyEventPage{}, fmt.Errorf("list mass casualty events: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		event, scanErr := scanMassCasualtyEvent(rows)
-		if scanErr != nil {
-			return triage.MassCasualtyEventPage{}, scanErr
-		}
-		page.Rows = append(page.Rows, event)
-	}
-	if err := rows.Err(); err != nil {
-		return triage.MassCasualtyEventPage{}, fmt.Errorf("iterate mass casualty events: %w", err)
-	}
-	return page, nil
-}
-
-// CreateMassCasualtyEventAudited 创建群伤事件；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
-func (s *Store) CreateMassCasualtyEventAudited(ctx context.Context, projectID int64, user model.User, input triage.MassCasualtyEventInput, event triage.AuditEvent) (triage.MassCasualtyEvent, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `INSERT INTO mass_casualty_events(
-		project_id, occurred_at, event_type_code, location, content,
-		department_id, owner_user_id, status, version
-	) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`,
-		projectID, input.OccurredAt, input.EventTypeCode, input.Location, input.Content, user.DeptID, user.ID)
-	if err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	eventID, err := result.LastInsertId()
-	if err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	if err := writeTriageAudit(ctx, tx, user, event, map[string]any{"eventId": eventID}); err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	return s.getMassCasualtyEvent(ctx, projectID, eventID, user)
-}
-
-// UpdateMassCasualtyEventAudited 更新群伤事件；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
-func (s *Store) UpdateMassCasualtyEventAudited(ctx context.Context, projectID, eventID int64, user model.User, input triage.MassCasualtyEventInput, event triage.AuditEvent) (triage.MassCasualtyEvent, error) {
-	if _, err := s.getMassCasualtyEvent(ctx, projectID, eventID, user); err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE mass_casualty_events
-		SET occurred_at=?, event_type_code=?, location=?, content=?, version=version+1
-		WHERE event_id=? AND project_id=? AND status='ACTIVE' AND version=?`,
-		input.OccurredAt, input.EventTypeCode, input.Location, input.Content, eventID, projectID, input.Version)
-	if err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	if err := expectAffected(result); err != nil {
-		return triage.MassCasualtyEvent{}, ErrConflict
-	}
-	if err := writeTriageAudit(ctx, tx, user, event, map[string]any{"eventId": eventID}); err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return triage.MassCasualtyEvent{}, err
-	}
-	return s.getMassCasualtyEvent(ctx, projectID, eventID, user)
-}
-
-// DeleteMassCasualtyEventAudited 删除群伤事件；业务写入与审计记录在同一事务中提交，任一步失败都会整体回滚。
-func (s *Store) DeleteMassCasualtyEventAudited(ctx context.Context, projectID, eventID, version int64, user model.User, event triage.AuditEvent) error {
-	if _, err := s.getMassCasualtyEvent(ctx, projectID, eventID, user); err != nil {
-		return err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE mass_casualty_events
-		SET status='DELETED', version=version+1
-		WHERE event_id=? AND project_id=? AND status='ACTIVE' AND version=?`, eventID, projectID, version)
-	if err != nil {
-		return err
-	}
-	if err := expectAffected(result); err != nil {
-		return ErrConflict
-	}
-	if err := writeTriageAudit(ctx, tx, user, event, map[string]any{"eventId": eventID}); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// getMassCasualtyEvent 读取群伤事件，并保持调用方约定的输入、输出和错误边界。
 type massCasualtyScanner interface {
 	Scan(...any) error
 }
 
-// scanMassCasualtyEvent 扫描并转换群伤事件，并保持调用方约定的输入、输出和错误边界。
 func scanMassCasualtyEvent(scanner massCasualtyScanner) (triage.MassCasualtyEvent, error) {
 	var event triage.MassCasualtyEvent
 	if err := scanner.Scan(
@@ -2873,4 +2748,165 @@ func scanMassCasualtyEvent(scanner massCasualtyScanner) (triage.MassCasualtyEven
 		return triage.MassCasualtyEvent{}, err
 	}
 	return event, nil
+}
+
+const massCasualtyEventSelect = `e.event_id, e.project_id,
+	DATE_FORMAT(e.occurred_at, '%Y-%m-%d %H:%i:%s'), e.event_type_code,
+	e.location, COALESCE(e.content, ''), e.batch_count, e.people_count,
+	e.department_id, e.owner_user_id, e.status, e.version,
+	DATE_FORMAT(e.create_time, '%Y-%m-%d %H:%i:%s'),
+	DATE_FORMAT(e.update_time, '%Y-%m-%d %H:%i:%s')`
+
+// 与 registrationstore 同名 helper 保持一致（域拆分过渡期各包一份）。
+func registrationScope(user model.User, projectID int64, alias string) (string, []any) {
+	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+		return "", nil
+	}
+	grants := user.ProjectDataScopes[projectID]
+	if len(grants) == 0 {
+		return "1=0", nil
+	}
+	prefix := ""
+	if alias != "" {
+		prefix = alias + "."
+	}
+	clauses := make([]string, 0)
+	args := make([]any, 0)
+	for _, grant := range grants {
+		switch grant.Scope {
+		case "ALL":
+			return "", nil
+		case "SELF":
+			clauses, args = append(clauses, prefix+"owner_user_id=?"), append(args, user.ID)
+		case "DEPARTMENT", "DEPARTMENT_TREE", "CUSTOM":
+			if len(grant.DepartmentIDs) == 0 {
+				continue
+			}
+			placeholders := make([]string, len(grant.DepartmentIDs))
+			for index, departmentID := range grant.DepartmentIDs {
+				placeholders[index] = "?"
+				args = append(args, departmentID)
+			}
+			clauses = append(clauses, prefix+"department_id IN ("+strings.Join(placeholders, ",")+")")
+		}
+	}
+	if len(clauses) == 0 {
+		return "1=0", nil
+	}
+	return "(" + strings.Join(clauses, " OR ") + ")", args
+}
+
+// 与 registrationstore 同名 helper 保持一致（域拆分过渡期各包一份）。
+func expectAffected(result sql.Result) error {
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// 与 registrationstore 同名 helper 保持一致（域拆分过渡期各包一份）。
+func projectDepartmentID(ctx context.Context, executor sqlExecutor, projectID, departmentID int64) (int64, error) {
+	_ = ctx
+	_ = executor
+	if projectID <= 0 || departmentID <= 0 {
+		return 0, nil
+	}
+	// Department IDs come from the authenticated platform identity and are stored as external identifiers.
+	return departmentID, nil
+}
+
+// 与 registrationstore 同名 helper 保持一致（域拆分过渡期各包一份）。
+func splitCodes(value string) []string {
+	if strings.TrimSpace(value) == "" {
+		return []string{}
+	}
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			result = append(result, part)
+		}
+	}
+	return result
+}
+
+// 与 registrationstore 同名 helper 保持一致（域拆分过渡期各包一份）。
+func joinCodes(values []string) string {
+	clean := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			clean = append(clean, value)
+		}
+	}
+	return strings.Join(clean, ",")
+}
+
+// 与 registrationstore 同名实现保持一致（patient_operations 仍直连 store，过渡期各包一份）。
+func registrationEditDictionaryKey(typeCode string) string {
+	upper := strings.ToUpper(strings.TrimSpace(typeCode))
+	aliases := map[string]string{
+		"QXCD": "qxcd", "SEN_RCT_COD": "qxcd",
+		"SENRCTCOD": "qxcd",
+		"YSZT":      "yszt", "SEN_STU_COD": "yszt",
+		"SENSTUCOD": "yszt",
+		"BRQX":      "brqx", "CST_DSP_COD": "brqx",
+		"CSTDSPCOD": "brqx",
+		"FZBRQX":    "fzbrqx", "FENKE": "fenke", "EMG_FK_COD": "fenke",
+		"EMGFKCOD": "fenke",
+		"GMYW":     "gmyw", "NXYJS": "nxyjs", "YCX": "ycx", "JWS": "jws",
+		"KSFZ": "ksfz", "PSRY": "psry", "CMP_PSN_COD": "psry",
+		"DYFS": "dyfs", "ARV_CHL_COD": "dyfs",
+		"ARVCHLCOD": "dyfs",
+		"NRS_TTBW":  "nrs_ttbw", "NRS_TTXZ": "nrs_ttxz", "NRS_TTSJ": "nrs_ttsj",
+		"NRS_TTKZ": "nrs_ttkz", "GCS_ZYFY": "gcs_zyfy", "NRS_YYFY": "nrs_yyfy",
+		"NRS_ZTYD": "nrs_ztyd", "CRAMS_XHJB": "crams_xhjb", "CRAMS_HXJB": "crams_hxjb",
+		"CRAMS_XFBJB": "crams_xfbjb", "CRAMS_YDJB": "crams_ydjb", "CRAMS_YYJB": "crams_yyjb",
+	}
+	if key := aliases[upper]; key != "" {
+		return key
+	}
+	var builder strings.Builder
+	for _, character := range strings.ToLower(strings.TrimSpace(typeCode)) {
+		if character >= 'a' && character <= 'z' || character >= '0' && character <= '9' {
+			builder.WriteRune(character)
+		} else if builder.Len() > 0 && !strings.HasSuffix(builder.String(), "_") {
+			builder.WriteByte('_')
+		}
+	}
+	return strings.Trim(builder.String(), "_")
+}
+
+// 与 registrationstore 同名实现保持一致（patient_operations 仍直连 store，过渡期各包一份）。
+func validRegistrationEditTypeCode(value string) bool {
+	for _, character := range value {
+		if character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' ||
+			character >= '0' && character <= '9' || strings.ContainsRune("_.:-", character) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+var ErrRegistrationEditDictionaryType = errors.New("registration edit dictionary type is invalid")
+
+// 与 registrationstore 同名实现保持一致（patient_operations 仍直连 store，过渡期各包一份）。
+func (s *Store) ListRegistrationEditDictionaries(ctx context.Context, projectID int64, typeCode string) (map[string][]model.RegistrationEditDictionaryItem, error) {
+	typeCode = strings.TrimSpace(typeCode)
+	if len(typeCode) > 100 || !validRegistrationEditTypeCode(typeCode) {
+		return nil, ErrRegistrationEditDictionaryType
+	}
+	_ = ctx
+	_ = projectID
+	result := make(map[string][]model.RegistrationEditDictionaryItem)
+	if typeCode != "" {
+		result[registrationEditDictionaryKey(typeCode)] = []model.RegistrationEditDictionaryItem{}
+	}
+	return result, nil
 }

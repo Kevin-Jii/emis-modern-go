@@ -43,12 +43,12 @@ func (s *Server) apiPreTriageDictionaries(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	dictionaries, err := s.legacy.ListRegistrationEditDictionaries(r.Context(), projectID, "")
+	dictionaries, err := s.registrationStore.ListRegistrationEditDictionaries(r.Context(), projectID, "")
 	if err != nil {
 		s.writePreTriageError(w, err, "查询预检分诊字典失败")
 		return
 	}
-	departments, err := s.legacy.ListRegistrationEditDepartments(r.Context(), projectID, "", 1, 100)
+	departments, err := s.registrationStore.ListRegistrationEditDepartments(r.Context(), projectID, "", 1, 100)
 	if err != nil {
 		s.writePreTriageError(w, err, "查询预检分科列表失败")
 		return

@@ -44,6 +44,8 @@ import (
 	"emis-unified-go/internal/platformauth"
 	"emis-unified-go/internal/platformfiles"
 	"emis-unified-go/internal/registration"
+	"emis-unified-go/internal/registrationapi"
+	"emis-unified-go/internal/registrationstore"
 	"emis-unified-go/internal/store"
 	"emis-unified-go/internal/triage"
 	"emis-unified-go/internal/triageapi"
@@ -61,7 +63,8 @@ type Server struct {
 	adapters                   integration.Adapters
 	dictionaryService          *dictionary.Service
 	userDirectoryService       *userdirectory.Service
-	registrationService        *registration.Service
+	registrationAPI            *registrationapi.Server
+	registrationStore          registrationapi.Store
 	nurseWorkstationService    *nurseworkstation.Service
 	infusionLabelService       *infusionlabel.Service
 	triageAPI                  *triageapi.Server
@@ -145,7 +148,6 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 		adapters:                adapters,
 		dictionaryService:       dictionary.NewService(dataStore),
 		userDirectoryService:    userdirectory.NewService(dataStore),
-		registrationService:     registration.NewService(dataStore),
 		nurseWorkstationService: nurseworkstation.NewService(dataStore),
 		infusionLabelService: infusionlabel.NewService(infusionLabelRepository, adapters.HIS, adapters.Print, infusionlabel.ExternalPolicy{
 			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,
@@ -167,6 +169,7 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 		server.currentUser, server.audit,
 	)
 	triageStore := triagestore.New(dataStore.DB())
+	registrationStore := registrationstore.New(dataStore.DB())
 	server.triageAPI = triageapi.New(
 		triage.NewService(triageStore),
 		triage.NewMassCasualtyService(triageStore),
@@ -175,7 +178,13 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 			HISTimeout:    time.Duration(cfg.Integrations.HIS.TimeoutSeconds) * time.Second,
 			MPIMaxRetries: cfg.Integrations.MPI.RetryMax,
 		}),
-		triageStore, dataStore,
+		triageStore, dataStore, registrationStore,
+		server.currentUser, server.audit,
+	)
+	server.registrationStore = registrationStore
+	server.registrationAPI = registrationapi.New(
+		registration.NewService(registrationStore),
+		registrationStore,
 		server.currentUser, server.audit,
 	)
 	server.firstAidAPI = firstaidapi.New(
@@ -300,8 +309,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case isProjectPatientPath(r.URL.Path):
 		s.apiProjectPatients(w, r)
 	// 兼容路由分支：匹配 isProjectRegistrationPath(r.URL.Path) 后交由对应处理函数，未命中时继续检查后续分支。
-	case isProjectRegistrationPath(r.URL.Path):
-		s.apiProjectRegistrations(w, r)
+	case registrationapi.IsProjectRegistrationPath(r.URL.Path):
+		s.registrationAPI.ApiProjectRegistrations(w, r)
 	// 兼容路由分支：匹配 strings.HasPrefix(r.URL.Path, "/api/v1/projects/") 后交由对应处理函数，未命中时继续检查后续分支。
 	case strings.HasPrefix(r.URL.Path, "/api/v1/projects/"):
 		s.apiProjectDetail(w, r)

@@ -167,7 +167,7 @@ func (s *Server) apiProjectPatientOutcomes(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if r.Method == http.MethodGet {
-		outcomes, err := s.store.ListRegistrationEditOutcomes(r.Context(), projectID, emgSeq, user)
+		outcomes, err := s.registrationStore.ListRegistrationEditOutcomes(r.Context(), projectID, emgSeq, user)
 		if err != nil {
 			s.writePatientOperationError(w, err, "查询转归记录失败")
 			return
