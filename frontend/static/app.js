@@ -483,8 +483,9 @@
   }
 
   // initializeTreeSelects 执行相关，并保持调用方约定的输入、输出和错误边界。
-  function initializeTreeSelects() {
-    document.querySelectorAll("[data-tree-select]").forEach((field) => {
+  function initializeTreeSelects(root = document) {
+    root.querySelectorAll("[data-tree-select]:not([data-tree-select-ready])").forEach((field) => {
+      field.dataset.treeSelectReady = "true";
       const dropdown = field.querySelector("sl-dropdown");
       const tree = field.querySelector("[data-tree-select-tree]");
       const input = field.querySelector("[data-tree-select-input]");
@@ -596,7 +597,6 @@
   async function submitDrawerForm(form) {
     if (!validateTreeSelects(form)) return;
     setFormPending(form, true);
-    showLoading();
     try {
       const response = await fetch(form.action, {
         method: (form.method || "post").toUpperCase(),
@@ -606,18 +606,15 @@
       });
       if (!response.ok) {
         const reason = extractResponseError(await response.text(), response.status);
-        hideLoading();
         setInlineFormError(form, reason);
         showToast(reason, "error");
         setFormPending(form, false);
         return;
       }
-      hideLoading();
       const destination = response.url || form.dataset.closeUrl || "/dashboard";
       if (!closeMenuDialog(destination)) closeDrawer(destination);
     } catch (_error) {
       const reason = "网络连接异常，请稍后重试";
-      hideLoading();
       setInlineFormError(form, reason);
       showToast(reason, "error");
       setFormPending(form, false);
@@ -630,6 +627,8 @@
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return false;
     const target = new URL(link.href, window.location.href);
     if (target.origin !== window.location.origin) return false;
+    // drawer 打开链接由 lit-drawer 局部加载，豁免全局遮罩。
+    if (link.hasAttribute("data-drawer-open") || ["create", "edit"].includes(target.searchParams.get("form") || "")) return false;
     return !(target.pathname === window.location.pathname && target.search === window.location.search && target.hash);
   }
 
@@ -837,5 +836,5 @@
     showToast("数据加载失败，请稍后重试", "error");
   });
 
-  window.EMISUI = { closeDrawer, closeMenuDialog, hideLoading, showLoading, showToast };
+  window.EMISUI = { closeDrawer, closeMenuDialog, hideLoading, initializeTreeSelects, showLoading, showToast, validateTreeSelects };
 })();
