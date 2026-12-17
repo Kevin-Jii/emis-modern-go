@@ -27,3 +27,4 @@ docs/*
 .local-logs/**/*.codex-tmp/
 .idea/
 .ralph/
+.impeccable/
