@@ -44,10 +44,15 @@ func TestPersonnelMaintenanceMigrationDefinesScopedVersionedResources(t *testing
 
 // TestPersonnelMaintenanceMutationsAuditInsideTransactions 验证人员维护变更审计事务的预期行为、异常边界和回归约束。
 func TestPersonnelMaintenanceMutationsAuditInsideTransactions(t *testing.T) {
-	content, err := os.ReadFile("personnel_maintenance.go")
-	if err != nil {
-		t.Fatal(err)
+	var sourceBuilder strings.Builder
+	for _, name := range []string{"personnel_maintenance.go", "personnel_shifts.go", "personnel_handovers.go", "personnel_meetings.go", "personnel_helpers.go"} {
+		part, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sourceBuilder.Write(part)
 	}
+	content := []byte(sourceBuilder.String())
 	source := string(content)
 	for _, method := range []string{
 		"AssignPersonnelStaffAudited",

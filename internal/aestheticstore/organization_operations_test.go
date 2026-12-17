@@ -48,17 +48,22 @@ func TestCreateVisitReceptionAtomicallyCreatesMissingVisitRelation(t *testing.T)
 }
 
 func TestWorkforceTransactionsContainRequiredConcurrencyLocks(t *testing.T) {
-	content, err := os.ReadFile("organization_operations.go")
-	if err != nil {
-		t.Fatal(err)
+	var sourceBuilder strings.Builder
+	for _, name := range []string{"organization_operations.go", "organization_relations.go", "organization_schedules.go"} {
+		part, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sourceBuilder.Write(part)
 	}
+	content := []byte(sourceBuilder.String())
 	text := string(content)
 	for _, fragment := range []string{"sql.LevelSerializable", "scheduled_start<? AND scheduled_end>?", "FOR UPDATE", "createVisitServiceRelation"} {
 		if !strings.Contains(text, fragment) {
 			t.Errorf("organization operations missing %q", fragment)
 		}
 	}
-	content, err = os.ReadFile("workforce_operations.go")
+	content, err := os.ReadFile("workforce_operations.go")
 	if err != nil {
 		t.Fatal(err)
 	}

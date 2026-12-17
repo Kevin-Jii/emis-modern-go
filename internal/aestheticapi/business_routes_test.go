@@ -2,6 +2,7 @@ package aestheticapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -114,7 +115,8 @@ func TestDailyCloseOptionalLookupReturnsNullOnlyForMissingRecord(t *testing.T) {
 	optionalRequest.Header.Set("Authorization", "Bearer valid")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, optionalRequest)
-	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != `{"data":null}` {
+	var envelope map[string]any
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &envelope) != nil || envelope["data"] != nil || envelope["requestId"] == "" || envelope["timestamp"] == nil {
 		t.Fatalf("optional lookup: status=%d body=%s", response.Code, response.Body.String())
 	}
 

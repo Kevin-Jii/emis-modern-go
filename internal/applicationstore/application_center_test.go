@@ -83,10 +83,15 @@ func TestApplicationMenuDirectoryAndButtonMigration(t *testing.T) {
 
 // TestApplicationMenuReorderIsTransactionalAndUpdatesParentGroup 验证应用菜单更新的预期行为、异常边界和回归约束。
 func TestApplicationMenuReorderIsTransactionalAndUpdatesParentGroup(t *testing.T) {
-	content, err := os.ReadFile("application_center.go")
-	if err != nil {
-		t.Fatal(err)
+	var sourceBuilder strings.Builder
+	for _, name := range []string{"application_center.go", "application_crud.go", "application_menus.go"} {
+		part, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sourceBuilder.Write(part)
 	}
+	content := []byte(sourceBuilder.String())
 	source := string(content)
 	start := strings.Index(source, "func (s *Store) ReorderBusinessApplicationMenus")
 	if start < 0 {
