@@ -1,36 +1,25 @@
 package roomapi
 
 import (
-	"encoding/json"
+	"emis-unified-go/internal/httpresponse"
+	"emis-unified-go/internal/model"
 	"errors"
-	"fmt"
+	"github.com/go-chi/chi/v5"
+	"go.uber.org/zap"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
-
-	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
-
-	"emis-unified-go/internal/model"
 )
 
-// 与 internal/httpapi 同名 helper 保持一致（域拆分过渡期各包一份）。
+// 公共 helper 转发 internal/httpresponse；域特有 helper 留本包。
 
 func (s *Server) writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(value); err != nil {
-		log.Printf("roomapi: write json response: %v", err)
-	}
+	httpresponse.WriteJSON(w, status, value)
 }
 
 func (s *Server) writeAPIError(w http.ResponseWriter, status int, errorCode, message string) {
-	s.writeJSON(w, status, map[string]any{
-		"code": status, "message": message, "msg": message, "errorCode": errorCode,
-	})
+	httpresponse.WriteAPIError(w, status, errorCode, message)
 }
 
 // zapLogger 返回服务级日志器；未注入时返回无输出实现。
@@ -51,19 +40,11 @@ func projectIDFromChi(w http.ResponseWriter, r *http.Request, s *Server) (int64,
 }
 
 func decodeStrictJSON(r *http.Request, target any) error {
-	return decodeStrictJSONReader(io.LimitReader(r.Body, 1<<20), target)
+	return httpresponse.DecodeStrictJSON(r, target)
 }
 
 func decodeStrictJSONReader(reader io.Reader, target any) error {
-	decoder := json.NewDecoder(reader)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return fmt.Errorf("请求 JSON 无效: %w", err)
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("请求体只能包含一个 JSON 对象")
-	}
-	return nil
+	return httpresponse.DecodeStrictJSONReader(reader, target)
 }
 
 func requiredVersion(r *http.Request) (int64, error) {
@@ -79,18 +60,10 @@ func positivePathID(raw string) (int64, error) {
 }
 
 func firstValue(values url.Values, keys ...string) string {
-	for _, key := range keys {
-		if value := strings.TrimSpace(values.Get(key)); value != "" {
-			return value
-		}
-	}
-	return ""
+	return httpresponse.FirstValue(values, keys...)
 }
 
-func int64Value(value string) int64 {
-	parsed, _ := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
-	return parsed
-}
+func int64Value(value string) int64 { return httpresponse.Int64Value(value) }
 
 // 以下患者 helper 与 patientapi 同名实现保持一致（域拆分过渡期各包一份）。
 const patientModuleCode = "PATIENT"
