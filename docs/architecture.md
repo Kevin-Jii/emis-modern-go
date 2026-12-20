@@ -9,7 +9,7 @@ Git 用户：Sigma <jeckwell@126.com>
 
 ## 定位
 
-`emis-Unified-go` 是 EMIS 统一身份平台和医疗业务服务 monorepo。管理端页面由 Templ 服务端渲染，独立业务前端通过 JSON API 接入，旧 EMIS/RuoYi 客户端通过平台的兼容路径继续使用。`desktop/` 另提供身份平台的原生桌面客户端，与 Templ 管理端并行。
+`emis-Unified-go` 是 EMIS 统一身份平台和医疗业务服务 monorepo。管理端页面由 Templ 服务端渲染，独立业务前端通过 JSON API 接入，旧 EMIS/RuoYi 客户端通过平台的兼容路径继续使用。身份平台的原生桌面客户端在独立仓库 [emis-desktop](https://github.com/Kevin-Jii/emis-desktop)，与 Templ 管理端并行。
 
 项目已具备四个独立运行入口和四套独立数据库。平台、急诊和急救仍过渡复用部分共享代码（尤其是 `internal/store`）；医美从第一天使用独立迁移目录和数据库，并已拥有自己的 application service、repository 和 HTTP 边界。平台与业务的责任、数据归属和后续拆分路径见 [service-boundaries.md](service-boundaries.md) 和 [microservice-migration.md](microservice-migration.md)。
 
@@ -50,7 +50,7 @@ flowchart LR
 | 层 | 位置 | 职责 |
 | --- | --- | --- |
 | 启动层 | `cmd/platform`、`cmd/emergency`、`cmd/firstaid`、`cmd/aesthetic` | 加载服务配置、装配依赖、监听独立端口 |
-| 桌面客户端 | `desktop/` | MyGo 原生登录、工作台、通知和平台管理页面；只调用平台 HTTP API |
+| 桌面客户端 | 独立仓库 `emis-desktop` | MyGo 原生登录、工作台、通知和平台管理页面；只调用平台 HTTP API |
 | HTTP 入口 | `internal/httpapi/server.go` | 路由分发、CORS、异常恢复、JSON/页面/兼容接口响应 |
 | 服务边界 | `internal/httpapi/profile.go` | 按路径判定服务归属，平台反向代理，业务进程拒绝越界路径 |
 | 页面层 | `internal/httpapi/ui.go`、`frontend/views` | 登录、工作台、平台菜单、项目菜单和管理资源页面 |

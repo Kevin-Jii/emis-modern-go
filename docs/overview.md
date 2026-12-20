@@ -7,7 +7,7 @@ Git 用户：Sigma <jeckwell@126.com>
 
 # EMIS 医疗业务平台与服务
 
-EMIS 正在从模块化单体渐进迁移为粗粒度服务。当前仓库是 monorepo，包含统一身份平台、急诊、院前急救和医美四个独立进程，以及一个原生桌面客户端；管理端由 Templ 服务端渲染，业务前端通过 JSON API 接入，旧 EMIS/RuoYi 客户端继续使用原路径。
+EMIS 正在从模块化单体渐进迁移为粗粒度服务。当前仓库是 monorepo，包含统一身份平台、急诊、院前急救和医美四个独立进程；管理端由 Templ 服务端渲染，业务前端通过 JSON API 接入，旧 EMIS/RuoYi 客户端继续使用原路径。原生桌面客户端已迁至独立仓库 [emis-desktop](https://github.com/Kevin-Jii/emis-desktop)。
 
 | 进程 | 入口 | 默认端口 | 当前职责 |
 | --- | --- | ---: | --- |
@@ -18,7 +18,7 @@ EMIS 正在从模块化单体渐进迁移为粗粒度服务。当前仓库是 mo
 
 `cmd/server` 暂时保留为统一进程兼容入口，不作为新的生产拆分目标。拆分状态和未完成项见 [微服务迁移说明](microservice-migration.md)。
 
-`desktop/` 是身份平台的原生桌面客户端，使用独立 Go module（`emis-desktop`）和 MyGo 原生 UI，不含 WebView。它只通过平台 HTTP API 工作，不连接数据库，也不导入服务端 `internal` 包。登录、工作台、通知和部分平台管理页面已可用，其余管理页面仍在迁移，Templ 管理端继续并行保留。构建、测试和当前进度见 [开发与部署](development.md#桌面客户端)。
+身份平台的原生桌面客户端在独立仓库 [emis-desktop](https://github.com/Kevin-Jii/emis-desktop)（本地路径 `/Volumes/Application projects/project/emis-desktop`），使用 MyGo 原生 UI，不含 WebView。它只通过平台 HTTP API 工作，不连接数据库，也不导入服务端 `internal` 包。登录、工作台、通知和部分平台管理页面已可用，其余管理页面仍在迁移，Templ 管理端继续并行保留。构建、测试和当前进度见该仓库 README，以及本仓库 [开发与部署](development.md#桌面客户端)。
 
 ## 项目架构
 
@@ -99,9 +99,9 @@ make migrate-create name=add_example
 - [权限模型](permissions.md)：权限域、菜单按钮、业务权限位、行级数据范围和委托授权。
 - [API 与前端接入](api.md)：认证、SSO 项目入口、项目会话、管理资源和兼容接口。
 - [第三方授信与信息交换](third-party-exchange.md)：服务端 token、最小权限授信、幂等交换和安全边界。
-- [开发与部署](development.md)：配置、热更新、工具链、桌面客户端、目录和提交前验证。
+- [开发与部署](development.md)：配置、热更新、工具链、独立桌面客户端入口、目录和提交前验证。
 - [医美门诊交付契约](aesthetic/README.md)：字段字典、状态机、权限矩阵、财务口径、Excel 导入和切换 Runbook。
-- [桌面客户端视觉契约](desktop/docs/visual-contract.md)：原生登录与工作台的布局、尺寸、颜色和截图验收基线。
+- [桌面客户端视觉契约](https://github.com/Kevin-Jii/emis-desktop/blob/main/docs/visual-contract.md)：原生登录与工作台的布局、尺寸、颜色和截图验收基线，源文件在独立仓库 `emis-desktop` 的 `docs/visual-contract.md`。
 - [消息中心](notification-center.md)：REST 通知列表与已读状态、SSE 更新信号和 60 秒轮询降级。
 - [模拟登录入口](imitate-login.md)与[第三方登录入口](third-login-for-szyyy.md)：旧版入口的 REST 保护边界，校验通过后固定返回 `501`，等待外部契约。
 - [患者列表契约](patient-list.md)：患者查询字段、权限边界和旧接口兼容。
@@ -130,7 +130,6 @@ cmd/aesthetic/    医美独立进程入口
 cmd/server/       统一进程兼容入口
 cmd/migrate/      集中迁移命令入口
 cmd/split-shared-db/ 将共享库中的急诊/急救表复制到独立库（不删除源库）
-desktop/          原生桌面客户端（独立 Go module，MyGo 原生 UI）
 internal/identity/ 业务服务消费的身份验证契约
 internal/platformauth/ Ed25519 Token 与 JWKS
 internal/platformfiles/ 项目级文件元数据、上传意图、校验和隔离
@@ -171,6 +170,6 @@ go vet ./...
 go mod verify
 ~~~
 
-修改 `desktop/` 后另在该目录执行 `go test -race ./...`。桌面模块使用独立的 Go 工具链版本，根目录的 `go test ./...` 不会覆盖它。
+桌面客户端已不在本仓库。修改独立仓库 `emis-desktop` 后，在该仓库根目录执行 `go test -race ./...`。
 
 旧 Vue 业务接口迁移还需在 `/Volumes/Application projects/project/emis-Unified` 执行 `node --test tools/*.test.mjs` 与 `npm run build`；导航 SQL 只生成供人工审核，不由验证命令执行。

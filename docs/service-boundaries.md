@@ -13,7 +13,7 @@
 
 `cmd/server` 是旧统一进程兼容入口。新能力必须归入明确服务，不再以扩充统一进程为默认方案。
 
-`desktop/` 的原生桌面客户端不是服务，而是平台的另一个前端：它只调用平台 HTTP API，不连接数据库，不导入 `internal/store`，也不复制权限算法。菜单可见性以 `GET /api/v1/portal/menus` 为准，增删改能力以 `GET /api/v1/admin/resources` 和接口鉴权为准。
+独立仓库 [emis-desktop](https://github.com/Kevin-Jii/emis-desktop) 的原生桌面客户端不是服务，而是平台的另一个前端：它只调用平台 HTTP API，不连接数据库，不导入 `internal/store`，也不复制权限算法。菜单可见性以 `GET /api/v1/portal/menus` 为准，增删改能力以 `GET /api/v1/admin/resources` 和接口鉴权为准。
 
 ## 请求与身份边界
 
