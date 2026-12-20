@@ -51,7 +51,7 @@ Git 用户：Sigma <jeckwell@126.com>
 | 5 | 医生医嘱与费用 | `FRONTEND_MIGRATED` | 在床患者、共享医嘱 CRUD/停止/撤销和共享费用撤销 REST 已实现；项目/行级隔离、version 和事务审计已接入 | 医嘱管理、医嘱撤销、费用撤销三个 Vue 页面已接入真实 REST | HIS、LIS、PACS 和打印仅用于历史/实时同步及外部检查检验、打印 | 生产 Adapter 和真实院区数据联调；本地核心流程已完成 |
 | 6 | 护士执行与交接 | `WAITING_EXTERNAL` | 通用在床患者和 10 类 records 已实现；输液贴新增 HIS 列表、排序和 PrintService 预览/打印专用 REST | 17 个菜单使用通用工作台；输液贴使用独立 Vue 3 页面，旧 Vue 2 同步切换新 REST | 输液贴等待真实 HIS 与 PrintService Adapter；LIS 和其他历史同步仍待接入 | 配置生产 Adapter、验证真实处方字段和打印模板、补隔离 MySQL 行为测试 |
 | 7 | 护理文书与评分 | `IMPLEMENTING` | `gradeform_records`、项目/患者/行级隔离、`GRADEFORMS` CRUD、version、事务审计和 OpenAPI 已实现 | 评分首页、Braden 列表、每日综合评估 188 字段及 20 个独立量表已接入 REST；NRS 分项模式读取项目真实 `TTPF_*` 字典 | CA、医院打印/PDF | 配置缺失 NRS 临床字典，接入 CA 与正式打印模板，完成真实院区临床验收后再升级状态 |
-| 8 | 基础管理 | `IMPLEMENTING` | 平台管理资源已存在；`BASIC_DEVICE` 设备台账 CRUD 已完成项目/行级隔离、version 和事务审计 | 设备管理页面已切换 REST；其余基础配置未迁移 | HIS、LIS、PACS、打印 | 迁移其余业务基础资源并补隔离 MySQL 行为测试 |
+| 8 | 基础管理 | `IMPLEMENTING` | 平台管理资源已存在；`BASIC_DEVICE` 设备台账 CRUD 已完成项目/行级隔离、version 和事务审计；动态表单、文书模板和打印任务 REST 已可供基础管理入口复用 | 设备管理页面已切换 REST；表单管理、文书模板、文书打印已接到现有动态表单和文书中心页面；其余基础配置未迁移 | HIS、LIS、PACS、打印 | 迁移其余业务基础资源并补隔离 MySQL 行为测试 |
 | 9 | 人员维护 | `IMPLEMENTING` | `internal/personnelapi` 已注册人员、班次、周排班、护士/医生交接和晨会 REST | 组织配置、护士排班、班次维护已接入；医生交接、不良事件、会议交接、换班、排班文书、人员标准仍为状态页 | HIS | 迁移剩余 6 个页面并补隔离测试 |
 | 10 | 报表与急救中心 | `IMPLEMENTING` | 急救启动能力、通用动态表单定义/记录 REST、项目隔离、权限和乐观锁已实现；患者与报表资源待迁移 | `first-aid-web`、`dynamic-form-web` 和急诊动态表单入口已接入共享 Vue 包与通用 REST | HIS | 迁移患者主线、质控统计和外部系统 Adapter，完成真实院区验收 |
 | 11 | 会诊登记（not_menu_consultation_reg） | `WAITING_EXTERNAL` | 列表 REST 已实现；金云审签在缺少到站详情契约时返回 `501 EXTERNAL_CONTRACT_NOT_IMPLEMENTED` | Vue 页面和真实 API 适配已完成 | 旧 EMIS/HIS 会诊队列与审签事务 | 提供金云详情、幂等与回滚契约后完成审签 |
@@ -110,3 +110,4 @@ Git 用户：Sigma <jeckwell@126.com>
 - `menu-basic-manage`、`menu-manage-basic`、`menu-grab-observation-room`、`menu-manage-nursing`、人员维护和工作站模块仍属于部分迁移或明确阻塞，不得按“存在页面文件”计为全部完成。
 - 2026-12-21 登记编辑：Go 已提供详情、字典、床位、保存和转归 REST；Vue 3 `register-edit` 页面改为真实表单。字典和科室在平台表存在时读取真实目录，急诊独立库缺表时返回空列表并由页面展示真实空状态。模块仍缺隔离 MySQL 验收，不得标 `VERIFIED`。
 - 本轮完成门槛保持不变：旧 Vue 页面与新调用对应；Go handler、权限、OpenAPI、迁移和测试同步；数据来自真实数据库或明确配置；缺少外部契约时返回明确错误，不使用 mock。
+- 2026-12-20 基础管理：表单管理、文书模板和文书打印接到已有动态表单与文书中心 REST，迁移 `092_basic_manage_form_template_print.sql` 注册系统设置菜单。物资、打印机配置、仪器、检查检验项目等仍无项目级契约，继续显示迁移状态页。模块保持 `IMPLEMENTING`。
