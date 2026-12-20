@@ -56,6 +56,10 @@ func (s *Server) registerNursingManagementRoutes(project chi.Router) {
 	})
 	// POST /nursing-management/admission-assessments：创建护理入院评估。
 	project.Post("/nursing-management/admission-assessments", s.apiProjectNursingAdmissionAssessmentCreate)
+	// PUT /nursing-management/admission-assessments/{recordId}：更新护理管理入院评估。
+	project.Put("/nursing-management/admission-assessments/{recordId}", func(w http.ResponseWriter, r *http.Request) {
+		s.apiProjectNursingManagementUpdate(w, r, nursingAdmissionAssessmentResource)
+	})
 	// DELETE /nursing-management/admission-assessments/{recordId}：删除护理管理入院评估记录标识。
 	project.Delete("/nursing-management/admission-assessments/{recordId}", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementDelete(w, r, nursingAdmissionAssessmentResource)
@@ -63,6 +67,14 @@ func (s *Server) registerNursingManagementRoutes(project chi.Router) {
 	// GET /nursing-management/system-assessments：查询护理管理系统评估。
 	project.Get("/nursing-management/system-assessments", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementList(w, r, nursingSystemAssessmentResource)
+	})
+	// POST /nursing-management/system-assessments：创建护理管理系统评估。
+	project.Post("/nursing-management/system-assessments", func(w http.ResponseWriter, r *http.Request) {
+		s.apiProjectNursingManagementCreate(w, r, nursingSystemAssessmentResource)
+	})
+	// PUT /nursing-management/system-assessments/{recordId}：更新护理管理系统评估。
+	project.Put("/nursing-management/system-assessments/{recordId}", func(w http.ResponseWriter, r *http.Request) {
+		s.apiProjectNursingManagementUpdate(w, r, nursingSystemAssessmentResource)
 	})
 	// DELETE /nursing-management/system-assessments/{recordId}：删除护理管理系统评估记录标识。
 	project.Delete("/nursing-management/system-assessments/{recordId}", func(w http.ResponseWriter, r *http.Request) {
@@ -72,6 +84,14 @@ func (s *Server) registerNursingManagementRoutes(project chi.Router) {
 	project.Get("/nursing-management/condition-records", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementList(w, r, nursingConditionResource)
 	})
+	// POST /nursing-management/condition-records：创建护理管理病情记录。
+	project.Post("/nursing-management/condition-records", func(w http.ResponseWriter, r *http.Request) {
+		s.apiProjectNursingManagementCreate(w, r, nursingConditionResource)
+	})
+	// PUT /nursing-management/condition-records/{recordId}：更新护理管理病情记录。
+	project.Put("/nursing-management/condition-records/{recordId}", func(w http.ResponseWriter, r *http.Request) {
+		s.apiProjectNursingManagementUpdate(w, r, nursingConditionResource)
+	})
 	// DELETE /nursing-management/condition-records/{recordId}：删除护理管理记录标识。
 	project.Delete("/nursing-management/condition-records/{recordId}", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementDelete(w, r, nursingConditionResource)
@@ -80,6 +100,14 @@ func (s *Server) registerNursingManagementRoutes(project chi.Router) {
 	project.Get("/nursing-management/handover-records", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementList(w, r, nursingHandoverResource)
 	})
+	// POST /nursing-management/handover-records：创建护理管理交接班记录。
+	project.Post("/nursing-management/handover-records", func(w http.ResponseWriter, r *http.Request) {
+		s.apiProjectNursingManagementCreate(w, r, nursingHandoverResource)
+	})
+	// PUT /nursing-management/handover-records/{recordId}：更新护理管理交接班记录。
+	project.Put("/nursing-management/handover-records/{recordId}", func(w http.ResponseWriter, r *http.Request) {
+		s.apiProjectNursingManagementUpdate(w, r, nursingHandoverResource)
+	})
 	// DELETE /nursing-management/handover-records/{recordId}：删除护理管理交接班记录标识。
 	project.Delete("/nursing-management/handover-records/{recordId}", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementDelete(w, r, nursingHandoverResource)
@@ -87,6 +115,14 @@ func (s *Server) registerNursingManagementRoutes(project chi.Router) {
 	// GET /nursing-management/drug-registrations：查询护理管理用药登记。
 	project.Get("/nursing-management/drug-registrations", func(w http.ResponseWriter, r *http.Request) {
 		s.apiProjectNursingManagementList(w, r, nursingDrugResource)
+	})
+	// POST /nursing-management/drug-registrations：创建护理管理用药登记。
+	project.Post("/nursing-management/drug-registrations", func(w http.ResponseWriter, r *http.Request) {
+		s.apiProjectNursingManagementCreate(w, r, nursingDrugResource)
+	})
+	// PUT /nursing-management/drug-registrations/{recordId}：更新护理管理用药登记。
+	project.Put("/nursing-management/drug-registrations/{recordId}", func(w http.ResponseWriter, r *http.Request) {
+		s.apiProjectNursingManagementUpdate(w, r, nursingDrugResource)
 	})
 	// DELETE /nursing-management/drug-registrations/{recordId}：删除护理管理用药登记记录标识。
 	project.Delete("/nursing-management/drug-registrations/{recordId}", func(w http.ResponseWriter, r *http.Request) {
@@ -124,18 +160,23 @@ func (s *Server) apiProjectNursingAdmissionAssessment(w http.ResponseWriter, r *
 
 // apiProjectNursingAdmissionAssessmentCreate 处理护理入院评估接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
 func (s *Server) apiProjectNursingAdmissionAssessmentCreate(w http.ResponseWriter, r *http.Request) {
+	s.apiProjectNursingManagementCreate(w, r, nursingAdmissionAssessmentResource)
+}
+
+// apiProjectNursingManagementCreate 处理护理管理记录创建，完成参数解析、项目权限校验、业务调用和统一响应输出。
+func (s *Server) apiProjectNursingManagementCreate(w http.ResponseWriter, r *http.Request, resource nursingManagementResource) {
 	projectID, user, ok := s.nursingManagementRequestContext(w, r)
 	if !ok {
 		return
 	}
-	if !s.requireNursingManagementPermission(w, user, projectID, model.NursingSheetAssessmentPermissionModule, authz.PermCreate) {
+	if !s.requireNursingManagementPermission(w, user, projectID, resource.ModuleCode, authz.PermCreate) {
 		return
 	}
 	if s.store == nil {
 		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "护理管理数据存储不可用")
 		return
 	}
-	var input model.NursingAdmissionAssessmentInput
+	var input model.NursingManagementRecordInput
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
 	if err := decoder.Decode(&input); err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "请求数据格式无效")
@@ -146,15 +187,63 @@ func (s *Server) apiProjectNursingAdmissionAssessmentCreate(w http.ResponseWrite
 		return
 	}
 	event := model.NursingManagementAuditEvent{
-		Module: model.NursingSheetAssessmentPermissionModule, Action: "create", Method: r.Method,
-		Path: r.URL.Path, IP: r.RemoteAddr, Detail: fmt.Sprintf("新增患者 %d 的入院护理评估", input.EmgSeq),
+		Module: resource.ModuleCode, Action: "create", Method: r.Method,
+		Path: r.URL.Path, IP: r.RemoteAddr, Detail: fmt.Sprintf("新增患者 %d 的护理管理 %s 记录", input.EmgSeq, resource.Name),
 	}
-	record, err := s.store.CreateNursingAdmissionAssessment(r.Context(), projectID, user, input, event)
+	record, err := s.store.CreateNursingManagementRecord(r.Context(), projectID, user, resource.Kind, input, event)
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
 	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": record})
+}
+
+// apiProjectNursingManagementUpdate 处理护理管理记录更新，完成参数解析、项目权限校验、业务调用和统一响应输出。
+func (s *Server) apiProjectNursingManagementUpdate(w http.ResponseWriter, r *http.Request, resource nursingManagementResource) {
+	projectID, user, ok := s.nursingManagementRequestContext(w, r)
+	if !ok {
+		return
+	}
+	if !s.requireNursingManagementPermission(w, user, projectID, resource.ModuleCode, authz.PermUpdate) {
+		return
+	}
+	recordID, err := strconv.ParseInt(chi.URLParam(r, "recordId"), 10, 64)
+	if err != nil || recordID <= 0 {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "记录 ID 无效")
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "护理管理数据存储不可用")
+		return
+	}
+	var input model.NursingManagementRecordInput
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
+	if err := decoder.Decode(&input); err != nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "请求数据格式无效")
+		return
+	}
+	if input.Version <= 0 || input.Fields == nil {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "version 和 fields 不能为空")
+		return
+	}
+	event := model.NursingManagementAuditEvent{
+		Module: resource.ModuleCode, Action: "update", Method: r.Method,
+		Path: r.URL.Path, IP: r.RemoteAddr, Detail: fmt.Sprintf("更新护理管理 %s 记录 %d", resource.Name, recordID),
+	}
+	record, err := s.store.UpdateNursingManagementRecord(r.Context(), projectID, user, resource.Kind, recordID, input, event)
+	if err != nil {
+		if errors.Is(err, nursingstore.ErrNursingManagementRecordNotFound) {
+			s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "记录不存在或不在当前数据权限范围内")
+			return
+		}
+		if errors.Is(err, nursingstore.ErrConflict) {
+			s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "记录已被其他人修改，请刷新后重试")
+			return
+		}
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": record})
 }
 
 // apiProjectNursingManagementList 处理护理管理接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。

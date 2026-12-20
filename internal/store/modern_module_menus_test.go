@@ -59,3 +59,143 @@ func TestEquipmentInventoryMenuPermissionRepairTargetsExistingRows(t *testing.T)
 		}
 	}
 }
+
+// TestDataListQualityGrabMenusRegisterVueComponents 验证数据列表、指标质量和抢救留观菜单切换到 Vue 3 组件键。
+func TestDataListQualityGrabMenusRegisterVueComponents(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "093_data_list_quality_grab_menus.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'/data/list'",
+		"'menu-data-list'",
+		"'MENU_DATA_LIST'",
+		"'/quality/indicators'",
+		"'quota-quality'",
+		"'MENU_QUOTA_QUALITY'",
+		"'/grab-patient-list'",
+		"'grab-observation-room'",
+		"'PATIENT'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("data list quality grab menu migration is missing %q", required)
+		}
+	}
+}
+
+// TestDiseaseSurgeryDictionaryMenusRegisterVueComponents 验证疾病字典和手术字典菜单切换到 Vue 3 组件键。
+func TestDiseaseSurgeryDictionaryMenusRegisterVueComponents(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "094_disease_surgery_dictionary_menus.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'/disease-dictionary'",
+		"'disease-dictionary'",
+		"'/surgery-dictionary'",
+		"'surgery-dictionary'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("disease surgery dictionary menu migration is missing %q", required)
+		}
+	}
+}
+
+// TestMedicationAndBedMenusRegisterVueComponents 验证药品管理和床位管理菜单切换到 Vue 3 组件键。
+func TestMedicationAndBedMenusRegisterVueComponents(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "095_medication_and_bed_menus.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'/medications'",
+		"'medication-manage'",
+		"'/basic-manage-bed'",
+		"'basic-manage-bed'",
+		"'MENU_ROOM_OBSERVATION'",
+		"'views/menu-manage-basic/basic-manage-medical/index.vue'",
+		"'views/menu-manage-basic/basic-manage-bed/index.vue'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("medication and bed menu migration is missing %q", required)
+		}
+	}
+}
+
+// TestKnowledgeBaseManageMenuRegistersVueComponent 验证知识库管理菜单切换到 Vue 3 组件键。
+func TestKnowledgeBaseManageMenuRegistersVueComponent(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "096_knowledge_base_manage_menu.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'/knowledge-base'",
+		"'knowledge-base-manage'",
+		"'settings-knowledge-base'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("knowledge base manage menu migration is missing %q", required)
+		}
+	}
+}
+
+// TestPreTriageApplicationMenusRegisterVueComponents 验证预检分诊已迁移页面注册到应用菜单。
+func TestPreTriageApplicationMenusRegisterVueComponents(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "097_pre_triage_application_menus.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'/pre-triage/patients'",
+		"'pre-triage-patients'",
+		"'/pre-triage/injury'",
+		"'mass-casualty-events'",
+		"'/pre-triage/grade'",
+		"'triage-timeout-rules'",
+		"'/pre-triage/greenway'",
+		"'green-way-patients'",
+		"'/pre-triage/reminder'",
+		"'triage-timeout-reminders'",
+		"'/pre-triage/equipment'",
+		"'equipment-lease'",
+		"'PRE_TRIAGE_INJURY'",
+		"'PRE_TRIAGE_LEASE'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("pre-triage application menu migration is missing %q", required)
+		}
+	}
+}
+
+// TestRegistrationHomepageConsultationMenusRegisterVueComponents 验证挂号、首页和会诊菜单注册到应用中心。
+func TestRegistrationHomepageConsultationMenusRegisterVueComponents(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "098_registration_homepage_consultation_menus.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'registration'",
+		"'/registration/general-patients'",
+		"'registration-general-patients'",
+		"'/registration/dog-injection'",
+		"'registration-dog-injection'",
+		"'/registration/triage-fever'",
+		"'registration-fever'",
+		"'/home/dashboard'",
+		"'emergency-homepage'",
+		"'/consultation-registration'",
+		"'consultation-registration'",
+		"'DOG_VACCINATION'",
+		"'NOT_MENU_CONSULTATION_REG'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("registration homepage consultation menu migration is missing %q", required)
+		}
+	}
+}

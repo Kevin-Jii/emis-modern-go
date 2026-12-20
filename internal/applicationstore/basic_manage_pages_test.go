@@ -9,7 +9,7 @@ import (
 
 // TestBasicManageFormTemplatePrintMigrationRegistersExistingPages 验证基础管理表单、文书模板和文书打印菜单接到已有组件键。
 func TestBasicManageFormTemplatePrintMigrationRegistersExistingPages(t *testing.T) {
-	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "092_basic_manage_form_template_print.sql"))
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "099_basic_manage_form_template_print.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}

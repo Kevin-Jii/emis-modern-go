@@ -53,15 +53,19 @@ type NursingManagementPage struct {
 	PageSize int              `json:"pageSize"`
 }
 
-type NursingAdmissionAssessmentInput struct {
+type NursingManagementRecordInput struct {
 	EmgSeq      int64          `json:"emgSeq"`
 	PatientID   int64          `json:"patientId"`
 	VstCad      string         `json:"vstCad"`
 	PatientName string         `json:"patientName"`
 	BusinessNo  string         `json:"businessNo"`
 	OccurredAt  string         `json:"occurredAt"`
+	Version     int64          `json:"version"`
 	Fields      map[string]any `json:"fields"`
 }
+
+// NursingAdmissionAssessmentInput 保留入院评估创建入参名称，字段与通用护理记录写入一致。
+type NursingAdmissionAssessmentInput = NursingManagementRecordInput
 
 type NursingManagementAuditEvent struct {
 	Module string

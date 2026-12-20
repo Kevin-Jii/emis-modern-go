@@ -109,19 +109,41 @@ func (s *Store) CreateNursingAdmissionAssessment(
 	input model.NursingAdmissionAssessmentInput,
 	event model.NursingManagementAuditEvent,
 ) (map[string]any, error) {
+	return s.CreateNursingManagementRecord(ctx, projectID, user, model.NursingKindAdmissionAssessment, input, event)
+}
+
+// CreateNursingManagementRecord 创建护理管理记录，并保持调用方约定的输入、输出和错误边界。
+func (s *Store) CreateNursingManagementRecord(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	kind model.NursingManagementRecordKind,
+	input model.NursingManagementRecordInput,
+	event model.NursingManagementAuditEvent,
+) (map[string]any, error) {
 	if projectID <= 0 || input.EmgSeq <= 0 || input.Fields == nil {
 		return nil, errors.New("project, emgSeq and fields are required")
+	}
+	if s.nurseRecords == nil {
+		return nil, errors.New("nursing record store is unavailable")
+	}
+	recordType, err := nursingManagementRecordType(kind)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateNursingManagementCreateFields(kind, input.Fields); err != nil {
+		return nil, err
 	}
 	fields := make(map[string]any, len(input.Fields)+1)
 	for key, value := range input.Fields {
 		fields[key] = value
 	}
-	fields["nursingManagementType"] = string(model.NursingKindAdmissionAssessment)
-	occurredAt, err := normalizeNursingAssessmentTime(input.OccurredAt)
+	fields["nursingManagementType"] = string(kind)
+	occurredAt, err := normalizeNursingAssessmentTime(firstNursingOccurredAt(input.OccurredAt, fields, kind))
 	if err != nil {
 		return nil, err
 	}
-	record, err := s.nurseRecords.CreateNurseRecordAudited(ctx, projectID, model.NursingRecordAdmissionAssessment, user, model.NurseRecordInput{
+	record, err := s.nurseRecords.CreateNurseRecordAudited(ctx, projectID, recordType, user, model.NurseRecordInput{
 		EmgSeq: input.EmgSeq, PatientID: input.PatientID, VstCad: input.VstCad,
 		PatientName: input.PatientName, BusinessNo: input.BusinessNo,
 		OccurredAt: occurredAt, Fields: fields,
@@ -132,7 +154,7 @@ func (s *Store) CreateNursingAdmissionAssessment(
 	if err != nil {
 		return nil, err
 	}
-	return nursingManagementResponse(model.NursingKindAdmissionAssessment, nursingManagementRecord{
+	return nursingManagementResponse(kind, nursingManagementRecord{
 		RecordID: record.RecordID, ProjectID: record.ProjectID, RecordType: record.Resource,
 		EmgSeq: record.EmgSeq, PatientID: record.PatientID, VisitCard: record.VstCad,
 		PatientName: record.PatientName, BusinessNo: record.BusinessNo,
@@ -140,6 +162,177 @@ func (s *Store) CreateNursingAdmissionAssessment(
 		DepartmentID: record.DepartmentID, OwnerUserID: record.OwnerUserID,
 		Version: record.Version, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
 	}), nil
+}
+
+// UpdateNursingManagementRecord 更新护理管理记录，并保持调用方约定的输入、输出和错误边界。
+func (s *Store) UpdateNursingManagementRecord(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	kind model.NursingManagementRecordKind,
+	recordID int64,
+	input model.NursingManagementRecordInput,
+	event model.NursingManagementAuditEvent,
+) (map[string]any, error) {
+	if projectID <= 0 || recordID <= 0 || input.Version <= 0 || input.Fields == nil {
+		return nil, errors.New("project, record ID, version and fields are required")
+	}
+	where, args, err := nursingManagementWhere(projectID, user, kind, model.NursingManagementQuery{}, recordID)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var persistedRecordID, currentVersion int64
+	var recordType, state string
+	var existingFields []byte
+	err = tx.QueryRowContext(ctx, "SELECT r.record_id, r.record_type, r.record_state, r.version, r.fields FROM nurse_workstation_records r WHERE "+strings.Join(where, " AND ")+" FOR UPDATE", args...).Scan(&persistedRecordID, &recordType, &state, &currentVersion, &existingFields)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNursingManagementRecordNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if currentVersion != input.Version {
+		return nil, ErrConflict
+	}
+	fields, err := mergeNursingManagementFields(existingFields, input.Fields, kind)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateNursingManagementCreateFields(kind, fields); err != nil {
+		return nil, err
+	}
+	occurredAt, err := normalizeNursingAssessmentTime(firstNursingOccurredAt(input.OccurredAt, fields, kind))
+	if err != nil {
+		return nil, err
+	}
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return nil, err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE nurse_workstation_records
+		SET occurred_at=?, fields=?, version=version+1
+		WHERE project_id=? AND record_id=? AND status='ACTIVE' AND version=?`,
+		occurredAt, encoded, projectID, persistedRecordID, input.Version)
+	if err != nil {
+		return nil, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if affected != 1 {
+		return nil, ErrConflict
+	}
+	if err := writeNursingManagementAudit(ctx, tx, user, event, recordType, persistedRecordID, input.Version+1, state); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	record, err := scanNursingManagementRecord(s.db.QueryRowContext(ctx, "SELECT "+nursingManagementRecordSelect+" FROM nurse_workstation_records r WHERE r.project_id=? AND r.record_id=? AND r.status='ACTIVE'", projectID, persistedRecordID))
+	if err != nil {
+		return nil, err
+	}
+	return nursingManagementResponse(kind, record), nil
+}
+
+func mergeNursingManagementFields(existingJSON []byte, incoming map[string]any, kind model.NursingManagementRecordKind) (map[string]any, error) {
+	fields := map[string]any{}
+	if len(existingJSON) > 0 {
+		if err := json.Unmarshal(existingJSON, &fields); err != nil {
+			return nil, fmt.Errorf("decode nursing management fields: %w", err)
+		}
+	}
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	for key, value := range incoming {
+		fields[key] = value
+	}
+	fields["nursingManagementType"] = string(kind)
+	return fields, nil
+}
+
+func nursingManagementRecordType(kind model.NursingManagementRecordKind) (string, error) {
+	switch kind {
+	case model.NursingKindCondition:
+		return model.NursingRecordCondition, nil
+	case model.NursingKindHandover:
+		return model.NursingRecordHandover, nil
+	case model.NursingKindDrugRegistration:
+		return model.NursingRecordDrugRegistration, nil
+	case model.NursingKindAdmissionAssessment:
+		return model.NursingRecordAdmissionAssessment, nil
+	case model.NursingKindSystemAssessment:
+		return model.NursingRecordSystemAssessment, nil
+	default:
+		return "", fmt.Errorf("unsupported nursing management record kind %q", kind)
+	}
+}
+
+func firstNursingOccurredAt(occurredAt string, fields map[string]any, kind model.NursingManagementRecordKind) string {
+	if strings.TrimSpace(occurredAt) != "" {
+		return occurredAt
+	}
+	keys := []string{"hlDate", "fillDate", "homeDate", "assessmentTime"}
+	if kind == model.NursingKindDrugRegistration {
+		keys = []string{"fillDate", "hlDate", "homeDate"}
+	}
+	for _, key := range keys {
+		if value := strings.TrimSpace(fmt.Sprint(fields[key])); value != "" && value != "<nil>" {
+			return value
+		}
+	}
+	return ""
+}
+
+func validateNursingManagementCreateFields(kind model.NursingManagementRecordKind, fields map[string]any) error {
+	switch kind {
+	case model.NursingKindAdmissionAssessment:
+		return nil
+	case model.NursingKindCondition:
+		if nursingFieldPresent(fields, "tmpNbr", "hrtRte", "breNbr", "sbpupNbr", "sbpdownNbr", "sbpUpNbr", "sbpDownNbr", "xy", "senRctCod", "bqgc") {
+			return nil
+		}
+		return errors.New("病情护理记录至少需要一项生命体征或护理观察")
+	case model.NursingKindHandover:
+		if nursingFieldPresent(fields, "tempname", "deptname") {
+			return nil
+		}
+		return errors.New("交接单至少需要表单名称或转入科室")
+	case model.NursingKindDrugRegistration:
+		if nursingFieldPresent(fields, "ypmc", "orderName") {
+			return nil
+		}
+		return errors.New("毒麻药品登记必须填写药品名称")
+	case model.NursingKindSystemAssessment:
+		if nursingFieldPresent(fields, "xtpgJlhz") {
+			return nil
+		}
+		return errors.New("系统评估必须填写评估情况")
+	default:
+		return fmt.Errorf("unsupported nursing management record kind %q", kind)
+	}
+}
+
+func nursingFieldPresent(fields map[string]any, keys ...string) bool {
+	for _, key := range keys {
+		value, exists := fields[key]
+		if !exists || value == nil {
+			continue
+		}
+		if strings.TrimSpace(fmt.Sprint(value)) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // normalizeNursingAssessmentTime 归一化护理评估，并保持调用方约定的输入、输出和错误边界。
