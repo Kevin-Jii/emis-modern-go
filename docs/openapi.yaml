@@ -939,7 +939,8 @@ paths:
       summary: 查询预检分诊候诊超时患者
       description: |
         需要 PRE_TRIAGE_REMINDER 或 TRIAGE_ROOM_REMINDER 的 Query 位。
-        服务端按项目分诊超时规则、患者收治时间和未转归状态计算结果；确认提醒与实时推送不属于当前接口。
+        服务端按项目分诊超时规则、患者收治时间和未转归状态计算结果。
+        确认提醒缺少 patients/triage_timeout_rules 上的持久化字段，当前不提供确认写接口；实时推送也不属于当前接口。
       security: [{ bearerAuth: [] }]
       parameters:
         - { $ref: '#/components/parameters/PageNum' }
@@ -958,7 +959,7 @@ paths:
     get:
       tags: [Triage]
       summary: 查询分诊室候诊超时患者
-      description: 与预检分诊候诊超时列表共享项目规则和患者数据边界。
+      description: 与预检分诊候诊超时列表共享项目规则和患者数据边界。确认提醒与实时推送同样不属于当前接口。
       security: [{ bearerAuth: [] }]
       parameters:
         - { $ref: '#/components/parameters/PageNum' }

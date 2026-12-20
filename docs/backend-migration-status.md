@@ -46,7 +46,7 @@ Git 用户：Sigma <jeckwell@126.com>
 | ---: | --- | --- | --- | --- | --- | --- |
 | 1 | 公共字典、用户、患者 | `API_READY` | 项目业务字典、人员目录、真实项目角色、患者列表、字段元数据和患者操作 REST 已实现；平台管理资源保持独立 | 20 个业务字典、1 个人员检索、患者列表、患者详情抽屉和详情内写操作已迁移；角色包装和部分写操作仍为 legacy | MPI、HIS、正式身份提供方 | 迁移剩余资源、移除旧模拟登录页并补齐患者服务分层 |
 | 2 | 挂号表单 | `FRONTEND_MIGRATED` | 5 类登记资源、犬伤注射批量子资源和流调子资源已实现；service/repository 分层与事务内审计已接入 | 犬伤注射、犬伤门诊、普通患者、发热和传染病登记页面已注册到挂号表单应用并切换 REST，院区 Adapter 和 version 已接入 | MPI、HIS | 权限/时间策略数据库集成测试、注释覆盖和默认/非默认院区页面验证 |
-| 3 | 预检分诊 | `FRONTEND_MIGRATED` | 分诊超时规则、群伤事件/协调/人员/统计、设备租借/归还/维修已实现；群伤急诊建档具备 MPI/HIS 类型契约 | 预检患者列表、分诊规则、群伤事件/人员/协调/统计、绿色通道、候诊超时提醒和设备租借页面已注册到预检分诊应用并切换 REST；人员写操作使用 memberId/version，外部未配置时显示真实失败 | MPI、HIS、LIS、实时消息 | 群伤急诊建档外部联调、提醒确认、WebSocket、隔离 MySQL 行为测试和院区页面验证 |
+| 3 | 预检分诊 | `FRONTEND_MIGRATED` | 分诊超时规则、候诊超时提醒只读列表、群伤事件/协调/人员/统计、设备租借/归还/维修已实现；群伤急诊建档具备 MPI/HIS 类型契约 | 预检患者列表、分诊规则、群伤事件/人员/协调/统计、绿色通道、候诊超时提醒和设备租借页面已注册到预检分诊应用并切换 REST；人员写操作使用 memberId/version，外部未配置时显示真实失败 | MPI、HIS、LIS、实时消息 | 群伤急诊建档外部联调、提醒确认缺少本地持久化契约、WebSocket、隔离 MySQL 行为测试和院区页面验证 |
 | 4 | 抢救留观与床位 | `FRONTEND_MIGRATED` | `internal/roomapi` 已注册床位、在床患者、待分配、换床 REST；项目隔离、version 和审计已接入 | Vue 3 `observation-room` 床位卡已接入真实 REST；抢救留观患者列表改用项目级 `GET /patients`，详情抽屉读取患者操作 REST | HIS | 隔离 MySQL 行为测试、真实院区换床验收后才能标 `VERIFIED`；护理记录仍由护理管理模块承接 |
 | 5 | 医生医嘱与费用 | `FRONTEND_MIGRATED` | 在床患者、共享医嘱 CRUD/停止/撤销和共享费用撤销 REST 已实现；项目/行级隔离、version 和事务审计已接入 | 医嘱管理、医嘱撤销、费用撤销三个 Vue 页面已接入真实 REST | HIS、LIS、PACS 和打印仅用于历史/实时同步及外部检查检验、打印 | 生产 Adapter 和真实院区数据联调；本地核心流程已完成 |
 | 6 | 护士执行与交接 | `WAITING_EXTERNAL` | 通用在床患者和 10 类 records 已实现；输液贴新增 HIS 列表、排序和 PrintService 预览/打印专用 REST | 17 个菜单使用通用工作台；输液贴使用独立 Vue 3 页面，旧 Vue 2 同步切换新 REST | 输液贴等待真实 HIS 与 PrintService Adapter；LIS 和其他历史同步仍待接入 | 配置生产 Adapter、验证真实处方字段和打印模板、补隔离 MySQL 行为测试 |
@@ -74,7 +74,7 @@ Git 用户：Sigma <jeckwell@126.com>
 - 登记 handler 已统一通过 `internal/registration.Service`；登记、注射和流调写操作与 `audit_logs` 同事务提交，审计失败不再留下未审计的业务变更。
 - 两组预检患者列表 API 已切换 REST；患者查询 Adapter 隔离 legacy 认证字段，`006_patient_twice_triage.sql` 补齐院区页面使用的二次分诊筛选。
 - 绿色通道患者列表已切换为项目级 REST，固定使用 `grnChl=1` 查询并复用 `PATIENT` 权限；详情抽屉通过 `PUT /patients/{emgSeq}/green-channel` 提交 version 和 enabled。旧版其它通道字段尚未纳入统一患者写接口。
-- 候诊超时提醒已切换为项目级只读 REST，按患者收治时间、分诊等级和 `triage_timeout_rules` 计算未转归超时患者；确认提醒和 WebSocket 推送仍等待患者状态写接口与实时消息基础设施。
+- 候诊超时提醒已切换为项目级只读 REST，按患者收治时间、分诊等级和 `triage_timeout_rules` 计算未转归超时患者。提醒确认缺少本地持久化契约：`patients` 与 `triage_timeout_rules` 没有确认字段，迁移中也没有确认表；审签、转归、二次分诊和患者状态写接口都不能代替确认。WebSocket 推送仍缺少实时消息基础设施。
 - 项目业务字典使用 `project_dictionary_types/items` 投影，20 个公共及业务模块 Vue 包装函数已切换批量 GET；认证平台 `/dictionaries` 页面已提供按类型维护字典数据的入口，字典类型和字典项写入会在同一事务中同步全局表及项目投影，避免读写分裂。
 - 项目人员目录只返回非敏感选择器字段；人员检索已迁移 GET，角色兼容接口改读真实项目角色，旧免密接口不再返回开发密码。
 - 分诊超时规则使用 `triage_timeout_rules` 项目唯一资源；预检和分诊室页面不再复制规则，PUT 使用版本条件批量更新并与审计日志同事务提交。
@@ -129,6 +129,7 @@ Git 用户：Sigma <jeckwell@126.com>
 - 2026-12-21 人员维护不良事件与人员标准：审查 `migrations`、`internal/personnelapi`、`internal/personnelstore`、`internal/model` 和 `docs/openapi.yaml` 后，确认没有不良事件或人员标准的本地表、领域模型、权限常量 `PERSONNEL_INCIDENT`/`PERSONNEL_STANDARD` 和 REST 路径。前端契约里这两页 `apiModules` 为空，旧接口清单也没有对应请求包装。`personnel_staff_profiles`、`quality_indicator_*`、`mass_casualty_events`、`emergency_coordination_events`、`project_dictionary_*` 和 `base_data_*` 的字段与权限都不能当作这两页的数据契约。因此不新增 CRUD、不写 mock 医疗数据，页面保持迁移阻塞状态。
 - 2026-12-21 护理专科单路由：病情记录、入院评估、系统评估和毒麻登记的院区变体继续复用已迁移 REST 页面。输血、病重、压疮、TMC 和专科交接/告知单没有对应 `/nursing-management` REST，前端改为迁移状态页，不再进入通用病情、交接或毒麻列表。`nursing-third-link` 继续核对 `GET /nursing-management/external-forms` 的真实外部契约缺失，不生成假跳转。
 - 2026-12-21 基础管理：表单管理、文书模板和文书打印接到已有动态表单与文书中心 REST，迁移 `099_basic_manage_form_template_print.sql` 注册系统设置菜单。物资、打印机配置、仪器、检查检验项目等仍无项目级契约，继续显示迁移状态页。模块保持 `IMPLEMENTING`。
+- 2026-12-20 候诊超时提醒确认：审查 `patients`、`triage_timeout_rules`、通知中心、急诊协同记录、患者写接口和 OpenAPI 后，确认没有提醒确认列、确认表或确认 REST。不新增确认标志，不把审签/转归写成确认，页面保持只读查询。WebSocket 推送继续因缺少实时消息基础设施而不可用。
 - 2026-12-21 基础管理文书分类：审查 `migrations/029`、`062`、`068`、`076`、`080`、`internal/documentapi`、`internal/documentstore`、`internal/model/document_center.go` 和 `docs/openapi.yaml` 后，确认文书中心只有模板、文书记录和打印任务。`document_templates.template_type` 是模板属性，查询参数 `templateType` 只筛选模板，不是分类目录。没有 `document_classifications` 或同等分类表，也没有 `/document-center/classifications` REST。旧路由把 `documentClassification` 与 `templates-manage` 分开登记，因此不把分类页接到文书模板页，不新增推断 CRUD，页面保持迁移阻塞状态。
 - 2026-12-21 急救就诊时间轴：新增 `GET /api/v1/projects/{projectId}/first-aid/encounters/{encounterId}/events`，按 `FIRST_AID_PATIENT` 查询权限、项目隔离、院区和数据范围读取 `first_aid_encounter_events`。`first-aid-web` 患者工作区时间轴改为调用该 REST。随访、预后、附件、HIS/LIS/PACS 和质控指标仍无急救本地表或模型，不新增对应接口。
 - 本轮完成门槛保持不变：旧 Vue 页面与新调用对应；Go handler、权限、OpenAPI、迁移和测试同步；数据来自真实数据库或明确配置；缺少外部契约时返回明确错误，不使用 mock。
