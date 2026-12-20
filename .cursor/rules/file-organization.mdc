@@ -1,0 +1,30 @@
+---
+description: 按业务拆分文件，禁止把大量逻辑堆进同一个文件
+alwaysApply: true
+---
+
+# 文件组织
+
+每个文件只承载一块清晰的业务逻辑。禁止把登录、工作台、管理页、接口客户端、测试替身堆进同一个文件。
+
+## 拆分标准
+
+- 按业务边界拆文件，例如登录、会话、通知、用户管理、角色管理各自独立。
+- 视图、状态变更、接口调用、纯计算分开存放。
+- 新增功能时优先新建对应业务文件，不继续往已有大文件追加。
+- 测试文件跟随被测业务拆分，假实现单独放置。
+
+## 示例
+
+```text
+# 不接受
+desktop/app.go          登录 + 会话 + 通知 + 全部管理操作
+desktop/admin_view.go   全部管理页视图
+
+# 接受
+desktop/login.go
+desktop/session.go
+desktop/notifications.go
+desktop/admin_users.go
+desktop/admin_roles.go
+```
