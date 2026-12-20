@@ -399,11 +399,18 @@ MPI 租借人查询为 `GET /equipment/borrower-lookup?visitCard=...`，未配�
 
 ```text
 GET         /api/v1/projects/{projectId}/first-aid/bootstrap
+GET/POST    /api/v1/projects/{projectId}/first-aid/patients
+GET/PUT     /api/v1/projects/{projectId}/first-aid/patients/{patientId}
+GET/POST    /api/v1/projects/{projectId}/first-aid/patients/{patientId}/encounters
+POST        /api/v1/projects/{projectId}/first-aid/encounters/{encounterId}/transitions
+GET         /api/v1/projects/{projectId}/first-aid/encounters/{encounterId}/events
 GET         /api/v1/projects/{projectId}/dynamic-forms
 PUT/DELETE  /api/v1/projects/{projectId}/dynamic-forms/{formId}
 GET/POST    /api/v1/projects/{projectId}/dynamic-form-records
 GET/PUT/DELETE /api/v1/projects/{projectId}/dynamic-form-records/{recordId}
 ```
+
+患者与就诊接口使用 `FIRST_AID_PATIENT`。就诊时间轴只返回 `first_aid_encounter_events` 的真实事件行；无事件时返回空数组。随访、预后和附件目前没有急救本地契约。
 
 表单定义在项目内按 `formId` 和 `code` 唯一，最大 2 MiB，状态为 `draft/published/archived`。服务端返回 `storageVersion`，更新和删除必须使用最近版本；冲突返回 `409 VERSION_CONFLICT`。业务记录只能关联已发布表单，状态为 `DRAFT/FINAL/VOID`，按 `subjectType + subjectId` 绑定患者、就诊或其他业务对象。
 

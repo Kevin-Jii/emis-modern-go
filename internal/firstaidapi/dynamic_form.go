@@ -54,7 +54,7 @@ func (s *Server) apiProjectFirstAidBootstrap(w http.ResponseWriter, r *http.Requ
 		"capabilities": []map[string]any{
 			{"key": "center-selection", "name": "三大中心入口", "route": "/first-aid/dashboard", "status": "READY", "legacyArea": "menu-homepage", "backendContract": "GET /first-aid/bootstrap"},
 			{"key": "dynamic-forms", "name": "动态表单", "route": "/first-aid/dynamic-forms", "status": "READY", "legacyArea": "packages/form-design + menu-data-list", "backendContract": "/dynamic-forms"},
-			{"key": "patient-centers", "name": "专病患者中心", "route": "/first-aid/centers/chest-pain", "status": "MIGRATING", "legacyArea": "first-aid-chest / apoplexy / traumatic", "backendContract": "/first-aid/patients + /first-aid/encounters/{id}/transitions"},
+			{"key": "patient-centers", "name": "专病患者中心", "route": "/first-aid/centers/chest-pain", "status": "MIGRATING", "legacyArea": "first-aid-chest / apoplexy / traumatic", "backendContract": "/first-aid/patients + /first-aid/encounters/{id}/transitions + /first-aid/encounters/{id}/events"},
 			{"key": "quality", "name": "质量控制", "route": "/first-aid/quality", "status": "WAITING_BACKEND", "legacyArea": "dynamicEcharts / menu-quality-control", "backendContract": "/first-aid/quality-indicators（待实现）"},
 			{"key": "settings", "name": "急救基础配置", "route": "/first-aid/settings", "status": "MIGRATING", "legacyArea": "first-aid-basics / first-aid-template", "backendContract": "/first-aid/settings（待拆分资源）"},
 		},

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"emis-unified-go/internal/config"
 	"emis-unified-go/internal/domainerr"
+	"emis-unified-go/internal/firstaid"
 	"emis-unified-go/internal/migration"
 	"emis-unified-go/internal/model"
 	"encoding/json"
@@ -31,6 +32,8 @@ type Store struct {
 func New(db *sql.DB) *Store {
 	return &Store{db: db}
 }
+
+var _ firstaid.Repository = (*Store)(nil)
 
 type sqlExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)

@@ -35,6 +35,7 @@ type Repository interface {
 	ListFirstAidPatientEncounters(context.Context, int64, model.User, int64, string) ([]FirstAidEncounter, error)
 	CreateFirstAidPatientEncounter(context.Context, int64, model.User, int64, FirstAidEncounterCreateInput) (FirstAidEncounter, error)
 	TransitionFirstAidEncounter(context.Context, int64, model.User, int64, FirstAidEncounterTransitionInput) (FirstAidEncounter, error)
+	ListFirstAidEncounterEvents(context.Context, int64, model.User, int64) ([]FirstAidEncounterEvent, error)
 }
 
 // Service exposes first-aid use cases without leaking the concrete store into
@@ -109,4 +110,8 @@ func (s *Service) CreatePatientEncounter(ctx context.Context, projectID int64, u
 
 func (s *Service) TransitionEncounter(ctx context.Context, projectID int64, user model.User, encounterID int64, input FirstAidEncounterTransitionInput) (FirstAidEncounter, error) {
 	return s.repository.TransitionFirstAidEncounter(ctx, projectID, user, encounterID, input)
+}
+
+func (s *Service) ListEncounterEvents(ctx context.Context, projectID int64, user model.User, encounterID int64) ([]FirstAidEncounterEvent, error) {
+	return s.repository.ListFirstAidEncounterEvents(ctx, projectID, user, encounterID)
 }
