@@ -51,4 +51,27 @@ src/api/menuRoomPreTriage/preTriageReminder/index.js
 
 `src/api/triage-timeout-contract.js` 把新 DTO 适配为旧页面依赖的 `res.data.data`、`fzcode`、`fzname`、`fzouttime` 和 `fzTimeouts` JSON 字符串。项目、部门、用户和旧 `yljgdm` 不进入新请求体；版本字段随旧对象保留并在保存时回传。
 
-候诊提醒列表、超时患者列表、提醒确认和 WebSocket 配置仍是 legacy，继续保持 `ANALYZED`。LIS 危急值确认保持 `WAITING_EXTERNAL`，本批没有伪造实现。
+## 候诊超时提醒列表
+
+列表已切换为项目级只读 REST：
+
+```text
+GET /api/v1/projects/{projectId}/pre-triage/outtimelist
+GET /api/v1/projects/{projectId}/triage-room/outtimelist
+Authorization: Bearer <token>
+```
+
+服务端读取当前项目未转归患者和 `triage_timeout_rules`，按收治时间与分诊等级阈值计算超时分钟数。查询需要 `PRE_TRIAGE_REMINDER` 或 `TRIAGE_ROOM_REMINDER` 的 Query 位，并继续应用患者部门/本人数据范围。
+
+## 提醒确认与实时推送
+
+提醒确认目前没有可验证的本地持久化契约，因此不新增确认 REST，也不在页面上提供确认动作。审查结果如下：
+
+- `patients` 保存就诊、分诊、转归、审签、绿色通道和生命周期字段。`signed_at` / `shenqian_status` 表示审签，`cst_dsp_cod` / `sql_dat` 表示转归，`twice_triage` 表示二次分诊，`state` 是患者状态展示字段。这些字段都不能当作候诊超时提醒确认。
+- `triage_timeout_rules` 只保存项目分诊等级超时阈值。
+- 迁移中没有 `triage_timeout_reminder*` 确认表，也没有提醒确认列。
+- `user_notifications` 的类别是危急值、会诊、床位、检查完成和待审签，不包含候诊超时提醒。
+- `emergency_coordination_records.record_kind` 只覆盖患者流转、候诊复评、绿色通道、危急值、抢救和转归，不能复用为超时提醒确认。
+- 已有患者写接口会改绿色通道、审签、转归或删除状态，写入这些临床/生命周期结果不等于确认超时提醒。
+
+在补齐独立确认表或经过评审的患者确认字段之前，列表继续按实时计算结果返回全部未转归超时患者。WebSocket 或其他实时推送在本仓库没有对应升级入口或消息基础设施，页面保持手动刷新。LIS 危急值确认保持 `WAITING_EXTERNAL`，本批没有伪造实现。
