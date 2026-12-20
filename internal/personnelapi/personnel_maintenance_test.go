@@ -9,6 +9,8 @@ package personnelapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -142,5 +144,28 @@ func TestPersonnelExternalClinicalRoutesDeclareDependencyErrors(t *testing.T) {
 	server.writeAPIError(response, http.StatusServiceUnavailable, "EXTERNAL_SYSTEM_UNAVAILABLE", "HIS 外部依赖未配置")
 	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "EXTERNAL_SYSTEM_UNAVAILABLE") || !strings.Contains(response.Body.String(), "HIS") {
 		t.Fatalf("unexpected external dependency response: %d %s", response.Code, response.Body.String())
+	}
+}
+
+// TestPersonnelHandoverMenusRegisterVueComponents 验证交接班菜单切换到 Vue 3 组件键。
+func TestPersonnelHandoverMenusRegisterVueComponents(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "092_personnel_handover_menus.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'/personnel/doctor-handover'",
+		"'personnel-doctor-handover'",
+		"'/personnel/shift-changes'",
+		"'personnel-shift-change'",
+		"'/personnel/meeting-handover'",
+		"'personnel-meeting-handover'",
+		"'/personnel/shift-document-changes'",
+		"'personnel-shift-document'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("personnel handover menu migration is missing %q", required)
+		}
 	}
 }
