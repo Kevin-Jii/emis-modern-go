@@ -125,4 +125,5 @@ Git 用户：Sigma <jeckwell@126.com>
 - 2026-12-21 患者删除：详情抽屉接入 `DELETE /patients/{emgSeq}?version=`。删除前确认，成功后关闭抽屉并刷新列表。
 - 2026-12-21 患者护理单入口：详情抽屉携带 `emgSeq` 进入已迁移的护理评估、病情护理记录、系统评估、交接单和毒麻药品登记页面。
 - 2026-12-21 护理记录新增：病情护理记录、交接单、毒麻药品登记和系统评估接入 `POST /nursing-management/*`，写入既有 `nurse_workstation_records`，并按当前列表字段校验必填内容。
+- 2026-12-21 护理记录更新：上述护理记录和入院评估接入 `PUT /nursing-management/*/{recordId}`，按 version 更新既有记录字段，冲突返回 `409 CONCURRENT_MODIFICATION`。
 - 本轮完成门槛保持不变：旧 Vue 页面与新调用对应；Go handler、权限、OpenAPI、迁移和测试同步；数据来自真实数据库或明确配置；缺少外部契约时返回明确错误，不使用 mock。

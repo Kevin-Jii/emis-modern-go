@@ -14,6 +14,7 @@ type Store interface {
 	GetNursingAdmissionAssessment(ctx context.Context, projectID int64, user model.User, emgSeq int64) (map[string]any, error)
 	CreateNursingAdmissionAssessment(ctx context.Context, projectID int64, user model.User, input model.NursingAdmissionAssessmentInput, event model.NursingManagementAuditEvent) (map[string]any, error)
 	CreateNursingManagementRecord(ctx context.Context, projectID int64, user model.User, kind model.NursingManagementRecordKind, input model.NursingManagementRecordInput, event model.NursingManagementAuditEvent) (map[string]any, error)
+	UpdateNursingManagementRecord(ctx context.Context, projectID int64, user model.User, kind model.NursingManagementRecordKind, recordID int64, input model.NursingManagementRecordInput, event model.NursingManagementAuditEvent) (map[string]any, error)
 	ListNursingManagementRecords(ctx context.Context, projectID int64, user model.User, kind model.NursingManagementRecordKind, query model.NursingManagementQuery) (model.NursingManagementPage, error)
 	DeleteNursingManagementRecord(ctx context.Context, projectID int64, user model.User, kind model.NursingManagementRecordKind, recordID int64, event model.NursingManagementAuditEvent) error
 }

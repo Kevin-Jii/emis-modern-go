@@ -138,6 +138,26 @@ func TestNursingManagementCreateRequiresExistingClinicalFields(t *testing.T) {
 	}
 }
 
+// TestNursingManagementUpdateRequiresExistingClinicalFields 验证护理记录更新沿用创建时的业务字段校验。
+func TestNursingManagementUpdateRequiresExistingClinicalFields(t *testing.T) {
+	if err := validateNursingManagementCreateFields(model.NursingKindCondition, map[string]any{"bqgc": "神志清"}); err != nil {
+		t.Fatalf("condition update with observation should be accepted: %v", err)
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindHandover, map[string]any{}); err == nil {
+		t.Fatal("empty handover update must be rejected")
+	}
+	merged, err := mergeNursingManagementFields([]byte(`{"tmpNbr":"36.6","hsUsrname":"李护士"}`), map[string]any{"bqgc": "神志清"}, model.NursingKindCondition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged["tmpNbr"] != "36.6" || merged["hsUsrname"] != "李护士" || merged["bqgc"] != "神志清" {
+		t.Fatalf("update must keep existing clinical fields: %#v", merged)
+	}
+	if merged["nursingManagementType"] != string(model.NursingKindCondition) {
+		t.Fatalf("update must keep the nursing management marker: %#v", merged)
+	}
+}
+
 // TestNormalizeNursingAssessmentTime 验证护理评估的预期行为、异常边界和回归约束。
 func TestNormalizeNursingAssessmentTime(t *testing.T) {
 	value, err := normalizeNursingAssessmentTime("2026-07-21 08:30")
