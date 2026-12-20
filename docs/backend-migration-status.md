@@ -127,5 +127,6 @@ Git 用户：Sigma <jeckwell@126.com>
 - 2026-12-21 护理记录新增：病情护理记录、交接单、毒麻药品登记和系统评估接入 `POST /nursing-management/*`，写入既有 `nurse_workstation_records`，并按当前列表字段校验必填内容。
 - 2026-12-21 护理记录更新：上述护理记录和入院评估接入 `PUT /nursing-management/*/{recordId}`，按 version 更新既有记录字段，冲突返回 `409 CONCURRENT_MODIFICATION`。
 - 2026-12-21 人员维护不良事件与人员标准：审查 `migrations`、`internal/personnelapi`、`internal/personnelstore`、`internal/model` 和 `docs/openapi.yaml` 后，确认没有不良事件或人员标准的本地表、领域模型、权限常量 `PERSONNEL_INCIDENT`/`PERSONNEL_STANDARD` 和 REST 路径。前端契约里这两页 `apiModules` 为空，旧接口清单也没有对应请求包装。`personnel_staff_profiles`、`quality_indicator_*`、`mass_casualty_events`、`emergency_coordination_events`、`project_dictionary_*` 和 `base_data_*` 的字段与权限都不能当作这两页的数据契约。因此不新增 CRUD、不写 mock 医疗数据，页面保持迁移阻塞状态。
+- 2026-12-21 护理专科单路由：病情记录、入院评估、系统评估和毒麻登记的院区变体继续复用已迁移 REST 页面。输血、病重、压疮、TMC 和专科交接/告知单没有对应 `/nursing-management` REST，前端改为迁移状态页，不再进入通用病情、交接或毒麻列表。`nursing-third-link` 继续核对 `GET /nursing-management/external-forms` 的真实外部契约缺失，不生成假跳转。
 - 2026-12-21 基础管理：表单管理、文书模板和文书打印接到已有动态表单与文书中心 REST，迁移 `099_basic_manage_form_template_print.sql` 注册系统设置菜单。物资、打印机配置、仪器、检查检验项目等仍无项目级契约，继续显示迁移状态页。模块保持 `IMPLEMENTING`。
 - 本轮完成门槛保持不变：旧 Vue 页面与新调用对应；Go handler、权限、OpenAPI、迁移和测试同步；数据来自真实数据库或明确配置；缺少外部契约时返回明确错误，不使用 mock。
