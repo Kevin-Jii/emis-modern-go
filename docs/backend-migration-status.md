@@ -123,4 +123,5 @@ Git 用户：Sigma <jeckwell@126.com>
 - 2026-12-21 患者统计：预检患者列表接入 `GET /patients/statistics`，按当前筛选展示合计、审签和超 72 小时人数。
 - 2026-12-21 患者转归登记：详情抽屉接入 `POST /patients/{emgSeq}/outcomes`。需要床位时读取留观床位 REST，并提交 bedId 与 bedVersion。
 - 2026-12-21 患者删除：详情抽屉接入 `DELETE /patients/{emgSeq}?version=`。删除前确认，成功后关闭抽屉并刷新列表。
+- 2026-12-21 患者护理单入口：详情抽屉携带 `emgSeq` 进入已迁移的护理评估、病情护理记录、系统评估、交接单和毒麻药品登记页面。
 - 本轮完成门槛保持不变：旧 Vue 页面与新调用对应；Go handler、权限、OpenAPI、迁移和测试同步；数据来自真实数据库或明确配置；缺少外部契约时返回明确错误，不使用 mock。
