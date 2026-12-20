@@ -297,3 +297,50 @@ func TestDocumentCenterRequestRejectsOversizedPayloads(t *testing.T) {
 		t.Fatalf("unexpected oversized payload response: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
+
+// TestDocumentClassificationHasNoReviewedREST 验证文书分类在缺少分类目录契约时不会注册推断路由。
+func TestDocumentClassificationHasNoReviewedREST(t *testing.T) {
+	router := chi.NewRouter()
+	router.Route("/api/v1/projects/{projectId}", New(nil, integration.Adapters{}, nil, nil).RegisterProjectRoutes)
+	paths := make([]string, 0)
+	if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if method != "" {
+			paths = append(paths, route)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(paths, "\n")
+	for _, required := range []string{
+		"/document-center/templates",
+		"/document-center/documents",
+		"/document-center/render-jobs",
+	} {
+		if !strings.Contains(joined, required) {
+			t.Fatalf("document center routes are missing %s", required)
+		}
+	}
+	for _, blocked := range []string{
+		"/document-center/classifications",
+		"/document-center/classification",
+		"/document-center/categories",
+		"/document-center/template-types",
+		"/document-classifications",
+	} {
+		if strings.Contains(joined, blocked) {
+			t.Fatalf("document center routes must not invent blocked path %s", blocked)
+		}
+	}
+	openapi := string(docs.OpenAPI)
+	for _, blocked := range []string{
+		"/document-center/classifications",
+		"/document-center/classification",
+		"/document-center/categories",
+		"/document-classifications",
+	} {
+		if strings.Contains(openapi, blocked) {
+			t.Fatalf("openapi must not invent blocked contract %s", blocked)
+		}
+	}
+}
