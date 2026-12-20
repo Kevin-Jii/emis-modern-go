@@ -60,6 +60,7 @@ type NursingManagementRecordInput struct {
 	PatientName string         `json:"patientName"`
 	BusinessNo  string         `json:"businessNo"`
 	OccurredAt  string         `json:"occurredAt"`
+	Version     int64          `json:"version"`
 	Fields      map[string]any `json:"fields"`
 }
 

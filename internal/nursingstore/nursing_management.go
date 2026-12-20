@@ -164,6 +164,102 @@ func (s *Store) CreateNursingManagementRecord(
 	}), nil
 }
 
+// UpdateNursingManagementRecord 更新护理管理记录，并保持调用方约定的输入、输出和错误边界。
+func (s *Store) UpdateNursingManagementRecord(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	kind model.NursingManagementRecordKind,
+	recordID int64,
+	input model.NursingManagementRecordInput,
+	event model.NursingManagementAuditEvent,
+) (map[string]any, error) {
+	if projectID <= 0 || recordID <= 0 || input.Version <= 0 || input.Fields == nil {
+		return nil, errors.New("project, record ID, version and fields are required")
+	}
+	where, args, err := nursingManagementWhere(projectID, user, kind, model.NursingManagementQuery{}, recordID)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var persistedRecordID, currentVersion int64
+	var recordType, state string
+	var existingFields []byte
+	err = tx.QueryRowContext(ctx, "SELECT r.record_id, r.record_type, r.record_state, r.version, r.fields FROM nurse_workstation_records r WHERE "+strings.Join(where, " AND ")+" FOR UPDATE", args...).Scan(&persistedRecordID, &recordType, &state, &currentVersion, &existingFields)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNursingManagementRecordNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if currentVersion != input.Version {
+		return nil, ErrConflict
+	}
+	fields, err := mergeNursingManagementFields(existingFields, input.Fields, kind)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateNursingManagementCreateFields(kind, fields); err != nil {
+		return nil, err
+	}
+	occurredAt, err := normalizeNursingAssessmentTime(firstNursingOccurredAt(input.OccurredAt, fields, kind))
+	if err != nil {
+		return nil, err
+	}
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return nil, err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE nurse_workstation_records
+		SET occurred_at=?, fields=?, version=version+1
+		WHERE project_id=? AND record_id=? AND status='ACTIVE' AND version=?`,
+		occurredAt, encoded, projectID, persistedRecordID, input.Version)
+	if err != nil {
+		return nil, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if affected != 1 {
+		return nil, ErrConflict
+	}
+	if err := writeNursingManagementAudit(ctx, tx, user, event, recordType, persistedRecordID, input.Version+1, state); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	record, err := scanNursingManagementRecord(s.db.QueryRowContext(ctx, "SELECT "+nursingManagementRecordSelect+" FROM nurse_workstation_records r WHERE r.project_id=? AND r.record_id=? AND r.status='ACTIVE'", projectID, persistedRecordID))
+	if err != nil {
+		return nil, err
+	}
+	return nursingManagementResponse(kind, record), nil
+}
+
+func mergeNursingManagementFields(existingJSON []byte, incoming map[string]any, kind model.NursingManagementRecordKind) (map[string]any, error) {
+	fields := map[string]any{}
+	if len(existingJSON) > 0 {
+		if err := json.Unmarshal(existingJSON, &fields); err != nil {
+			return nil, fmt.Errorf("decode nursing management fields: %w", err)
+		}
+	}
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	for key, value := range incoming {
+		fields[key] = value
+	}
+	fields["nursingManagementType"] = string(kind)
+	return fields, nil
+}
+
 func nursingManagementRecordType(kind model.NursingManagementRecordKind) (string, error) {
 	switch kind {
 	case model.NursingKindCondition:
