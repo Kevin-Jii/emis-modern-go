@@ -215,3 +215,75 @@ func TestCRUDMaskValidation(t *testing.T) {
 		}
 	}
 }
+
+// TestCanAccessRowInCampus 验证二期数据范围院区校验：部门院区限定、
+// 角色数据范围院区限定、管理员旁路院区限定与无当前院区旧口径兼容。
+func TestCanAccessRowInCampus(t *testing.T) {
+	user := model.User{
+		ID:        9,
+		CampusIDs: []int64{1, 2},
+		ProjectDataScopes: map[int64][]model.DataScopeGrant{
+			101: {
+				{RoleID: 3, Scope: "DEPARTMENT", DepartmentIDs: []int64{20, 21}, CampusIDs: []int64{1}},
+				{RoleID: 4, Scope: "SELF", CampusIDs: []int64{2}},
+				{RoleID: 5, Scope: "DEPARTMENT", DepartmentIDs: []int64{30}}, // 通用角色
+			},
+		},
+	}
+	// 本院区部门 + 本院区角色生效。
+	if !CanAccessRowInCampus(user, 101, 20, 100, 1, []int64{1}) {
+		t.Fatal("campus 1 department row should be accessible in campus 1")
+	}
+	// 部门限定 B 院区，当前 A 院区不可访问（即使数据范围含该部门）。
+	if CanAccessRowInCampus(user, 101, 21, 100, 1, []int64{2}) {
+		t.Fatal("campus 2 department must not be accessible in campus 1")
+	}
+	// 角色限定 A 院区，在 B 院区其数据范围不生效。
+	if CanAccessRowInCampus(user, 101, 20, 100, 2, []int64{1, 2}) {
+		t.Fatal("campus 1 role scope must not apply in campus 2")
+	}
+	// SELF 角色限定 B 院区：A 不生效、B 生效。
+	if CanAccessRowInCampus(user, 101, 99, 9, 1, nil) {
+		t.Fatal("campus 2 self scope must not apply in campus 1")
+	}
+	if !CanAccessRowInCampus(user, 101, 99, 9, 2, nil) {
+		t.Fatal("campus 2 self scope should apply in campus 2")
+	}
+	// 通用角色 + 通用部门两院区都生效。
+	if !CanAccessRowInCampus(user, 101, 30, 100, 1, nil) || !CanAccessRowInCampus(user, 101, 30, 100, 2, nil) {
+		t.Fatal("generic role/department should apply in every campus")
+	}
+	// 无当前院区与旧 CanAccessRow 一致（不收窄）。
+	if !CanAccessRowInCampus(user, 101, 21, 100, 0, []int64{2}) || !CanAccessRow(user, 101, 21, 100) {
+		t.Fatal("no current campus must keep legacy behavior")
+	}
+
+	// 管理员角色限定 B 院区：A 院区不旁路，B 院区旁路；部门限定仍优先。
+	admin := model.User{
+		ID:            1,
+		ProjectAdmins: map[int64]bool{101: true},
+		ProjectRoleGrants: map[int64][]model.ProjectRoleGrant{
+			101: {{RoleID: 1, Key: "admin-b", IsAdmin: true, CampusIDs: []int64{2}}},
+		},
+		ProjectDataScopes: map[int64][]model.DataScopeGrant{
+			101: {{Scope: "ALL", CampusIDs: []int64{2}}},
+		},
+	}
+	if CanAccessRowInCampus(admin, 101, 20, 100, 1, nil) {
+		t.Fatal("campus 2 admin must not bypass in campus 1")
+	}
+	if !CanAccessRowInCampus(admin, 101, 20, 100, 2, nil) {
+		t.Fatal("campus 2 admin should bypass in campus 2")
+	}
+	if CanAccessRowInCampus(admin, 101, 20, 100, 2, []int64{1}) {
+		t.Fatal("department campus limit must block even admin in other campus context")
+	}
+	// 无逐角色明细的旧管理员保持旁路兼容。
+	legacyAdmin := model.User{ID: 2, ProjectAdmins: map[int64]bool{0: true}}
+	if !CanAccessRowInCampus(legacyAdmin, 101, 20, 100, 1, nil) {
+		t.Fatal("legacy admin without role grants must keep bypass")
+	}
+	if !RoleAppliesToCampus(nil, 1) || !RoleAppliesToCampus([]int64{2}, 0) || RoleAppliesToCampus([]int64{2}, 1) {
+		t.Fatal("RoleAppliesToCampus mismatch")
+	}
+}

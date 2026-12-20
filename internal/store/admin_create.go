@@ -150,6 +150,9 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 		if err := syncRoleDelegation(ctx, tx, id, projectID, parentRoleID, validFrom, validUntil); err != nil {
 			return 0, err
 		}
+		if err := syncRoleCampusesFromValues(ctx, tx, id, values); err != nil {
+			return 0, err
+		}
 		if err := tx.Commit(); err != nil {
 			return 0, err
 		}
@@ -160,7 +163,12 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 		if err := s.validateDepartmentScope(ctx, projectID, 0, parentID); err != nil {
 			return 0, err
 		}
-		result, err := s.db.ExecContext(ctx, `INSERT INTO departments(project_id, parent_id, dept_name, order_num, status) VALUES (?, ?, ?, ?, ?)`, projectID, parentID, values["deptName"], intValue(values["orderNum"]), defaultValue(values["status"], "0"))
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		result, err := tx.ExecContext(ctx, `INSERT INTO departments(project_id, parent_id, dept_name, order_num, status) VALUES (?, ?, ?, ?, ?)`, projectID, parentID, values["deptName"], intValue(values["orderNum"]), defaultValue(values["status"], "0"))
 		if err != nil {
 			return 0, err
 		}
@@ -169,10 +177,13 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 			return 0, err
 		}
 		code := fmt.Sprintf("%d:%d", projectID, id)
-		if _, err := s.db.ExecContext(ctx, `UPDATE departments SET dept_code=? WHERE dept_id=?`, code, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE departments SET dept_code=? WHERE dept_id=?`, code, id); err != nil {
 			return 0, err
 		}
-		return id, nil
+		if err := syncDepartmentCampusesFromValues(ctx, tx, id, values); err != nil {
+			return 0, err
+		}
+		return id, tx.Commit()
 	case "dictionaries":
 		dictName := strings.TrimSpace(values["dictName"])
 		dictType := strings.TrimSpace(values["dictType"])

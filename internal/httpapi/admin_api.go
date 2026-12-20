@@ -141,22 +141,51 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 			s.writeMessage(w, 500, "查询管理资源失败")
 			return
 		}
+		// 二期：显式声明 campusId 时按当前院区收窄部门/用户行
+		// （部门院区限定不符不可见）；未声明保持管理全量视角。
+		currentCampusID, campusNarrowing, campusErr := explicitCampusScope(user, r)
+		if campusErr != nil {
+			s.writeCampusError(w, campusErr)
+			return
+		}
+		var departmentCampuses map[int64][]int64
+		if campusNarrowing && (resource == "users" || resource == "departments") {
+			departmentCampuses = s.store.DepartmentCampusAssignments(r.Context())
+		}
 		if resource == "users" {
 			filtered := make([]map[string]any, 0, len(rows))
 			for _, row := range rows {
-				if authz.CanAccessRow(user, projectID, int64Value(fmt.Sprint(row["dept_id"])), int64Value(fmt.Sprint(row["user_id"]))) {
+				departmentID := int64Value(fmt.Sprint(row["dept_id"]))
+				if campusNarrowing {
+					if authz.CanAccessRowInCampus(user, projectID, departmentID, int64Value(fmt.Sprint(row["user_id"])), currentCampusID, departmentCampuses[departmentID]) {
+						filtered = append(filtered, row)
+					}
+				} else if authz.CanAccessRow(user, projectID, departmentID, int64Value(fmt.Sprint(row["user_id"]))) {
 					filtered = append(filtered, row)
 				}
 			}
 			rows = filtered
 		} else if resource == "departments" {
-			rows = departmentRowsAccessibleByUser(user, projectID, rows)
+			if campusNarrowing {
+				rows = filterSlice(rows, func(row map[string]any) bool {
+					departmentID := int64Value(fmt.Sprint(row["dept_id"]))
+					return departmentID > 0 && authz.CanAccessRowInCampus(user, projectID, departmentID, 0, currentCampusID, departmentCampuses[departmentID])
+				})
+			} else {
+				rows = departmentRowsAccessibleByUser(user, projectID, rows)
+			}
 		}
 		for _, row := range rows {
 			delete(row, "password_hash")
 		}
 		if resource == "users" {
 			s.attachUserCampusRows(r.Context(), rows)
+		}
+		if resource == "roles" {
+			s.attachRoleCampusRows(r.Context(), rows)
+		}
+		if resource == "departments" {
+			s.attachDepartmentCampusRows(r.Context(), rows)
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": rows, "total": len(rows)})
 		return
@@ -229,20 +258,48 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 			s.writeMessage(w, 500, "查询管理资源失败")
 			return
 		}
+		currentCampusID, campusNarrowing, campusErr := explicitCampusScope(user, r)
+		if campusErr != nil {
+			s.writeCampusError(w, campusErr)
+			return
+		}
+		var departmentCampuses map[int64][]int64
+		if campusNarrowing && (resource == "users" || resource == "departments") {
+			departmentCampuses = s.store.DepartmentCampusAssignments(r.Context())
+		}
 		key := resourceIDField(resource)
 		for _, row := range rows {
 			if fmt.Sprint(row[key]) == strconv.FormatInt(id, 10) {
-				if resource == "users" && !authz.CanAccessRow(user, projectID, int64Value(fmt.Sprint(row["dept_id"])), id) {
-					s.writeMessage(w, http.StatusNotFound, "资源不存在")
-					return
+				if resource == "users" {
+					departmentID := int64Value(fmt.Sprint(row["dept_id"]))
+					accessible := authz.CanAccessRow(user, projectID, departmentID, id)
+					if campusNarrowing {
+						accessible = authz.CanAccessRowInCampus(user, projectID, departmentID, id, currentCampusID, departmentCampuses[departmentID])
+					}
+					if !accessible {
+						s.writeMessage(w, http.StatusNotFound, "资源不存在")
+						return
+					}
 				}
-				if resource == "departments" && !authz.CanAccessRow(user, projectID, id, 0) {
-					s.writeMessage(w, http.StatusNotFound, "资源不存在")
-					return
+				if resource == "departments" {
+					accessible := authz.CanAccessRow(user, projectID, id, 0)
+					if campusNarrowing {
+						accessible = authz.CanAccessRowInCampus(user, projectID, id, 0, currentCampusID, departmentCampuses[id])
+					}
+					if !accessible {
+						s.writeMessage(w, http.StatusNotFound, "资源不存在")
+						return
+					}
 				}
 				delete(row, "password_hash")
 				if resource == "users" {
 					s.attachUserCampusRows(r.Context(), []map[string]any{row})
+				}
+				if resource == "roles" {
+					s.attachRoleCampusRows(r.Context(), []map[string]any{row})
+				}
+				if resource == "departments" {
+					s.attachDepartmentCampusRows(r.Context(), []map[string]any{row})
 				}
 				s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": row})
 				return

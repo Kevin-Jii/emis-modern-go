@@ -28,7 +28,7 @@ func TestRoleOptionsContractScopesNativeGrantChoices(t *testing.T) {
 	manageable := []model.Role{{ID: 8, ProjectID: projectID, Name: "下级角色"}}
 	parents := []model.Role{{ID: 7, ProjectID: projectID, Name: "当前角色", CanDelegate: true}}
 
-	contract := roleOptionsContract(user, projectID, manageable, parents, menus, departments)
+	contract := roleOptionsContract(user, projectID, manageable, parents, menus, departments, nil)
 	menuTree := contract["menuTree"].([]roleMenuOption)
 	if len(menuTree) != 1 || menuTree[0].Menu.ID != 1 || len(menuTree[0].Children) != 1 {
 		t.Fatalf("menu tree leaked an out-of-chain menu: %#v", menuTree)
@@ -57,7 +57,7 @@ func TestRoleOptionsContractAllowsTreeOnlyToTreeScopedDelegate(t *testing.T) {
 		ProjectMenuGrants: map[int64]map[int64]uint64{projectID: {}},
 		ProjectDataScopes: map[int64][]model.DataScopeGrant{projectID: {{Scope: "DEPARTMENT_TREE", DepartmentIDs: []int64{11, 12}}}},
 	}
-	contract := roleOptionsContract(user, projectID, nil, nil, nil, []model.Department{{ID: 11, ProjectID: projectID}, {ID: 12, ProjectID: projectID, ParentID: 11}})
+	contract := roleOptionsContract(user, projectID, nil, nil, nil, []model.Department{{ID: 11, ProjectID: projectID}, {ID: 12, ProjectID: projectID, ParentID: 11}}, nil)
 	if scopes := contract["allowedDataScopes"].([]string); len(scopes) != 4 || scopes[0] != "DEPARTMENT_TREE" || slices.Contains(scopes, "ALL") {
 		t.Fatalf("tree-scoped user lost safe delegated tree choice: %#v", scopes)
 	}
@@ -97,9 +97,11 @@ func TestRoleMenuOptionsKeepZeroMaskButtonGrant(t *testing.T) {
 }
 
 func TestRolePolicyContractProducesStableEditableSelection(t *testing.T) {
-	role := model.Role{ID: 9, ProjectID: 101, ParentRoleID: 7, DataScope: "DEPARTMENT", ValidFrom: "2026-01-01T08:00", ValidUntil: "2026-12-31T18:00"}
+	role := model.Role{ID: 9, ProjectID: 101, ParentRoleID: 7, DataScope: "DEPARTMENT", ValidFrom: "2026-01-01T08:00", ValidUntil: "2026-12-31T18:00", CampusIDs: []int64{1, 2}}
 	detail := rolePolicyContract(role, map[int64]uint64{8: 3, 2: 1}, map[int64]bool{21: true, 13: false, 11: true})
-	if detail.Role != role {
+	if detail.Role.ID != role.ID || detail.Role.ProjectID != role.ProjectID || detail.Role.ParentRoleID != role.ParentRoleID ||
+		detail.Role.DataScope != role.DataScope || detail.Role.ValidFrom != role.ValidFrom || detail.Role.ValidUntil != role.ValidUntil ||
+		len(detail.Role.CampusIDs) != 2 || detail.Role.CampusIDs[0] != 1 || detail.Role.CampusIDs[1] != 2 {
 		t.Fatalf("role policy lost role fields: %#v", detail.Role)
 	}
 	if len(detail.MenuGrants) != 2 || detail.MenuGrants[0].MenuID != 2 || detail.MenuGrants[1].MenuID != 8 {

@@ -35,7 +35,11 @@ type User struct {
 	ProjectMenuGrants  map[int64]map[int64]uint64 `json:"-"`
 	ProjectRoleIDs     map[int64][]int64          `json:"-"`
 	ProjectDataScopes  map[int64][]DataScopeGrant `json:"-"`
-	CreatedAt          time.Time                  `json:"createTime"`
+	// ProjectRoleGrants 是逐角色授权明细（二期院区维度）：合并字段
+	// （ProjectRoles/ProjectMenuGrants 等）无法按当前院区拆分，session
+	// 过滤与 introspection 透传角色院区都以此为准。
+	ProjectRoleGrants map[int64][]ProjectRoleGrant `json:"-"`
+	CreatedAt         time.Time                    `json:"createTime"`
 }
 
 type Department struct {
@@ -46,6 +50,9 @@ type Department struct {
 	Code      string `json:"deptCode"`
 	OrderNum  int    `json:"orderNum"`
 	Status    string `json:"status"`
+	// CampusIDs 是部门院区限定（二期 department_campuses）；空集合 = 通用部门，
+	// 全部院区适用。store 加载时保证非 nil，JSON 恒输出数组供前端分组。
+	CampusIDs []int64 `json:"campusIds"`
 }
 
 type Role struct {
@@ -62,12 +69,31 @@ type Role struct {
 	ValidUntil   string `json:"validUntil"`
 	Status       string `json:"status"`
 	Remark       string `json:"remark"`
+	// CampusIDs 是角色院区限定（二期 role_campuses）；空集合 = 通用角色，
+	// 全部院区生效。store 加载时保证非 nil，JSON 恒输出数组供前端分组。
+	CampusIDs []int64 `json:"campusIds"`
 }
 
 type DataScopeGrant struct {
 	RoleID        int64   `json:"roleId"`
 	Scope         string  `json:"scope"`
 	DepartmentIDs []int64 `json:"departmentIds"`
+	// CampusIDs 是该角色的院区限定（二期）：当前院区不在集合内时该数据
+	// 范围不生效；空集合 = 通用，全部院区生效。
+	CampusIDs []int64 `json:"campusIds,omitempty"`
+}
+
+// ProjectRoleGrant 是单个角色的授权明细（二期）：角色院区限定与该角色
+// 独立贡献的菜单授权/权限码，供 session 按当前院区重算合并授权，
+// 并经 introspection 透传给业务服务。空 CampusIDs = 通用角色。
+type ProjectRoleGrant struct {
+	RoleID      int64            `json:"roleId"`
+	Key         string           `json:"roleKey"`
+	IsAdmin     bool             `json:"isAdmin,omitempty"`
+	CanDelegate bool             `json:"canDelegate,omitempty"`
+	CampusIDs   []int64          `json:"campusIds,omitempty"`
+	MenuGrants  map[int64]uint64 `json:"menuGrants,omitempty"`
+	Permissions []string         `json:"permissions,omitempty"`
 }
 
 type Campus struct {

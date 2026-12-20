@@ -76,10 +76,31 @@ CREATE TABLE project_menu_campuses (
 与现有 `campus_projects` 风格一致；菜单适用院区为空集表示全部，
 避免存量菜单逐条回填。
 
-### 3.2 二、三期预留
+### 3.2 二期表（迁移 `089_campus_scope_phase2.sql`，已拍板多对多）
 
-- `roles.campus_id`（0=项目通用角色）、`departments.campus_id`（0=项目通用部门），
-  或关联表 `role_campuses`/`department_campuses`（一期后按实际多院区共用程度定）。
+```sql
+-- 角色院区限定（多对多；无记录 = 通用角色，全部院区生效）
+CREATE TABLE role_campuses (
+  role_id     BIGINT NOT NULL,
+  campus_id   BIGINT NOT NULL,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (role_id, campus_id),
+  KEY idx_role_campuses_campus_id (campus_id)
+);
+
+-- 部门院区限定（多对多；无记录 = 通用部门，全部院区适用）
+CREATE TABLE department_campuses (
+  dept_id     BIGINT NOT NULL,
+  campus_id   BIGINT NOT NULL,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (dept_id, campus_id),
+  KEY idx_department_campuses_campus_id (campus_id)
+);
+```
+
+拍板结论：角色/部门均用多对多关联表（不用单值 `campus_id`），
+与一期 `user_campuses`/`project_menu_campuses` 同风格；空集 = 通用，
+兼容存量零回填。
 - 业务表加 `campus_id BIGINT NOT NULL DEFAULT 0` + 复合索引 `(project_id, campus_id, ...)`，
   0 表示未归属/全院通用，汇总查询显式包含。
 
@@ -128,12 +149,34 @@ CREATE TABLE project_menu_campuses (
 - 效果：菜单分得清、看不错；用户只进本院区项目与菜单。
 - 不解决：角色/部门/业务数据仍按项目，数据靠部门范围隔离（现状不变）。
 
-### 二期：角色/部门院区维度
+### 二期：角色/部门院区维度（后端已实施，桌面端待接）
 
-- 角色、部门加院区限定；角色授权树按院区分组，当前院区下只生效本院区+通用角色。
-- 数据范围增加院区维度：`CanAccessRow` 增加 campus 校验，
-  部门范围自动限定在本院区部门子树。
-- 桌面端角色/部门编辑加院区选择，授权树按院区折叠分组（复用折叠面板）。
+后端已落地（2026-12-21）：
+
+- 迁移 089 两张关联表 `role_campuses`/`department_campuses`（多对多拍板，
+  空集 = 通用）；migration ownership 登记平台表。
+- 模型 `Role.CampusIDs`/`Department.CampusIDs`；逐角色授权明细
+  `ProjectRoleGrant`（含角色院区、菜单授权、权限码）经 identity
+  Principal/introspection 透传，数据范围 `DataScopeGrant.CampusIDs`
+  同步透传，业务服务可按当前院区收窄。
+- store：角色/部门加载带院区集合、增删改维护关联（校验院区存在、
+  删除清理、删院区清理）、迁移 089 未跑读降级为空集不阻断、
+  payload 未携带 `campusIds` 不触碰、显式 `[]` 清空恢复通用（同一期语义）。
+- httpapi：角色/部门 CRUD 接受/返回 `campusIds`（列表/详情行、options、
+  角色详情 policy）；角色授权树 options 带 `campuses` 目录且角色/部门/菜单
+  节点各自带 `campusIds`，可按院区分组（空 = 通用组）。
+- session/旧版菜单按当前院区过滤角色：当前院区下只生效本院区+通用角色
+  （含平台级角色），菜单授权、管理员标记、数据范围、权限码随之重算；
+  无当前院区、无归属且未声明 `campusId` 不收窄；无逐角色明细的旧
+  Principal 降级不收窄。当前院区下无生效角色时 session 返回空角色/空菜单
+  （不 403，切回角色所属院区恢复）。
+- 数据范围院区校验：`authz.CanAccessRowInCampus`（旧 `CanAccessRow`
+  签名与行为不变，业务服务旧调用不受影响）——部门院区限定与当前院区
+  不符不可访问（对管理员同样生效，切院区恢复）、只统计当前院区生效
+  角色的数据范围、管理员旁路按其角色院区限定；管理端部门/用户列表与
+  详情显式声明 `campusId` 时按此收窄，未声明保持管理全量视角。
+- 桌面端待接：角色/部门编辑加院区多选，授权树按院区折叠分组
+  （复用折叠面板，通用组 = `campusIds` 为空）。
 
 ### 三期：业务数据院区维度与汇总
 
@@ -148,8 +191,9 @@ CREATE TABLE project_menu_campuses (
   上线后管理员逐步给用户配院区、给院区专属菜单打标签，配置到哪收窄到哪。
 - 建议顺序：先建齐院区并绑定项目 → 给菜单打院区标签 → 给用户配归属 →
   验证各院区登录菜单 → 再进入二期。
-- 二期：存量角色/部门默认通用（campus=0），逐个院区复制/限定；
-  部门树若已按院区划分，可按顶级部门批量回填 campus_id。
+- 二期：存量角色/部门无关联记录 = 通用，零回填；上线后管理员逐步给
+  院区专属角色/部门打院区限定，配置到哪收窄到哪。部门树若已按院区
+  划分，可按顶级部门批量回填 `department_campuses`。
 - 三期：业务数据按部门/院区映射回填 campus_id，无法判定留 0 并在汇总中单列「未归属」，
   回填脚本幂等、可重跑，执行前备份。
 
@@ -158,14 +202,23 @@ CREATE TABLE project_menu_campuses (
 - 接口兼容：新字段均为可选/新增；旧客户端不传 `campusId` 时行为与改造前一致
   （有归属用户取默认院区，是唯一行为变化，且只收窄不放宽）。
 - 数据库兼容：只加表不改旧表；回滚 = 停用新代码，关联表留存无害，
-  或 `DROP TABLE user_campuses, project_menu_campuses`。
-- 部署顺序：先跑迁移 088 → 部署 platform → 部署桌面端；
-  桌面端旧版不传院区仍可登录使用（默认院区口径）。
+  或 `DROP TABLE user_campuses, project_menu_campuses`
+  （二期另加 `role_campuses, department_campuses`）。
+- 部署顺序：一期先跑迁移 088 → 部署 platform → 部署桌面端；
+  二期先跑迁移 089 → 部署 platform → 部署桌面端（角色/部门院区选择）。
+  迁移未跑时新代码读降级为空集（全部通用）不阻断登录与查询，
+  显式写入院区限定才报错提示先跑迁移；桌面端旧版不传院区仍可登录
+  使用（默认院区口径），不传 `campusIds` 不触碰已有限定。
 - 验收：一期以「A 院区用户只看到 A 菜单、切到 B（若有归属）看到 B 菜单、
   无归属管理员全量可见、菜单未打标签全院可见」为通过标准。
+  二期以「B 院区角色在 A 院区 session 不生效（菜单/数据范围随之收窄）、
+  通用角色两院区都生效、B 院区部门在 A 院区上下文不可访问、
+  角色/部门未打限定全院通用」为通过标准。
 
-## 10. 待拍板（不阻塞一期）
+## 10. 待拍板（不阻塞一、二期）
 
-- 角色/部门用单值 campus_id 还是多对多关联表（二期前定）。
-- 当前院区是否写入令牌声明（introspection 透传给业务服务，三期前定）。
+- ~~角色/部门用单值 campus_id 还是多对多关联表~~ 已拍板多对多
+  （`role_campuses`/`department_campuses`，二期已实施）。
+- 当前院区是否写入令牌声明（角色院区与数据范围院区已随 introspection
+  透传；当前院区本身仍是请求上下文，三期前定是否入令牌）。
 - 跨院区汇总的权限模型（独立汇总角色 vs 平台管理员）。

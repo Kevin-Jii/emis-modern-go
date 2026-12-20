@@ -44,11 +44,13 @@ func filterSlice[T any](items []T, keep func(T) bool) []T {
 	return filtered
 }
 
-// formValuesFromPayload 构建表单，并保持调用方约定的输入、输出和错误边界。
+// formValuesFromPayload 把多值参数以逗号连接为存储层单值映射：JSON 数组
+// （如 campusIds: [1,2]、roleIds: [..]）与逗号串形态统一，显式空数组
+// 保留空串存在标记（清空语义），未携带字段不出现（保持现有配置）。
 func formValuesFromPayload(values url.Values) map[string]string {
 	result := make(map[string]string, len(values))
-	for key := range values {
-		result[key] = values.Get(key)
+	for key, items := range values {
+		result[key] = strings.Join(items, ",")
 	}
 	return result
 }

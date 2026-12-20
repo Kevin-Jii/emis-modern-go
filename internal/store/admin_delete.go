@@ -71,6 +71,17 @@ func (s *Store) DeleteAdminResource(ctx context.Context, resource string, id int
 			return err
 		}
 	}
+	// 二期院区关联清理：删角色/部门清其院区限定，迁移 089 未跑忽略降级。
+	if resource == "roles" {
+		if err := deleteCampusLinks(ctx, tx, roleCampusLinks, id); err != nil {
+			return err
+		}
+	}
+	if resource == "departments" {
+		if err := deleteCampusLinks(ctx, tx, departmentCampusLinks, id); err != nil {
+			return err
+		}
+	}
 	queries := map[string][]string{
 		"campuses":    {`DELETE FROM campus_projects WHERE campus_id=?`, `DELETE FROM campuses WHERE campus_id=?`},
 		"users":       {`DELETE FROM user_roles WHERE user_id=?`, `DELETE FROM users WHERE user_id=?`},
@@ -119,6 +130,9 @@ func (s *Store) DeleteRole(ctx context.Context, projectID, id int64) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := deleteCampusLinks(ctx, tx, roleCampusLinks, id); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM role_delegations WHERE (grantor_role_id=? OR grantee_role_id=?) AND project_id=?`, id, id, projectID); err != nil {
 		return err
 	}
@@ -160,6 +174,9 @@ func (s *Store) DeleteDepartment(ctx context.Context, projectID, id int64) error
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := deleteCampusLinks(ctx, tx, departmentCampusLinks, id); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE rd FROM role_departments rd JOIN departments d ON d.dept_id=rd.dept_id WHERE d.dept_id=? AND d.project_id=?`, id, projectID); err != nil {
 		return err
 	}

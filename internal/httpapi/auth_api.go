@@ -191,11 +191,20 @@ func (s *Server) apiProjectDetail(w http.ResponseWriter, r *http.Request) {
 			s.writeMessage(w, 500, "查询项目权限失败")
 			return
 		}
-		menus = filterMenusByCampus(authorizedProjectMenus(user, projectID, menus), currentCampusID)
+		// 二期：当前院区下只生效本院区+通用角色，菜单授权随之收窄；
+		// 无当前院区/无归属且未声明不收窄（scopedUserForCampus 口径）。
+		scopedUser := scopedUserForCampus(user, projectID, currentCampusID, requestedCampusID(r))
+		menus = filterMenusByCampus(authorizedProjectMenus(scopedUser, projectID, menus), currentCampusID)
+		permissions := scopedUser.ProjectPermissions[projectID]
+		if campusNarrowingApplies(user, currentCampusID, requestedCampusID(r)) {
+			// 收窄后业务权限码按生效角色菜单授权重算，避免其他院区角色
+			// 的业务码残留在 permissions 中。
+			permissions = append(append([]string(nil), permissions...), projectPermissionCodes(scopedUser, projectID, menus)...)
+		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
-			"project": project, "user": publicUser(user), "roles": user.ProjectRoles[projectID], "menus": menus,
-			"routes": buildRuoYiRoutes(menus), "buttonPermissions": projectPermissionCodes(user, projectID, menus),
-			"permissions": user.ProjectPermissions[projectID], "dataScopes": user.ProjectDataScopes[projectID],
+			"project": project, "user": publicUser(scopedUser), "roles": scopedUser.ProjectRoles[projectID], "menus": menus,
+			"routes": buildRuoYiRoutes(menus), "buttonPermissions": projectPermissionCodes(scopedUser, projectID, menus),
+			"permissions": permissions, "dataScopes": scopedUser.ProjectDataScopes[projectID],
 			"campusId": currentCampusID, "campuses": s.campusesForUser(r.Context(), user),
 		}})
 		return

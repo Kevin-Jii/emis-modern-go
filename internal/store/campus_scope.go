@@ -17,6 +17,8 @@ import (
 // 菜单适用院区 project_menu_campuses。兼容口径：用户无归属 = 不收窄，
 // 菜单无适用院区 = 全部院区适用；迁移 088 未跑（表不存在）时读取降级为空集合，
 // 不阻断登录与菜单查询，显式写入院区集合则照常报错提示先跑迁移。
+// 二期（迁移 089）：角色院区限定 role_campuses 与部门院区限定
+// department_campuses，空集合 = 通用（全部院区生效），口径同一期。
 
 // UserCampusAssignment 是单个用户的院区归属集合与默认院区。
 type UserCampusAssignment struct {
@@ -316,16 +318,202 @@ func (s *Store) ProjectCampusBindings(ctx context.Context) (map[int64][]int64, e
 	return bindings, rows.Err()
 }
 
-// deleteCampusScopeLinks 清理院区在用户归属与菜单适用院区中的关联；
-// 迁移未跑（表不存在）时忽略，其余错误照常返回。
+// deleteCampusScopeLinks 清理院区在用户归属、菜单适用院区、角色与部门
+// 院区限定中的关联；迁移未跑（表不存在）时忽略，其余错误照常返回。
 func deleteCampusScopeLinks(ctx context.Context, executor sqlExecutor, campusID int64) error {
 	for _, query := range []string{
 		`DELETE FROM user_campuses WHERE campus_id=?`,
 		`DELETE FROM project_menu_campuses WHERE campus_id=?`,
+		`DELETE FROM role_campuses WHERE campus_id=?`,
+		`DELETE FROM department_campuses WHERE campus_id=?`,
 	} {
 		if _, err := executor.ExecContext(ctx, query, campusID); err != nil && !isMissingTableError(err) {
 			return err
 		}
 	}
 	return nil
+}
+
+// ---- 二期：角色/部门院区限定（role_campuses / department_campuses）----
+
+// campusLinkTable 描述一张院区多对多关联表（表名/属主列均为内部常量，
+// 不接受外部输入拼接）。
+type campusLinkTable struct {
+	table    string
+	ownerCol string
+}
+
+var (
+	roleCampusLinks       = campusLinkTable{table: "role_campuses", ownerCol: "role_id"}
+	departmentCampusLinks = campusLinkTable{table: "department_campuses", ownerCol: "dept_id"}
+)
+
+// syncCampusLinks 在事务内全量同步院区限定集合（先校验院区存在）；
+// 空集合 = 通用。显式写入时迁移 089 未跑照常报错，提示先跑迁移。
+func syncCampusLinks(ctx context.Context, executor sqlExecutor, link campusLinkTable, ownerID int64, campusIDs []int64) error {
+	campusIDs = normalizeCampusIDs(campusIDs)
+	if err := validateCampusIDsExist(ctx, executor, campusIDs); err != nil {
+		return err
+	}
+	if _, err := executor.ExecContext(ctx, `DELETE FROM `+link.table+` WHERE `+link.ownerCol+`=?`, ownerID); err != nil {
+		return err
+	}
+	for _, campusID := range campusIDs {
+		if _, err := executor.ExecContext(ctx, `INSERT INTO `+link.table+`(`+link.ownerCol+`, campus_id) VALUES (?, ?)`, ownerID, campusID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// campusIDsFromValues 从管理端 values 提取院区限定集合。present=false
+// 表示 payload 未携带 campusIds，调用方保持现有限定不变（同一期语义）；
+// 携带空串（显式 []）返回空集合清空限定，恢复通用。
+func campusIDsFromValues(values map[string]string) (campusIDs []int64, present bool, err error) {
+	encoded, present := values["campusIds"]
+	if !present {
+		encoded, present = values["campus_ids"]
+	}
+	if !present {
+		return nil, false, nil
+	}
+	campusIDs, err = parseCampusIDList(encoded)
+	if err != nil {
+		return nil, true, err
+	}
+	return campusIDs, true, nil
+}
+
+// syncCampusLinksFromValues 仅在 payload 携带 campusIds 时同步院区限定。
+func syncCampusLinksFromValues(ctx context.Context, executor sqlExecutor, link campusLinkTable, ownerID int64, values map[string]string) error {
+	campusIDs, present, err := campusIDsFromValues(values)
+	if err != nil || !present {
+		return err
+	}
+	return syncCampusLinks(ctx, executor, link, ownerID, campusIDs)
+}
+
+// syncRoleCampusesFromValues 维护角色院区限定（payload 语义同一期）。
+func syncRoleCampusesFromValues(ctx context.Context, executor sqlExecutor, roleID int64, values map[string]string) error {
+	return syncCampusLinksFromValues(ctx, executor, roleCampusLinks, roleID, values)
+}
+
+// syncDepartmentCampusesFromValues 维护部门院区限定（payload 语义同一期）。
+func syncDepartmentCampusesFromValues(ctx context.Context, executor sqlExecutor, departmentID int64, values map[string]string) error {
+	return syncCampusLinksFromValues(ctx, executor, departmentCampusLinks, departmentID, values)
+}
+
+// deleteCampusLinks 清理单个属主（角色/部门）的院区限定；迁移 089 未跑
+// （表不存在）时忽略降级，其余错误照常返回。
+func deleteCampusLinks(ctx context.Context, executor sqlExecutor, link campusLinkTable, ownerID int64) error {
+	if _, err := executor.ExecContext(ctx, `DELETE FROM `+link.table+` WHERE `+link.ownerCol+`=?`, ownerID); err != nil && !isMissingTableError(err) {
+		return err
+	}
+	return nil
+}
+
+// loadCampusLinkMap 批量读取院区限定 ownerID -> campusIDs；ownerIDs 为空
+// 时读取全表（管理端行补字段用）。表不存在或查询失败降级为空映射，
+// 全部按通用处理，不阻断角色/部门加载与登录。
+func (s *Store) loadCampusLinkMap(ctx context.Context, link campusLinkTable, ownerIDs []int64) map[int64][]int64 {
+	assignments := make(map[int64][]int64)
+	query := `SELECT ` + link.ownerCol + `, campus_id FROM ` + link.table
+	args := make([]any, 0, len(ownerIDs))
+	if len(ownerIDs) > 0 {
+		placeholders := make([]string, len(ownerIDs))
+		for index, ownerID := range ownerIDs {
+			placeholders[index] = "?"
+			args = append(args, ownerID)
+		}
+		query += ` WHERE ` + link.ownerCol + ` IN (` + strings.Join(placeholders, ",") + `)`
+	}
+	query += ` ORDER BY ` + link.ownerCol + `, campus_id`
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return assignments
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ownerID, campusID int64
+		if err := rows.Scan(&ownerID, &campusID); err != nil {
+			return make(map[int64][]int64)
+		}
+		assignments[ownerID] = append(assignments[ownerID], campusID)
+	}
+	if rows.Err() != nil {
+		return make(map[int64][]int64)
+	}
+	return assignments
+}
+
+// attachRoleCampuses 批量把院区限定填入角色集合；保证 CampusIDs 非 nil
+// （空集合 = 通用），迁移未跑时全部降级为空集合。
+func (s *Store) attachRoleCampuses(ctx context.Context, roles []model.Role) {
+	ids := make([]int64, 0, len(roles))
+	for index := range roles {
+		roles[index].CampusIDs = []int64{}
+		ids = append(ids, roles[index].ID)
+	}
+	if len(roles) == 0 {
+		return
+	}
+	assignments := s.loadCampusLinkMap(ctx, roleCampusLinks, ids)
+	for index := range roles {
+		if campusIDs := assignments[roles[index].ID]; len(campusIDs) > 0 {
+			roles[index].CampusIDs = campusIDs
+		}
+	}
+}
+
+// attachDepartmentCampuses 批量把院区限定填入部门集合；保证 CampusIDs
+// 非 nil（空集合 = 通用），迁移未跑时全部降级为空集合。
+func (s *Store) attachDepartmentCampuses(ctx context.Context, departments []model.Department) {
+	ids := make([]int64, 0, len(departments))
+	for index := range departments {
+		departments[index].CampusIDs = []int64{}
+		ids = append(ids, departments[index].ID)
+	}
+	if len(departments) == 0 {
+		return
+	}
+	assignments := s.loadCampusLinkMap(ctx, departmentCampusLinks, ids)
+	for index := range departments {
+		if campusIDs := assignments[departments[index].ID]; len(campusIDs) > 0 {
+			departments[index].CampusIDs = campusIDs
+		}
+	}
+}
+
+// RoleCampusAssignments 返回全部角色院区限定（管理端列表/详情行补
+// campusIds 用）；表不存在时返回空映射降级。
+func (s *Store) RoleCampusAssignments(ctx context.Context) map[int64][]int64 {
+	return s.loadCampusLinkMap(ctx, roleCampusLinks, nil)
+}
+
+// DepartmentCampusAssignments 返回全部部门院区限定（管理端列表/详情行补
+// campusIds 与数据范围院区校验用）；表不存在时返回空映射降级。
+func (s *Store) DepartmentCampusAssignments(ctx context.Context) map[int64][]int64 {
+	return s.loadCampusLinkMap(ctx, departmentCampusLinks, nil)
+}
+
+// adminScopeCampusIDs 计算管理员 ALL 数据范围的院区限定：管理员角色
+// 院区集合的并集；任一管理员角色通用（空集合）或无逐角色明细时返回
+// nil（全部院区生效，兼容存量）。
+func adminScopeCampusIDs(grants []model.ProjectRoleGrant) []int64 {
+	var union []int64
+	adminGrants := 0
+	for _, grant := range grants {
+		if !grant.IsAdmin {
+			continue
+		}
+		adminGrants++
+		if len(grant.CampusIDs) == 0 {
+			return nil
+		}
+		union = append(union, grant.CampusIDs...)
+	}
+	if adminGrants == 0 {
+		return nil
+	}
+	return normalizeCampusIDs(union)
 }

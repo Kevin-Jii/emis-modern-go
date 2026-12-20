@@ -12,6 +12,7 @@ func PrincipalFromUser(user User) identity.Principal {
 		ProjectRoles: user.ProjectRoles, ProjectPermissions: user.ProjectPermissions,
 		ProjectAdmins: user.ProjectAdmins, ProjectMenuGrants: user.ProjectMenuGrants,
 		ProjectRoleIDs: user.ProjectRoleIDs, ProjectDataScopes: dataScopesToIdentity(user.ProjectDataScopes),
+		ProjectRoleGrants: roleGrantsToIdentity(user.ProjectRoleGrants),
 	}
 }
 
@@ -25,6 +26,7 @@ func UserFromPrincipal(p identity.Principal) User {
 		ProjectRoles: p.ProjectRoles, ProjectPermissions: p.ProjectPermissions,
 		ProjectAdmins: p.ProjectAdmins, ProjectMenuGrants: p.ProjectMenuGrants,
 		ProjectRoleIDs: p.ProjectRoleIDs, ProjectDataScopes: dataScopesFromIdentity(p.ProjectDataScopes),
+		ProjectRoleGrants: roleGrantsFromIdentity(p.ProjectRoleGrants),
 	}
 }
 
@@ -52,6 +54,36 @@ func dataScopesFromIdentity(in map[int64][]identity.DataScopeGrant) map[int64][]
 		converted := make([]DataScopeGrant, len(grants))
 		for i, g := range grants {
 			converted[i] = DataScopeGrant(g)
+		}
+		out[k] = converted
+	}
+	return out
+}
+
+func roleGrantsToIdentity(in map[int64][]ProjectRoleGrant) map[int64][]identity.RoleGrant {
+	if in == nil {
+		return nil
+	}
+	out := make(map[int64][]identity.RoleGrant, len(in))
+	for k, grants := range in {
+		converted := make([]identity.RoleGrant, len(grants))
+		for i, g := range grants {
+			converted[i] = identity.RoleGrant(g)
+		}
+		out[k] = converted
+	}
+	return out
+}
+
+func roleGrantsFromIdentity(in map[int64][]identity.RoleGrant) map[int64][]ProjectRoleGrant {
+	if in == nil {
+		return nil
+	}
+	out := make(map[int64][]ProjectRoleGrant, len(in))
+	for k, grants := range in {
+		converted := make([]ProjectRoleGrant, len(grants))
+		for i, g := range grants {
+			converted[i] = ProjectRoleGrant(g)
 		}
 		out[k] = converted
 	}

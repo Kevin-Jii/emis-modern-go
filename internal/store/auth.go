@@ -57,6 +57,23 @@ func (s *Store) enrichUser(ctx context.Context, user model.User) (model.User, er
 	user.ProjectMenuGrants = make(map[int64]map[int64]uint64)
 	user.ProjectRoleIDs = make(map[int64][]int64)
 	user.ProjectDataScopes = make(map[int64][]model.DataScopeGrant)
+	user.ProjectRoleGrants = make(map[int64][]model.ProjectRoleGrant)
+	// roleGrantIndex 逐角色授权明细索引（二期）：合并字段无法按当前院区
+	// 拆分，session 过滤与 introspection 透传以逐角色明细为准。
+	roleGrantIndex := make(map[int64]map[int64]*model.ProjectRoleGrant)
+	roleGrantFor := func(projectID, roleID int64) *model.ProjectRoleGrant {
+		byRole := roleGrantIndex[projectID]
+		if byRole == nil {
+			byRole = make(map[int64]*model.ProjectRoleGrant)
+			roleGrantIndex[projectID] = byRole
+		}
+		grant := byRole[roleID]
+		if grant == nil {
+			grant = &model.ProjectRoleGrant{RoleID: roleID}
+			byRole[roleID] = grant
+		}
+		return grant
+	}
 	activeRoleWhere := `ur.user_id=? AND r.status='0' AND (r.valid_from IS NULL OR r.valid_from<=NOW()) AND (r.valid_until IS NULL OR r.valid_until>NOW()) AND (ur.valid_from IS NULL OR ur.valid_from<=NOW()) AND (ur.valid_until IS NULL OR ur.valid_until>NOW())`
 	rows, err := s.db.QueryContext(ctx, `SELECT r.role_id, r.project_id, r.role_key, r.is_admin, r.can_delegate, COALESCE(p.permission_code,'') FROM roles r JOIN user_roles ur ON ur.role_id=r.role_id LEFT JOIN role_permissions rp ON rp.role_id=r.role_id LEFT JOIN permissions p ON p.permission_id=rp.permission_id WHERE `+activeRoleWhere+` ORDER BY r.project_id, r.role_id, p.permission_id`, user.ID)
 	if err != nil {
@@ -72,6 +89,13 @@ func (s *Store) enrichUser(ctx context.Context, user model.User) (model.User, er
 		}
 		if isAdmin {
 			user.ProjectAdmins[projectID] = true
+		}
+		roleGrant := roleGrantFor(projectID, roleID)
+		roleGrant.Key = role
+		roleGrant.IsAdmin = isAdmin
+		roleGrant.CanDelegate = canDelegate
+		if permission != "" && !slices.Contains(roleGrant.Permissions, permission) {
+			roleGrant.Permissions = append(roleGrant.Permissions, permission)
 		}
 		if !slices.Contains(user.ProjectRoles[projectID], role) {
 			user.ProjectRoles[projectID] = append(user.ProjectRoles[projectID], role)
@@ -101,22 +125,27 @@ func (s *Store) enrichUser(ctx context.Context, user model.User) (model.User, er
 		return user, err
 	}
 
-	grantRows, err := s.db.QueryContext(ctx, `SELECT r.project_id, rmp.menu_id, rmp.permission_mask, pm.menu_type, COALESCE(pm.module_code,''), COALESCE(pm.custom_action,'') FROM roles r JOIN user_roles ur ON ur.role_id=r.role_id JOIN role_menu_permissions rmp ON rmp.role_id=r.role_id JOIN project_menus pm ON pm.menu_id=rmp.menu_id AND pm.project_id=r.project_id WHERE `+activeRoleWhere+` AND pm.status='0' AND (rmp.valid_from IS NULL OR rmp.valid_from<=NOW()) AND (rmp.valid_until IS NULL OR rmp.valid_until>NOW()) ORDER BY r.project_id, rmp.menu_id`, user.ID)
+	grantRows, err := s.db.QueryContext(ctx, `SELECT r.project_id, r.role_id, rmp.menu_id, rmp.permission_mask, pm.menu_type, COALESCE(pm.module_code,''), COALESCE(pm.custom_action,'') FROM roles r JOIN user_roles ur ON ur.role_id=r.role_id JOIN role_menu_permissions rmp ON rmp.role_id=r.role_id JOIN project_menus pm ON pm.menu_id=rmp.menu_id AND pm.project_id=r.project_id WHERE `+activeRoleWhere+` AND pm.status='0' AND (rmp.valid_from IS NULL OR rmp.valid_from<=NOW()) AND (rmp.valid_until IS NULL OR rmp.valid_until>NOW()) ORDER BY r.project_id, rmp.menu_id`, user.ID)
 	if err != nil {
 		return user, err
 	}
 	defer grantRows.Close()
 	for grantRows.Next() {
-		var projectID, menuID int64
+		var projectID, roleID, menuID int64
 		var mask uint64
 		var menuType, moduleCode, customAction string
-		if err := grantRows.Scan(&projectID, &menuID, &mask, &menuType, &moduleCode, &customAction); err != nil {
+		if err := grantRows.Scan(&projectID, &roleID, &menuID, &mask, &menuType, &moduleCode, &customAction); err != nil {
 			return user, err
 		}
 		if user.ProjectMenuGrants[projectID] == nil {
 			user.ProjectMenuGrants[projectID] = make(map[int64]uint64)
 		}
 		user.ProjectMenuGrants[projectID][menuID] |= mask
+		roleGrant := roleGrantFor(projectID, roleID)
+		if roleGrant.MenuGrants == nil {
+			roleGrant.MenuGrants = make(map[int64]uint64)
+		}
+		roleGrant.MenuGrants[menuID] |= mask
 		actionCode := authz.PermissionMaskCode(mask)
 		if strings.EqualFold(menuType, "F") {
 			actionCode = authz.NormalizeBusinessCode(customAction)
@@ -162,6 +191,28 @@ func (s *Store) enrichUser(ctx context.Context, user model.User) (model.User, er
 	if err := scopeRows.Close(); err != nil {
 		return user, err
 	}
+	// 二期角色院区限定：批量加载用户全部角色的院区集合（迁移 089 未跑
+	// 降级为空集合 = 通用），填入逐角色明细与数据范围授权。
+	allRoleIDs := make([]int64, 0)
+	for _, roleIDs := range user.ProjectRoleIDs {
+		allRoleIDs = append(allRoleIDs, roleIDs...)
+	}
+	roleCampuses := make(map[int64][]int64)
+	if len(allRoleIDs) > 0 {
+		roleCampuses = s.loadCampusLinkMap(ctx, roleCampusLinks, allRoleIDs)
+	}
+	for projectID, byRole := range roleGrantIndex {
+		grants := make([]model.ProjectRoleGrant, 0, len(byRole))
+		for _, roleID := range user.ProjectRoleIDs[projectID] {
+			grant := byRole[roleID]
+			if grant == nil {
+				continue
+			}
+			grant.CampusIDs = roleCampuses[roleID]
+			grants = append(grants, *grant)
+		}
+		user.ProjectRoleGrants[projectID] = grants
+	}
 	for key, departmentIDs := range scopeDepartments {
 		if key.scope == "DEPARTMENT_TREE" {
 			departmentIDs, err = s.expandDepartmentIDs(ctx, key.projectID, departmentIDs)
@@ -169,7 +220,7 @@ func (s *Store) enrichUser(ctx context.Context, user model.User) (model.User, er
 				return user, err
 			}
 		}
-		user.ProjectDataScopes[key.projectID] = append(user.ProjectDataScopes[key.projectID], model.DataScopeGrant{RoleID: key.roleID, Scope: key.scope, DepartmentIDs: departmentIDs})
+		user.ProjectDataScopes[key.projectID] = append(user.ProjectDataScopes[key.projectID], model.DataScopeGrant{RoleID: key.roleID, Scope: key.scope, DepartmentIDs: departmentIDs, CampusIDs: roleCampuses[key.roleID]})
 	}
 	if len(user.Roles) == 0 && len(user.ProjectRoles) == 0 && user.Username == "admin" {
 		user.Roles = []string{"admin"}
@@ -185,7 +236,9 @@ func (s *Store) enrichUser(ctx context.Context, user model.User) (model.User, er
 			user.ProjectPermissions[projectID] = append(user.ProjectPermissions[projectID], permission)
 		}
 		if projectID > 0 {
-			user.ProjectDataScopes[projectID] = []model.DataScopeGrant{{Scope: "ALL"}}
+			// 管理员 ALL 范围的院区限定 = 其管理员角色院区集合并集；
+			// 任一管理员角色通用（空集合）则 ALL 全部院区生效。
+			user.ProjectDataScopes[projectID] = []model.DataScopeGrant{{Scope: "ALL", CampusIDs: adminScopeCampusIDs(user.ProjectRoleGrants[projectID])}}
 		}
 	}
 	if user.ProjectAdmins[0] || slices.Contains(user.Roles, "admin") {

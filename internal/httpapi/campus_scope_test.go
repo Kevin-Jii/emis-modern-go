@@ -161,3 +161,150 @@ func TestPublicUserCampusFields(t *testing.T) {
 		t.Fatalf("empty campusIds=%#v, want []", public["campusIds"])
 	}
 }
+
+// campusScopedUser 构造二期 session 过滤测试用户：项目 101 有通用角色、
+// A 院区角色、B 院区管理员角色，平台级有 B 院区角色。
+func campusScopedUser() model.User {
+	return model.User{
+		ID: 9, CampusIDs: []int64{1, 2}, DefaultCampusID: 1,
+		Roles:       []string{"platform-b"},
+		Permissions: []string{"admin:configs:read"},
+		ProjectRoles: map[int64][]string{
+			0:   {"platform-b"},
+			101: {"generic", "nurse-a", "admin-b"},
+		},
+		ProjectPermissions: map[int64][]string{
+			0:   {"admin:configs:read"},
+			101: {"project:*:*", "project:roles:*"},
+		},
+		ProjectAdmins: map[int64]bool{101: true},
+		ProjectMenuGrants: map[int64]map[int64]uint64{
+			101: {10: 1, 11: 3, 12: 7},
+		},
+		ProjectRoleIDs: map[int64][]int64{0: {50}, 101: {51, 52, 53}},
+		ProjectDataScopes: map[int64][]model.DataScopeGrant{
+			101: {{Scope: "ALL", CampusIDs: []int64{2}}},
+		},
+		ProjectRoleGrants: map[int64][]model.ProjectRoleGrant{
+			0: {{RoleID: 50, Key: "platform-b", CampusIDs: []int64{2}, Permissions: []string{"admin:configs:read"}}},
+			101: {
+				{RoleID: 51, Key: "generic", MenuGrants: map[int64]uint64{10: 1}},
+				{RoleID: 52, Key: "nurse-a", CampusIDs: []int64{1}, CanDelegate: true, MenuGrants: map[int64]uint64{11: 3}},
+				{RoleID: 53, Key: "admin-b", CampusIDs: []int64{2}, IsAdmin: true, MenuGrants: map[int64]uint64{12: 7}},
+			},
+		},
+	}
+}
+
+// TestScopedUserForCampus 验证 session 按当前院区过滤角色：只生效
+// 本院区+通用角色，菜单授权/管理员/数据范围/权限随之收窄。
+func TestScopedUserForCampus(t *testing.T) {
+	user := campusScopedUser()
+	scoped := scopedUserForCampus(user, 101, 1, "1")
+	if !slices.Equal(scoped.ProjectRoles[101], []string{"generic", "nurse-a"}) {
+		t.Fatalf("campus 1 roles=%v, want [generic nurse-a]", scoped.ProjectRoles[101])
+	}
+	if scoped.ProjectAdmins[101] {
+		t.Fatal("campus 2 admin role must not apply in campus 1")
+	}
+	if len(scoped.ProjectMenuGrants[101]) != 2 || scoped.ProjectMenuGrants[101][10] != 1 || scoped.ProjectMenuGrants[101][11] != 3 {
+		t.Fatalf("campus 1 menu grants=%v, want {10:1 11:3}", scoped.ProjectMenuGrants[101])
+	}
+	if len(scoped.ProjectDataScopes[101]) != 0 {
+		t.Fatalf("campus 1 data scopes=%v, want empty (admin ALL was campus 2)", scoped.ProjectDataScopes[101])
+	}
+	if slices.Contains(scoped.ProjectPermissions[101], "project:*:*") || !slices.Contains(scoped.ProjectPermissions[101], "project:roles:*") {
+		t.Fatalf("campus 1 permissions=%v", scoped.ProjectPermissions[101])
+	}
+	if len(scoped.Roles) != 0 || len(scoped.Permissions) != 0 {
+		t.Fatalf("platform campus 2 role must not apply in campus 1: roles=%v permissions=%v", scoped.Roles, scoped.Permissions)
+	}
+	// 原用户不被修改（副本收窄）。
+	if !user.ProjectAdmins[101] || len(user.ProjectRoles[101]) != 3 {
+		t.Fatal("scopedUserForCampus must not mutate the original user")
+	}
+
+	scoped = scopedUserForCampus(user, 101, 2, "2")
+	if !slices.Equal(scoped.ProjectRoles[101], []string{"generic", "admin-b"}) || !scoped.ProjectAdmins[101] {
+		t.Fatalf("campus 2 roles=%v admins=%v", scoped.ProjectRoles[101], scoped.ProjectAdmins)
+	}
+	if len(scoped.ProjectDataScopes[101]) != 1 || scoped.ProjectDataScopes[101][0].Scope != "ALL" {
+		t.Fatalf("campus 2 data scopes=%v, want ALL", scoped.ProjectDataScopes[101])
+	}
+	if !slices.Equal(scoped.Roles, []string{"platform-b"}) {
+		t.Fatalf("campus 2 platform roles=%v", scoped.Roles)
+	}
+}
+
+// TestScopedUserForCampusNoNarrowing 验证无当前院区/无归属未声明不收窄，
+// 无逐角色明细（旧 Principal）降级不收窄。
+func TestScopedUserForCampusNoNarrowing(t *testing.T) {
+	user := campusScopedUser()
+	if scoped := scopedUserForCampus(user, 101, 0, ""); !scoped.ProjectAdmins[101] || len(scoped.ProjectRoles[101]) != 3 {
+		t.Fatal("no current campus must not narrow")
+	}
+	unscoped := campusScopedUser()
+	unscoped.CampusIDs = nil
+	unscoped.DefaultCampusID = 0
+	if campusNarrowingApplies(unscoped, 0, "") {
+		t.Fatal("unscoped user without declaration must not narrow")
+	}
+	// 无归属但显式声明当前院区：按声明上下文收窄（同一期菜单口径）。
+	if scoped := scopedUserForCampus(unscoped, 101, 1, "1"); scoped.ProjectAdmins[101] {
+		t.Fatal("explicit campus declaration should narrow roles")
+	}
+	legacy := campusScopedUser()
+	legacy.ProjectRoleGrants = nil
+	if scoped := scopedUserForCampus(legacy, 101, 1, "1"); !scoped.ProjectAdmins[101] {
+		t.Fatal("legacy principal without role grants must degrade without narrowing")
+	}
+}
+
+// TestAdminCampusIDsPayloadPresence 验证角色/部门 CRUD payload 院区字段
+// 存在性语义经 formValuesFromPayload 保留：未携带无键、显式 [] 空串、
+// 数组多值逗号连接、逗号串原样。
+func TestAdminCampusIDsPayloadPresence(t *testing.T) {
+	parse := func(body string) map[string]string {
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/admin/roles?projectId=101", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		payload, err := parsePayload(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return formValuesFromPayload(payload)
+	}
+	if values := parse(`{"roleName":"护士"}`); values["campusIds"] != "" {
+		if _, present := values["campusIds"]; present {
+			t.Fatalf("absent campusIds present in %v", values)
+		}
+	}
+	if values := parse(`{"roleName":"护士","campusIds":[]}`); values["campusIds"] != "" {
+		t.Fatalf("empty campusIds=%q, want empty string marker", values["campusIds"])
+	} else if _, present := values["campusIds"]; !present {
+		t.Fatal("explicit empty campusIds must keep presence marker")
+	}
+	if values := parse(`{"deptName":"急诊科","campusIds":[1,2]}`); values["campusIds"] != "1,2" {
+		t.Fatalf("array campusIds=%q, want 1,2", values["campusIds"])
+	}
+	if values := parse(`{"deptName":"急诊科","campusIds":"3,4"}`); values["campusIds"] != "3,4" {
+		t.Fatalf("string campusIds=%q, want 3,4", values["campusIds"])
+	}
+}
+
+// TestExplicitCampusScope 验证管理端显式 campusId 解析：未声明不收窄、
+// 声明校验归属。
+func TestExplicitCampusScope(t *testing.T) {
+	scoped := model.User{CampusIDs: []int64{1, 2}, DefaultCampusID: 1}
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/departments?projectId=101", nil)
+	if campusID, narrowing, err := explicitCampusScope(scoped, request); err != nil || narrowing || campusID != 0 {
+		t.Fatalf("undeclared=%d,%v,%v want 0,false,nil", campusID, narrowing, err)
+	}
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/departments?projectId=101&campusId=2", nil)
+	if campusID, narrowing, err := explicitCampusScope(scoped, request); err != nil || !narrowing || campusID != 2 {
+		t.Fatalf("declared=%d,%v,%v want 2,true,nil", campusID, narrowing, err)
+	}
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/departments?projectId=101&campusId=3", nil)
+	if _, _, err := explicitCampusScope(scoped, request); !errors.Is(err, errCampusForbidden) {
+		t.Fatalf("foreign campus err=%v, want forbidden", err)
+	}
+}

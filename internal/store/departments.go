@@ -13,13 +13,18 @@ import (
 	"emis-unified-go/internal/storehelper"
 )
 
-// ListDepartments 查询部门，并保持调用方约定的输入、输出和错误边界。
+// ListDepartments 查询部门（含二期院区限定 CampusIDs，空集合 = 通用部门）。
 func (s *Store) ListDepartments(ctx context.Context, projectID int64) ([]model.Department, error) {
-	return storehelper.QueryRows(ctx, s.db, `SELECT dept_id, project_id, parent_id, dept_name, COALESCE(dept_code,''), order_num, status FROM departments WHERE project_id=? ORDER BY order_num, dept_id`, func(rows *sql.Rows) (model.Department, error) {
+	departments, err := storehelper.QueryRows(ctx, s.db, `SELECT dept_id, project_id, parent_id, dept_name, COALESCE(dept_code,''), order_num, status FROM departments WHERE project_id=? ORDER BY order_num, dept_id`, func(rows *sql.Rows) (model.Department, error) {
 		var department model.Department
 		err := rows.Scan(&department.ID, &department.ProjectID, &department.ParentID, &department.Name, &department.Code, &department.OrderNum, &department.Status)
 		return department, err
 	}, projectID)
+	if err != nil {
+		return nil, err
+	}
+	s.attachDepartmentCampuses(ctx, departments)
+	return departments, nil
 }
 
 // expandDepartmentIDs 执行部门，并保持调用方约定的输入、输出和错误边界。

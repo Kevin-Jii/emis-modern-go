@@ -212,3 +212,171 @@ func (s *Server) attachUserCampusRows(ctx context.Context, rows []map[string]any
 		row["defaultCampusId"] = assignment.DefaultCampusID
 	}
 }
+
+// ---- 二期：角色/部门院区维度 ----
+
+// campusNarrowingApplies 判断本次请求是否按当前院区收窄角色生效范围：
+// 有当前院区且（用户有院区归属或请求显式声明了 campusId）才收窄；
+// 无当前院区、无归属且未声明时不收窄，兼容存量与平台管理员全量视角。
+func campusNarrowingApplies(user model.User, campusID int64, requested string) bool {
+	return campusID > 0 && (len(user.CampusIDs) > 0 || strings.TrimSpace(requested) != "")
+}
+
+// roleAppliesToCampus 与 authz.RoleAppliesToCampus 同口径：空集合 = 通用。
+func roleAppliesToCampus(campusIDs []int64, campusID int64) bool {
+	return campusID <= 0 || len(campusIDs) == 0 || slices.Contains(campusIDs, campusID)
+}
+
+// scopedUserForCampus 返回按当前院区收窄角色生效范围的用户副本（二期）：
+// 当前院区下只生效本院区+通用角色，菜单授权、角色列表、管理员标记、
+// 数据范围与权限码随之重算。平台级（projectID=0）与目标项目一并收窄。
+// 无逐角色明细（旧 Principal）时原样返回，兼容降级不收窄。
+func scopedUserForCampus(user model.User, projectID, campusID int64, requested string) model.User {
+	if !campusNarrowingApplies(user, campusID, requested) || len(user.ProjectRoleGrants) == 0 {
+		return user
+	}
+	scoped := user
+	scoped.ProjectRoles = cloneInt64StringSliceMap(user.ProjectRoles)
+	scoped.ProjectPermissions = cloneInt64StringSliceMap(user.ProjectPermissions)
+	scoped.ProjectAdmins = make(map[int64]bool, len(user.ProjectAdmins))
+	for id, admin := range user.ProjectAdmins {
+		scoped.ProjectAdmins[id] = admin
+	}
+	scoped.ProjectMenuGrants = make(map[int64]map[int64]uint64, len(user.ProjectMenuGrants))
+	for id, grants := range user.ProjectMenuGrants {
+		copied := make(map[int64]uint64, len(grants))
+		for menuID, mask := range grants {
+			copied[menuID] = mask
+		}
+		scoped.ProjectMenuGrants[id] = copied
+	}
+	scoped.ProjectRoleIDs = make(map[int64][]int64, len(user.ProjectRoleIDs))
+	for id, roleIDs := range user.ProjectRoleIDs {
+		scoped.ProjectRoleIDs[id] = append([]int64(nil), roleIDs...)
+	}
+	scoped.ProjectDataScopes = make(map[int64][]model.DataScopeGrant, len(user.ProjectDataScopes))
+	for id, grants := range user.ProjectDataScopes {
+		scoped.ProjectDataScopes[id] = append([]model.DataScopeGrant(nil), grants...)
+	}
+	for _, scopeProjectID := range []int64{0, projectID} {
+		grants, exists := user.ProjectRoleGrants[scopeProjectID]
+		if !exists {
+			continue
+		}
+		applicable := make([]model.ProjectRoleGrant, 0, len(grants))
+		for _, grant := range grants {
+			if roleAppliesToCampus(grant.CampusIDs, campusID) {
+				applicable = append(applicable, grant)
+			}
+		}
+		rebuildScopedProjectGrants(&scoped, scopeProjectID, applicable)
+	}
+	return scoped
+}
+
+// rebuildScopedProjectGrants 用当前院区生效的角色明细重算某项目的合并
+// 授权字段（角色/菜单授权/管理员/数据范围/非业务权限码）。业务权限码
+// 由调用方按过滤后菜单经 projectPermissionCodes 重算，不在此保留旧值。
+func rebuildScopedProjectGrants(user *model.User, projectID int64, applicable []model.ProjectRoleGrant) {
+	roles := make([]string, 0, len(applicable))
+	roleIDs := make([]int64, 0, len(applicable))
+	menuGrants := make(map[int64]uint64)
+	permissions := make([]string, 0)
+	administrator := false
+	for _, grant := range applicable {
+		if !slices.Contains(roles, grant.Key) {
+			roles = append(roles, grant.Key)
+		}
+		roleIDs = append(roleIDs, grant.RoleID)
+		for menuID, mask := range grant.MenuGrants {
+			menuGrants[menuID] |= mask
+		}
+		if grant.IsAdmin {
+			administrator = true
+		}
+		if grant.CanDelegate && !slices.Contains(permissions, "project:roles:*") {
+			permissions = append(permissions, "project:roles:*")
+		}
+		for _, permission := range grant.Permissions {
+			if projectID == 0 && !slices.Contains(permissions, permission) {
+				permissions = append(permissions, permission)
+			}
+		}
+	}
+	if administrator {
+		if projectID == 0 {
+			permissions = []string{"*:*:*"}
+		} else if !slices.Contains(permissions, "project:*:*") {
+			permissions = append(permissions, "project:*:*")
+		}
+	}
+	user.ProjectRoles[projectID] = roles
+	user.ProjectRoleIDs[projectID] = roleIDs
+	user.ProjectMenuGrants[projectID] = menuGrants
+	user.ProjectPermissions[projectID] = permissions
+	user.ProjectAdmins[projectID] = administrator
+	if projectID == 0 {
+		user.Roles = roles
+		user.Permissions = permissions
+	}
+	// 数据范围只保留生效角色的授权；管理员 ALL 合成授权（RoleID=0）
+	// 仅在当前院区仍有生效管理员角色时保留。
+	applicableRoleIDs := make(map[int64]bool, len(applicable))
+	for _, grant := range applicable {
+		applicableRoleIDs[grant.RoleID] = true
+	}
+	scopes := make([]model.DataScopeGrant, 0, len(user.ProjectDataScopes[projectID]))
+	for _, scope := range user.ProjectDataScopes[projectID] {
+		if scope.RoleID == 0 {
+			if administrator {
+				scopes = append(scopes, scope)
+			}
+			continue
+		}
+		if applicableRoleIDs[scope.RoleID] {
+			scopes = append(scopes, scope)
+		}
+	}
+	user.ProjectDataScopes[projectID] = scopes
+}
+
+func cloneInt64StringSliceMap(source map[int64][]string) map[int64][]string {
+	cloned := make(map[int64][]string, len(source))
+	for id, values := range source {
+		cloned[id] = append([]string(nil), values...)
+	}
+	return cloned
+}
+
+// attachRoleCampusRows 给角色管理列表/详情行补 campusIds（空数组 = 通用）。
+func (s *Server) attachRoleCampusRows(ctx context.Context, rows []map[string]any) {
+	assignments := s.store.RoleCampusAssignments(ctx)
+	for _, row := range rows {
+		row["campusIds"] = campusIDsOrEmpty(assignments[int64Value(fmt.Sprint(row["role_id"]))])
+	}
+}
+
+// attachDepartmentCampusRows 给部门管理列表/详情行补 campusIds
+// （空数组 = 通用），并返回部门院区限定映射供数据范围院区校验复用。
+func (s *Server) attachDepartmentCampusRows(ctx context.Context, rows []map[string]any) map[int64][]int64 {
+	assignments := s.store.DepartmentCampusAssignments(ctx)
+	for _, row := range rows {
+		row["campusIds"] = campusIDsOrEmpty(assignments[int64Value(fmt.Sprint(row["dept_id"]))])
+	}
+	return assignments
+}
+
+// explicitCampusScope 解析管理端显式声明的当前院区：未声明不收窄
+// （管理视角需看全部院区并分组），声明则校验归属后按该院区收窄
+// 部门/用户行的数据范围（CanAccessRowInCampus）。
+func explicitCampusScope(user model.User, r *http.Request) (campusID int64, narrowing bool, err error) {
+	requested := requestedCampusID(r)
+	if requested == "" {
+		return 0, false, nil
+	}
+	campusID, err = resolveCurrentCampus(user, requested)
+	if err != nil {
+		return 0, false, err
+	}
+	return campusID, true, nil
+}

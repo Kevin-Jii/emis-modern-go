@@ -255,6 +255,7 @@ type introspectionIdentity struct {
 	ProjectMenuGrants  map[int64]map[int64]uint64 `json:"projectMenuGrants"`
 	ProjectRoleIDs     map[int64][]int64          `json:"projectRoleIds"`
 	ProjectDataScopes  map[int64][]DataScopeGrant `json:"projectDataScopes"`
+	ProjectRoleGrants  map[int64][]RoleGrant      `json:"projectRoleGrants"`
 }
 
 func (identity introspectionIdentity) Principal() Principal {
@@ -266,6 +267,7 @@ func (identity introspectionIdentity) Principal() Principal {
 		ProjectRoles: identity.ProjectRoles, ProjectPermissions: identity.ProjectPermissions,
 		ProjectAdmins: identity.ProjectAdmins, ProjectMenuGrants: identity.ProjectMenuGrants,
 		ProjectRoleIDs: identity.ProjectRoleIDs, ProjectDataScopes: identity.ProjectDataScopes,
+		ProjectRoleGrants: identity.ProjectRoleGrants,
 	}
 }
 

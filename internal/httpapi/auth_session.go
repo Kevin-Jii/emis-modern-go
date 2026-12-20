@@ -154,6 +154,7 @@ func introspectionIdentity(user model.User) map[string]any {
 		"projectRoles": user.ProjectRoles, "projectPermissions": user.ProjectPermissions,
 		"projectAdmins": user.ProjectAdmins, "projectMenuGrants": user.ProjectMenuGrants,
 		"projectRoleIds": user.ProjectRoleIDs, "projectDataScopes": user.ProjectDataScopes,
+		"projectRoleGrants": user.ProjectRoleGrants,
 	}
 }
 

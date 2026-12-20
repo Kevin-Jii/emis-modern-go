@@ -35,7 +35,9 @@ type rolePolicyDetail struct {
 }
 
 // roleOptionsContract 将服务端模板使用的授权树转换为原生客户端可直接消费的 JSON 契约。
-func roleOptionsContract(user model.User, projectID int64, manageable, parents []model.Role, menus []model.Menu, departments []model.Department) map[string]any {
+// roleOptionsContract 授权树数据带院区信息可分组（二期）：角色/部门/菜单
+// 节点各自带 campusIds（空 = 通用），campuses 为院区目录供分组标题。
+func roleOptionsContract(user model.User, projectID int64, manageable, parents []model.Role, menus []model.Menu, departments []model.Department, campuses []model.Campus) map[string]any {
 	menus = menusAssignableByUser(user, projectID, menus)
 	departments = departmentsAssignableByUser(user, projectID, departments)
 	menuTree := views.BuildMenuPermissionTree(menus, nil)
@@ -57,7 +59,11 @@ func roleOptionsContract(user model.User, projectID int64, manageable, parents [
 			}
 		}
 	}
+	if campuses == nil {
+		campuses = []model.Campus{}
+	}
 	return map[string]any{
+		"campuses":          campuses,
 		"manageableRoles":   manageable,
 		"parentRoles":       parents,
 		"menuTree":          roleMenuOptions(menuTree.Nodes, administrator, availableMenus),
@@ -147,7 +153,11 @@ func (s *Server) loadRoleOptions(ctx context.Context, user model.User, projectID
 	if manageableErr != nil || parentErr != nil || menuErr != nil || departmentErr != nil {
 		return nil, fmt.Errorf("load role options")
 	}
-	return roleOptionsContract(user, projectID, manageable, parents, menus, departments), nil
+	campuses, campusErr := s.store.ListCampuses(ctx)
+	if campusErr != nil {
+		campuses = []model.Campus{}
+	}
+	return roleOptionsContract(user, projectID, manageable, parents, menus, departments, campuses), nil
 }
 
 func (s *Server) loadNativeRolePolicy(ctx context.Context, user model.User, projectID, roleID int64) (rolePolicyDetail, error) {

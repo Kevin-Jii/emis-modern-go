@@ -138,11 +138,59 @@ func permissionRule(permission string) (string, string) {
 }
 
 // CanAccessRow 按项目管理员、本人、部门、部门树和自定义部门范围判断用户是否可访问指定数据行。
+// 无当前院区上下文的旧签名保持不变，行为与二期改造前一致；
+// 有当前院区的调用方改用 CanAccessRowInCampus 增加院区校验。
 func CanAccessRow(user appmodel.User, projectID, departmentID, ownerUserID int64) bool {
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+	return canAccessRowScoped(user, projectID, departmentID, ownerUserID, 0, nil)
+}
+
+// RoleAppliesToCampus 判断院区限定集合在当前院区下是否生效（二期口径）：
+// 无当前院区（campusID<=0）不收窄；空集合 = 通用，全部院区生效；
+// 非空集合只在命中的院区生效。角色、部门、数据范围共用此口径。
+func RoleAppliesToCampus(campusIDs []int64, campusID int64) bool {
+	if campusID <= 0 || len(campusIDs) == 0 {
+		return true
+	}
+	for _, id := range campusIDs {
+		if id == campusID {
+			return true
+		}
+	}
+	return false
+}
+
+// CanAccessRowInCampus 在 CanAccessRow 基础上增加院区校验（二期）：
+//   - 部门院区限定：departmentCampusIDs 非空且不含当前院区时不可访问
+//     （部门范围限定本院区部门；对管理员同样生效，切换当前院区恢复）；
+//   - 数据范围院区限定：只统计当前院区下生效角色的 DataScopeGrant
+//     （grant.CampusIDs 空 = 通用）；
+//   - 管理员旁路：管理员角色带院区限定时，只在其院区内旁路；无逐角色
+//     明细（旧 Principal/手工构造）时保持原旁路行为兼容存量。
+//
+// campusID<=0（无当前院区）时与 CanAccessRow 完全一致，业务服务旧调用
+// 不受影响；三期透传当前院区后改调本函数即可收窄。
+func CanAccessRowInCampus(user appmodel.User, projectID, departmentID, ownerUserID, campusID int64, departmentCampusIDs []int64) bool {
+	return canAccessRowScoped(user, projectID, departmentID, ownerUserID, campusID, departmentCampusIDs)
+}
+
+// canAccessRowScoped 是数据行访问判断核心：campusID<=0 时院区维度全部
+// 放行（旧口径）；campusID>0 时先校验部门院区限定，再按当前院区生效的
+// 管理员角色与数据范围判断。
+func canAccessRowScoped(user appmodel.User, projectID, departmentID, ownerUserID, campusID int64, departmentCampusIDs []int64) bool {
+	if campusID > 0 && len(departmentCampusIDs) > 0 && !RoleAppliesToCampus(departmentCampusIDs, campusID) {
+		return false
+	}
+	if campusID <= 0 {
+		if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+			return true
+		}
+	} else if campusAdminApplies(user, projectID, campusID) {
 		return true
 	}
 	for _, grant := range user.ProjectDataScopes[projectID] {
+		if !RoleAppliesToCampus(grant.CampusIDs, campusID) {
+			continue
+		}
 		switch grant.Scope {
 		case "ALL":
 			return true
@@ -159,4 +207,29 @@ func CanAccessRow(user appmodel.User, projectID, departmentID, ownerUserID int64
 		}
 	}
 	return false
+}
+
+// campusAdminApplies 判断管理员旁路在当前院区是否生效：平台/项目管理员
+// 角色中任一在当前院区生效（通用或命中）即旁路；逐角色明细缺失或明细中
+// 无管理员角色（如 admin 兜底账号）时保持原旁路，兼容旧 Principal。
+func campusAdminApplies(user appmodel.User, projectID, campusID int64) bool {
+	if !user.ProjectAdmins[0] && !user.ProjectAdmins[projectID] {
+		return false
+	}
+	adminGrants := 0
+	for _, grantProjectID := range []int64{0, projectID} {
+		if !user.ProjectAdmins[grantProjectID] {
+			continue
+		}
+		for _, grant := range user.ProjectRoleGrants[grantProjectID] {
+			if !grant.IsAdmin {
+				continue
+			}
+			adminGrants++
+			if RoleAppliesToCampus(grant.CampusIDs, campusID) {
+				return true
+			}
+		}
+	}
+	return adminGrants == 0
 }

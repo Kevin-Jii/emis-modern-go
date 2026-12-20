@@ -419,13 +419,18 @@ func (s *Store) RoleDepartmentIDs(ctx context.Context, projectID, roleID int64) 
 	return departmentIDs, rows.Err()
 }
 
-// ListRoles 查询角色，并保持调用方约定的输入、输出和错误边界。
+// ListRoles 查询角色（含二期院区限定 CampusIDs，空集合 = 通用角色）。
 func (s *Store) ListRoles(ctx context.Context, projectID int64) ([]model.Role, error) {
-	return storehelper.QueryRows(ctx, s.db, `SELECT role_id, project_id, parent_role_id, role_name, role_key, is_admin, role_level, can_delegate, data_scope, COALESCE(DATE_FORMAT(valid_from, '%Y-%m-%dT%H:%i'), ''), COALESCE(DATE_FORMAT(valid_until, '%Y-%m-%dT%H:%i'), ''), status, COALESCE(remark,'') FROM roles WHERE project_id=? ORDER BY role_level, role_id`, func(rows *sql.Rows) (model.Role, error) {
+	roles, err := storehelper.QueryRows(ctx, s.db, `SELECT role_id, project_id, parent_role_id, role_name, role_key, is_admin, role_level, can_delegate, data_scope, COALESCE(DATE_FORMAT(valid_from, '%Y-%m-%dT%H:%i'), ''), COALESCE(DATE_FORMAT(valid_until, '%Y-%m-%dT%H:%i'), ''), status, COALESCE(remark,'') FROM roles WHERE project_id=? ORDER BY role_level, role_id`, func(rows *sql.Rows) (model.Role, error) {
 		var role model.Role
 		err := rows.Scan(&role.ID, &role.ProjectID, &role.ParentRoleID, &role.Name, &role.Key, &role.IsAdmin, &role.RoleLevel, &role.CanDelegate, &role.DataScope, &role.ValidFrom, &role.ValidUntil, &role.Status, &role.Remark)
 		return role, err
 	}, projectID)
+	if err != nil {
+		return nil, err
+	}
+	s.attachRoleCampuses(ctx, roles)
+	return roles, nil
 }
 
 // DelegatableRoles 执行角色，并保持调用方约定的输入、输出和错误边界。

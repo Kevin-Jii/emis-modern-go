@@ -143,6 +143,9 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		if err := syncRoleDelegation(ctx, tx, id, projectID, parentRoleID, validFrom, validUntil); err != nil {
 			return err
 		}
+		if err := syncRoleCampusesFromValues(ctx, tx, id, values); err != nil {
+			return err
+		}
 		return tx.Commit()
 	case "departments":
 		projectID := intValue(values["projectId"])
@@ -150,8 +153,35 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		if err := s.validateDepartmentScope(ctx, projectID, id, parentID); err != nil {
 			return err
 		}
-		_, err := s.db.ExecContext(ctx, `UPDATE departments SET parent_id=?, dept_name=?, order_num=?, status=? WHERE dept_id=? AND project_id=?`, parentID, values["deptName"], intValue(values["orderNum"]), defaultValue(values["status"], "0"), id, projectID)
-		return err
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		result, err := tx.ExecContext(ctx, `UPDATE departments SET parent_id=?, dept_name=?, order_num=?, status=? WHERE dept_id=? AND project_id=?`, parentID, values["deptName"], intValue(values["orderNum"]), defaultValue(values["status"], "0"), id, projectID)
+		if err != nil {
+			return err
+		}
+		// payload 携带 campusIds 时部门必须真实存在，避免给不存在的部门
+		// 写院区限定孤儿关联；未携带保持原有静默更新口径。
+		if _, present, parseErr := campusIDsFromValues(values); parseErr != nil {
+			return parseErr
+		} else if present {
+			if affected, affectedErr := result.RowsAffected(); affectedErr != nil {
+				return affectedErr
+			} else if affected == 0 {
+				// MySQL 默认 RowsAffected 只计实际变更行：部门存在但字段
+				// 未变时也为 0，需再确认存在性区分。
+				var exists int
+				if scanErr := tx.QueryRowContext(ctx, `SELECT 1 FROM departments WHERE dept_id=? AND project_id=? LIMIT 1`, id, projectID).Scan(&exists); scanErr != nil {
+					return ErrNotFound
+				}
+			}
+		}
+		if err := syncDepartmentCampusesFromValues(ctx, tx, id, values); err != nil {
+			return err
+		}
+		return tx.Commit()
 	case "dictionaries":
 		dictName := strings.TrimSpace(values["dictName"])
 		dictType := strings.TrimSpace(values["dictType"])
