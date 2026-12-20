@@ -214,11 +214,52 @@ func (s *Store) UpdateRegistrationEditAudited(ctx context.Context, projectID int
 
 // ListRegistrationEditDepartments 查询登记编辑部门，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListRegistrationEditDepartments(ctx context.Context, projectID int64, condition string, pageNum, pageSize int) (model.RegistrationEditDepartmentPage, error) {
-	_ = ctx
-	_ = projectID
-	_ = condition
-	// Departments are platform-owned; emergency no longer queries the platform catalog.
-	return model.RegistrationEditDepartmentPage{Rows: []model.RegistrationEditDepartment{}, Total: 0, PageNum: pageNum, PageSize: pageSize}, nil
+	empty := model.RegistrationEditDepartmentPage{Rows: []model.RegistrationEditDepartment{}, Total: 0, PageNum: pageNum, PageSize: pageSize}
+	if projectID <= 0 {
+		return empty, errors.New("project id must be positive")
+	}
+	condition = strings.TrimSpace(condition)
+	where := []string{"project_id=?", "status='0'"}
+	args := []any{projectID}
+	if condition != "" {
+		where = append(where, "(dept_name LIKE ? OR COALESCE(dept_code,'') LIKE ?)")
+		like := "%" + condition + "%"
+		args = append(args, like, like)
+	}
+	filter := strings.Join(where, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM departments WHERE "+filter, args...).Scan(&total); err != nil {
+		if isMissingRelationError(err) {
+			return empty, nil
+		}
+		return empty, err
+	}
+	offset := (pageNum - 1) * pageSize
+	queryArgs := append(append([]any{}, args...), pageSize, offset)
+	rows, err := s.db.QueryContext(ctx, `SELECT dept_id, COALESCE(dept_code,''), dept_name
+		FROM departments WHERE `+filter+` ORDER BY order_num, dept_id LIMIT ? OFFSET ?`, queryArgs...)
+	if err != nil {
+		if isMissingRelationError(err) {
+			return empty, nil
+		}
+		return empty, err
+	}
+	defer rows.Close()
+	result := make([]model.RegistrationEditDepartment, 0)
+	for rows.Next() {
+		var department model.RegistrationEditDepartment
+		if err := rows.Scan(&department.ID, &department.ComNo, &department.ComCName); err != nil {
+			return empty, err
+		}
+		if strings.TrimSpace(department.ComNo) == "" {
+			department.ComNo = strconv.FormatInt(department.ID, 10)
+		}
+		result = append(result, department)
+	}
+	if err := rows.Err(); err != nil {
+		return empty, err
+	}
+	return model.RegistrationEditDepartmentPage{Rows: result, Total: total, PageNum: pageNum, PageSize: pageSize}, nil
 }
 
 // ListRegistrationEditDictionaries 查询登记编辑字典，并保持调用方约定的输入、输出和错误边界。
@@ -227,13 +268,54 @@ func (s *Store) ListRegistrationEditDictionaries(ctx context.Context, projectID 
 	if len(typeCode) > 100 || !validRegistrationEditTypeCode(typeCode) {
 		return nil, ErrRegistrationEditDictionaryType
 	}
-	_ = ctx
-	_ = projectID
 	result := make(map[string][]model.RegistrationEditDictionaryItem)
 	if typeCode != "" {
 		result[registrationEditDictionaryKey(typeCode)] = []model.RegistrationEditDictionaryItem{}
 	}
+	if projectID <= 0 {
+		return nil, errors.New("project id must be positive")
+	}
+	query := `SELECT dictionary_item_id, type_code, info_code, info, COALESCE(remark, ''),
+		parent_code, order_num, version
+		FROM project_dictionary_items
+		WHERE project_id=? AND status='0'`
+	args := []any{projectID}
+	if typeCode != "" {
+		query += " AND type_code=?"
+		args = append(args, typeCode)
+	}
+	query += " ORDER BY type_code, order_num, dictionary_item_id"
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		if isMissingRelationError(err) {
+			return result, nil
+		}
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item model.RegistrationEditDictionaryItem
+		if err := rows.Scan(&item.ID, &item.TypeCode, &item.InfoCode, &item.Info, &item.Remark,
+			&item.ParentCode, &item.OrderNum, &item.Version); err != nil {
+			return nil, err
+		}
+		key := registrationEditDictionaryKey(item.TypeCode)
+		result[key] = append(result[key], item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return result, nil
+}
+
+func isMissingRelationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "doesn't exist") ||
+		strings.Contains(message, "no such table") ||
+		strings.Contains(message, "unknown table")
 }
 
 // ListRegistrationEditBeds 查询登记编辑床位，并保持调用方约定的输入、输出和错误边界。

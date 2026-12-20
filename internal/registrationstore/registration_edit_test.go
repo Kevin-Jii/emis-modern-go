@@ -41,6 +41,38 @@ func TestRegistrationEditMigrationDefinesScopedVersionedAggregate(t *testing.T) 
 	}
 }
 
+// TestRegistrationEditMigrationRegistersVueComponent 验证登记编辑菜单切换到 Vue 3 组件键。
+func TestRegistrationEditMigrationRegistersVueComponent(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "091_register_edit_application.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"component_key = 'register-edit'",
+		"'/registration-edit/records'",
+		"patient_context_required = 1",
+		"REGISTRATION_EDIT",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("register edit application migration is missing %q", required)
+		}
+	}
+}
+
+// TestMissingRelationErrorDetectsAbsentCatalogTables 验证拆库后平台表缺失时的识别边界。
+func TestMissingRelationErrorDetectsAbsentCatalogTables(t *testing.T) {
+	if !isMissingRelationError(errors.New("Error 1146: Table 'emis_emergency.departments' doesn't exist")) {
+		t.Fatal("MySQL missing table must be treated as absent catalog")
+	}
+	if !isMissingRelationError(errors.New("no such table: project_dictionary_items")) {
+		t.Fatal("SQLite missing table must be treated as absent catalog")
+	}
+	if isMissingRelationError(errors.New("connection refused")) {
+		t.Fatal("unrelated errors must not be treated as missing tables")
+	}
+}
+
 // TestRegistrationEditDictionaryKeysMapLegacyControls 验证登记编辑字典旧版兼容的预期行为、异常边界和回归约束。
 func TestRegistrationEditDictionaryKeysMapLegacyControls(t *testing.T) {
 	tests := map[string]string{
