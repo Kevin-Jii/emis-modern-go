@@ -22,6 +22,7 @@ Git 用户：Sigma <jeckwell@126.com>
 | 应用中心 | `/api/v1/projects/{projectId}/application-center*` |
 | 管理资源 | `/api/v1/admin/{resource}` |
 | 患者列表 | `/api/v1/projects/{projectId}/patients` |
+| 健康教育目录 | `/api/v1/projects/{projectId}/health-education/items` |
 | 项目业务字典 | `/api/v1/projects/{projectId}/dictionaries/items` |
 | 项目知识库 | `/api/v1/projects/{projectId}/knowledge-base/libraries`、`/libraries/{knowledgeBaseId}/nodes` |
 | 项目人员目录 | `/api/v1/projects/{projectId}/users`、`/users/roles` |

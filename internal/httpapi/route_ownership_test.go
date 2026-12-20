@@ -49,6 +49,7 @@ var projectRouteOwnership = map[string]Profile{
 	"rescue-observation":        ProfileEmergency,
 	"equipment":                 ProfileEmergency,
 	"gradeforms":                ProfileEmergency,
+	"health-education":          ProfileEmergency,
 	"nurse-workstation":         ProfileEmergency,
 	"nursing-management":        ProfileEmergency,
 	"patients":                  ProfileEmergency,
