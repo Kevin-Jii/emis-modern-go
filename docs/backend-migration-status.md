@@ -46,7 +46,7 @@ Git 用户：Sigma <jeckwell@126.com>
 | ---: | --- | --- | --- | --- | --- | --- |
 | 1 | 公共字典、用户、患者 | `API_READY` | 项目业务字典、人员目录、真实项目角色、患者列表、字段元数据和患者操作 REST 已实现；平台管理资源保持独立 | 20 个业务字典、1 个人员检索、4 个患者列表包装和患者详情抽屉已迁移；角色包装和部分写操作仍为 legacy | MPI、HIS、正式身份提供方 | 迁移剩余资源、移除旧模拟登录页并补齐患者服务分层 |
 | 2 | 挂号表单 | `FRONTEND_MIGRATED` | 5 类登记资源、犬伤注射批量子资源和流调子资源已实现；service/repository 分层与事务内审计已接入 | 16 个包装函数已切换 REST，院区 Adapter 和 version 已接入 | MPI、HIS | 权限/时间策略数据库集成测试、注释覆盖和默认/非默认院区页面验证 |
-| 3 | 预检分诊 | `FRONTEND_MIGRATED` | 分诊超时规则、群伤事件/协调/人员/统计、设备租借/归还/维修已实现；群伤急诊建档具备 MPI/HIS 类型契约 | 分诊规则、群伤和设备租借页面已切换 REST；人员写操作使用 memberId/version，外部未配置时显示真实失败 | MPI、HIS、LIS、实时消息 | 群伤急诊建档外部联调、候诊/超时患者列表、提醒确认、WebSocket、隔离 MySQL 行为测试和院区页面验证 |
+| 3 | 预检分诊 | `FRONTEND_MIGRATED` | 分诊超时规则、群伤事件/协调/人员/统计、设备租借/归还/维修已实现；群伤急诊建档具备 MPI/HIS 类型契约 | 预检患者列表、分诊规则、群伤事件/人员/协调/统计、绿色通道、候诊超时提醒和设备租借页面已注册到预检分诊应用并切换 REST；人员写操作使用 memberId/version，外部未配置时显示真实失败 | MPI、HIS、LIS、实时消息 | 群伤急诊建档外部联调、提醒确认、WebSocket、隔离 MySQL 行为测试和院区页面验证 |
 | 4 | 抢救留观与床位 | `FRONTEND_MIGRATED` | `internal/roomapi` 已注册床位、在床患者、待分配、换床 REST；项目隔离、version 和审计已接入 | Vue 3 `observation-room` 床位卡已接入真实 REST；抢救留观患者列表改用项目级 `GET /patients`，详情抽屉读取患者操作 REST | HIS | 隔离 MySQL 行为测试、真实院区换床验收后才能标 `VERIFIED`；护理记录仍由护理管理模块承接 |
 | 5 | 医生医嘱与费用 | `FRONTEND_MIGRATED` | 在床患者、共享医嘱 CRUD/停止/撤销和共享费用撤销 REST 已实现；项目/行级隔离、version 和事务审计已接入 | 医嘱管理、医嘱撤销、费用撤销三个 Vue 页面已接入真实 REST | HIS、LIS、PACS 和打印仅用于历史/实时同步及外部检查检验、打印 | 生产 Adapter 和真实院区数据联调；本地核心流程已完成 |
 | 6 | 护士执行与交接 | `WAITING_EXTERNAL` | 通用在床患者和 10 类 records 已实现；输液贴新增 HIS 列表、排序和 PrintService 预览/打印专用 REST | 17 个菜单使用通用工作台；输液贴使用独立 Vue 3 页面，旧 Vue 2 同步切换新 REST | 输液贴等待真实 HIS 与 PrintService Adapter；LIS 和其他历史同步仍待接入 | 配置生产 Adapter、验证真实处方字段和打印模板、补隔离 MySQL 行为测试 |
@@ -116,4 +116,5 @@ Git 用户：Sigma <jeckwell@126.com>
 - 2026-12-21 知识库管理：Vue 3 页面接入项目级 `/knowledge-base/management*` REST，覆盖目录、节点、部门授权和 Excel 导入导出。迁移 `096_knowledge_base_manage_menu.sql` 注册系统设置菜单。
 - 2026-12-21 急诊协同：六个 Vue 工作区接入 `/emergency-coordination/{resource}` REST，支持筛选、新增、更新、时间轴和版本化状态流转。外部 LIS/PACS、HIS 和叫号屏仍待接入。
 - 2026-12-21 患者详情：抢救留观患者列表接入患者操作 REST 详情抽屉，读取历史就诊、医嘱、体温单、检查检验、转归、会诊和健康宣教。
+- 2026-12-21 预检分诊：应用菜单注册预检患者列表、群伤事件、分诊分级、绿色通道、候诊超时提醒和设备租借维修。群伤页面接入人员、协调、统计和急诊建档 REST。迁移 `097_pre_triage_application_menus.sql`。
 - 本轮完成门槛保持不变：旧 Vue 页面与新调用对应；Go handler、权限、OpenAPI、迁移和测试同步；数据来自真实数据库或明确配置；缺少外部契约时返回明确错误，不使用 mock。

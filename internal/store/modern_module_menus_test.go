@@ -142,3 +142,32 @@ func TestKnowledgeBaseManageMenuRegistersVueComponent(t *testing.T) {
 		}
 	}
 }
+
+// TestPreTriageApplicationMenusRegisterVueComponents 验证预检分诊已迁移页面注册到应用菜单。
+func TestPreTriageApplicationMenusRegisterVueComponents(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "097_pre_triage_application_menus.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'/pre-triage/patients'",
+		"'pre-triage-patients'",
+		"'/pre-triage/injury'",
+		"'mass-casualty-events'",
+		"'/pre-triage/grade'",
+		"'triage-timeout-rules'",
+		"'/pre-triage/greenway'",
+		"'green-way-patients'",
+		"'/pre-triage/reminder'",
+		"'triage-timeout-reminders'",
+		"'/pre-triage/equipment'",
+		"'equipment-lease'",
+		"'PRE_TRIAGE_INJURY'",
+		"'PRE_TRIAGE_LEASE'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("pre-triage application menu migration is missing %q", required)
+		}
+	}
+}
