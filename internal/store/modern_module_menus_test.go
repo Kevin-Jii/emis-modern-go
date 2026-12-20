@@ -124,3 +124,21 @@ func TestMedicationAndBedMenusRegisterVueComponents(t *testing.T) {
 		}
 	}
 }
+
+// TestKnowledgeBaseManageMenuRegistersVueComponent 验证知识库管理菜单切换到 Vue 3 组件键。
+func TestKnowledgeBaseManageMenuRegistersVueComponent(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "096_knowledge_base_manage_menu.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'/knowledge-base'",
+		"'knowledge-base-manage'",
+		"'settings-knowledge-base'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("knowledge base manage menu migration is missing %q", required)
+		}
+	}
+}
