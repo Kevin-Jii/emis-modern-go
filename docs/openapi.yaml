@@ -55,6 +55,8 @@ tags:
     description: 项目隔离的文书模板、文书内容和 PDF 渲染任务。
   - name: Gradeforms
     description: 项目和患者隔离的评分量表、每日系统评估及院区量表记录。
+  - name: Nursing Management
+    description: 项目级病情护理记录、交接单、毒麻药品登记、入院评估和系统评估。
   - name: Consultation Registration
     description: 旧版会诊登记审签的项目 REST 边界；数据源契约确认前返回 501。
   - name: Not Menu Iframe
@@ -2754,6 +2756,100 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/nursing-management/admission-assessment:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+    get:
+      tags: [Nursing Management]
+      summary: 查询患者最近一次入院护理评估
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: emgSeq, in: query, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        '200': { $ref: '#/components/responses/NursingManagementRecordResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/nursing-management/{nursingResource}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/NursingManagementResource' }
+    get:
+      tags: [Nursing Management]
+      summary: 分页查询护理管理记录
+      description: 必须携带 emgSeq；结果按项目、患者和当前用户数据范围过滤。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: emgSeq, in: query, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { $ref: '#/components/parameters/PageNum' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { name: tempno, in: query, schema: { type: string } }
+        - { name: startTime, in: query, schema: { type: string, format: date } }
+        - { name: endTime, in: query, schema: { type: string, format: date } }
+        - { name: patientName, in: query, schema: { type: string } }
+        - { name: drugName, in: query, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/NursingManagementPageResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Nursing Management]
+      summary: 创建护理管理记录
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NursingManagementRecordInput' }
+      responses:
+        '201': { $ref: '#/components/responses/NursingManagementRecordResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/nursing-management/{nursingResource}/{recordId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { $ref: '#/components/parameters/NursingManagementResource' }
+      - { name: recordId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    put:
+      tags: [Nursing Management]
+      summary: 使用乐观锁更新护理管理记录
+      description: 必须提交最近一次查询返回的 version；冲突返回 CONCURRENT_MODIFICATION。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NursingManagementUpdateInput' }
+      responses:
+        '200': { $ref: '#/components/responses/NursingManagementRecordResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Nursing Management]
+      summary: 删除护理管理记录
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/projects/{projectId}/nursing-management/external-forms:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+    get:
+      tags: [Nursing Management]
+      summary: 查询旧版第三方护理单
+      description: 缺少可验证外部契约时返回 503 EXTERNAL_DEPENDENCY_UNAVAILABLE。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /v1/projects/{projectId}/emergency-coordination/summary:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -4614,6 +4710,13 @@ components:
       name: recordId
       required: true
       schema: { type: integer, format: int64, minimum: 1 }
+    NursingManagementResource:
+      in: path
+      name: nursingResource
+      required: true
+      schema:
+        type: string
+        enum: [admission-assessments, system-assessments, condition-records, handover-records, drug-registrations]
     ProjectId:
       in: path
       name: projectId
@@ -4865,6 +4968,28 @@ components:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/GradeformPage' }
+    NursingManagementRecordResponse:
+      description: 护理管理记录响应
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/NursingManagementRecord' }
+    NursingManagementPageResponse:
+      description: 护理管理分页响应
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/SuccessResponse' }
+              - type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/NursingManagementPage' }
     RenderJobResponse:
       description: PDF 渲染任务响应
       content:
@@ -6339,6 +6464,44 @@ components:
         version: { type: integer, format: int64, minimum: 1, description: 更新时必填，新增时不得提交。 }
         fields:
           $ref: '#/components/schemas/GradeformFields'
+    NursingManagementRecordInput:
+      type: object
+      additionalProperties: true
+      required: [emgSeq, fields]
+      properties:
+        emgSeq: { type: integer, format: int64, minimum: 1 }
+        patientId: { type: integer, format: int64 }
+        vstCad: { type: string }
+        patientName: { type: string }
+        businessNo: { type: string }
+        occurredAt: { type: string }
+        fields: { type: object, additionalProperties: true }
+    NursingManagementUpdateInput:
+      type: object
+      additionalProperties: true
+      required: [version, fields]
+      properties:
+        emgSeq: { type: integer, format: int64, minimum: 1 }
+        occurredAt: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
+        fields: { type: object, additionalProperties: true }
+    NursingManagementRecord:
+      type: object
+      additionalProperties: true
+      properties:
+        recordId: { type: integer, format: int64 }
+        emgSeq: { type: integer, format: int64 }
+        version: { type: integer, format: int64, minimum: 1 }
+    NursingManagementPage:
+      type: object
+      required: [rows, total, pageNum, pageSize]
+      properties:
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/NursingManagementRecord' }
+        total: { type: integer }
+        pageNum: { type: integer }
+        pageSize: { type: integer }
     GradeformAssessmentKind:
       type: string
       description: 旧 sysAssess 目录量表的稳定类型键。
