@@ -20,6 +20,7 @@ func TestFirstAidPatientRoutesRequireAuthentication(t *testing.T) {
 		{http.MethodPut, "/api/v1/projects/12/first-aid/patients/9"},
 		{http.MethodGet, "/api/v1/projects/12/first-aid/patients/9/encounters"},
 		{http.MethodPost, "/api/v1/projects/12/first-aid/encounters/7/transitions"},
+		{http.MethodGet, "/api/v1/projects/12/first-aid/encounters/7/events"},
 	} {
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(request.method, request.path, nil))
