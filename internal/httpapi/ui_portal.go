@@ -33,12 +33,18 @@ func (s *Server) apiPortalMenus(w http.ResponseWriter, r *http.Request) {
 		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
 		return
 	}
+	currentCampusID, campusErr := resolveCurrentCampus(user, requestedCampusID(r))
+	if campusErr != nil {
+		s.writeCampusError(w, campusErr)
+		return
+	}
 	groups, err := s.portalMenuGroups(r.Context(), user)
 	if err != nil {
 		s.writeMessage(w, http.StatusInternalServerError, "查询平台菜单失败")
 		return
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": groups})
+	// 平台菜单本身不分院区，响应带当前院区上下文供客户端切换器使用。
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": groups, "campusId": currentCampusID, "campuses": s.campusesForUser(r.Context(), user)})
 }
 
 // portalMenuGroups 执行门户菜单，并保持调用方约定的输入、输出和错误边界。

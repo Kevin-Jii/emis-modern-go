@@ -90,6 +90,11 @@ func (s *Server) registerPlatformGlobalRoutes(router chi.Router) {
 	router.Get("/api/v1/notifications/stream", s.notificationAPI.ApiNotificationStream)
 	router.Put("/api/v1/notifications/read-all", s.notificationAPI.ApiNotificationsReadAll)
 	router.Put("/api/v1/notifications/{notificationId}/read", s.notificationAPI.ApiNotificationRead)
+	// 桌面端版本发布：公开接口（未登录也要查更新/拉清单），
+	// 只注册在 platform/unified，不进业务服务。
+	router.Get("/api/v1/desktop/version", s.apiDesktopVersion)
+	router.Get("/api/v1/desktop/updates/{file}", s.apiDesktopUpdateFile)
+	router.Head("/api/v1/desktop/updates/{file}", s.apiDesktopUpdateFile)
 	s.registerKnowledgePages(router)
 }
 

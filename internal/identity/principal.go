@@ -9,6 +9,8 @@ type Principal struct {
 	RealName           string
 	DeptID             int64
 	DeptName           string
+	CampusIDs          []int64
+	DefaultCampusID    int64
 	Roles              []string
 	Permissions        []string
 	ProjectRoles       map[int64][]string

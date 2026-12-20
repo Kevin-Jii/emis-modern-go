@@ -149,6 +149,7 @@ func introspectionIdentity(user model.User) map[string]any {
 	return map[string]any{
 		"userId": user.ID, "userName": user.Username, "employeeNo": user.EmployeeNo,
 		"empName": user.RealName, "deptId": user.DeptID, "deptName": user.DeptName,
+		"campusIds": campusIDsOrEmpty(user.CampusIDs), "defaultCampusId": user.DefaultCampusID,
 		"roles": user.Roles, "permissions": user.Permissions,
 		"projectRoles": user.ProjectRoles, "projectPermissions": user.ProjectPermissions,
 		"projectAdmins": user.ProjectAdmins, "projectMenuGrants": user.ProjectMenuGrants,
@@ -158,7 +159,7 @@ func introspectionIdentity(user model.User) map[string]any {
 
 // publicUser 执行用户，并保持调用方约定的输入、输出和错误边界。
 func publicUser(user model.User) map[string]any {
-	return map[string]any{"userId": user.ID, "userName": user.Username, "employeeNo": user.EmployeeNo, "empName": user.RealName, "nickName": user.NickName, "deptId": user.DeptID, "deptName": user.DeptName, "phonenumber": user.Phone, "email": user.Email, "avatar": user.Avatar, "sex": user.Sex, "status": user.Status, "hospitalCode": user.HospitalCode, "hospitalRdn": user.HospitalRDN, "hospitalName": user.HospitalName, "projectRoles": user.ProjectRoles, "projectDataScopes": user.ProjectDataScopes}
+	return map[string]any{"userId": user.ID, "userName": user.Username, "employeeNo": user.EmployeeNo, "empName": user.RealName, "nickName": user.NickName, "deptId": user.DeptID, "deptName": user.DeptName, "phonenumber": user.Phone, "email": user.Email, "avatar": user.Avatar, "sex": user.Sex, "status": user.Status, "hospitalCode": user.HospitalCode, "hospitalRdn": user.HospitalRDN, "hospitalName": user.HospitalName, "campusIds": campusIDsOrEmpty(user.CampusIDs), "defaultCampusId": user.DefaultCampusID, "projectRoles": user.ProjectRoles, "projectDataScopes": user.ProjectDataScopes}
 }
 
 // buildLegacyMenus 构建旧版兼容菜单，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。

@@ -25,6 +25,8 @@ type User struct {
 	HospitalCode       string                     `json:"hospitalCode"`
 	HospitalRDN        string                     `json:"hospitalRdn"`
 	HospitalName       string                     `json:"hospitalName"`
+	CampusIDs          []int64                    `json:"campusIds,omitempty"`
+	DefaultCampusID    int64                      `json:"defaultCampusId,omitempty"`
 	Roles              []string                   `json:"roles,omitempty"`
 	Permissions        []string                   `json:"permissions,omitempty"`
 	ProjectRoles       map[int64][]string         `json:"-"`
@@ -87,20 +89,21 @@ type Project struct {
 }
 
 type Menu struct {
-	ID           int64  `json:"menuId"`
-	ProjectID    int64  `json:"projectId"`
-	ParentID     int64  `json:"parentId"`
-	Name         string `json:"menuName"`
-	Path         string `json:"path"`
-	Component    string `json:"component"`
-	MenuType     string `json:"menuType"`
-	ModuleCode   string `json:"moduleCode"`
-	CustomAction string `json:"customAction"`
-	Permission   string `json:"perms"`
-	Icon         string `json:"icon"`
-	OrderNum     int    `json:"orderNum"`
-	Visible      string `json:"visible"`
-	Status       string `json:"status"`
+	ID           int64   `json:"menuId"`
+	ProjectID    int64   `json:"projectId"`
+	ParentID     int64   `json:"parentId"`
+	Name         string  `json:"menuName"`
+	Path         string  `json:"path"`
+	Component    string  `json:"component"`
+	MenuType     string  `json:"menuType"`
+	ModuleCode   string  `json:"moduleCode"`
+	CustomAction string  `json:"customAction"`
+	Permission   string  `json:"perms"`
+	Icon         string  `json:"icon"`
+	OrderNum     int     `json:"orderNum"`
+	Visible      string  `json:"visible"`
+	Status       string  `json:"status"`
+	CampusIDs    []int64 `json:"campusIds,omitempty"`
 }
 
 // IframePrintCapability 定义内嵌页面打印能力状态使用的数据结构。

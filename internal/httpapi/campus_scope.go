@@ -1,0 +1,214 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/model"
+)
+
+// 三级模型一期（docs/campus-model-plan.md 5/6）：当前院区是会话上下文，
+// 请求以 ?campusId= 声明，服务端校验用户归属后生效。无归属用户不收窄；
+// 未声明时用默认院区（无默认取第一个归属；无归属为 0=不限）。
+
+var (
+	errInvalidCampusID  = errors.New("院区 ID 无效")
+	errCampusForbidden  = errors.New("没有该院区的访问权限")
+	errProjectNotCampus = errors.New("项目未绑定当前院区")
+)
+
+// resolveCurrentCampus 解析并校验当前院区：requested 为空取默认/首个归属；
+// 有归属用户声明归属外院区返回 errCampusForbidden；无归属用户不限。
+func resolveCurrentCampus(user model.User, requested string) (int64, error) {
+	requested = strings.TrimSpace(requested)
+	if requested == "" {
+		if user.DefaultCampusID > 0 {
+			return user.DefaultCampusID, nil
+		}
+		if len(user.CampusIDs) > 0 {
+			return user.CampusIDs[0], nil
+		}
+		return 0, nil
+	}
+	campusID, err := strconv.ParseInt(requested, 10, 64)
+	if err != nil || campusID <= 0 {
+		return 0, errInvalidCampusID
+	}
+	if len(user.CampusIDs) > 0 && !slices.Contains(user.CampusIDs, campusID) {
+		return 0, errCampusForbidden
+	}
+	return campusID, nil
+}
+
+// requestedCampusID 从查询参数取声明的当前院区（兼容 campus_id）。
+func requestedCampusID(r *http.Request) string {
+	return firstValue(r.URL.Query(), "campusId", "campus_id")
+}
+
+// writeCampusError 把当前院区校验错误映射为统一响应。
+func (s *Server) writeCampusError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errInvalidCampusID) {
+		s.writeMessage(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.writeMessage(w, http.StatusForbidden, err.Error())
+}
+
+// filterMenusByCampus 按适用院区过滤菜单：campusID=0 不过滤；菜单适用院区
+// 为空 = 全部院区适用；父级目录因下级可见而保留（补齐祖先链）。
+func filterMenusByCampus(menus []model.Menu, campusID int64) []model.Menu {
+	if campusID <= 0 {
+		return menus
+	}
+	byID := make(map[int64]model.Menu, len(menus))
+	for _, menu := range menus {
+		byID[menu.ID] = menu
+	}
+	selected := make(map[int64]bool, len(menus))
+	for _, menu := range menus {
+		if len(menu.CampusIDs) > 0 && !slices.Contains(menu.CampusIDs, campusID) {
+			continue
+		}
+		for current := menu; ; {
+			if selected[current.ID] {
+				break
+			}
+			selected[current.ID] = true
+			parent, exists := byID[current.ParentID]
+			if current.ParentID <= 0 || !exists {
+				break
+			}
+			current = parent
+		}
+	}
+	filtered := make([]model.Menu, 0, len(selected))
+	for _, menu := range menus {
+		if selected[menu.ID] {
+			filtered = append(filtered, menu)
+		}
+	}
+	return filtered
+}
+
+// boundCampusScope 计算 bound 项目列表的院区收窄集合：
+// 声明了 campusId 只返回该院区；未声明且有归属只返回归属院区；
+// 无归属返回 nil 表示不收窄（全部已绑定项目）。同时返回当前院区。
+func boundCampusScope(user model.User, requested string) (allowed []int64, current int64, err error) {
+	current, err = resolveCurrentCampus(user, requested)
+	if err != nil {
+		return nil, 0, err
+	}
+	if strings.TrimSpace(requested) != "" {
+		return []int64{current}, current, nil
+	}
+	if len(user.CampusIDs) > 0 {
+		return user.CampusIDs, current, nil
+	}
+	return nil, current, nil
+}
+
+// filterProjectsByCampuses 按院区绑定关系过滤项目；allowed 为空不收窄。
+func filterProjectsByCampuses(projects []model.Project, bindings map[int64][]int64, allowed []int64) []model.Project {
+	if len(allowed) == 0 {
+		return projects
+	}
+	filtered := make([]model.Project, 0, len(projects))
+	for _, project := range projects {
+		for _, campusID := range bindings[project.ID] {
+			if slices.Contains(allowed, campusID) {
+				filtered = append(filtered, project)
+				break
+			}
+		}
+	}
+	return filtered
+}
+
+// projectBoundToCampus 判断项目是否绑定指定启用院区；campusID=0 不限。
+func projectBoundToCampus(bindings map[int64][]int64, projectID, campusID int64) bool {
+	if campusID <= 0 {
+		return true
+	}
+	return slices.Contains(bindings[projectID], campusID)
+}
+
+// campusesForUser 返回用户可见院区列表：有归属只返回其启用院区；
+// 无归属返回全部启用院区（供切换器选择）。目录查询失败降级为空列表，
+// 不阻断 session/portal。
+func (s *Server) campusesForUser(ctx context.Context, user model.User) []model.Campus {
+	campuses, err := s.store.ListCampuses(ctx)
+	if err != nil {
+		return []model.Campus{}
+	}
+	visible := make([]model.Campus, 0, len(campuses))
+	for _, campus := range campuses {
+		if !campus.Enabled {
+			continue
+		}
+		if len(user.CampusIDs) > 0 && !slices.Contains(user.CampusIDs, campus.ID) {
+			continue
+		}
+		visible = append(visible, campus)
+	}
+	return visible
+}
+
+// apiCampuses 院区目录：桌面端选择器/配置界面用。默认返回启用院区；
+// 平台管理员额外可见停用院区（配置场景）。
+func (s *Server) apiCampuses(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		s.writeMessage(w, 401, "登录已失效")
+		return
+	}
+	if r.Method != http.MethodGet {
+		s.writeMessage(w, http.StatusMethodNotAllowed, "请求方法不允许")
+		return
+	}
+	campuses, err := s.store.ListCampuses(r.Context())
+	if err != nil {
+		s.writeMessage(w, 500, "查询院区失败")
+		return
+	}
+	if !apihelper.IsSuperAdmin(user) {
+		enabled := make([]model.Campus, 0, len(campuses))
+		for _, campus := range campuses {
+			if campus.Enabled {
+				enabled = append(enabled, campus)
+			}
+		}
+		campuses = enabled
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": campuses})
+}
+
+// checkProjectCampusScope 校验当前院区下项目绑定该院区（campusID=0 不限）。
+func (s *Server) checkProjectCampusScope(ctx context.Context, projectID, campusID int64) error {
+	if campusID <= 0 {
+		return nil
+	}
+	bindings, err := s.store.ProjectCampusBindings(ctx)
+	if err != nil {
+		return err
+	}
+	if !projectBoundToCampus(bindings, projectID, campusID) {
+		return errProjectNotCampus
+	}
+	return nil
+}
+
+// attachUserCampusRows 给用户管理列表/详情行补 campusIds 与 defaultCampusId。
+func (s *Server) attachUserCampusRows(ctx context.Context, rows []map[string]any) {
+	assignments := s.store.UserCampusAssignments(ctx)
+	for _, row := range rows {
+		assignment := assignments[int64Value(fmt.Sprint(row["user_id"]))]
+		row["campusIds"] = campusIDsOrEmpty(assignment.CampusIDs)
+		row["defaultCampusId"] = assignment.DefaultCampusID
+	}
+}

@@ -14,7 +14,9 @@ import (
 )
 
 // Middleware 缓冲 JSON 对象响应并注入 requestId/timestamp；
-// 非 JSON、JSON 数组与流式响应（SSE）原样透传。
+// 非 JSON、JSON 数组与流式响应（SSE）原样透传。桌面端更新清单
+// （/api/v1/desktop/updates/）是静态文件托管，内容须与磁盘字节
+// 一致（updater 按清单/校验和工作），同样原样透传不注入。
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID := logging.RequestID(r.Context())
@@ -26,6 +28,10 @@ func Middleware(next http.Handler) http.Handler {
 			r = r.WithContext(logging.WithRequestID(r.Context(), requestID))
 		}
 		w.Header().Set("X-Request-ID", requestID)
+		if strings.HasPrefix(r.URL.Path, "/api/v1/desktop/updates/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		writer := &envelopeWriter{ResponseWriter: w, requestID: requestID}
 		next.ServeHTTP(writer, r)
 		writer.finish()

@@ -7,6 +7,7 @@ func PrincipalFromUser(user User) identity.Principal {
 	return identity.Principal{
 		ID: user.ID, Username: user.Username, EmployeeNo: user.EmployeeNo,
 		RealName: user.RealName, DeptID: user.DeptID, DeptName: user.DeptName,
+		CampusIDs: user.CampusIDs, DefaultCampusID: user.DefaultCampusID,
 		Roles: user.Roles, Permissions: user.Permissions,
 		ProjectRoles: user.ProjectRoles, ProjectPermissions: user.ProjectPermissions,
 		ProjectAdmins: user.ProjectAdmins, ProjectMenuGrants: user.ProjectMenuGrants,
@@ -19,6 +20,7 @@ func UserFromPrincipal(p identity.Principal) User {
 	return User{
 		ID: p.ID, Username: p.Username, EmployeeNo: p.EmployeeNo,
 		RealName: p.RealName, DeptID: p.DeptID, DeptName: p.DeptName,
+		CampusIDs: p.CampusIDs, DefaultCampusID: p.DefaultCampusID,
 		Roles: p.Roles, Permissions: p.Permissions,
 		ProjectRoles: p.ProjectRoles, ProjectPermissions: p.ProjectPermissions,
 		ProjectAdmins: p.ProjectAdmins, ProjectMenuGrants: p.ProjectMenuGrants,

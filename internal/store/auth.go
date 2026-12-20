@@ -192,6 +192,7 @@ func (s *Store) enrichUser(ctx context.Context, user model.User) (model.User, er
 		user.Permissions = []string{"*:*:*"}
 		user.ProjectPermissions[0] = []string{"*:*:*"}
 	}
+	s.attachUserCampuses(ctx, &user)
 	return user, nil
 }
 

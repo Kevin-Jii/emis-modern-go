@@ -44,3 +44,16 @@ func TestMiddlewarePassthroughNonJSON(t *testing.T) {
 		t.Fatalf("body=%q", rec.Body.String())
 	}
 }
+
+func TestMiddlewarePassthroughDesktopUpdateManifest(t *testing.T) {
+	manifest := `{"version":"0.2.0"}`
+	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = w.Write([]byte(manifest))
+	}))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/desktop/updates/update-darwin-arm64.json", nil))
+	if rec.Body.String() != manifest {
+		t.Fatalf("manifest must be byte-identical, got %s", rec.Body.String())
+	}
+}

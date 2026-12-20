@@ -35,6 +35,11 @@ func parsePayload(r *http.Request) (url.Values, error) {
 		for key, value := range payload {
 			if items, ok := value.([]any); ok {
 				values.Del(key)
+				if len(items) == 0 {
+					// 空数组保留存在标记，区分「未携带」与「显式清空」
+					//（如 campusIds: [] 清除院区配置）。
+					values.Add(key, "")
+				}
 				for _, item := range items {
 					values.Add(key, fmt.Sprint(item))
 				}
@@ -90,7 +95,41 @@ func menuFromPayload(payload url.Values) model.Menu {
 		OrderNum:     int(int64Value(firstValue(payload, "orderNum", "order_num"))),
 		Visible:      defaultString(firstValue(payload, "visible"), "0"),
 		Status:       defaultString(firstValue(payload, "status"), "0"),
+		CampusIDs:    campusIDsFromPayload(payload),
 	}
+}
+
+// campusIDsFromPayload 解析菜单适用院区：未携带 campusIds 返回 nil
+// （保持现有配置）；携带（含空数组/空串）返回集合，空集合 = 全部院区适用。
+func campusIDsFromPayload(payload url.Values) []int64 {
+	values, present := payload["campusIds"]
+	if !present {
+		values, present = payload["campus_ids"]
+	}
+	if !present {
+		return nil
+	}
+	ids := make([]int64, 0, len(values))
+	seen := make(map[int64]bool, len(values))
+	for _, value := range values {
+		for item := range strings.SplitSeq(value, ",") {
+			id := int64Value(item)
+			if id <= 0 || seen[id] {
+				continue
+			}
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// campusIDsOrEmpty 保证 JSON 输出为 [] 而非 null。
+func campusIDsOrEmpty(ids []int64) []int64 {
+	if ids == nil {
+		return []int64{}
+	}
+	return ids
 }
 
 // int64Value 把去除空白后的十进制文本转换为 int64，格式无效时按零值处理。

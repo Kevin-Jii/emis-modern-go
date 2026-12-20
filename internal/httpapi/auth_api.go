@@ -9,6 +9,7 @@ package httpapi
 import (
 	"emis-unified-go/docs"
 	"emis-unified-go/internal/apihelper"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -29,11 +30,15 @@ func (s *Server) openAPIDocument(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// apiLogin 处理登录接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
+// apiLogin 处理登录接口请求，与页面登录共用滑动验证校验，通过后才校验账号密码并签发令牌。
 func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	payload, err := parsePayload(r)
 	if err != nil {
 		s.writeMessage(w, 400, "请求参数格式错误")
+		return
+	}
+	if !loginSliderVerified(payload.Get("sliderVerification")) {
+		s.writeMessage(w, http.StatusBadRequest, "请先完成滑动验证")
 		return
 	}
 	user, token, err := s.authenticate(r.Context(), payload)
@@ -64,7 +69,7 @@ func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success"})
 }
 
-// apiProjects 查询当前用户可访问的已绑定项目目录。
+// apiProjects 查询项目目录：默认返回全部项目，GET 带 bound=1 时只返回绑定到启用院区的项目；两种口径共用同一套权限过滤。
 func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
@@ -94,15 +99,51 @@ func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 		s.writeMessage(w, 405, "请求方法不允许")
 		return
 	}
-	projects, err := s.store.ListProjects(r.Context())
+	bound := boundProjectsRequested(r)
+	var allowedCampuses []int64
+	currentCampusID := int64(0)
+	if bound {
+		var campusErr error
+		allowedCampuses, currentCampusID, campusErr = boundCampusScope(user, requestedCampusID(r))
+		if campusErr != nil {
+			s.writeCampusError(w, campusErr)
+			return
+		}
+	} else {
+		// 非 bound 口径不收窄，但当前院区仍解析并校验归属。
+		var campusErr error
+		currentCampusID, campusErr = resolveCurrentCampus(user, requestedCampusID(r))
+		if campusErr != nil {
+			s.writeCampusError(w, campusErr)
+			return
+		}
+	}
+	listProjects := s.store.ListProjects
+	if bound {
+		listProjects = s.store.ListBoundProjects
+	}
+	projects, err := listProjects(r.Context())
 	if err != nil {
 		s.writeMessage(w, 500, "查询项目失败")
 		return
 	}
+	if bound && len(allowedCampuses) > 0 {
+		bindings, bindingsErr := s.store.ProjectCampusBindings(r.Context())
+		if bindingsErr != nil {
+			s.writeMessage(w, 500, "查询项目院区绑定失败")
+			return
+		}
+		projects = filterProjectsByCampuses(projects, bindings, allowedCampuses)
+	}
 	if !apihelper.ResourcePermissionAllowedForProject(user, "projects", "read", 0) {
 		projects = accessibleProjects(user, projects)
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": projects})
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": projects, "campusId": currentCampusID, "campuses": s.campusesForUser(r.Context(), user)})
+}
+
+// boundProjectsRequested 判断项目列表请求是否要求已绑定口径，仅 bound=1 生效，其余取值保持默认全部项目。
+func boundProjectsRequested(r *http.Request) bool {
+	return strings.TrimSpace(r.URL.Query().Get("bound")) == "1"
 }
 
 // apiProjectDetail 处理详情接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
@@ -123,6 +164,11 @@ func (s *Server) apiProjectDetail(w http.ResponseWriter, r *http.Request) {
 			s.writeMessage(w, 400, "项目 ID 无效")
 			return
 		}
+		currentCampusID, campusErr := resolveCurrentCampus(user, requestedCampusID(r))
+		if campusErr != nil {
+			s.writeCampusError(w, campusErr)
+			return
+		}
 		project, err := s.store.BoundProjectByID(r.Context(), projectID)
 		if err != nil {
 			s.writeMessage(w, 404, "项目未绑定到启用院区")
@@ -132,16 +178,25 @@ func (s *Server) apiProjectDetail(w http.ResponseWriter, r *http.Request) {
 			s.writeMessage(w, http.StatusForbidden, "没有该项目的访问权限")
 			return
 		}
+		if scopeErr := s.checkProjectCampusScope(r.Context(), projectID, currentCampusID); scopeErr != nil {
+			if errors.Is(scopeErr, errProjectNotCampus) {
+				s.writeMessage(w, http.StatusForbidden, scopeErr.Error())
+			} else {
+				s.writeMessage(w, 500, "查询项目院区绑定失败")
+			}
+			return
+		}
 		menus, err := s.store.ProjectMenus(r.Context(), projectID)
 		if err != nil {
 			s.writeMessage(w, 500, "查询项目权限失败")
 			return
 		}
-		menus = authorizedProjectMenus(user, projectID, menus)
+		menus = filterMenusByCampus(authorizedProjectMenus(user, projectID, menus), currentCampusID)
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
 			"project": project, "user": publicUser(user), "roles": user.ProjectRoles[projectID], "menus": menus,
 			"routes": buildRuoYiRoutes(menus), "buttonPermissions": projectPermissionCodes(user, projectID, menus),
 			"permissions": user.ProjectPermissions[projectID], "dataScopes": user.ProjectDataScopes[projectID],
+			"campusId": currentCampusID, "campuses": s.campusesForUser(r.Context(), user),
 		}})
 		return
 	}

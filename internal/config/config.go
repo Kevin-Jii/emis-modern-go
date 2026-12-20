@@ -20,14 +20,42 @@ import (
 )
 
 type Config struct {
-	Server       ServerConfig       `yaml:"server"`
-	MySQL        MySQLConfig        `yaml:"mysql"`
-	Auth         AuthConfig         `yaml:"auth"`
-	Files        FileConfig         `yaml:"files"`
-	CORS         CORSConfig         `yaml:"cors"`
-	Logging      LoggingConfig      `yaml:"logging"`
-	Integrations IntegrationsConfig `yaml:"integrations"`
-	Services     ServicesConfig     `yaml:"services"`
+	Server        ServerConfig        `yaml:"server"`
+	MySQL         MySQLConfig         `yaml:"mysql"`
+	Auth          AuthConfig          `yaml:"auth"`
+	Files         FileConfig          `yaml:"files"`
+	CORS          CORSConfig          `yaml:"cors"`
+	Logging       LoggingConfig       `yaml:"logging"`
+	Integrations  IntegrationsConfig  `yaml:"integrations"`
+	Services      ServicesConfig      `yaml:"services"`
+	DesktopUpdate DesktopUpdateConfig `yaml:"desktop_update"`
+}
+
+// DesktopUpdateConfig 是桌面端（emis-desktop）版本发布配置，纯配置驱动、
+// 无 DB 迁移：platform 公开接口 GET /api/v1/desktop/version 读此段判断
+// 是否有更新，GET /api/v1/desktop/updates/{file} 从 ManifestDir 托管
+// MyGo updater 清单与归档。Enabled=false 或 LatestVersion 为空即无更新。
+// 发布新版：改 LatestVersion/DownloadURL（或把 mygo build 生成的清单与
+// 归档放进 ManifestDir）后重启 platform 生效；常用项可用环境变量覆盖
+// （EMIS_DESKTOP_UPDATE_*，见 applyDesktopUpdateEnvOverrides）。
+// 业务服务装配时被 isolateBusinessConfig 清除（platform 专属）。
+type DesktopUpdateConfig struct {
+	Enabled             bool   `yaml:"enabled"`
+	LatestVersion       string `yaml:"latest_version"`
+	MinSupportedVersion string `yaml:"min_supported_version"`
+	// DownloadURL 为通用下载地址；DownloadURLs 按平台
+	// （darwin-arm64/windows-amd64/linux-amd64 等 GOOS-GOARCH）覆盖，
+	// 请求 platform 命中时优先用对应地址，否则回退 DownloadURL。
+	DownloadURL  string            `yaml:"download_url"`
+	DownloadURLs map[string]string `yaml:"download_urls"`
+	ReleaseNotes string            `yaml:"release_notes"`
+	// Mandatory 为 true 时，有新版即强制更新（forceUpdate）。
+	Mandatory   bool   `yaml:"mandatory"`
+	PublishedAt string `yaml:"published_at"`
+	// ManifestDir 托管 MyGo updater 清单文件（update-<platform>.json、
+	// *.tar.gz、*.delta、SHA256SUMS、install.sh）。相对路径按项目根
+	// 解析（与 files.storage_dir 一致），默认 var/desktop-updates。
+	ManifestDir string `yaml:"manifest_dir"`
 }
 
 type FileConfig struct {
@@ -247,6 +275,9 @@ func load(validateSigningKey bool) (Config, error) {
 		projectRoot := filepath.Dir(filepath.Dir(path))
 		cfg.Files.StorageDir = filepath.Join(projectRoot, cfg.Files.StorageDir)
 	}
+	if err := applyDesktopUpdateConfig(&cfg.DesktopUpdate, path); err != nil {
+		return Config{}, err
+	}
 	cfg.MySQL.SchemaFile = cfg.MySQL.MigrationDir
 	resolveFormsDatabase(&cfg, path)
 	if validateSigningKey && cfg.Auth.SigningPrivateKey != "" {
@@ -350,7 +381,8 @@ func isBusinessService(serviceName string) bool {
 }
 
 // isolateBusinessConfig 清除业务服务不应持有的平台专属配置项：签名私钥、
-// 开发口令/验证码、mTLS 服务端监听、平台文件存储、平台代理上游地址。
+// 开发口令/验证码、mTLS 服务端监听、平台文件存储、平台代理上游地址、
+// 桌面端版本发布（desktop_update）。
 // 保留业务服务仍需的 introspection 地址与服务令牌、mTLS 客户端证书三件套
 // 与 ServerName、Issuer/Audience/SigningKeyID（本地验签与远程校验要用）。
 // Integrations 中 MPI/HIS/Print 为急诊在用，emergency 保留；firstaid 与
@@ -370,6 +402,7 @@ func isolateBusinessConfig(cfg *Config, serviceName string) {
 	}
 	cfg.Files = FileConfig{}
 	cfg.Services = ServicesConfig{}
+	cfg.DesktopUpdate = DesktopUpdateConfig{}
 	if serviceName != "emergency" {
 		cfg.Integrations = IntegrationsConfig{}
 	}
@@ -437,6 +470,65 @@ func applyServiceDefaults(services *ServicesConfig) {
 	if value := os.Getenv("EMIS_FORMS_URL"); value != "" {
 		services.FormsURL = value
 	}
+}
+
+// applyDesktopUpdateConfig 应用桌面端版本发布配置的环境变量覆盖、
+// 字段规范化（去空白、平台键小写）与清单目录默认值/相对路径解析。
+// 布尔环境变量非法时报错拒绝启动，避免拼写错误静默改变发布开关。
+func applyDesktopUpdateConfig(update *DesktopUpdateConfig, configPath string) error {
+	for _, item := range []struct {
+		env    string
+		target *bool
+	}{
+		{"EMIS_DESKTOP_UPDATE_ENABLED", &update.Enabled},
+		{"EMIS_DESKTOP_UPDATE_MANDATORY", &update.Mandatory},
+	} {
+		if value := strings.TrimSpace(os.Getenv(item.env)); value != "" {
+			parsed, err := strconv.ParseBool(value)
+			if err != nil {
+				return fmt.Errorf("invalid %s", item.env)
+			}
+			*item.target = parsed
+		}
+	}
+	for _, item := range []struct {
+		env    string
+		target *string
+	}{
+		{"EMIS_DESKTOP_UPDATE_LATEST_VERSION", &update.LatestVersion},
+		{"EMIS_DESKTOP_UPDATE_DOWNLOAD_URL", &update.DownloadURL},
+		{"EMIS_DESKTOP_UPDATE_RELEASE_NOTES", &update.ReleaseNotes},
+		{"EMIS_DESKTOP_UPDATE_MANIFEST_DIR", &update.ManifestDir},
+	} {
+		if value := os.Getenv(item.env); value != "" {
+			*item.target = value
+		}
+	}
+	update.LatestVersion = strings.TrimSpace(update.LatestVersion)
+	update.MinSupportedVersion = strings.TrimSpace(update.MinSupportedVersion)
+	update.DownloadURL = strings.TrimSpace(update.DownloadURL)
+	update.ReleaseNotes = strings.TrimSpace(update.ReleaseNotes)
+	update.PublishedAt = strings.TrimSpace(update.PublishedAt)
+	if len(update.DownloadURLs) > 0 {
+		normalized := make(map[string]string, len(update.DownloadURLs))
+		for platform, url := range update.DownloadURLs {
+			platform = strings.ToLower(strings.TrimSpace(platform))
+			url = strings.TrimSpace(url)
+			if platform != "" && url != "" {
+				normalized[platform] = url
+			}
+		}
+		update.DownloadURLs = normalized
+	}
+	update.ManifestDir = strings.TrimSpace(update.ManifestDir)
+	if update.ManifestDir == "" {
+		update.ManifestDir = filepath.Join("var", "desktop-updates")
+	}
+	if !filepath.IsAbs(update.ManifestDir) {
+		projectRoot := filepath.Dir(filepath.Dir(configPath))
+		update.ManifestDir = filepath.Join(projectRoot, update.ManifestDir)
+	}
+	return nil
 }
 
 // readConfig 读取配置，并保持调用方约定的输入、输出和错误边界。

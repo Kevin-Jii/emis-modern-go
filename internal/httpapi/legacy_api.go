@@ -11,6 +11,7 @@ import (
 	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/integration"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -84,13 +85,26 @@ func (s *Server) ruoyiRouters(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "msg": "没有该项目菜单权限", "data": []any{}})
 		return
 	}
+	currentCampusID, campusErr := resolveCurrentCampus(user, requestedCampusID(r))
+	if campusErr != nil {
+		s.writeCampusError(w, campusErr)
+		return
+	}
+	if scopeErr := s.checkProjectCampusScope(r.Context(), project.ID, currentCampusID); scopeErr != nil {
+		if errors.Is(scopeErr, errProjectNotCampus) {
+			s.writeJSON(w, http.StatusForbidden, map[string]any{"code": http.StatusForbidden, "msg": scopeErr.Error(), "data": []any{}})
+		} else {
+			s.writeMessage(w, 500, "查询项目院区绑定失败")
+		}
+		return
+	}
 	menus, err := s.store.ProjectMenus(r.Context(), project.ID)
 	if err != nil {
 		s.writeMessage(w, 500, "查询菜单失败")
 		return
 	}
-	menus = authorizedProjectMenus(user, project.ID, menus)
-	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": buildRuoYiRoutes(menus), "userId": user.ID})
+	menus = filterMenusByCampus(authorizedProjectMenus(user, project.ID, menus), currentCampusID)
+	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": buildRuoYiRoutes(menus), "userId": user.ID, "campusId": currentCampusID, "campuses": s.campusesForUser(r.Context(), user)})
 }
 
 // legacyEMIS 执行旧版兼容急诊系统，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
@@ -197,15 +211,28 @@ func (s *Server) legacyMenus(ctx context.Context, w http.ResponseWriter, payload
 		s.writeMessage(w, http.StatusForbidden, "没有该项目菜单权限")
 		return
 	}
+	currentCampusID, campusErr := resolveCurrentCampus(user, firstValue(payload, "campusId", "campus_id"))
+	if campusErr != nil {
+		s.writeCampusError(w, campusErr)
+		return
+	}
+	if scopeErr := s.checkProjectCampusScope(ctx, project.ID, currentCampusID); scopeErr != nil {
+		if errors.Is(scopeErr, errProjectNotCampus) {
+			s.writeMessage(w, http.StatusForbidden, scopeErr.Error())
+		} else {
+			s.writeMessage(w, 500, "查询项目院区绑定失败")
+		}
+		return
+	}
 	menus, err := s.store.ProjectMenus(ctx, project.ID)
 	if err != nil {
 		s.writeMessage(w, 500, "查询项目菜单失败")
 		return
 	}
-	menus = authorizedProjectMenus(user, project.ID, menus)
+	menus = filterMenusByCampus(authorizedProjectMenus(user, project.ID, menus), currentCampusID)
 	buttons := projectPermissionCodes(user, project.ID, menus)
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
-		"projectId": project.ID,
-		"menuDTO":   map[string]any{"buttonList": buttons, "menuList": buildLegacyMenus(menus)},
+		"projectId": project.ID, "campusId": currentCampusID, "campuses": s.campusesForUser(ctx, user),
+		"menuDTO": map[string]any{"buttonList": buttons, "menuList": buildLegacyMenus(menus)},
 	}})
 }

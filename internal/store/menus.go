@@ -40,6 +40,12 @@ func (s *Store) CreateMenu(ctx context.Context, menu model.Menu) (model.Menu, er
 	if err != nil {
 		return model.Menu{}, err
 	}
+	if menu.CampusIDs != nil {
+		if err := syncMenuCampuses(ctx, tx, menu.ID, menu.CampusIDs); err != nil {
+			return model.Menu{}, err
+		}
+		menu.CampusIDs = normalizeCampusIDs(menu.CampusIDs)
+	}
 	if err := tx.Commit(); err != nil {
 		return model.Menu{}, err
 	}
@@ -94,6 +100,13 @@ func (s *Store) UpdateMenu(ctx context.Context, menu model.Menu) error {
 	if err != nil {
 		return err
 	}
+	// CampusIDs 为 nil 表示 payload 未携带适用院区，保持现有配置不变；
+	// 非 nil（含空集合）全量同步，空集合 = 全部院区适用。
+	if menu.CampusIDs != nil {
+		if err := syncMenuCampuses(ctx, tx, menu.ID, menu.CampusIDs); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -119,6 +132,9 @@ func (s *Store) DeleteMenu(ctx context.Context, projectID, id int64) error {
 		return ErrConflict
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE rmp FROM role_menu_permissions rmp JOIN project_menus pm ON pm.menu_id=rmp.menu_id WHERE pm.menu_id=? AND pm.project_id=?`, id, projectID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM project_menu_campuses WHERE menu_id=?`, id); err != nil && !isMissingTableError(err) {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM project_menus WHERE menu_id=? AND project_id=?`, id, projectID); err != nil {
@@ -300,7 +316,14 @@ func (s *Store) listProjectMenus(ctx context.Context, projectID int64, activeOnl
 		}
 		menus = append(menus, menu)
 	}
-	return menus, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	s.attachMenuCampuses(ctx, menus)
+	return menus, nil
 }
 
 // PlatformMenus 执行菜单，并保持调用方约定的输入、输出和错误边界。

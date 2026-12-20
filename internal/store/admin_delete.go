@@ -59,6 +59,18 @@ func (s *Store) DeleteAdminResource(ctx context.Context, resource string, id int
 		}
 		return tx.Commit()
 	}
+	// 一期院区关联清理：删院区清用户归属与菜单适用院区，删用户清其归属；
+	// 迁移 088 未跑时表不存在，忽略降级。
+	if resource == "campuses" {
+		if err := deleteCampusScopeLinks(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if resource == "users" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM user_campuses WHERE user_id=?`, id); err != nil && !isMissingTableError(err) {
+			return err
+		}
+	}
 	queries := map[string][]string{
 		"campuses":    {`DELETE FROM campus_projects WHERE campus_id=?`, `DELETE FROM campuses WHERE campus_id=?`},
 		"users":       {`DELETE FROM user_roles WHERE user_id=?`, `DELETE FROM users WHERE user_id=?`},

@@ -65,6 +65,9 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		if err := syncUserRoles(ctx, tx, id, userValues.projectID, userValues.roleIDs); err != nil {
 			return err
 		}
+		if err := syncUserCampusesFromValues(ctx, tx, id, values); err != nil {
+			return err
+		}
 		if passwordChanged || defaultValue(values["status"], "0") == "1" {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM auth_tokens WHERE user_id=?`, id); err != nil {
 				return err

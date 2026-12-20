@@ -155,6 +155,9 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 		for _, row := range rows {
 			delete(row, "password_hash")
 		}
+		if resource == "users" {
+			s.attachUserCampusRows(r.Context(), rows)
+		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": rows, "total": len(rows)})
 		return
 	}
@@ -238,6 +241,9 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				delete(row, "password_hash")
+				if resource == "users" {
+					s.attachUserCampusRows(r.Context(), []map[string]any{row})
+				}
 				s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": row})
 				return
 			}

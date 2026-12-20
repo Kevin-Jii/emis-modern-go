@@ -513,3 +513,85 @@ func TestLoadForServiceBusinessIgnoresInvalidSigningKey(t *testing.T) {
 		t.Fatal("unified Load must reject invalid signing private key")
 	}
 }
+
+// TestLoadDesktopUpdateConfigAndEnvOverrides 验证桌面端版本发布配置段
+// 解析、环境变量覆盖、平台键规范化与清单目录相对路径解析。
+func TestLoadDesktopUpdateConfigAndEnvOverrides(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "config.yaml")
+	content := []byte("mysql:\n  dsn: test\ndesktop_update:\n  enabled: true\n  latest_version: \"0.2.0\"\n  min_supported_version: \"0.1.0\"\n  download_url: https://example.com/generic.tar.gz\n  download_urls:\n    Darwin-ARM64: https://example.com/mac.tar.gz\n    windows-amd64: \"\"\n  release_notes: yaml notes\n  mandatory: false\n  published_at: \"2026-12-21T00:00:00+08:00\"\n  manifest_dir: var/desktop-updates\n")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+	t.Setenv("EMIS_DESKTOP_UPDATE_LATEST_VERSION", "0.3.0")
+	t.Setenv("EMIS_DESKTOP_UPDATE_MANDATORY", "true")
+	t.Setenv("EMIS_DESKTOP_UPDATE_DOWNLOAD_URL", "https://example.com/env.tar.gz")
+	t.Setenv("EMIS_DESKTOP_UPDATE_RELEASE_NOTES", "env notes")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := cfg.DesktopUpdate
+	if !update.Enabled || !update.Mandatory || update.LatestVersion != "0.3.0" ||
+		update.MinSupportedVersion != "0.1.0" || update.DownloadURL != "https://example.com/env.tar.gz" ||
+		update.ReleaseNotes != "env notes" || update.PublishedAt == "" {
+		t.Fatalf("unexpected desktop update config: %+v", update)
+	}
+	if update.DownloadURLs["darwin-arm64"] != "https://example.com/mac.tar.gz" {
+		t.Fatalf("platform key not normalized: %+v", update.DownloadURLs)
+	}
+	if _, exists := update.DownloadURLs["windows-amd64"]; exists {
+		t.Fatalf("empty platform url must be dropped: %+v", update.DownloadURLs)
+	}
+	wantManifestDir := filepath.Join(dir, "var", "desktop-updates")
+	if update.ManifestDir != wantManifestDir {
+		t.Fatalf("manifest dir=%q want %q", update.ManifestDir, wantManifestDir)
+	}
+
+	// 业务服务不保留 desktop_update（platform 专属）。
+	business, err := LoadForService("emergency", 8922)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if business.DesktopUpdate.Enabled || business.DesktopUpdate.LatestVersion != "" ||
+		business.DesktopUpdate.ManifestDir != "" || business.DesktopUpdate.DownloadURLs != nil {
+		t.Fatalf("business service must clear desktop_update: %+v", business.DesktopUpdate)
+	}
+}
+
+// TestLoadDesktopUpdateDefaultsAndInvalidBool 验证未配置时默认关闭、
+// 清单目录有默认值，布尔环境变量非法时拒绝启动。
+func TestLoadDesktopUpdateDefaultsAndInvalidBool(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "config.yaml")
+	if err := os.WriteFile(path, []byte("mysql:\n  dsn: test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EMIS_AUTH_CONFIG", path)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DesktopUpdate.Enabled || cfg.DesktopUpdate.LatestVersion != "" {
+		t.Fatalf("desktop update must default disabled: %+v", cfg.DesktopUpdate)
+	}
+	if want := filepath.Join(dir, "var", "desktop-updates"); cfg.DesktopUpdate.ManifestDir != want {
+		t.Fatalf("default manifest dir=%q want %q", cfg.DesktopUpdate.ManifestDir, want)
+	}
+
+	t.Setenv("EMIS_DESKTOP_UPDATE_ENABLED", "yes-please")
+	if _, err := Load(); err == nil {
+		t.Fatal("invalid EMIS_DESKTOP_UPDATE_ENABLED must be rejected")
+	}
+}

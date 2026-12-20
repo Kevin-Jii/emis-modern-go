@@ -78,3 +78,31 @@ integrations:
     chrome_path: ""
     timeout_seconds: 30
     retry_max: 0
+
+# 桌面端（emis-desktop）版本发布：platform 公开接口
+# GET /api/v1/desktop/version?platform=darwin-arm64&current=0.1.0（免登录）
+# 与 MyGo updater 清单托管 GET /api/v1/desktop/updates/{file}。
+# 发布流程：1) 改 latest_version/download_url（或 download_urls 分平台）；
+# 2) 自动更新则把 mygo build 生成的 update-<platform>.json、*.tar.gz、
+#    *.delta、SHA256SUMS、install.sh 放进 manifest_dir，桌面 mygo.json 的
+#    updates.url 指向 https://<域名>/api/v1/desktop/updates（需 HTTPS，
+#    环回除外）；3) enabled 改 true 后重启 platform 生效（配置启动时读入，
+#    不热更新）。enabled=false 或 latest_version 为空=无更新，清单接口
+#    同时 404。常用项可经环境变量覆盖：EMIS_DESKTOP_UPDATE_ENABLED /
+#    _LATEST_VERSION / _DOWNLOAD_URL / _RELEASE_NOTES / _MANDATORY /
+#    _MANIFEST_DIR。mandatory=true 或 current<min_supported_version 时
+#    接口返回 forceUpdate=true。
+desktop_update:
+  enabled: false
+  latest_version: ""
+  min_supported_version: ""
+  download_url: ""
+  download_urls:
+    darwin-arm64: ""
+    windows-amd64: ""
+    linux-amd64: ""
+  release_notes: ""
+  mandatory: false
+  published_at: ""
+  # 相对路径按项目根解析；默认 var/desktop-updates
+  manifest_dir: var/desktop-updates

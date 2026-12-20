@@ -83,6 +83,9 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 		if err := syncUserRoles(ctx, tx, id, userValues.projectID, userValues.roleIDs); err != nil {
 			return 0, err
 		}
+		if err := syncUserCampusesFromValues(ctx, tx, id, values); err != nil {
+			return 0, err
+		}
 		return id, tx.Commit()
 	case "roles":
 		projectID := intValue(values["projectId"])

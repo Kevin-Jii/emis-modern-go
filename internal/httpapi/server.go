@@ -421,6 +421,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/v1/auth/logout":
 		s.apiLogout(w, r)
 	// 兼容路由分支：匹配 r.URL.Path == "/api/v1/projects" 后交由对应处理函数，未命中时继续检查后续分支。
+	case r.URL.Path == "/api/v1/campuses":
+		s.apiCampuses(w, r)
 	case r.URL.Path == "/api/v1/projects":
 		s.apiProjects(w, r)
 	// 兼容路由分支：匹配 isProjectPatientPath(r.URL.Path) 后交由对应处理函数，未命中时继续检查后续分支。

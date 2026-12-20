@@ -245,6 +245,8 @@ type introspectionIdentity struct {
 	RealName           string                     `json:"empName"`
 	DeptID             int64                      `json:"deptId"`
 	DeptName           string                     `json:"deptName"`
+	CampusIDs          []int64                    `json:"campusIds"`
+	DefaultCampusID    int64                      `json:"defaultCampusId"`
 	Roles              []string                   `json:"roles"`
 	Permissions        []string                   `json:"permissions"`
 	ProjectRoles       map[int64][]string         `json:"projectRoles"`
@@ -259,6 +261,7 @@ func (identity introspectionIdentity) Principal() Principal {
 	return Principal{
 		ID: identity.UserID, Username: identity.Username, EmployeeNo: identity.EmployeeNo,
 		RealName: identity.RealName, DeptID: identity.DeptID, DeptName: identity.DeptName,
+		CampusIDs: identity.CampusIDs, DefaultCampusID: identity.DefaultCampusID,
 		Roles: identity.Roles, Permissions: identity.Permissions,
 		ProjectRoles: identity.ProjectRoles, ProjectPermissions: identity.ProjectPermissions,
 		ProjectAdmins: identity.ProjectAdmins, ProjectMenuGrants: identity.ProjectMenuGrants,

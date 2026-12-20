@@ -40,6 +40,9 @@ services:
       - ./config.prod.yaml:/app/config/config.yaml:ro
       - ./certs:/app/certs:ro
       - platform-files:/app/var/platform-files
+      # 桌面端 MyGo updater 清单目录（desktop_update.manifest_dir）：
+      # 发布时把 mygo build 生成的清单/归档放进 ./desktop-updates/
+      - ./desktop-updates:/app/var/desktop-updates:ro
     ports:
       - "127.0.0.1:${PLATFORM_PORT:-8921}:8921"
     mem_limit: 512m
