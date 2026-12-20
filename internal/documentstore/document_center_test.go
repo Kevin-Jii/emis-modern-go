@@ -398,3 +398,49 @@ func TestScanDocumentTemplateIncludesHeaderAndFooter(t *testing.T) {
 		t.Fatalf("maintenance fields were not decoded: %#v", item)
 	}
 }
+
+// TestDocumentClassificationHasNoLocalTables 验证文书分类没有可复用的本地分类目录表。
+func TestDocumentClassificationHasNoLocalTables(t *testing.T) {
+	err := filepath.Walk(filepath.Join("..", "..", "migrations"), func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if info.IsDir() || !strings.HasSuffix(info.Name(), ".sql") {
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		sqlText := strings.ToLower(string(content))
+		for _, blocked := range []string{
+			"create table if not exists document_classifications",
+			"create table if not exists document_classification",
+			"create table if not exists document_categories",
+			"create table if not exists document_category",
+			"create table if not exists document_template_types",
+		} {
+			if strings.Contains(sqlText, blocked) {
+				t.Fatalf("%s unexpectedly defines %s", path, blocked)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	modelContent, err := os.ReadFile(filepath.Join("..", "model", "document_center.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelText := string(modelContent)
+	if !strings.Contains(modelText, "TemplateType") {
+		t.Fatal("document template model must keep templateType as a template field")
+	}
+	for _, blocked := range []string{"DocumentClassification", "DocumentCategory", "DOCUMENT_CLASSIFICATION"} {
+		if strings.Contains(modelText, blocked) {
+			t.Fatalf("document center model must not invent blocked contract %s", blocked)
+		}
+	}
+}
