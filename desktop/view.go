@@ -110,14 +110,14 @@ func (a *app) loginForm(c *ui.Context) {
 		ui.Text(c, "登录认证平台").FontSize(28).Bold().Margin(6, 0, 0, 0)
 		ui.Text(c, "使用工号继续").FontSize(13).TextColor(loginMuted).Margin(0, 0, 14, 0)
 
-		ui.TextInput(c.Key("username"), &a.username).Label("工号").Placeholder("请输入工号").FillWidth().Height(44).Disabled(a.pending)
-		password := ui.TextInput(c.Key("password"), &a.password).Label("密码").Placeholder("请输入密码").FillWidth().Height(44).Disabled(a.pending).OnSubmit(a.submitLogin)
+		loginField(ui.TextInput(c.Key("username"), &a.username).Label("工号").Placeholder("请输入工号").Disabled(a.pending))
+		password := loginField(ui.TextInput(c.Key("password"), &a.password).Label("密码").Placeholder("请输入密码").Disabled(a.pending).OnSubmit(a.submitLogin))
 		if !a.showPassword {
 			password.Password()
 		}
-		ui.Checkbox(c, &a.showPassword, "显示密码").Disabled(a.pending)
+		ui.Checkbox(c, &a.showPassword, "显示密码").Disabled(a.pending).TextColor(loginInk)
 		a.sliderView(c)
-		ui.Checkbox(c, &a.remember, "记住账号").Disabled(a.pending)
+		ui.Checkbox(c, &a.remember, "记住账号").Disabled(a.pending).TextColor(loginInk)
 		if a.errorMessage != "" {
 			ui.Text(c, a.errorMessage).Label("登录错误").FontSize(12).TextColor(loginDanger)
 		}
@@ -132,18 +132,40 @@ func (a *app) loginForm(c *ui.Context) {
 	})
 }
 
+func loginField(input ui.Element) ui.Element {
+	return input.FillWidth().Height(44).Radius(6).Background(loginSoft).Border(1, loginLine).TextColor(loginInk)
+}
+
 func (a *app) sliderView(c *ui.Context) {
-	const trackWidth, thumbWidth = float32(390), float32(40)
-	maxX := trackWidth - thumbWidth
+	const trackWidth, trackHeight, thumbSize = float32(visual.LoginFormWidth), float32(visual.ControlHeight), float32(visual.ControlHeight)
+	maxX := trackWidth - thumbSize
 	ui.Text(c, "安全验证").FontSize(12).Bold().Margin(5, 0, 0, 0)
-	trackColor, thumbColor, label := loginSoft, loginPrimary, "按住滑块，向右拖动"
-	if a.verified {
-		trackColor, thumbColor, label = ui.Hex("#e4f4ea"), ui.Hex("#339966"), "验证通过"
-		a.slider.X = maxX
+
+	progress := a.slider.X + thumbSize
+	if progress < thumbSize {
+		progress = thumbSize
 	}
-	ui.Box(c).Label("安全验证").Width(trackWidth).MaxWidth(trackWidth).Height(44).Radius(6).Border(1, loginLine).Background(trackColor).Children(func() {
-		ui.Text(c, label).Fill().Center().FontSize(12).TextColor(loginMuted)
-		thumb := ui.Box(c.Key("slider-thumb")).Label("安全验证滑块").Absolute().Left(0).Top(0).Size(thumbWidth, 42).Radius(5).Background(thumbColor)
+	if progress > trackWidth {
+		progress = trackWidth
+	}
+	trackColor, progressColor, thumbColor := loginSoft, ui.Hex("#d7e6fb"), ui.Hex("#3068e8")
+	label, labelColor, icon := "按住滑块，向右拖动", loginMuted, iconSliderChevrons
+	if a.verified {
+		trackColor, progressColor, thumbColor = ui.Hex("#e8f6ee"), ui.Hex("#d4efdf"), ui.Hex("#2f9e64")
+		label, labelColor, icon = "验证通过", ui.Hex("#1f7a4d"), iconSliderCheck
+		a.slider.X = maxX
+		progress = trackWidth
+	}
+
+	ui.Box(c).Label("安全验证").Width(trackWidth).MaxWidth(trackWidth).Height(trackHeight).Radius(visual.ControlRadius).Border(1, loginLine).Background(trackColor).Children(func() {
+		ui.Box(c).Absolute().Left(0).Top(0).Width(progress).Height(trackHeight).Background(progressColor)
+		ui.Text(c, label).Fill().Center().FontSize(12).TextColor(labelColor).Padding(0, 10, 0, thumbSize+8)
+		thumb := ui.Box(c.Key("slider-thumb")).Label("安全验证滑块").Absolute().Left(0).Top(0).Size(thumbSize, trackHeight).Radius(visual.ControlRadius).Background(thumbColor)
+		thumb.Children(func() {
+			ui.Row(c).Fill().Center().Children(func() {
+				ui.Icon(c, icon).Size(18, 18).TextColor(ui.Hex("#ffffff"))
+			})
+		})
 		if !a.verified && !a.pending {
 			thumb = thumb.Draggable(&a.slider, ui.DraggableOptions{Axis: ui.Horizontal, Bounds: &ui.Rect{W: maxX}, Rigid: true})
 		}

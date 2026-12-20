@@ -65,6 +65,28 @@ func TestPlatformSidebarUsesIconNavAndThemeToggle(t *testing.T) {
 	}
 }
 
+func TestLoginControlsStayLightOnDarkAppearance(t *testing.T) {
+	a := newApp(&fakeAPI{}, &memorySecrets{}, &memoryPrefs{username: "admin", theme: themeDark})
+	a.showLogin("")
+	tt := ui.NewTesterWith(a.view, 1280, 800, ui.TesterOptions{Dark: true})
+	rect, ok := tt.Find("工号")
+	if !ok {
+		t.Fatalf("找不到工号输入框: %q", tt.Texts())
+	}
+	img := tt.Image()
+	x, y := int(rect.X+rect.W/2), int(rect.Y+rect.H/2)
+	if x < 0 || y < 0 || x >= img.Bounds().Dx() || y >= img.Bounds().Dy() {
+		t.Fatalf("工号输入框位置超出画面: %#v", rect)
+	}
+	pixel := img.RGBAAt(x, y)
+	if pixel.R < 200 || pixel.G < 200 || pixel.B < 200 {
+		t.Fatalf("深色系统外观下登录输入框仍是深色: %#v at %d,%d", pixel, x, y)
+	}
+	if !tt.HasText("按住滑块，向右拖动") {
+		t.Fatalf("滑块提示缺失: %q", tt.Texts())
+	}
+}
+
 func TestThemePreferenceRestoredOnNewApp(t *testing.T) {
 	prefs := &memoryPrefs{theme: themeLight}
 	a := newApp(&fakeAPI{}, &memorySecrets{}, prefs)

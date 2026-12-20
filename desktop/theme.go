@@ -27,6 +27,7 @@ var (
 	portalActiveInk     = ui.Hex("#55d7f0")
 	emisDarkTheme       = newEmisDarkTheme()
 	emisLightTheme      = newEmisLightTheme()
+	emisLoginTheme      = newEmisLoginTheme()
 )
 
 func normalizeTheme(mode string) string {
@@ -56,6 +57,9 @@ func (a *app) applyAppearance(c *ui.Context) {
 	mode := a.currentTheme()
 	applyPalette(mode)
 	if a.screen == screenLogin {
+		// 登录页固定浅色分栏。系统深色外观不能套到输入框和复选框上，
+		// 否则白底表单会出现深色控件。
+		c.SetTheme(emisLoginTheme)
 		return
 	}
 	if mode == themeLight {
@@ -140,6 +144,27 @@ func newEmisLightTheme() *ui.Theme {
 	t.Selection = ui.RGBA(48, 104, 232, 0.22)
 	t.Focus = ui.RGBA(48, 104, 232, 0.45)
 	t.InactiveAccent = t.Accent
+	return t
+}
+
+func newEmisLoginTheme() *ui.Theme {
+	t := newEmisLightTheme()
+	t.Background = ui.Hex("#ffffff")
+	t.Surface = ui.Hex("#f3f7f9")
+	t.SurfaceHover = ui.Hex("#e8eef2")
+	t.SurfacePressed = ui.Hex("#dde6eb")
+	t.Border = ui.Hex("#cbd5dc")
+	t.Text = ui.Hex("#263746")
+	t.TextMuted = ui.Hex("#71808d")
+	t.Accent = ui.Hex("#3068e8")
+	t.AccentHover = ui.Hex("#2557d6")
+	t.AccentPressed = ui.Hex("#1e4cc0")
+	t.AccentText = ui.Hex("#ffffff")
+	t.Danger = ui.Hex("#c0392b")
+	t.Selection = ui.RGBA(48, 104, 232, 0.22)
+	t.Focus = ui.RGBA(48, 104, 232, 0.45)
+	t.InactiveAccent = t.Accent
+	t.Radius = 6
 	return t
 }
 
