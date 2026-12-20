@@ -59,3 +59,27 @@ func TestEquipmentInventoryMenuPermissionRepairTargetsExistingRows(t *testing.T)
 		}
 	}
 }
+
+// TestDataListQualityGrabMenusRegisterVueComponents 验证数据列表、指标质量和抢救留观菜单切换到 Vue 3 组件键。
+func TestDataListQualityGrabMenusRegisterVueComponents(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "093_data_list_quality_grab_menus.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'/data/list'",
+		"'menu-data-list'",
+		"'MENU_DATA_LIST'",
+		"'/quality/indicators'",
+		"'quota-quality'",
+		"'MENU_QUOTA_QUALITY'",
+		"'/grab-patient-list'",
+		"'grab-observation-room'",
+		"'PATIENT'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("data list quality grab menu migration is missing %q", required)
+		}
+	}
+}
