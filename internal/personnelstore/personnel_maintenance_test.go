@@ -42,6 +42,49 @@ func TestPersonnelMaintenanceMigrationDefinesScopedVersionedResources(t *testing
 	}
 }
 
+// TestPersonnelIncidentAndStandardsHaveNoLocalTables 验证不良事件与人员标准没有可复用的本地业务表。
+func TestPersonnelIncidentAndStandardsHaveNoLocalTables(t *testing.T) {
+	err := filepath.Walk(filepath.Join("..", "..", "migrations"), func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if info.IsDir() || !strings.HasSuffix(info.Name(), ".sql") {
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		sqlText := strings.ToLower(string(content))
+		for _, blocked := range []string{
+			"create table if not exists personnel_incidents",
+			"create table if not exists personnel_incident",
+			"create table if not exists personnel_standards",
+			"create table if not exists personnel_standard",
+			"create table if not exists adverse_events",
+		} {
+			if strings.Contains(sqlText, blocked) {
+				t.Fatalf("%s unexpectedly defines %s", path, blocked)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	modelContent, err := os.ReadFile(filepath.Join("..", "model", "personnel_maintenance.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelText := string(modelContent)
+	for _, blocked := range []string{"PERSONNEL_INCIDENT", "PERSONNEL_STANDARD", "PersonnelIncident", "PersonnelStandard"} {
+		if strings.Contains(modelText, blocked) {
+			t.Fatalf("personnel model must not invent blocked contract %s", blocked)
+		}
+	}
+}
+
 // TestPersonnelMaintenanceMutationsAuditInsideTransactions 验证人员维护变更审计事务的预期行为、异常边界和回归约束。
 func TestPersonnelMaintenanceMutationsAuditInsideTransactions(t *testing.T) {
 	var sourceBuilder strings.Builder
