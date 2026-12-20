@@ -25,10 +25,15 @@ func (s *Store) ListDictionaryItems(ctx context.Context, projectID int64, typeCo
 		FROM project_dictionary_items
 		WHERE project_id=? AND status='0' AND type_code IN (` + placeholders + `)
 		ORDER BY type_code, order_num, dictionary_item_id`
-	args := make([]any, 0, len(typeCodes)+1)
+	args := make([]any, 0, len(typeCodes)+2)
 	args = append(args, projectID)
 	for _, typeCode := range typeCodes {
 		args = append(args, typeCode)
+	}
+	// 三期：项目字典按当前院区收窄（campus_id=0 通用项各院区可见）。
+	if clause, clauseArgs := platformScopeClause(ctx, s.db, "project_dictionary_items", ""); clause != "" {
+		query = strings.Replace(query, "ORDER BY", "AND "+clause+" ORDER BY", 1)
+		args = append(args, clauseArgs...)
 	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {

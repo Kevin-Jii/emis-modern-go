@@ -19,6 +19,11 @@ func (s *Store) DeleteAdminResource(ctx context.Context, resource string, id int
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if resource == "dictionaries" || resource == "dictionary-items" || resource == "files" || resource == "configs" {
+		if err := ensurePlatformResourceVisible(ctx, tx, resource, id, nil); err != nil {
+			return err
+		}
+	}
 	if resource == "dictionaries" {
 		var dictType string
 		if err := tx.QueryRowContext(ctx, `SELECT dict_type FROM dict_types WHERE dict_id=? FOR UPDATE`, id).Scan(&dictType); err != nil {
@@ -27,7 +32,7 @@ func (s *Store) DeleteAdminResource(ctx context.Context, resource string, id int
 			}
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM dict_data WHERE dict_type=?`, dictType); err != nil {
+		if err := deleteDictDataByTypeScoped(ctx, tx, id, dictType); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(ctx, `DELETE FROM dict_types WHERE dict_id=?`, id)
@@ -104,6 +109,9 @@ func (s *Store) DeleteAdminResource(ctx context.Context, resource string, id int
 
 // DeleteMedication 删除药品，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteMedication(ctx context.Context, projectID, medicationID int64) error {
+	if err := ensurePlatformRowVisible(ctx, s.db, "medications", medicationID, projectID, true); err != nil {
+		return err
+	}
 	result, err := s.db.ExecContext(ctx, `DELETE FROM medications WHERE project_id=? AND medication_id=?`, projectID, medicationID)
 	if err != nil {
 		return err

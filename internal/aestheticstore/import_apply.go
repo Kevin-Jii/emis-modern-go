@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/aesthetic"
+	"emis-unified-go/internal/campusctx"
 	"time"
 )
 
@@ -59,6 +60,10 @@ func (s *Store) applyCustomerImports(ctx context.Context, tx *sql.Tx, actor aest
 			return importApplyError(row.number, normalizeImportWriteError(err))
 		}
 		id, _ := result.LastInsertId()
+		if err := campusctx.Stamp(ctx, tx, "customers",
+			"customer_id=? AND project_id=?", id, actor.ProjectID); err != nil {
+			return importApplyError(row.number, err)
+		}
 		if err := s.writeChange(ctx, tx, actor, "customer", id, "imported", nil, map[string]any{"customerId": id, "customerNo": importString(row.data, "customer_no")}); err != nil {
 			return importApplyError(row.number, err)
 		}
@@ -247,6 +252,10 @@ func (s *Store) applyAppointmentImports(ctx context.Context, tx *sql.Tx, actor a
 			return importApplyError(header.number, normalizeImportWriteError(err))
 		}
 		appointmentID, _ := result.LastInsertId()
+		if err := campusctx.Stamp(ctx, tx, "appointments",
+			"appointment_id=? AND project_id=?", appointmentID, actor.ProjectID); err != nil {
+			return importApplyError(header.number, err)
+		}
 		for index, resource := range resources {
 			binding, err := tx.ExecContext(ctx, `
 				INSERT INTO appointment_resources(project_id,appointment_id,service_store_id,resource_id,reservation_status,version,created_by,updated_by,created_at,updated_at)

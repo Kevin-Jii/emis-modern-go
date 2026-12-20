@@ -6,49 +6,43 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 )
 
 // 三级模型一期（docs/campus-model-plan.md 5/6）：当前院区是会话上下文，
 // 请求以 ?campusId= 声明，服务端校验用户归属后生效。无归属用户不收窄；
 // 未声明时用默认院区（无默认取第一个归属；无归属为 0=不限）。
+// 三期起声明升级为 X-Campus-ID 请求头优先、campusId/campus_id 参数兼容，
+// 解析与校验统一走 internal/campusctx，本文件保留 httpapi 侧口径与过滤。
 
 var (
-	errInvalidCampusID  = errors.New("院区 ID 无效")
-	errCampusForbidden  = errors.New("没有该院区的访问权限")
+	errInvalidCampusID  = campusctx.ErrInvalidCampusID
+	errCampusForbidden  = campusctx.ErrCampusForbidden
 	errProjectNotCampus = errors.New("项目未绑定当前院区")
 )
 
 // resolveCurrentCampus 解析并校验当前院区：requested 为空取默认/首个归属；
 // 有归属用户声明归属外院区返回 errCampusForbidden；无归属用户不限。
 func resolveCurrentCampus(user model.User, requested string) (int64, error) {
-	requested = strings.TrimSpace(requested)
-	if requested == "" {
-		if user.DefaultCampusID > 0 {
-			return user.DefaultCampusID, nil
-		}
-		if len(user.CampusIDs) > 0 {
-			return user.CampusIDs[0], nil
-		}
-		return 0, nil
-	}
-	campusID, err := strconv.ParseInt(requested, 10, 64)
-	if err != nil || campusID <= 0 {
-		return 0, errInvalidCampusID
-	}
-	if len(user.CampusIDs) > 0 && !slices.Contains(user.CampusIDs, campusID) {
-		return 0, errCampusForbidden
-	}
-	return campusID, nil
+	return campusctx.Resolve(user.CampusIDs, user.DefaultCampusID, requested)
 }
 
-// requestedCampusID 从查询参数取声明的当前院区（兼容 campus_id）。
+// requestedCampusID 取声明的当前院区：X-Campus-ID 请求头优先，
+// 兼容 campusId/campus_id 参数（三期）。
 func requestedCampusID(r *http.Request) string {
-	return firstValue(r.URL.Query(), "campusId", "campus_id")
+	return campusctx.Requested(r)
+}
+
+// attachCampusContext 把当前院区校验后注入 r 的 context（三期），
+// 供认证入口在 currentUser 成功后调用，handler/store 后续经
+// campusctx.FromContext / authz.CampusFilter 读取；声明非法或越界
+// 写 403 并返回 false。未接入的旧入口无上下文、不收窄，保持旧行为。
+func (s *Server) attachCampusContext(w http.ResponseWriter, r *http.Request, user model.User) bool {
+	return apihelper.AttachCampusContext(w, r, user)
 }
 
 // writeCampusError 把当前院区校验错误映射为统一响应。
@@ -379,4 +373,15 @@ func explicitCampusScope(user model.User, r *http.Request) (campusID int64, narr
 		return 0, false, err
 	}
 	return campusID, true, nil
+}
+
+// platformScopedAdminResource 是三期平台隔离的管理资源：数据字典、
+// 配置管理、文件管理、药品管理按当前项目+当前院区单独数据（迁移 090）。
+// 知识库/手术·疾病字典走项目路由，在 knowledgeBaseReadContext 注入。
+func platformScopedAdminResource(resource string) bool {
+	switch resource {
+	case "dictionaries", "dictionary-items", "configs", "files", "medications":
+		return true
+	}
+	return false
 }

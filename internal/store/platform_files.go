@@ -28,12 +28,22 @@ func (s *Store) CreatePlatformFileIntent(ctx context.Context, file platformfiles
 	if err != nil {
 		return platformfiles.File{}, err
 	}
+	if err := stampPlatformRow(ctx, s.db, "files", id, file.ProjectID); err != nil {
+		return platformfiles.File{}, err
+	}
 	return s.GetPlatformFile(ctx, file.ProjectID, id)
 }
 
 func (s *Store) GetPlatformFile(ctx context.Context, projectID, fileID int64) (platformfiles.File, error) {
 	if s == nil || s.db == nil {
 		return platformfiles.File{}, platformfiles.ErrNotAvailable
+	}
+	// 三期：他院区文件不可见（通用文件 campus_id=0 各院区可见）。
+	if err := ensurePlatformRowVisible(ctx, s.db, "files", fileID, projectID, true); err != nil {
+		if err == ErrNotFound {
+			return platformfiles.File{}, platformfiles.ErrNotFound
+		}
+		return platformfiles.File{}, err
 	}
 	row := s.db.QueryRowContext(ctx, `SELECT file_id, project_id, original_name, object_key,
 		COALESCE(content_type,''), declared_size_bytes, size_bytes, COALESCE(sha256,''),
@@ -131,6 +141,10 @@ func (s *Store) ListPlatformFiles(ctx context.Context, projectID int64, query pl
 		return platformfiles.FileList{Files: []platformfiles.File{}, Page: query.Page, PageSize: query.PageSize, TotalPages: 1}, nil
 	}
 	where, args := platformFileListFilters(projectID, query)
+	if clause, clauseArgs := platformScopeClause(ctx, s.db, "files", ""); clause != "" {
+		where += " AND " + clause
+		args = append(args, clauseArgs...)
+	}
 	var total int64
 	countQuery := "SELECT COUNT(*) FROM files WHERE " + where
 	if err := s.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
@@ -165,7 +179,14 @@ func (s *Store) ListPlatformFilePurposes(ctx context.Context, projectID int64) (
 	if s == nil || s.db == nil {
 		return nil, platformfiles.ErrNotAvailable
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT purpose FROM files WHERE project_id=? AND purpose<>'' ORDER BY purpose`, projectID)
+	query := `SELECT DISTINCT purpose FROM files WHERE project_id=? AND purpose<>''`
+	args := []any{projectID}
+	if clause, clauseArgs := platformScopeClause(ctx, s.db, "files", ""); clause != "" {
+		query += ` AND ` + clause
+		args = append(args, clauseArgs...)
+	}
+	query += ` ORDER BY purpose`
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

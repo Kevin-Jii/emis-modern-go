@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"emis-unified-go/internal/aesthetic"
+	"emis-unified-go/internal/campusctx"
 )
 
 func (s *Store) CreateCustomer(ctx context.Context, actor aesthetic.Actor, input aesthetic.CustomerInput) (aesthetic.Customer, error) {
@@ -44,6 +45,10 @@ func (s *Store) CreateCustomer(ctx context.Context, actor aesthetic.Actor, input
 	if err != nil {
 		return aesthetic.Customer{}, err
 	}
+	if err := campusctx.Stamp(ctx, tx, "customers",
+		"customer_id=? AND project_id=?", id, actor.ProjectID); err != nil {
+		return aesthetic.Customer{}, err
+	}
 	customer := aesthetic.Customer{ID: id, ProjectID: actor.ProjectID, CustomerNo: input.CustomerNo, MPIPatientID: input.MPIPatientID, FullName: input.FullName, PreferredName: input.PreferredName, Mobile: input.Mobile, WechatID: input.WechatID, Gender: input.Gender, BirthDate: input.BirthDate, Source: input.Source, AllergyNotes: input.AllergyNotes, Status: status, Version: 1, CreatedAt: now, UpdatedAt: now}
 	if err := s.writeChange(ctx, tx, actor, "customer", id, "created", nil, customer); err != nil {
 		return aesthetic.Customer{}, err
@@ -63,6 +68,11 @@ func (s *Store) GetCustomer(ctx context.Context, actor aesthetic.Actor, customer
 		return aesthetic.Customer{}, err
 	}
 	defer tx.Rollback()
+	campusID, narrowing := campusctx.FilterWithoutUser(ctx)
+	if err := campusctx.EnsureVisible(ctx, tx, aesthetic.ErrNotFound, "customers", campusID, narrowing,
+		"project_id=? AND customer_id=?", actor.ProjectID, customerID); err != nil {
+		return aesthetic.Customer{}, err
+	}
 	value, err := scanCustomer(tx.QueryRowContext(ctx, `
 		SELECT customer_id, project_id, customer_no, COALESCE(mpi_patient_id,''), full_name, preferred_name, mobile, wechat_id, gender, birth_date, source, allergy_notes, status, version, created_at, updated_at
 		FROM customers WHERE project_id=? AND customer_id=? AND deleted_at IS NULL`, actor.ProjectID, customerID))
@@ -87,6 +97,11 @@ func (s *Store) UpdateCustomer(ctx context.Context, actor aesthetic.Actor, custo
 		return aesthetic.Customer{}, err
 	}
 	defer tx.Rollback()
+	campusID, narrowing := campusctx.FilterWithoutUser(ctx)
+	if err := campusctx.EnsureVisible(ctx, tx, aesthetic.ErrNotFound, "customers", campusID, narrowing,
+		"project_id=? AND customer_id=?", actor.ProjectID, customerID); err != nil {
+		return aesthetic.Customer{}, err
+	}
 	before, err := scanCustomer(tx.QueryRowContext(ctx, `
 		SELECT customer_id, project_id, customer_no, COALESCE(mpi_patient_id,''), full_name, preferred_name, mobile, wechat_id, gender, birth_date, source, allergy_notes, status, version, created_at, updated_at
 		FROM customers WHERE project_id=? AND customer_id=? AND deleted_at IS NULL FOR UPDATE`, actor.ProjectID, customerID))

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"emis-unified-go/internal/aesthetic"
+	"emis-unified-go/internal/campusctx"
 )
 
 type listDefinition struct {
@@ -204,6 +205,13 @@ func (s *Store) List(ctx context.Context, projectID int64, resource string, quer
 		where = append(where, "scheduled_start>=?", "scheduled_start<?")
 		args = append(args, start, end)
 	}
+	// 三期：核心业务表（客户/预约/订单）按当前院区收窄；其余资源表
+	// 未加 campus_id 前不收窄（探针降级），加列后在此扩名单。
+	switch resource {
+	case "customers", "appointments", "orders":
+		campusID, narrowing := campusctx.FilterWithoutUser(ctx)
+		campusctx.AppendWhere(ctx, s.db, definition.table, "", campusID, narrowing, &where, &args)
+	}
 	whereSQL := strings.Join(where, " AND ")
 	var total int64
 	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+definition.table+" WHERE "+whereSQL, args...).Scan(&total); err != nil {
@@ -300,6 +308,16 @@ func appendStoreScope(resource string, storeIDs []int64, where *[]string, args *
 	}
 }
 
+// campusCountSuffix 给聚合计数查询拼院区收窄后缀（迁移未跑/未声明时为空）。
+func (s *Store) campusCountSuffix(ctx context.Context, table string) (string, []any) {
+	campusID, narrowing := campusctx.FilterWithoutUser(ctx)
+	clause, args := campusctx.WhereClause(ctx, s.db, table, "", campusID, narrowing)
+	if clause == "" {
+		return "", nil
+	}
+	return " AND " + clause, args
+}
+
 func (s *Store) Dashboard(ctx context.Context, projectID int64) (map[string]any, error) {
 	if projectID <= 0 {
 		return nil, aesthetic.ErrInvalidInput
@@ -313,13 +331,15 @@ func (s *Store) Dashboard(ctx context.Context, projectID int64) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
+	customerSuffix, customerArgs := s.campusCountSuffix(ctx, "customers")
+	appointmentSuffix, appointmentArgs := s.campusCountSuffix(ctx, "appointments")
 	result := map[string]any{"projectId": projectID}
 	counts := []struct {
 		key, query string
 		args       []any
 	}{
-		{"activeCustomers", `SELECT COUNT(*) FROM customers WHERE project_id=? AND status='ACTIVE' AND deleted_at IS NULL`, []any{projectID}},
-		{"todayAppointments", `SELECT COUNT(*) FROM appointments WHERE project_id=? AND scheduled_start>=? AND scheduled_start<?`, []any{projectID, start, end}},
+		{"activeCustomers", `SELECT COUNT(*) FROM customers WHERE project_id=? AND status='ACTIVE' AND deleted_at IS NULL` + customerSuffix, append([]any{projectID}, customerArgs...)},
+		{"todayAppointments", `SELECT COUNT(*) FROM appointments WHERE project_id=? AND scheduled_start>=? AND scheduled_start<?` + appointmentSuffix, append([]any{projectID, start, end}, appointmentArgs...)},
 		{"pendingFollowups", `SELECT COUNT(*) FROM follow_ups WHERE project_id=? AND status='PENDING'`, []any{projectID}},
 		{"pendingImports", `SELECT COUNT(*) FROM import_jobs WHERE project_id=? AND status IN ('PENDING','PROCESSING')`, []any{projectID}},
 	}
@@ -356,13 +376,16 @@ func (s *Store) ReportSummary(ctx context.Context, projectID int64, from, to str
 		return aesthetic.ReportSummary{}, aesthetic.ErrInvalidInput
 	}
 	value := aesthetic.ReportSummary{ProjectID: projectID, From: from, To: to}
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM customers WHERE project_id=? AND created_at>=? AND created_at<?`, projectID, start, end).Scan(&value.CustomerCount); err != nil {
+	customerSuffix, customerArgs := s.campusCountSuffix(ctx, "customers")
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM customers WHERE project_id=? AND created_at>=? AND created_at<?`+customerSuffix, append([]any{projectID, start, end}, customerArgs...)...).Scan(&value.CustomerCount); err != nil {
 		return value, err
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM appointments WHERE project_id=? AND scheduled_start>=? AND scheduled_start<?`, projectID, start, end).Scan(&value.AppointmentCount); err != nil {
+	appointmentSuffix, appointmentArgs := s.campusCountSuffix(ctx, "appointments")
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM appointments WHERE project_id=? AND scheduled_start>=? AND scheduled_start<?`+appointmentSuffix, append([]any{projectID, start, end}, appointmentArgs...)...).Scan(&value.AppointmentCount); err != nil {
 		return value, err
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders WHERE project_id=? AND created_at>=? AND created_at<? AND status<>'CANCELLED'`, projectID, start, end).Scan(&value.OrderCount); err != nil {
+	orderSuffix, orderArgs := s.campusCountSuffix(ctx, "orders")
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders WHERE project_id=? AND created_at>=? AND created_at<? AND status<>'CANCELLED'`+orderSuffix, append([]any{projectID, start, end}, orderArgs...)...).Scan(&value.OrderCount); err != nil {
 		return value, err
 	}
 	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount ELSE 0 END),0.00),COALESCE(SUM(CASE WHEN direction='DEBIT' THEN amount ELSE 0 END),0.00) FROM account_ledger WHERE project_id=? AND business_date BETWEEN ? AND ?`, projectID, from, to).Scan(&value.Gross, &value.Refund); err != nil {

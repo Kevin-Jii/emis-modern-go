@@ -9,6 +9,8 @@ package registrationstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/storehelper"
 	"encoding/json"
@@ -46,6 +48,8 @@ func (s *Store) ListConsultationRegistrations(ctx context.Context, projectID int
 	}
 
 	where, args := consultationRegistrationWhere(projectID, user, employeeNo)
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "patients", "p", campusID, narrowing, &where, &args)
 	where = append(where, "cr.sign_state='PENDING'")
 	rows, err := s.db.QueryContext(ctx, consultationRegistrationSelect+" WHERE "+strings.Join(where, " AND ")+" ORDER BY cr.notified_at, cr.registration_id", args...)
 	if err != nil {
@@ -146,6 +150,8 @@ type consultationRegistrationCandidate struct {
 // lockConsultationRegistrationCandidates 锁定会诊登记候选人员，并保持调用方约定的输入、输出和错误边界。
 func lockConsultationRegistrationCandidates(ctx context.Context, tx *sql.Tx, projectID int64, user model.User, command model.ConsultationRegistrationSignCommand) ([]consultationRegistrationCandidate, error) {
 	where, args := consultationRegistrationWhere(projectID, user, command.EmployeeNo)
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, tx, "patients", "p", campusID, narrowing, &where, &args)
 	placeholders := make([]string, len(command.ConsultationSequences))
 	for index, sequence := range command.ConsultationSequences {
 		placeholders[index] = "?"

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"emis-unified-go/internal/aesthetic"
+	"emis-unified-go/internal/campusctx"
 )
 
 type resourceSlotConfig struct {
@@ -192,6 +193,10 @@ func (s *Store) CreateAppointment(ctx context.Context, actor aesthetic.Actor, in
 		return aesthetic.Appointment{}, err
 	}
 	appointmentID, _ := result.LastInsertId()
+	if err := campusctx.Stamp(ctx, tx, "appointments",
+		"appointment_id=? AND project_id=?", appointmentID, actor.ProjectID); err != nil {
+		return aesthetic.Appointment{}, err
+	}
 	for _, resource := range resources {
 		binding, err := tx.ExecContext(ctx, `
 			INSERT INTO appointment_resources(project_id,appointment_id,service_store_id,resource_id,reservation_status,version,created_by,updated_by,created_at,updated_at)
@@ -234,6 +239,11 @@ func (s *Store) TransitionAppointment(ctx context.Context, actor aesthetic.Actor
 		return aesthetic.Appointment{}, err
 	}
 	defer tx.Rollback()
+	campusID, narrowing := campusctx.FilterWithoutUser(ctx)
+	if err := campusctx.EnsureVisible(ctx, tx, aesthetic.ErrNotFound, "appointments", campusID, narrowing,
+		"project_id=? AND appointment_id=?", actor.ProjectID, appointmentID); err != nil {
+		return aesthetic.Appointment{}, err
+	}
 	before, err := scanAppointment(tx.QueryRowContext(ctx, `
 		SELECT appointment_id,project_id,customer_id,service_store_id,appointment_no,appointment_type,scheduled_start,scheduled_end,consultant_user_id,department_id,status,notes,version,created_at,updated_at
 		FROM appointments WHERE project_id=? AND appointment_id=? FOR UPDATE`, actor.ProjectID, appointmentID))

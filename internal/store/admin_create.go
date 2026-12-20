@@ -203,6 +203,9 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 		if err != nil {
 			return 0, err
 		}
+		if err := stampPlatformRow(ctx, tx, "dict_types", id, platformScopeProjectID(values)); err != nil {
+			return 0, err
+		}
 		if err := s.syncProjectDictionaryProjection(ctx, tx); err != nil {
 			return 0, err
 		}
@@ -223,6 +226,9 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 		}
 		id, err := result.LastInsertId()
 		if err != nil {
+			return 0, err
+		}
+		if err := stampPlatformRow(ctx, tx, "dict_data", id, platformScopeProjectID(values)); err != nil {
 			return 0, err
 		}
 		if err := s.syncProjectDictionaryProjection(ctx, tx); err != nil {
@@ -247,19 +253,40 @@ func (s *Store) CreateAdminResource(ctx context.Context, resource string, values
 		if err != nil {
 			return 0, err
 		}
-		return result.LastInsertId()
+		id, err := result.LastInsertId()
+		if err != nil {
+			return 0, err
+		}
+		if err := stampPlatformRow(ctx, s.db, "medications", id, projectID); err != nil {
+			return 0, err
+		}
+		return id, nil
 	case "files":
 		result, err := s.db.ExecContext(ctx, `INSERT INTO files(original_name, object_key, url, content_type, size_bytes, uploaded_by) VALUES (?, ?, ?, ?, ?, ?)`, values["originalName"], values["objectKey"], values["url"], values["contentType"], intValue(values["sizeBytes"]), intValue(values["uploadedBy"]))
 		if err != nil {
 			return 0, err
 		}
-		return result.LastInsertId()
+		id, err := result.LastInsertId()
+		if err != nil {
+			return 0, err
+		}
+		if err := stampPlatformRow(ctx, s.db, "files", id, platformScopeProjectID(values)); err != nil {
+			return 0, err
+		}
+		return id, nil
 	case "configs":
 		result, err := s.db.ExecContext(ctx, `INSERT INTO configs(config_name, config_key, config_value, config_type, remark) VALUES (?, ?, ?, ?, ?)`, values["configName"], values["configKey"], values["configValue"], defaultValue(values["configType"], "Y"), values["remark"])
 		if err != nil {
 			return 0, err
 		}
-		return result.LastInsertId()
+		id, err := result.LastInsertId()
+		if err != nil {
+			return 0, err
+		}
+		if err := stampPlatformRow(ctx, s.db, "configs", id, platformScopeProjectID(values)); err != nil {
+			return 0, err
+		}
+		return id, nil
 	default:
 		return 0, errors.New("resource is read-only or unsupported")
 	}

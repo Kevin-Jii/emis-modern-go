@@ -183,6 +183,9 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		}
 		return tx.Commit()
 	case "dictionaries":
+		if err := ensurePlatformResourceVisible(ctx, s.db, "dictionaries", id, values); err != nil {
+			return err
+		}
 		dictName := strings.TrimSpace(values["dictName"])
 		dictType := strings.TrimSpace(values["dictType"])
 		if dictName == "" || dictType == "" {
@@ -204,7 +207,7 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 			return err
 		}
 		if previousType != dictType {
-			if _, err := tx.ExecContext(ctx, `UPDATE dict_data SET dict_type=? WHERE dict_type=?`, dictType, previousType); err != nil {
+			if err := renameDictDataTypeScoped(ctx, tx, id, previousType, dictType); err != nil {
 				return err
 			}
 		}
@@ -213,6 +216,9 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		}
 		return tx.Commit()
 	case "dictionary-items":
+		if err := ensurePlatformResourceVisible(ctx, s.db, "dictionary-items", id, values); err != nil {
+			return err
+		}
 		dictType := strings.TrimSpace(values["dictType"])
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
@@ -237,6 +243,9 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		}
 		return tx.Commit()
 	case "medications":
+		if err := ensurePlatformResourceVisible(ctx, s.db, "medications", id, values); err != nil {
+			return err
+		}
 		projectID := intValue(values["projectId"])
 		drugCode := strings.TrimSpace(values["drugCode"])
 		drugName := strings.TrimSpace(values["drugName"])
@@ -260,9 +269,15 @@ func (s *Store) UpdateAdminResource(ctx context.Context, resource string, id int
 		}
 		return nil
 	case "files":
+		if err := ensurePlatformResourceVisible(ctx, s.db, "files", id, values); err != nil {
+			return err
+		}
 		_, err := s.db.ExecContext(ctx, `UPDATE files SET original_name=?, object_key=?, url=?, content_type=?, size_bytes=? WHERE file_id=?`, values["originalName"], values["objectKey"], values["url"], values["contentType"], intValue(values["sizeBytes"]), id)
 		return err
 	case "configs":
+		if err := ensurePlatformResourceVisible(ctx, s.db, "configs", id, values); err != nil {
+			return err
+		}
 		_, err := s.db.ExecContext(ctx, `UPDATE configs SET config_name=?, config_key=?, config_value=?, config_type=?, remark=? WHERE config_id=?`, values["configName"], values["configKey"], values["configValue"], defaultValue(values["configType"], "Y"), values["remark"], id)
 		return err
 	default:

@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	registrationapp "emis-unified-go/internal/registration"
 	"emis-unified-go/internal/storehelper"
@@ -56,6 +57,8 @@ func (s *Store) ListRegistrations(ctx context.Context, resource string, projectI
 		where = append(where, filters...)
 		args = append(args, filterArgs...)
 	}
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "registration_records", "r", campusID, narrowing, &where, &args)
 	whereSQL := strings.Join(where, " AND ")
 
 	var total int
@@ -100,6 +103,11 @@ func (s *Store) GetRegistration(ctx context.Context, resource string, projectID,
 	base := registrationRecordFromValue(item)
 	if base == nil || !authz.CanAccessRow(user, projectID, base.DepartmentID, base.OwnerUserID) {
 		return nil, ErrNotFound
+	}
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	if err := campusctx.EnsureVisible(ctx, s.db, ErrNotFound, "registration_records", campusID, narrowing,
+		"registration_id=? AND project_id=?", registrationID, projectID); err != nil {
+		return nil, err
 	}
 	return item, nil
 }

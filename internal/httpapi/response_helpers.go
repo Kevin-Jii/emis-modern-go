@@ -99,7 +99,7 @@ func (s *Server) writeCORS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Vary", "Origin")
-	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, If-Match, X-Upload-Token, X-Request-ID")
+	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, If-Match, X-Upload-Token, X-Request-ID, X-Campus-ID")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 }
 

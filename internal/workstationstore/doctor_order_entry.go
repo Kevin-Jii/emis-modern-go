@@ -9,6 +9,7 @@ package workstationstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/storehelper"
 	"errors"
@@ -18,9 +19,17 @@ import (
 
 // ListDoctorMedicationSystems 查询医生药品系统，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListDoctorMedicationSystems(ctx context.Context, projectID int64) ([]model.DoctorOrderOption, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT system_code, system_name
-		FROM medications WHERE project_id=? AND status='0' AND system_code<>''
-		ORDER BY system_name, system_code`, projectID)
+	query := `SELECT DISTINCT system_code, system_name
+		FROM medications WHERE project_id=? AND status='0' AND system_code<>''`
+	args := []any{projectID}
+	if campusID, narrowing := campusctx.FilterWithoutUser(ctx); narrowing {
+		if clause, clauseArgs := campusctx.WhereClause(ctx, s.db, "medications", "", campusID, true); clause != "" {
+			query += ` AND ` + clause
+			args = append(args, clauseArgs...)
+		}
+	}
+	query += ` ORDER BY system_name, system_code`
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list doctor medication systems: %w", err)
 	}
@@ -65,13 +74,25 @@ func (s *Store) GetDoctorOrderCatalogItem(ctx context.Context, projectID int64, 
 	var skinTestRequired int
 	switch kind {
 	case model.DoctorOrderKindMedication:
-		err := s.db.QueryRowContext(ctx, `SELECT drug_code, drug_name, COALESCE(generic_name,''),
+		medQuery := `SELECT drug_code, drug_name, COALESCE(generic_name,''),
 			COALESCE(system_code,''), COALESCE(system_name,''), COALESCE(specification,''),
 			COALESCE(dosage_form,''), COALESCE(NULLIF(dose_unit,''), unit, ''),
 			COALESCE(NULLIF(package_unit,''), unit, ''), conversion_ratio, default_dosage,
 			default_route_code, default_route_name, default_frequency_code,
 			default_frequency_name, price, inventory_quantity, skin_test_required, warning_flag
-			FROM medications WHERE project_id=? AND drug_code=? AND status='0' LIMIT 1`, projectID, itemCode).Scan(
+			FROM medications WHERE project_id=? AND drug_code=? AND status='0'`
+		medArgs := []any{projectID, itemCode}
+		if campusID, narrowing := campusctx.FilterWithoutUser(ctx); narrowing {
+			if clause, clauseArgs := campusctx.WhereClause(ctx, s.db, "medications", "", campusID, true); clause != "" {
+				medQuery += ` AND ` + clause
+				medArgs = append(medArgs, clauseArgs...)
+			}
+		}
+		medQuery += ` ORDER BY campus_id DESC LIMIT 1`
+		if !campusctx.ColumnExists(ctx, s.db, "medications") {
+			medQuery = strings.Replace(medQuery, " ORDER BY campus_id DESC", "", 1)
+		}
+		err := s.db.QueryRowContext(ctx, medQuery, medArgs...).Scan(
 			&item.ItemCode, &item.ItemName, &item.GenericName, &item.SystemCode, &item.SystemName,
 			&item.Specification, &item.DosageForm, &item.DosageUnit, &item.QuantityUnit,
 			&item.ConversionRatio, &item.DefaultDosage, &item.DefaultRouteCode, &item.DefaultRouteName,
@@ -162,6 +183,9 @@ func (s *Store) ListDoctorParentOrders(ctx context.Context, projectID, emgSeq in
 func (s *Store) listDoctorMedications(ctx context.Context, projectID int64, query model.DoctorOrderCatalogQuery) (model.DoctorOrderCatalogPage, error) {
 	where := []string{"project_id=?", "status='0'"}
 	args := []any{projectID}
+	if campusID, narrowing := campusctx.FilterWithoutUser(ctx); narrowing {
+		campusctx.AppendWhere(ctx, s.db, "medications", "", campusID, true, &where, &args)
+	}
 	if query.Condition != "" {
 		value := "%" + query.Condition + "%"
 		where = append(where, "(drug_code LIKE ? OR drug_name LIKE ? OR generic_name LIKE ? OR pinyin_code LIKE ?)")

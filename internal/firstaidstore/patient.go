@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/firstaid"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/storehelper"
@@ -47,6 +48,10 @@ func (s *Store) ListFirstAidPatients(
 	where := []string{"p.project_id=?", "p.deleted_at IS NULL", "e.deleted_at IS NULL"}
 	args := []any{projectID}
 	appendFirstAidPatientScope(&where, &args, user, projectID, "e")
+	// 三期：以就诊（encounter）院区收窄，患者主档院区为首诊归属不参与过滤，
+	// 跨院区复诊在本院区可见、本院区就诊不被他院主档挡住。
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "first_aid_encounters", "e", campusID, narrowing, &where, &args)
 	if query.CenterType != "" {
 		where = append(where, "e.center_type=?")
 		args = append(args, query.CenterType)
@@ -112,6 +117,8 @@ func (s *Store) GetFirstAidPatient(
 	where := []string{"p.project_id=?", "p.patient_id=?", "p.deleted_at IS NULL", "e.deleted_at IS NULL"}
 	args := []any{projectID, patientID}
 	appendFirstAidPatientScope(&where, &args, user, projectID, "e")
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "first_aid_encounters", "e", campusID, narrowing, &where, &args)
 	if centerType != "" {
 		where = append(where, "e.center_type=?")
 		args = append(args, centerType)
@@ -182,6 +189,10 @@ func (s *Store) CreateFirstAidPatient(
 	if err != nil {
 		return firstaid.FirstAidPatientDetail{}, err
 	}
+	if err := campusctx.Stamp(ctx, tx, "first_aid_patients",
+		"patient_id=? AND project_id=?", patientID, projectID); err != nil {
+		return firstaid.FirstAidPatientDetail{}, err
+	}
 	encounterID, err := insertFirstAidEncounter(ctx, tx, projectID, patientID, departmentID, user.ID, firstaid.FirstAidEncounterCreateInput{
 		CenterType: input.CenterType, LegacyEmgSeq: input.LegacyEmgSeq, VisitNo: input.VisitNo,
 		ArrivedAt: input.ArrivedAt, Diagnosis: input.Diagnosis, Remark: input.Remark,
@@ -210,7 +221,7 @@ func (s *Store) UpdateFirstAidPatient(
 		return firstaid.FirstAidPatientDetail{}, err
 	}
 	defer tx.Rollback()
-	encounter, err := lockedFirstAidEncounter(ctx, tx, projectID, input.EncounterID)
+	encounter, err := lockedFirstAidEncounter(ctx, tx, projectID, input.EncounterID, user)
 	if err != nil {
 		return firstaid.FirstAidPatientDetail{}, err
 	}
@@ -333,7 +344,7 @@ func (s *Store) TransitionFirstAidEncounter(
 		return firstaid.FirstAidEncounter{}, err
 	}
 	defer tx.Rollback()
-	encounter, err := lockedFirstAidEncounter(ctx, tx, projectID, encounterID)
+	encounter, err := lockedFirstAidEncounter(ctx, tx, projectID, encounterID, user)
 	if err != nil {
 		return firstaid.FirstAidEncounter{}, err
 	}
@@ -391,10 +402,18 @@ func insertFirstAidEncounter(
 	if err != nil {
 		return 0, firstAidPatientWriteError(err)
 	}
-	return result.LastInsertId()
+	encounterID, err := result.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if err := campusctx.Stamp(ctx, tx, "first_aid_encounters",
+		"encounter_id=? AND project_id=?", encounterID, projectID); err != nil {
+		return 0, err
+	}
+	return encounterID, nil
 }
 
-func lockedFirstAidEncounter(ctx context.Context, tx *sql.Tx, projectID, encounterID int64) (firstaid.FirstAidEncounter, error) {
+func lockedFirstAidEncounter(ctx context.Context, tx *sql.Tx, projectID, encounterID int64, user model.User) (firstaid.FirstAidEncounter, error) {
 	var encounter firstaid.FirstAidEncounter
 	err := tx.QueryRowContext(ctx, `SELECT encounter_id, project_id, patient_id, center_type,
 		COALESCE(legacy_emg_seq, ''), visit_no, DATE_FORMAT(arrived_at, '%Y-%m-%dT%H:%i:%s'),
@@ -410,7 +429,16 @@ func lockedFirstAidEncounter(ctx context.Context, tx *sql.Tx, projectID, encount
 	if errors.Is(err, sql.ErrNoRows) {
 		return firstaid.FirstAidEncounter{}, ErrNotFound
 	}
-	return encounter, err
+	if err != nil {
+		return firstaid.FirstAidEncounter{}, err
+	}
+	// 三期防串院区：患者/就诊更新与状态流转统一经此锁定入口。
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	if err := campusctx.EnsureVisible(ctx, tx, ErrNotFound, "first_aid_encounters", campusID, narrowing,
+		"project_id=? AND encounter_id=?", projectID, encounterID); err != nil {
+		return firstaid.FirstAidEncounter{}, err
+	}
+	return encounter, nil
 }
 
 func insertFirstAidEncounterEvent(

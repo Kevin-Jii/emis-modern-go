@@ -3,6 +3,8 @@ package patientstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/storehelper"
 	"encoding/json"
@@ -90,6 +92,8 @@ func (s *Store) ListPatientVisitHistory(ctx context.Context, projectID, emgSeq i
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "patients", "", campusID, narrowing, &where, &args)
 	rows, err := s.db.QueryContext(ctx, patientSelect+" WHERE "+strings.Join(where, " AND ")+" ORDER BY emg_dat DESC, patient_id DESC", args...)
 	if err != nil {
 		return nil, err

@@ -264,6 +264,9 @@ func (s *Server) platformFileRequestContext(w http.ResponseWriter, r *http.Reque
 		s.writePlatformFileError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效", nil)
 		return 0, model.User{}, false
 	}
+	if !apihelper.AttachCampusContextForProject(w, r, user, projectID) {
+		return 0, model.User{}, false
+	}
 	return projectID, user, true
 }
 

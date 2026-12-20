@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/forms"
 )
 
@@ -151,6 +152,9 @@ func (s *Store) ListDynamicFormRecords(
 		where = append(where, "subject_id=?")
 		args = append(args, query.SubjectID)
 	}
+	// 三期：records 无 user 上下文，汇总声明不放行（campusctx.FilterWithoutUser）。
+	campusID, narrowing := campusctx.FilterWithoutUser(ctx)
+	campusctx.AppendWhere(ctx, s.db, "first_aid_dynamic_form_records", "", campusID, narrowing, &where, &args)
 	clause := strings.Join(where, " AND ")
 	var total int64
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM first_aid_dynamic_form_records WHERE `+clause, args...).Scan(&total); err != nil {
@@ -185,6 +189,11 @@ func (s *Store) GetDynamicFormRecord(ctx context.Context, projectID, recordID in
 		DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'),
 		DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
 		FROM first_aid_dynamic_form_records WHERE project_id=? AND record_id=?`, projectID, recordID)
+	campusID, narrowing := campusctx.FilterWithoutUser(ctx)
+	if err := campusctx.EnsureVisible(ctx, s.db, ErrNotFound, "first_aid_dynamic_form_records", campusID, narrowing,
+		"project_id=? AND record_id=?", projectID, recordID); err != nil {
+		return forms.Record{}, err
+	}
 	record, err := scanDynamicFormRecord(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return forms.Record{}, ErrNotFound
@@ -218,6 +227,10 @@ func (s *Store) CreateDynamicFormRecord(
 	if err != nil {
 		return forms.Record{}, err
 	}
+	if err := campusctx.Stamp(ctx, s.db, "first_aid_dynamic_form_records",
+		"record_id=? AND project_id=?", id, projectID); err != nil {
+		return forms.Record{}, err
+	}
 	return s.GetDynamicFormRecord(ctx, projectID, id)
 }
 
@@ -229,6 +242,11 @@ func (s *Store) UpdateDynamicFormRecord(
 	recordID int64,
 	record forms.Record,
 ) (forms.Record, error) {
+	campusID, narrowing := campusctx.FilterWithoutUser(ctx)
+	if err := campusctx.EnsureVisible(ctx, s.db, ErrNotFound, "first_aid_dynamic_form_records", campusID, narrowing,
+		"project_id=? AND record_id=?", projectID, recordID); err != nil {
+		return forms.Record{}, err
+	}
 	result, err := s.db.ExecContext(ctx, `UPDATE first_aid_dynamic_form_records
 		SET values_json=?, status=?, version=version+1, updated_by=?
 		WHERE project_id=? AND record_id=? AND version=?`,
@@ -251,6 +269,11 @@ func (s *Store) UpdateDynamicFormRecord(
 
 // DeleteDynamicFormRecord 删除动态表单记录，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteDynamicFormRecord(ctx context.Context, projectID, recordID, version int64) error {
+	campusID, narrowing := campusctx.FilterWithoutUser(ctx)
+	if err := campusctx.EnsureVisible(ctx, s.db, ErrNotFound, "first_aid_dynamic_form_records", campusID, narrowing,
+		"project_id=? AND record_id=?", projectID, recordID); err != nil {
+		return err
+	}
 	result, err := s.db.ExecContext(ctx, `DELETE FROM first_aid_dynamic_form_records WHERE project_id=? AND record_id=? AND version=?`, projectID, recordID, version)
 	if err != nil {
 		return err

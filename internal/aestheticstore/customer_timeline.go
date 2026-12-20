@@ -6,11 +6,17 @@ import (
 	"errors"
 
 	"emis-unified-go/internal/aesthetic"
+	"emis-unified-go/internal/campusctx"
 )
 
 func (s *Store) CustomerTimeline(ctx context.Context, projectID, customerID int64) (aesthetic.CustomerTimeline, error) {
 	if projectID <= 0 || customerID <= 0 {
 		return aesthetic.CustomerTimeline{}, aesthetic.ErrInvalidInput
+	}
+	campusID, narrowing := campusctx.FilterWithoutUser(ctx)
+	if err := campusctx.EnsureVisible(ctx, s.db, aesthetic.ErrNotFound, "customers", campusID, narrowing,
+		"project_id=? AND customer_id=?", projectID, customerID); err != nil {
+		return aesthetic.CustomerTimeline{}, err
 	}
 	var found int64
 	if err := s.db.QueryRowContext(ctx, `SELECT customer_id FROM customers WHERE project_id=? AND customer_id=? AND deleted_at IS NULL`, projectID, customerID).Scan(&found); errors.Is(err, sql.ErrNoRows) {

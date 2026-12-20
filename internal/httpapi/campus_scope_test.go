@@ -4,10 +4,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 )
 
@@ -306,5 +308,104 @@ func TestExplicitCampusScope(t *testing.T) {
 	request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/departments?projectId=101&campusId=3", nil)
 	if _, _, err := explicitCampusScope(scoped, request); !errors.Is(err, errCampusForbidden) {
 		t.Fatalf("foreign campus err=%v, want forbidden", err)
+	}
+}
+
+// TestRequestedCampusIDHeaderPriority 验证三期声明口径：X-Campus-ID
+// 请求头优先于 campusId/campus_id 参数，显式院区范围同样认请求头。
+func TestRequestedCampusIDHeaderPriority(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/projects/101/session?campusId=2&campus_id=3", nil)
+	request.Header.Set("X-Campus-ID", "1")
+	if got := requestedCampusID(request); got != "1" {
+		t.Fatalf("requestedCampusID=%q, want 1（请求头优先）", got)
+	}
+	scoped := model.User{CampusIDs: []int64{1, 2}, DefaultCampusID: 2}
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/departments?projectId=101", nil)
+	request.Header.Set("X-Campus-ID", "1")
+	if campusID, narrowing, err := explicitCampusScope(scoped, request); err != nil || !narrowing || campusID != 1 {
+		t.Fatalf("explicit header scope=%d,%v,%v want 1,true,nil", campusID, narrowing, err)
+	}
+}
+
+// TestCurrentUserAttachesCampusContext 验证 currentUser 认证成功后注入
+// 三期当前院区：X-Campus-ID 请求头优先于 campusId 参数，未声明取默认
+// 院区，无归属用户声明任意院区不限。
+func TestCurrentUserAttachesCampusContext(t *testing.T) {
+	scoped := model.User{ID: 7, CampusIDs: []int64{1, 2}, DefaultCampusID: 1}
+	server := &Server{identityVerifier: dictionaryTestVerifier{user: scoped}}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/projects?campusId=1", nil)
+	request.Header.Set("Authorization", "Bearer token")
+	request.Header.Set("X-Campus-ID", "2")
+	user, ok := server.currentUser(request)
+	if !ok || user.ID != 7 {
+		t.Fatalf("currentUser=%+v,%v want user 7,true", user, ok)
+	}
+	scope, attached := campusctx.FromContext(request.Context())
+	if !attached || scope.CampusID != 2 || !scope.Declared {
+		t.Fatalf("scope=%+v,%v want campus 2 declared（请求头优先）", scope, attached)
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil)
+	request.Header.Set("Authorization", "Bearer token")
+	if _, ok := server.currentUser(request); !ok {
+		t.Fatal("undeclared currentUser must succeed")
+	}
+	scope, attached = campusctx.FromContext(request.Context())
+	if !attached || scope.CampusID != 1 || scope.Declared {
+		t.Fatalf("scope=%+v,%v want default campus 1 undeclared", scope, attached)
+	}
+
+	unscoped := &Server{identityVerifier: dictionaryTestVerifier{user: model.User{ID: 8}}}
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil)
+	request.Header.Set("Authorization", "Bearer token")
+	request.Header.Set("X-Campus-ID", "9")
+	if _, ok := unscoped.currentUser(request); !ok {
+		t.Fatal("unscoped user declaring any campus must succeed")
+	}
+	if scope, attached = campusctx.FromContext(request.Context()); !attached || scope.CampusID != 9 {
+		t.Fatalf("scope=%+v,%v want campus 9", scope, attached)
+	}
+}
+
+// TestCurrentUserRejectsInvalidOrForeignCampus 验证声明非法或越界时
+// currentUser 保持现有返回形态安全拒绝：空用户、false、不注入上下文、
+// 不回退默认院区或参数声明。
+func TestCurrentUserRejectsInvalidOrForeignCampus(t *testing.T) {
+	scoped := model.User{ID: 7, CampusIDs: []int64{1, 2}, DefaultCampusID: 1}
+	server := &Server{identityVerifier: dictionaryTestVerifier{user: scoped}}
+	for _, header := range []string{"3", "abc", "0", "-1"} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/projects?campusId=1", nil)
+		request.Header.Set("Authorization", "Bearer token")
+		request.Header.Set("X-Campus-ID", header)
+		user, ok := server.currentUser(request)
+		if ok || user.ID != 0 {
+			t.Fatalf("X-Campus-ID=%q currentUser=%+v,%v want empty,false", header, user, ok)
+		}
+		if _, attached := campusctx.FromContext(request.Context()); attached {
+			t.Fatalf("X-Campus-ID=%q must not attach campus scope", header)
+		}
+	}
+}
+
+// TestLegacyRequestedCampusIDHeaderPriority 验证旧版兼容接口当前院区
+// 声明：X-Campus-ID 请求头优先于 payload campusId，未带请求头时兼容
+// payload campusId/campus_id（body 已在 parsePayload 覆盖 query）。
+func TestLegacyRequestedCampusIDHeaderPriority(t *testing.T) {
+	payload := url.Values{"campusId": {"1"}}
+	request := httptest.NewRequest(http.MethodPost, "/cdr/emis/sso/getSystemPermission", nil)
+	request.Header.Set("X-Campus-ID", "2")
+	if got := legacyRequestedCampusID(request, payload); got != "2" {
+		t.Fatalf("legacyRequestedCampusID=%q, want 2（请求头优先）", got)
+	}
+	request = httptest.NewRequest(http.MethodPost, "/cdr/emis/sso/getSystemPermission", nil)
+	if got := legacyRequestedCampusID(request, payload); got != "1" {
+		t.Fatalf("legacyRequestedCampusID=%q, want 1（payload 兼容）", got)
+	}
+	if got := legacyRequestedCampusID(request, url.Values{"campus_id": {"3"}}); got != "3" {
+		t.Fatalf("legacyRequestedCampusID=%q, want 3（campus_id 兼容）", got)
+	}
+	if got := legacyRequestedCampusID(request, url.Values{}); got != "" {
+		t.Fatalf("legacyRequestedCampusID=%q, want empty", got)
 	}
 }

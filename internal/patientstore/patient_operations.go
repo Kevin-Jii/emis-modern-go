@@ -9,6 +9,8 @@ package patientstore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/storehelper"
 	"encoding/json"
@@ -40,6 +42,8 @@ func (s *Store) GetPatientByEmgSeq(ctx context.Context, projectID, emgSeq int64,
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "patients", "", campusID, narrowing, &where, &args)
 	patient, err := scanPatient(s.db.QueryRowContext(ctx, patientSelect+" WHERE "+strings.Join(where, " AND "), args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Patient{}, ErrNotFound
@@ -50,6 +54,8 @@ func (s *Store) GetPatientByEmgSeq(ctx context.Context, projectID, emgSeq int64,
 // ListPatientStatistics 查询患者统计，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListPatientStatistics(ctx context.Context, projectID int64, user model.User, query model.PatientListQuery) (model.PatientStatistics, error) {
 	where, args := storehelper.PatientWhere(user, projectID, query)
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "patients", "", campusID, narrowing, &where, &args)
 	rows, err := s.db.QueryContext(ctx, `SELECT cst_dsp_cod,
 		COALESCE(NULLIF(cst_dsp_cod_name_new,''), NULLIF(cst_dsp_cod_name,''), '未分类'),
 		COUNT(*),

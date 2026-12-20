@@ -9,6 +9,7 @@ package httpapi
 import (
 	"context"
 	"emis-unified-go/internal/apihelper"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/integration"
 	"encoding/base64"
 	"errors"
@@ -133,7 +134,7 @@ func (s *Server) legacyEMIS(w http.ResponseWriter, r *http.Request) {
 		}
 		s.writeMessage(w, 200, "退出成功")
 	case "sso/getSystemPermission", "sso/getSsoSystemByEmpidAndSystemidDtoWbXt":
-		s.legacyMenus(r.Context(), w, payload)
+		s.legacyMenus(r, w, payload)
 	case "nrsconsent/getEmpType":
 		s.legacyProjectUserRoles(w, r, payload)
 	case "ca/sign/createAuth":
@@ -194,8 +195,23 @@ func (s *Server) legacyLogin(ctx context.Context, w http.ResponseWriter, payload
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "access_token": token.Value, "userName": user.Username, "empname": user.RealName, "deptid": user.DeptID, "deptName": user.DeptName, "hosrdn": user.HospitalRDN, "hospitalName": user.HospitalName, "hospitalCode": user.HospitalCode, "expires_in": int(time.Until(token.ExpiresAt).Seconds())})
 }
 
+// legacyRequestedCampusID 取旧版兼容接口声明的当前院区：X-Campus-ID
+// 请求头优先（三期口径），未带请求头时兼容 payload 的 campusId/
+// campus_id（parsePayload 已合并查询参数且请求体同名覆盖，故
+// body > query 的旧优先级不变）。请求头非空即以它为准，非法也不
+// 回退 payload，避免两处声明不一致时悄悄换院区。
+func legacyRequestedCampusID(r *http.Request, payload url.Values) string {
+	if value := strings.TrimSpace(r.Header.Get(campusctx.Header)); value != "" {
+		return value
+	}
+	return firstValue(payload, "campusId", "campus_id")
+}
+
 // legacyMenus 执行旧版兼容菜单，在保留旧版调用契约的同时继续执行当前权限和数据边界校验。
-func (s *Server) legacyMenus(ctx context.Context, w http.ResponseWriter, payload url.Values) {
+// 当前院区声明认 X-Campus-ID 请求头（优先）与 payload campusId/campus_id，
+// 校验归属后注入 r 的 context（三期），后续 store 调用随之带当前院区。
+func (s *Server) legacyMenus(r *http.Request, w http.ResponseWriter, payload url.Values) {
+	ctx := r.Context()
 	token := firstValue(payload, "access_token", "token")
 	user, ok := s.currentUserFromToken(ctx, token)
 	if !ok {
@@ -212,11 +228,18 @@ func (s *Server) legacyMenus(ctx context.Context, w http.ResponseWriter, payload
 		s.writeMessage(w, http.StatusForbidden, "没有该项目菜单权限")
 		return
 	}
-	currentCampusID, campusErr := resolveCurrentCampus(user, firstValue(payload, "campusId", "campus_id"))
+	requestedCampus := legacyRequestedCampusID(r, payload)
+	currentCampusID, campusErr := resolveCurrentCampus(user, requestedCampus)
 	if campusErr != nil {
 		s.writeCampusError(w, campusErr)
 		return
 	}
+	*r = *r.WithContext(campusctx.WithScope(r.Context(), campusctx.Scope{
+		CampusID:         currentCampusID,
+		Declared:         requestedCampus != "",
+		SummaryRequested: campusctx.SummaryRequested(r),
+	}))
+	ctx = r.Context()
 	if scopeErr := s.checkProjectCampusScope(ctx, project.ID, currentCampusID); scopeErr != nil {
 		if errors.Is(scopeErr, errProjectNotCampus) {
 			s.writeMessage(w, http.StatusForbidden, scopeErr.Error())
@@ -230,7 +253,7 @@ func (s *Server) legacyMenus(ctx context.Context, w http.ResponseWriter, payload
 		s.writeMessage(w, 500, "查询项目菜单失败")
 		return
 	}
-	scopedUser := scopedUserForCampus(user, project.ID, currentCampusID, firstValue(payload, "campusId", "campus_id"))
+	scopedUser := scopedUserForCampus(user, project.ID, currentCampusID, requestedCampus)
 	menus = filterMenusByCampus(authorizedProjectMenus(scopedUser, project.ID, menus), currentCampusID)
 	buttons := projectPermissionCodes(scopedUser, project.ID, menus)
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{

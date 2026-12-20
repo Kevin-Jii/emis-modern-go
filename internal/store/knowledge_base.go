@@ -9,6 +9,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/storehelper"
 	"errors"
@@ -32,11 +33,16 @@ var knowledgeBaseValueTypes = map[string]bool{
 func (s *Store) ListKnowledgeBases(ctx context.Context, projectID int64, activeOnly bool) ([]model.KnowledgeBase, error) {
 	query := `SELECT knowledge_base_id, project_id, base_code, base_name, COALESCE(description,''), order_num, status, version
 		FROM knowledge_bases WHERE project_id=?`
+	args := []any{projectID}
+	if clause, clauseArgs := platformScopeClause(ctx, s.db, "knowledge_bases", ""); clause != "" {
+		query += ` AND ` + clause
+		args = append(args, clauseArgs...)
+	}
 	if activeOnly {
 		query += ` AND status='0'`
 	}
 	query += ` ORDER BY order_num, knowledge_base_id`
-	return queryKnowledgeBases(ctx, s.db, query, projectID)
+	return queryKnowledgeBases(ctx, s.db, query, args...)
 }
 
 // ListAvailableKnowledgeBases 查询可用知识库，并保持调用方约定的输入、输出和错误边界。
@@ -47,13 +53,19 @@ func (s *Store) ListAvailableKnowledgeBases(ctx context.Context, projectID int64
 	if user.DeptID <= 0 {
 		return []model.KnowledgeBase{}, nil
 	}
-	return queryKnowledgeBases(ctx, s.db, `SELECT kb.knowledge_base_id, kb.project_id, kb.base_code, kb.base_name,
+	query := `SELECT kb.knowledge_base_id, kb.project_id, kb.base_code, kb.base_name,
 		COALESCE(kb.description,''), kb.order_num, kb.status, kb.version
 		FROM knowledge_bases kb
 		JOIN department_knowledge_bases dkb
 		  ON dkb.project_id=kb.project_id AND dkb.knowledge_base_id=kb.knowledge_base_id
-		WHERE kb.project_id=? AND dkb.dept_id=? AND kb.status='0'
-		ORDER BY kb.order_num, kb.knowledge_base_id`, projectID, user.DeptID)
+		WHERE kb.project_id=? AND dkb.dept_id=? AND kb.status='0'`
+	args := []any{projectID, user.DeptID}
+	if clause, clauseArgs := platformScopeClause(ctx, s.db, "knowledge_bases", "kb"); clause != "" {
+		query += ` AND ` + clause
+		args = append(args, clauseArgs...)
+	}
+	query += ` ORDER BY kb.order_num, kb.knowledge_base_id`
+	return queryKnowledgeBases(ctx, s.db, query, args...)
 }
 
 // queryKnowledgeBases 执行查询知识库，并保持调用方约定的输入、输出和错误边界。
@@ -78,6 +90,9 @@ func queryKnowledgeBases(ctx context.Context, queryer interface {
 
 // GetKnowledgeBase 读取知识库，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) GetKnowledgeBase(ctx context.Context, projectID, knowledgeBaseID int64) (model.KnowledgeBase, error) {
+	if err := ensurePlatformRowVisible(ctx, s.db, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
+		return model.KnowledgeBase{}, err
+	}
 	var item model.KnowledgeBase
 	err := s.db.QueryRowContext(ctx, `SELECT knowledge_base_id, project_id, base_code, base_name, COALESCE(description,''), order_num, status, version
 		FROM knowledge_bases WHERE project_id=? AND knowledge_base_id=?`, projectID, knowledgeBaseID).
@@ -107,6 +122,9 @@ func (s *Store) CreateKnowledgeBase(ctx context.Context, projectID, userID int64
 	if err != nil {
 		return model.KnowledgeBase{}, err
 	}
+	if err := stampPlatformRow(ctx, s.db, "knowledge_bases", id, projectID); err != nil {
+		return model.KnowledgeBase{}, err
+	}
 	return s.GetKnowledgeBase(ctx, projectID, id)
 }
 
@@ -117,6 +135,9 @@ func (s *Store) UpdateKnowledgeBase(ctx context.Context, projectID, knowledgeBas
 		return model.KnowledgeBase{}, ErrInvalidKnowledgeBase
 	}
 	if err := normalizeKnowledgeBase(&input); err != nil {
+		return model.KnowledgeBase{}, err
+	}
+	if err := ensurePlatformRowVisible(ctx, s.db, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
 		return model.KnowledgeBase{}, err
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE knowledge_bases SET base_code=?, base_name=?, description=?, order_num=?, status=?,
@@ -133,6 +154,9 @@ func (s *Store) UpdateKnowledgeBase(ctx context.Context, projectID, knowledgeBas
 
 // DeleteKnowledgeBase 删除知识库，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteKnowledgeBase(ctx context.Context, projectID, knowledgeBaseID int64) error {
+	if err := ensurePlatformRowVisible(ctx, s.db, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
+		return err
+	}
 	result, err := s.db.ExecContext(ctx, `DELETE FROM knowledge_bases WHERE project_id=? AND knowledge_base_id=?`, projectID, knowledgeBaseID)
 	if err != nil {
 		return err
@@ -159,6 +183,9 @@ func (s *Store) ListKnowledgeBaseNodeSummaries(ctx context.Context, projectID, k
 
 // listKnowledgeBaseNodes 查询知识库节点，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) listKnowledgeBaseNodes(ctx context.Context, projectID, knowledgeBaseID int64, activeOnly, includeOptions bool) ([]model.KnowledgeBaseNode, error) {
+	if err := ensurePlatformRowVisible(ctx, s.db, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
+		return nil, err
+	}
 	query := `SELECT node_id, project_id, knowledge_base_id, parent_id, COALESCE(identifier,''), node_code, node_name,
 		COALESCE(business_domain,''), max_length, value_type, COALESCE(dictionary_type,''), order_num, status, version,
 		(SELECT COUNT(*) FROM knowledge_base_node_options option_count
@@ -251,6 +278,9 @@ func (s *Store) SearchKnowledgeBaseNodeOptions(ctx context.Context, projectID, k
 
 // SearchKnowledgeBaseOptions 检索知识库选项，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) SearchKnowledgeBaseOptions(ctx context.Context, projectID, knowledgeBaseID int64, keyword string, activeOnly bool, limit int) (map[int64][]model.KnowledgeBaseNodeOption, error) {
+	if err := ensurePlatformRowVisible(ctx, s.db, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
+		return nil, err
+	}
 	query := `SELECT opt.option_id, opt.node_id, opt.option_text, opt.option_value,
 		COALESCE(opt.pinyin_code,''), COALESCE(opt.wubi_code,''), COALESCE(opt.comment,''),
 		opt.order_num, opt.status
@@ -294,6 +324,9 @@ func (s *Store) SearchKnowledgeBaseOptions(ctx context.Context, projectID, knowl
 
 // searchKnowledgeBaseNodeOptions 检索知识库节点选项，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) searchKnowledgeBaseNodeOptions(ctx context.Context, projectID, knowledgeBaseID, nodeID int64, keyword string, activeOnly bool, limit int) ([]model.KnowledgeBaseNodeOption, error) {
+	if err := ensurePlatformRowVisible(ctx, s.db, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
+		return nil, err
+	}
 	query := `SELECT option_id, option_text, option_value, COALESCE(pinyin_code,''), COALESCE(wubi_code,''),
 		COALESCE(comment,''), order_num, status FROM knowledge_base_node_options
 		WHERE project_id=? AND knowledge_base_id=? AND node_id=?`
@@ -339,6 +372,9 @@ func (s *Store) CreateKnowledgeBaseNode(ctx context.Context, projectID, knowledg
 		return model.KnowledgeBaseNode{}, err
 	}
 	defer tx.Rollback()
+	if err := ensurePlatformRowVisible(ctx, tx, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
+		return model.KnowledgeBaseNode{}, err
+	}
 	if err := validateKnowledgeBaseNodeReferences(ctx, tx, projectID, knowledgeBaseID, 0, input); err != nil {
 		return model.KnowledgeBaseNode{}, err
 	}
@@ -354,6 +390,9 @@ func (s *Store) CreateKnowledgeBaseNode(ctx context.Context, projectID, knowledg
 	}
 	nodeID, err := result.LastInsertId()
 	if err != nil {
+		return model.KnowledgeBaseNode{}, err
+	}
+	if err := stampPlatformRow(ctx, tx, "knowledge_base_nodes", nodeID, projectID); err != nil {
 		return model.KnowledgeBaseNode{}, err
 	}
 	if err := replaceKnowledgeBaseNodeOptions(ctx, tx, projectID, knowledgeBaseID, nodeID, input.Options); err != nil {
@@ -378,6 +417,9 @@ func (s *Store) UpdateKnowledgeBaseNode(ctx context.Context, projectID, knowledg
 		return model.KnowledgeBaseNode{}, err
 	}
 	defer tx.Rollback()
+	if err := ensurePlatformRowVisible(ctx, tx, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
+		return model.KnowledgeBaseNode{}, err
+	}
 	var currentVersion int64
 	if err := tx.QueryRowContext(ctx, `SELECT version FROM knowledge_base_nodes
 		WHERE project_id=? AND knowledge_base_id=? AND node_id=? FOR UPDATE`, projectID, knowledgeBaseID, nodeID).Scan(&currentVersion); err != nil {
@@ -417,6 +459,9 @@ func (s *Store) UpdateKnowledgeBaseNode(ctx context.Context, projectID, knowledg
 
 // DeleteKnowledgeBaseNode 删除知识库节点，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DeleteKnowledgeBaseNode(ctx context.Context, projectID, knowledgeBaseID, nodeID int64) error {
+	if err := ensurePlatformRowVisible(ctx, s.db, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
+		return err
+	}
 	var childCount int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM knowledge_base_nodes
 		WHERE project_id=? AND knowledge_base_id=? AND parent_id=?`, projectID, knowledgeBaseID, nodeID).Scan(&childCount); err != nil {
@@ -441,8 +486,15 @@ func (s *Store) DeleteKnowledgeBaseNode(ctx context.Context, projectID, knowledg
 
 // DepartmentKnowledgeBaseIDs 执行部门知识库，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) DepartmentKnowledgeBaseIDs(ctx context.Context, projectID, departmentID int64) (map[int64]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT knowledge_base_id FROM department_knowledge_bases
-		WHERE project_id=? AND dept_id=? ORDER BY knowledge_base_id`, projectID, departmentID)
+	query := `SELECT knowledge_base_id FROM department_knowledge_bases
+		WHERE project_id=? AND dept_id=?`
+	args := []any{projectID, departmentID}
+	if clause, clauseArgs := platformScopeClause(ctx, s.db, "department_knowledge_bases", ""); clause != "" {
+		query += ` AND ` + clause
+		args = append(args, clauseArgs...)
+	}
+	query += ` ORDER BY knowledge_base_id`
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -477,13 +529,27 @@ func (s *Store) SetDepartmentKnowledgeBases(ctx context.Context, projectID, depa
 		if err := requireKnowledgeBase(ctx, tx, projectID, knowledgeBaseID); err != nil {
 			return err
 		}
+		if err := ensurePlatformRowVisible(ctx, tx, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
+			return err
+		}
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM department_knowledge_bases WHERE project_id=? AND dept_id=?`, projectID, departmentID); err != nil {
+	// 三期：院区收窄时只清当前院区+通用关联，不误删其他院区授权。
+	deleteQuery := `DELETE FROM department_knowledge_bases WHERE project_id=? AND dept_id=?`
+	deleteArgs := []any{projectID, departmentID}
+	if clause, clauseArgs := platformScopeClause(ctx, tx, "department_knowledge_bases", ""); clause != "" {
+		deleteQuery += ` AND ` + clause
+		deleteArgs = append(deleteArgs, clauseArgs...)
+	}
+	if _, err := tx.ExecContext(ctx, deleteQuery, deleteArgs...); err != nil {
 		return err
 	}
 	for _, knowledgeBaseID := range knowledgeBaseIDs {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO department_knowledge_bases(project_id, dept_id, knowledge_base_id, created_by)
 			VALUES (?, ?, ?, ?)`, projectID, departmentID, knowledgeBaseID, userID); err != nil {
+			return err
+		}
+		if err := campusctx.Stamp(ctx, tx, "department_knowledge_bases",
+			"project_id=? AND dept_id=? AND knowledge_base_id=?", projectID, departmentID, knowledgeBaseID); err != nil {
 			return err
 		}
 	}
@@ -492,6 +558,12 @@ func (s *Store) SetDepartmentKnowledgeBases(ctx context.Context, projectID, depa
 
 // KnowledgeBaseAllowed 执行知识库，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) KnowledgeBaseAllowed(ctx context.Context, projectID, knowledgeBaseID int64, user model.User) (bool, error) {
+	if err := ensurePlatformRowVisible(ctx, s.db, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
 	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
 		return true, nil
 	}
@@ -511,7 +583,14 @@ func (s *Store) KnowledgeBaseAllowed(ctx context.Context, projectID, knowledgeBa
 
 // ListKnowledgeBaseDictionaryTypes 查询知识库字典，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListKnowledgeBaseDictionaryTypes(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT dict_type FROM dict_types WHERE status='0' ORDER BY dict_name, dict_type`)
+	query := `SELECT dict_type FROM dict_types WHERE status='0'`
+	args := []any{}
+	if clause, clauseArgs := platformScopeClause(ctx, s.db, "dict_types", ""); clause != "" {
+		query += ` AND ` + clause
+		args = append(args, clauseArgs...)
+	}
+	query += ` ORDER BY dict_name, dict_type`
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -646,7 +725,9 @@ func replaceKnowledgeBaseNodeOptions(ctx context.Context, executor sqlExecutor, 
 			return fmt.Errorf("save knowledge base options: %w", err)
 		}
 	}
-	return nil
+	// 三期：新选项落章当前院区（只填 0）。
+	return campusctx.Stamp(ctx, executor, "knowledge_base_node_options",
+		"project_id=? AND knowledge_base_id=? AND node_id=?", projectID, knowledgeBaseID, nodeID)
 }
 
 // requireEnabledProject 校验项目存在且处于启用状态，未找到时返回统一的记录不存在错误。

@@ -11,6 +11,7 @@ import (
 	"crypto/subtle"
 	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"errors"
 	"net"
@@ -43,9 +44,25 @@ func (s *Server) authenticate(ctx context.Context, payload url.Values) (model.Us
 	return user, model.Token{Value: issued.Value, UserID: user.ID, ExpiresAt: issued.ExpiresAt}, nil
 }
 
-// currentUser 执行当前用户，并保持调用方约定的输入、输出和错误边界。
+// currentUser 校验访问令牌并返回当前用户；认证成功后注入三期当前
+// 院区上下文（X-Campus-ID 请求头优先，兼容 campusId/campus_id 参数，
+// 按用户院区归属校验，无归属不限、未声明取默认/首个归属），原地写入
+// r 的 context，供 handler/store 经 campusctx.FromContext 读取。本函数
+// 同时作为认证回调传给各域 api，注入一处即覆盖全部调用方。
+//
+// 签名无 ResponseWriter，声明非法或越界（归属外院区）保持现有返回
+// 形态安全拒绝：返回空用户与 false、不注入上下文、不回退默认院区，
+// 调用方按未认证处理（现映射 401）。currentUserFromToken 不注入：
+// introspection、sso/check 等按令牌校验的入口无当前院区语义。
 func (s *Server) currentUser(r *http.Request) (model.User, bool) {
-	return s.currentUserFromToken(r.Context(), apihelper.BearerToken(r))
+	user, ok := s.currentUserFromToken(r.Context(), apihelper.BearerToken(r))
+	if !ok {
+		return model.User{}, false
+	}
+	if _, err := campusctx.Attach(r, user.CampusIDs, user.DefaultCampusID); err != nil {
+		return model.User{}, false
+	}
+	return user, true
 }
 
 // currentUserFromToken 执行当前用户令牌，并保持调用方约定的输入、输出和错误边界。

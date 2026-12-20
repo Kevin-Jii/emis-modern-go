@@ -8,6 +8,8 @@ package patientstore
 
 import (
 	"context"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/storehelper"
 	"fmt"
@@ -52,6 +54,8 @@ func (s *Store) ListPatients(ctx context.Context, projectID int64, user model.Us
 	}
 
 	where, args := storehelper.PatientWhere(user, projectID, query)
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "patients", "", campusID, narrowing, &where, &args)
 	whereSQL := strings.Join(where, " AND ")
 
 	var total int
@@ -90,6 +94,8 @@ func (s *Store) ListTriageReminderPatients(ctx context.Context, projectID int64,
 		return nil, fmt.Errorf("project is required")
 	}
 	where, args := storehelper.PatientWhere(user, projectID, query)
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "patients", "", campusID, narrowing, &where, &args)
 	where = append(where, "cst_dsp_cod = ''", "sql_dat = ''")
 	rows, err := s.db.QueryContext(ctx, patientSelect+" WHERE "+strings.Join(where, " AND ")+" ORDER BY emg_dat ASC, patient_id ASC", args...)
 	if err != nil {

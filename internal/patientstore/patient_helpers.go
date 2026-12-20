@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,12 @@ func lockedPatientOperation(ctx context.Context, tx *sql.Tx, projectID, emgSeq i
 	}
 	if !authz.CanAccessRow(user, projectID, record.DepartmentID, record.OwnerUserID) {
 		return patientOperationRecord{}, ErrAccessDenied
+	}
+	// 三期防串院区：签名/绿通/删除/去向/宣教等患者写操作统一经此锁定入口。
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	if err := campusctx.EnsureVisible(ctx, tx, ErrNotFound, "patients", campusID, narrowing,
+		"project_id=? AND emg_seq=?", projectID, emgSeq); err != nil {
+		return patientOperationRecord{}, err
 	}
 	return record, nil
 }

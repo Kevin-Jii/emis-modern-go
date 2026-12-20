@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"emis-unified-go/internal/aesthetic"
+	"emis-unified-go/internal/campusctx"
 )
 
 type orderSource struct {
@@ -97,6 +98,10 @@ func (s *Store) CreateOrder(ctx context.Context, actor aesthetic.Actor, input ae
 		return aesthetic.Order{}, err
 	}
 	orderID, _ := result.LastInsertId()
+	if err := campusctx.Stamp(ctx, tx, "orders",
+		"order_id=? AND project_id=?", orderID, actor.ProjectID); err != nil {
+		return aesthetic.Order{}, err
+	}
 	for index, item := range input.Items {
 		unitPrice, _ := aesthetic.ParseMoney(item.UnitPrice)
 		lineTotal := aesthetic.FormatMoney(int64(item.Quantity) * unitPrice)
@@ -208,7 +213,16 @@ func lockedOrder(ctx context.Context, tx *sql.Tx, projectID, orderID int64) (aes
 	if errors.Is(err, sql.ErrNoRows) {
 		return aesthetic.Order{}, aesthetic.ErrNotFound
 	}
-	return value, err
+	if err != nil {
+		return aesthetic.Order{}, err
+	}
+	// 三期防串院区：订单流转/收款/退款统一经此锁定入口。
+	campusID, narrowing := campusctx.FilterWithoutUser(ctx)
+	if err := campusctx.EnsureVisible(ctx, tx, aesthetic.ErrNotFound, "orders", campusID, narrowing,
+		"project_id=? AND order_id=?", projectID, orderID); err != nil {
+		return aesthetic.Order{}, err
+	}
+	return value, nil
 }
 
 func (s *Store) ConfirmOfflinePayment(ctx context.Context, actor aesthetic.Actor, orderID int64, idempotencyKey string, input aesthetic.OfflinePaymentInput) (aesthetic.Payment, error) {

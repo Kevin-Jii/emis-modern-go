@@ -38,3 +38,18 @@ func Handler(service *firstaid.Service, verifier identity.Verifier, audit AuditF
 	router.Route("/api/v1/projects/{projectId}", server.RegisterProjectRoutes)
 	return router
 }
+
+// authenticatedUser 是急救服务的认证入口：校验登录后注入三期
+// 当前院区上下文（X-Campus-ID 头优先、campusId/campus_id 兼容，
+// 按用户归属校验，非法/越界 403），handler 后续 r.Context() 带院区。
+func (s *Server) authenticatedUser(w http.ResponseWriter, r *http.Request) (model.User, bool) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
+		return model.User{}, false
+	}
+	if !apihelper.AttachCampusContext(w, r, user) {
+		return model.User{}, false
+	}
+	return user, true
+}

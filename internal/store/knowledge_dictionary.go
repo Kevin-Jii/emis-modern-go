@@ -9,6 +9,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/storehelper"
 	"errors"
@@ -56,7 +57,17 @@ func (s *Store) EnsureKnowledgeDictionary(ctx context.Context, projectID int64, 
 	}
 	defer func() { _ = tx.Rollback() }()
 	var libraryID int64
-	err = tx.QueryRowContext(ctx, `SELECT knowledge_base_id FROM knowledge_bases WHERE project_id=? AND base_code=?`, projectID, baseCode).Scan(&libraryID)
+	lookupQuery := `SELECT knowledge_base_id FROM knowledge_bases WHERE project_id=? AND base_code=?`
+	lookupArgs := []any{projectID, baseCode}
+	if clause, clauseArgs := platformScopeClause(ctx, tx, "knowledge_bases", ""); clause != "" {
+		lookupQuery += ` AND ` + clause
+		lookupArgs = append(lookupArgs, clauseArgs...)
+	}
+	if campusctx.ColumnExists(ctx, tx, "knowledge_bases") {
+		lookupQuery += ` ORDER BY campus_id DESC`
+	}
+	lookupQuery += ` LIMIT 1`
+	err = tx.QueryRowContext(ctx, lookupQuery, lookupArgs...).Scan(&libraryID)
 	if errors.Is(err, sql.ErrNoRows) {
 		result, execErr := tx.ExecContext(ctx, `INSERT INTO knowledge_bases(
 			project_id, base_code, base_name, description, order_num, status, created_by, updated_by
@@ -68,18 +79,26 @@ func (s *Store) EnsureKnowledgeDictionary(ctx context.Context, projectID int64, 
 		if err != nil {
 			return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
 		}
+		if err := stampPlatformRow(ctx, tx, "knowledge_bases", libraryID, projectID); err != nil {
+			return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
+		}
 	} else if err != nil {
 		return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
 	}
 	var nodeID int64
 	err = tx.QueryRowContext(ctx, `SELECT node_id FROM knowledge_base_nodes WHERE project_id=? AND knowledge_base_id=? AND node_code=?`, projectID, libraryID, nodeCode).Scan(&nodeID)
 	if errors.Is(err, sql.ErrNoRows) {
-		_, execErr := tx.ExecContext(ctx, `INSERT INTO knowledge_base_nodes(
+		nodeResult, execErr := tx.ExecContext(ctx, `INSERT INTO knowledge_base_nodes(
 			project_id, knowledge_base_id, parent_id, identifier, node_code, node_name, business_domain,
 			max_length, value_type, dictionary_type, order_num, status, created_by, updated_by
 		) VALUES (?, ?, 0, NULL, ?, ?, NULL, 0, 'list', NULL, 0, '0', 0, 0)`, projectID, libraryID, nodeCode, spec.NodeName)
 		if execErr != nil {
 			return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, fmt.Errorf("ensure knowledge dictionary node: %w", execErr)
+		}
+		if newNodeID, idErr := nodeResult.LastInsertId(); idErr == nil {
+			if err := stampPlatformRow(ctx, tx, "knowledge_base_nodes", newNodeID, projectID); err != nil {
+				return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
+			}
 		}
 	} else if err != nil {
 		return model.KnowledgeBase{}, model.KnowledgeBaseNode{}, err
@@ -107,7 +126,7 @@ func (s *Store) EnsureProjectKnowledgeDictionaries(ctx context.Context, projectI
 func (s *Store) ResolveKnowledgeDictionary(ctx context.Context, projectID int64, baseCode, nodeCode string) (model.KnowledgeBase, model.KnowledgeBaseNode, error) {
 	var library model.KnowledgeBase
 	var node model.KnowledgeBaseNode
-	err := s.db.QueryRowContext(ctx, `SELECT kb.knowledge_base_id, kb.project_id, kb.base_code, kb.base_name,
+	query := `SELECT kb.knowledge_base_id, kb.project_id, kb.base_code, kb.base_name,
 		COALESCE(kb.description,''), kb.order_num, kb.status, kb.version,
 		n.node_id, n.project_id, n.knowledge_base_id, n.parent_id, COALESCE(n.identifier,''), n.node_code,
 		n.node_name, COALESCE(n.business_domain,''), n.max_length, n.value_type, COALESCE(n.dictionary_type,''),
@@ -115,7 +134,18 @@ func (s *Store) ResolveKnowledgeDictionary(ctx context.Context, projectID int64,
 		(SELECT COUNT(*) FROM knowledge_base_node_options o WHERE o.project_id=n.project_id AND o.node_id=n.node_id)
 		FROM knowledge_bases kb
 		JOIN knowledge_base_nodes n ON n.project_id=kb.project_id AND n.knowledge_base_id=kb.knowledge_base_id
-		WHERE kb.project_id=? AND kb.base_code=? AND n.node_code=? LIMIT 1`, projectID, baseCode, nodeCode).
+		WHERE kb.project_id=? AND kb.base_code=? AND n.node_code=?`
+	args := []any{projectID, baseCode, nodeCode}
+	if clause, clauseArgs := platformScopeClause(ctx, s.db, "knowledge_bases", "kb"); clause != "" {
+		query += ` AND ` + clause
+		args = append(args, clauseArgs...)
+	}
+	// 院区专属字典优先于通用字典（campus_id 大者先），迁移未跑时无此列排序。
+	if campusctx.ColumnExists(ctx, s.db, "knowledge_bases") {
+		query += ` ORDER BY kb.campus_id DESC`
+	}
+	query += ` LIMIT 1`
+	err := s.db.QueryRowContext(ctx, query, args...).
 		Scan(&library.ID, &library.ProjectID, &library.Code, &library.Name, &library.Description, &library.OrderNum,
 			&library.Status, &library.Version, &node.ID, &node.ProjectID, &node.KnowledgeBaseID, &node.ParentID,
 			&node.Identifier, &node.Code, &node.Name, &node.BusinessDomain, &node.MaxLength, &node.ValueType,
@@ -207,6 +237,9 @@ func (s *Store) CreateKnowledgeDictionaryEntry(ctx context.Context, projectID in
 	}
 	entryID, err := result.LastInsertId()
 	if err != nil {
+		return model.KnowledgeDictionaryEntry{}, err
+	}
+	if err := stampPlatformRow(ctx, s.db, "knowledge_base_node_options", entryID, projectID); err != nil {
 		return model.KnowledgeDictionaryEntry{}, err
 	}
 	return s.GetKnowledgeDictionaryEntry(ctx, projectID, baseCode, nodeCode, entryID)

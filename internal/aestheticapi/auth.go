@@ -3,6 +3,7 @@ package aestheticapi
 import (
 	"emis-unified-go/internal/aesthetic"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/identity"
 	"emis-unified-go/internal/model"
 	"encoding/json"
@@ -44,6 +45,16 @@ func (s *Server) requestPrincipal(w http.ResponseWriter, r *http.Request) (reque
 	}
 	if !identity.HasProjectAccess(principal, projectID) {
 		writeError(w, http.StatusForbidden, "PROJECT_ACCESS_DENIED", "无权访问该项目")
+		return requestPrincipal{}, false
+	}
+	// 三期当前院区：X-Campus-ID 头优先、campusId/campus_id 参数兼容，
+	// 按 Principal 院区归属校验（无归属不限），注入 r context 供 store 读取。
+	if _, err := campusctx.Attach(r, principal.CampusIDs, principal.DefaultCampusID); err != nil {
+		code := "CAMPUS_ACCESS_DENIED"
+		if errors.Is(err, campusctx.ErrInvalidCampusID) {
+			code = "INVALID_CAMPUS_ID"
+		}
+		writeError(w, http.StatusForbidden, code, err.Error())
 		return requestPrincipal{}, false
 	}
 	if module, permission := routePermission(r); module != "" && !authz.HasBusinessPermission(user, projectID, module, permission) {

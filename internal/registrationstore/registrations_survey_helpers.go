@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	registrationapp "emis-unified-go/internal/registration"
 	"emis-unified-go/internal/storehelper"
@@ -365,7 +366,16 @@ func insertRegistrationBase(ctx context.Context, tx *sql.Tx, resource string, us
 	if err != nil {
 		return 0, err
 	}
-	return result.LastInsertId()
+	registrationID, err := result.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	// 三期写入落章当前院区（迁移未跑/未声明院区时 no-op，保持 0 未归属）。
+	if err := campusctx.Stamp(ctx, tx, "registration_records",
+		"registration_id=? AND project_id=?", registrationID, value.ProjectID); err != nil {
+		return 0, err
+	}
+	return registrationID, nil
 }
 
 // projectDepartmentID 执行部门标识，并保持调用方约定的输入、输出和错误边界。
@@ -449,7 +459,10 @@ func (s *Store) requireRegistrationRow(ctx context.Context, resource string, pro
 	if !authz.CanAccessRow(user, projectID, departmentID, ownerUserID) {
 		return ErrAccessDenied
 	}
-	return nil
+	// 三期防串院区：登记更新/删除、犬伤与流调子资源统一经此校验入口。
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	return campusctx.EnsureVisible(ctx, s.db, ErrNotFound, "registration_records", campusID, narrowing,
+		"registration_id=? AND project_id=?", registrationID, projectID)
 }
 
 // registrationStatus 执行登记状态，并保持调用方约定的输入、输出和错误边界。

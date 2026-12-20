@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/aesthetic"
+	"emis-unified-go/internal/campusctx"
 	"sort"
 	"strconv"
 	"time"
@@ -42,6 +43,10 @@ func (s *Store) applyOrderImports(ctx context.Context, tx *sql.Tx, actor aesthet
 			return importApplyError(header.number, normalizeImportWriteError(err))
 		}
 		orderID, _ := result.LastInsertId()
+		if err := campusctx.Stamp(ctx, tx, "orders",
+			"order_id=? AND project_id=?", orderID, actor.ProjectID); err != nil {
+			return importApplyError(header.number, err)
+		}
 		if err := s.insertImportedOrderItems(ctx, tx, actor, orderID, order.items, now); err != nil {
 			return err
 		}

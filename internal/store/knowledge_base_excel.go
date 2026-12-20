@@ -57,7 +57,13 @@ func (s *Store) ImportKnowledgeBasePackage(ctx context.Context, projectID, knowl
 		if err != nil {
 			return model.KnowledgeBaseImportResult{}, err
 		}
+		if err := stampPlatformRow(ctx, tx, "knowledge_bases", knowledgeBaseID, projectID); err != nil {
+			return model.KnowledgeBaseImportResult{}, err
+		}
 	} else {
+		if err := ensurePlatformRowVisible(ctx, tx, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
+			return model.KnowledgeBaseImportResult{}, err
+		}
 		result, updateErr := tx.ExecContext(ctx, `UPDATE knowledge_bases SET base_code=?, base_name=?, description=?, order_num=?, status=?,
 			version=version+1, updated_by=? WHERE project_id=? AND knowledge_base_id=?`, input.Library.Code, input.Library.Name,
 			input.Library.Description, input.Library.OrderNum, input.Library.Status, userID, projectID, knowledgeBaseID)
@@ -109,6 +115,9 @@ func (s *Store) ImportKnowledgeBasePackage(ctx context.Context, projectID, knowl
 			nodeID, idErr := inserted.LastInsertId()
 			if idErr != nil {
 				return model.KnowledgeBaseImportResult{}, idErr
+			}
+			if err := stampPlatformRow(ctx, tx, "knowledge_base_nodes", nodeID, projectID); err != nil {
+				return model.KnowledgeBaseImportResult{}, err
 			}
 			nodeIDs[imported.Node.Code] = nodeID
 			result.OptionCount += len(imported.Node.Options)
@@ -167,7 +176,12 @@ func (s *Store) ImportKnowledgeBaseOptions(ctx context.Context, projectID, knowl
 		if err != nil {
 			return model.KnowledgeBaseImportResult{}, err
 		}
+		if err := stampPlatformRow(ctx, tx, "knowledge_bases", knowledgeBaseID, projectID); err != nil {
+			return model.KnowledgeBaseImportResult{}, err
+		}
 	} else if err := requireKnowledgeBase(ctx, tx, projectID, knowledgeBaseID); err != nil {
+		return model.KnowledgeBaseImportResult{}, err
+	} else if err := ensurePlatformRowVisible(ctx, tx, "knowledge_bases", knowledgeBaseID, projectID, true); err != nil {
 		return model.KnowledgeBaseImportResult{}, err
 	}
 	if nodeID <= 0 {
@@ -184,6 +198,9 @@ func (s *Store) ImportKnowledgeBaseOptions(ctx context.Context, projectID, knowl
 		}
 		nodeID, err = created.LastInsertId()
 		if err != nil {
+			return model.KnowledgeBaseImportResult{}, err
+		}
+		if err := stampPlatformRow(ctx, tx, "knowledge_base_nodes", nodeID, projectID); err != nil {
 			return model.KnowledgeBaseImportResult{}, err
 		}
 	} else {

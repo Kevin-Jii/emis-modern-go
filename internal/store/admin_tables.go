@@ -8,6 +8,8 @@ package store
 
 import (
 	"context"
+
+	"emis-unified-go/internal/campusctx"
 	"errors"
 	"fmt"
 	"strings"
@@ -55,11 +57,24 @@ var exposedTableQueries = map[string]string{
 	"audit_logs":    `SELECT log_id, user_id, username, module, action, method, path, ip, detail, create_time FROM audit_logs ORDER BY create_time DESC, log_id DESC`,
 }
 
+// scopedTableQueries 是迁移 090 后平台隔离表的列表查询（带 project_id/
+// campus_id 供当前项目+当前院区过滤）；迁移未跑时 ListTable 回退旧查询。
+var scopedTableQueries = map[string]string{
+	"dict_types":  `SELECT dict_id, project_id, campus_id, dict_name, dict_type, status, remark FROM dict_types ORDER BY dict_id`,
+	"dict_data":   `SELECT dict_code, project_id, campus_id, dict_sort, dict_label, dict_value, dict_type, status, remark FROM dict_data ORDER BY dict_type, dict_sort, dict_code`,
+	"medications": `SELECT medication_id, project_id, campus_id, drug_code, drug_name, COALESCE(generic_name, '') AS generic_name, COALESCE(pinyin_code, '') AS pinyin_code, COALESCE(specification, '') AS specification, COALESCE(dosage_form, '') AS dosage_form, COALESCE(unit, '') AS unit, COALESCE(manufacturer, '') AS manufacturer, COALESCE(approval_number, '') AS approval_number, COALESCE(category, '') AS category, status, COALESCE(remark, '') AS remark, create_time, update_time FROM medications ORDER BY project_id, drug_name, medication_id`,
+	"files":       `SELECT file_id, COALESCE(project_id, 0) AS project_id, campus_id, original_name, object_key, url, content_type, size_bytes, uploaded_by, create_time FROM files ORDER BY file_id DESC`,
+	"configs":     `SELECT config_id, project_id, campus_id, config_name, config_key, config_value, config_type, remark FROM configs ORDER BY config_id`,
+}
+
 // ListTable 查询表格，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListTable(ctx context.Context, table string) ([]map[string]any, error) {
 	query, ok := exposedTableQueries[table]
 	if !ok {
 		return nil, fmt.Errorf("table %q is not exposed", table)
+	}
+	if scopedQuery, scoped := scopedTableQueries[table]; scoped && campusctx.ColumnExists(ctx, s.db, table) {
+		query = scopedQuery
 	}
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
@@ -90,14 +105,30 @@ func (s *Store) ListTable(ctx context.Context, table string) ([]map[string]any, 
 		}
 		result = append(result, record)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// 三期平台隔离：无项目参数时先按当前院区收窄（汇总放行/无上下文不收窄），
+	// 项目维度由 ListTableForProject 追加。
+	if _, scoped := scopedTableQueries[table]; scoped {
+		result = filterPlatformRows(ctx, table, result, 0)
+	}
+	return result, nil
 }
 
 // ListTableForProject 查询表格，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) ListTableForProject(ctx context.Context, table string, projectID int64) ([]map[string]any, error) {
 	rows, err := s.ListTable(ctx, table)
-	if err != nil || (table != "roles" && table != "departments" && table != "users" && table != "medications") {
+	if err != nil {
 		return rows, err
+	}
+	// 三期平台隔离表：按当前项目过滤（0=通用行可见，药品严格本项目），
+	// 院区维度已在 ListTable 按当前院区收窄。
+	if _, scoped := scopedTableQueries[table]; scoped {
+		return filterPlatformRows(ctx, table, rows, projectID), nil
+	}
+	if table != "roles" && table != "departments" && table != "users" {
+		return rows, nil
 	}
 	if table == "users" {
 		roleRows, roleErr := s.db.QueryContext(ctx, `SELECT role_id FROM roles WHERE project_id=?`, projectID)

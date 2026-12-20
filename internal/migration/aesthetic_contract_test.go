@@ -163,7 +163,7 @@ func TestAestheticLatestMigrationsAreDiscoverable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) == 0 || filepath.Base(paths[len(paths)-1]) != "015_store_scoped_appointments.sql" {
+	if len(paths) == 0 || filepath.Base(paths[len(paths)-1]) != "016_campus_scope_phase3.sql" {
 		t.Fatalf("latest aesthetic migration is not discoverable: %v", paths)
 	}
 
@@ -176,6 +176,7 @@ func TestAestheticLatestMigrationsAreDiscoverable(t *testing.T) {
 		13: "013_dynamic_form_consents.sql",
 		14: "014_organization_workforce_foundation.sql",
 		15: "015_store_scoped_appointments.sql",
+		16: "016_campus_scope_phase3.sql",
 	} {
 		source, ok := sources[version]
 		if !ok || source.name != name || source.forwardOnly {

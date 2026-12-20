@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/config"
 	"emis-unified-go/internal/domainerr"
 	"emis-unified-go/internal/migration"
@@ -138,8 +139,14 @@ func open(cfg config.Config, initializePlatform bool) (*Store, error) {
 // Close 关闭底层数据库连接池并返回驱动层错误。
 func (s *Store) Close() error { return s.db.Close() }
 
-// syncProjectDictionaryProjection 把全局字典投影到每个项目，更新已有项并清理项目、类型或字典值已失效的孤立记录。
+// syncProjectDictionaryProjection 把字典投影到项目字典：通用字典
+// （project_id=0）投影到每个项目，项目/院区专属字典只投影到所属
+// 项目并保留 campus_id（三期平台隔离，迁移 090）；迁移未跑保持旧口径。
+// 更新已有项并清理项目、类型或字典值已失效的孤立记录。
 func (s *Store) syncProjectDictionaryProjection(ctx context.Context, executor sqlExecutor) error {
+	if campusctx.ColumnExists(ctx, executor, "dict_types") {
+		return syncProjectDictionaryProjectionScoped(ctx, executor)
+	}
 	if _, err := executor.ExecContext(ctx, `
 		INSERT INTO project_dictionary_types (project_id, type_code, type_name, status, remark)
 		SELECT p.project_id, dt.dict_type, dt.dict_name, dt.status, dt.remark
@@ -195,6 +202,76 @@ func (s *Store) syncProjectDictionaryProjection(ctx context.Context, executor sq
 		FROM project_dictionary_types pdt
 		LEFT JOIN projects p ON p.project_id = pdt.project_id
 		LEFT JOIN dict_types dt ON dt.dict_type = pdt.type_code
+		WHERE p.project_id IS NULL OR dt.dict_id IS NULL`); err != nil {
+		return fmt.Errorf("clean project dictionary types: %w", err)
+	}
+	return nil
+}
+
+// syncProjectDictionaryProjectionScoped 是迁移 090 后的投影：按
+// project_id/campus_id 归属投影，专属字典不串项目不串院区，清理时
+// 只删同 scope 下已失效的投影行。
+func syncProjectDictionaryProjectionScoped(ctx context.Context, executor sqlExecutor) error {
+	if _, err := executor.ExecContext(ctx, `
+		INSERT INTO project_dictionary_types (project_id, campus_id, type_code, type_name, status, remark)
+		SELECT p.project_id, dt.campus_id, dt.dict_type, dt.dict_name, dt.status, dt.remark
+		FROM projects p
+		JOIN dict_types dt ON dt.project_id IN (0, p.project_id)
+		ON DUPLICATE KEY UPDATE
+			type_name = VALUES(type_name),
+			status = VALUES(status),
+			remark = VALUES(remark)`); err != nil {
+		return fmt.Errorf("sync project dictionary types: %w", err)
+	}
+	if _, err := executor.ExecContext(ctx, `
+		INSERT INTO project_dictionary_items (
+			project_id, campus_id, dictionary_type_id, type_code, info_code, info,
+			order_num, status, remark
+		)
+		SELECT
+			pdt.project_id,
+			pdt.campus_id,
+			pdt.dictionary_type_id,
+			dd.dict_type,
+			dd.dict_value,
+			dd.dict_label,
+			dd.dict_sort,
+			dd.status,
+			dd.remark
+		FROM project_dictionary_types pdt
+		JOIN (
+			SELECT dict_type, dict_value, project_id, campus_id, MIN(dict_code) AS dict_code
+			FROM dict_data
+			GROUP BY dict_type, dict_value, project_id, campus_id
+		) selected ON selected.dict_type = pdt.type_code AND selected.campus_id = pdt.campus_id
+			AND selected.project_id IN (0, pdt.project_id)
+		JOIN dict_data dd ON dd.dict_code = selected.dict_code
+		ON DUPLICATE KEY UPDATE
+			dictionary_type_id = VALUES(dictionary_type_id),
+			info = VALUES(info),
+			order_num = VALUES(order_num),
+			status = VALUES(status),
+			remark = VALUES(remark)`); err != nil {
+		return fmt.Errorf("sync project dictionary items: %w", err)
+	}
+	if _, err := executor.ExecContext(ctx, `
+		DELETE pdi
+		FROM project_dictionary_items pdi
+		LEFT JOIN projects p ON p.project_id = pdi.project_id
+		LEFT JOIN project_dictionary_types pdt
+			ON pdt.project_id = pdi.project_id AND pdt.campus_id = pdi.campus_id AND pdt.type_code = pdi.type_code
+		LEFT JOIN dict_data dd
+			ON dd.dict_type = pdi.type_code AND dd.dict_value = pdi.info_code
+			AND dd.campus_id = pdi.campus_id AND dd.project_id IN (0, pdi.project_id)
+		WHERE p.project_id IS NULL OR pdt.dictionary_type_id IS NULL OR dd.dict_code IS NULL`); err != nil {
+		return fmt.Errorf("clean project dictionary items: %w", err)
+	}
+	if _, err := executor.ExecContext(ctx, `
+		DELETE pdt
+		FROM project_dictionary_types pdt
+		LEFT JOIN projects p ON p.project_id = pdt.project_id
+		LEFT JOIN dict_types dt ON dt.dict_type = pdt.type_code
+			AND dt.campus_id = pdt.campus_id AND dt.project_id IN (0, pdt.project_id)
 		WHERE p.project_id IS NULL OR dt.dict_id IS NULL`); err != nil {
 		return fmt.Errorf("clean project dictionary types: %w", err)
 	}

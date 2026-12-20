@@ -42,7 +42,7 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var rolePayload url.Values
-	if resourceUsesCampusScope(resource) && r.Method != http.MethodGet {
+	if (resourceUsesCampusScope(resource) || platformScopedAdminResource(resource)) && r.Method != http.MethodGet {
 		var err error
 		rolePayload, err = parsePayload(r)
 		if err != nil {
@@ -51,17 +51,30 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	projectID := int64(0)
-	if resourceUsesCampusScope(resource) {
+	if resourceUsesCampusScope(resource) || platformScopedAdminResource(resource) {
 		if rolePayload != nil {
 			projectID = int64Value(firstValue(rolePayload, "projectId", "project_id"))
-		} else {
+		}
+		if projectID <= 0 {
 			projectID = int64Value(firstValue(r.URL.Query(), "project_id", "projectId"))
 		}
+	}
+	if resourceUsesCampusScope(resource) {
 		if !s.requirePermissionForProject(w, r, user, info.Permission, action, projectID) {
 			return
 		}
 	} else if !s.requirePermission(w, r, user, info.Permission, action) {
 		return
+	}
+	// 三期平台隔离：字典/配置/文件/药品注入当前院区，汇总权限显式放行；
+	// values 补 projectId 供 store 落章与可见性校验（客户端已传则不覆盖）。
+	if platformScopedAdminResource(resource) {
+		if !apihelper.AttachCampusContextForProject(w, r, user, projectID) {
+			return
+		}
+		if rolePayload != nil && projectID > 0 && firstValue(rolePayload, "projectId", "project_id") == "" {
+			rolePayload.Set("projectId", strconv.FormatInt(projectID, 10))
+		}
 	}
 	if resource == "departments" && projectID <= 0 {
 		s.writeMessage(w, http.StatusBadRequest, "项目 ID 无效")
@@ -132,7 +145,7 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 1 && r.Method == http.MethodGet {
 		var rows []map[string]any
 		var err error
-		if resourceUsesCampusScope(resource) && projectID > 0 {
+		if (resourceUsesCampusScope(resource) || platformScopedAdminResource(resource)) && projectID > 0 {
 			rows, err = s.store.ListTableForProject(r.Context(), resourceTable(resource), projectID)
 		} else {
 			rows, err = s.store.ListTable(r.Context(), resourceTable(resource))
@@ -249,7 +262,7 @@ func (s *Server) apiAdmin(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		var rows []map[string]any
 		var listErr error
-		if resourceUsesCampusScope(resource) && projectID > 0 {
+		if (resourceUsesCampusScope(resource) || platformScopedAdminResource(resource)) && projectID > 0 {
 			rows, listErr = s.store.ListTableForProject(r.Context(), resourceTable(resource), projectID)
 		} else {
 			rows, listErr = s.store.ListTable(r.Context(), resourceTable(resource))

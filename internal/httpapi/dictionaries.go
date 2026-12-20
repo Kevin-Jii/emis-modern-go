@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"emis-unified-go/internal/apihelper"
 	"emis-unified-go/internal/authz"
 	"emis-unified-go/internal/dictionary"
 	"emis-unified-go/internal/model"
@@ -31,6 +32,9 @@ func (s *Server) apiProjectDictionaryItems(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !s.requireDictionaryPermission(w, user, projectID) {
+		return
+	}
+	if !apihelper.AttachCampusContextForProject(w, r, user, projectID) {
 		return
 	}
 	result, err := s.dictionaryService.List(r.Context(), projectID, r.URL.Query().Get("typeCodes"))

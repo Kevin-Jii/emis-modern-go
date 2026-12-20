@@ -447,6 +447,10 @@ func (s *Server) knowledgeBaseReadContext(w http.ResponseWriter, r *http.Request
 		s.writeAPIError(w, http.StatusForbidden, "PROJECT_ACCESS_DENIED", "没有该项目的访问权限")
 		return 0, model.User{}, false
 	}
+	// 三期平台隔离：注入当前院区（X-Campus-ID 优先），汇总权限显式放行。
+	if !apihelper.AttachCampusContextForProject(w, r, user, projectID) {
+		return 0, model.User{}, false
+	}
 	return projectID, user, true
 }
 

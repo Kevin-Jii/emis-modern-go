@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/storehelper"
 	"encoding/json"
@@ -94,6 +95,11 @@ func (s *Store) GetRegistrationEditDetail(ctx context.Context, projectID, emgSeq
 	}
 	if !authz.CanAccessRow(user, projectID, patient.DepartmentID, patient.OwnerUserID) {
 		return model.RegistrationEditDetail{}, ErrAccessDenied
+	}
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	if err := campusctx.EnsureVisible(ctx, s.db, ErrNotFound, "patients", campusID, narrowing,
+		"project_id=? AND emg_seq=?", projectID, emgSeq); err != nil {
+		return model.RegistrationEditDetail{}, err
 	}
 
 	detail := model.RegistrationEditDetail{
@@ -244,6 +250,8 @@ func (s *Store) ListRegistrationEditBeds(ctx context.Context, projectID, emgSeq 
 		where = append(where, scope)
 		args = append(args, scopeArgs...)
 	}
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "patients", "p", campusID, narrowing, &where, &args)
 	rows, err := s.db.QueryContext(ctx, `SELECT p.emg_seq, p.lg_bed_nam, p.lq_bed_nam,
 		p.fss_bed_nam, p.frlg_bed_nam, p.emg_bed
 		FROM patients p WHERE `+strings.Join(where, " AND "), args...)
@@ -432,6 +440,11 @@ func (s *Store) visibleRegistrationEditPatient(ctx context.Context, projectID, e
 	if !authz.CanAccessRow(user, projectID, patient.DepartmentID, patient.OwnerUserID) {
 		return registrationEditPatient{}, ErrAccessDenied
 	}
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	if err := campusctx.EnsureVisible(ctx, s.db, ErrNotFound, "patients", campusID, narrowing,
+		"project_id=? AND emg_seq=?", projectID, emgSeq); err != nil {
+		return registrationEditPatient{}, err
+	}
 	return patient, nil
 }
 
@@ -448,6 +461,12 @@ func lockedRegistrationEditPatient(ctx context.Context, tx *sql.Tx, projectID, e
 	}
 	if !authz.CanAccessRow(user, projectID, patient.DepartmentID, patient.OwnerUserID) {
 		return registrationEditPatient{}, ErrAccessDenied
+	}
+	// 三期防串院区：登记编辑更新、去向时间更新/删除统一经此锁定入口。
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	if err := campusctx.EnsureVisible(ctx, tx, ErrNotFound, "patients", campusID, narrowing,
+		"project_id=? AND emg_seq=?", projectID, emgSeq); err != nil {
+		return registrationEditPatient{}, err
 	}
 	return patient, nil
 }

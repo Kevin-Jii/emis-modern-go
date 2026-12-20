@@ -9,6 +9,7 @@ package triagestore
 import (
 	"context"
 	"database/sql"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/storehelper"
 	"encoding/json"
@@ -94,6 +95,11 @@ func (s *Store) CreatePreTriageRegistration(
 	}
 	patientID, err := result.LastInsertId()
 	if err != nil {
+		return model.PreTriageRegistrationResult{}, err
+	}
+	// 三期写入落章当前院区（迁移未跑/未声明院区时 no-op，保持 0 未归属）。
+	if err := campusctx.Stamp(ctx, tx, "patients",
+		"patient_id=? AND project_id=?", patientID, projectID); err != nil {
 		return model.PreTriageRegistrationResult{}, err
 	}
 	if selectedBed != nil {

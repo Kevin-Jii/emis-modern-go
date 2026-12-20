@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	registrationapp "emis-unified-go/internal/registration"
 	"emis-unified-go/internal/storehelper"
@@ -50,6 +51,9 @@ func (s *Store) ListDogVaccinations(ctx context.Context, projectID int64, user m
 		where = append(where, "v.vaccine_batch_number LIKE ?")
 		args = append(args, "%"+query.VaccineBatchNumber+"%")
 	}
+	// 犬伤注射本身不落 campus_id，按所属登记记录的院区收窄。
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "registration_records", "r", campusID, narrowing, &where, &args)
 	from := `dog_vaccinations v JOIN registration_records r ON r.registration_id=v.dog_injury_id AND r.project_id=v.project_id JOIN dog_injury_details d ON d.registration_id=r.registration_id`
 	whereSQL := strings.Join(where, " AND ")
 	var total int
@@ -88,6 +92,11 @@ func (s *Store) GetDogVaccination(ctx context.Context, projectID, vaccinationID 
 	}
 	if !authz.CanAccessRow(user, projectID, item.DepartmentID, item.OwnerUserID) {
 		return model.DogVaccination{}, ErrNotFound
+	}
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	if err := campusctx.EnsureVisible(ctx, s.db, ErrNotFound, "registration_records", campusID, narrowing,
+		"registration_id=? AND project_id=?", item.DogInjuryID, projectID); err != nil {
+		return model.DogVaccination{}, err
 	}
 	return item, nil
 }
