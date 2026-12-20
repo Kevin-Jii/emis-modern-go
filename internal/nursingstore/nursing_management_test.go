@@ -113,6 +113,51 @@ func TestAdmissionAssessmentReturnsPersistedFieldsAndRecordMetadata(t *testing.T
 	}
 }
 
+// TestNursingManagementCreateRequiresExistingClinicalFields 验证护理记录创建必须带上页面已展示的业务字段。
+func TestNursingManagementCreateRequiresExistingClinicalFields(t *testing.T) {
+	if err := validateNursingManagementCreateFields(model.NursingKindCondition, map[string]any{}); err == nil {
+		t.Fatal("empty condition record must be rejected")
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindCondition, map[string]any{"tmpNbr": "36.7"}); err != nil {
+		t.Fatalf("condition record with temperature should be accepted: %v", err)
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindDrugRegistration, map[string]any{"ypgg": "1ml"}); err == nil {
+		t.Fatal("drug registration without medicine name must be rejected")
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindDrugRegistration, map[string]any{"ypmc": "吗啡"}); err != nil {
+		t.Fatalf("drug registration with medicine name should be accepted: %v", err)
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindHandover, map[string]any{"tempname": "住院交接单"}); err != nil {
+		t.Fatalf("handover with form name should be accepted: %v", err)
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindSystemAssessment, map[string]any{"xtpgHs": "李护士"}); err == nil {
+		t.Fatal("system assessment without summary must be rejected")
+	}
+	if got := firstNursingOccurredAt("", map[string]any{"fillDate": "2026-12-21 09:00:00"}, model.NursingKindDrugRegistration); got != "2026-12-21 09:00:00" {
+		t.Fatalf("drug registration should use fillDate, got %q", got)
+	}
+}
+
+// TestNursingManagementUpdateRequiresExistingClinicalFields 验证护理记录更新沿用创建时的业务字段校验。
+func TestNursingManagementUpdateRequiresExistingClinicalFields(t *testing.T) {
+	if err := validateNursingManagementCreateFields(model.NursingKindCondition, map[string]any{"bqgc": "神志清"}); err != nil {
+		t.Fatalf("condition update with observation should be accepted: %v", err)
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindHandover, map[string]any{}); err == nil {
+		t.Fatal("empty handover update must be rejected")
+	}
+	merged, err := mergeNursingManagementFields([]byte(`{"tmpNbr":"36.6","hsUsrname":"李护士"}`), map[string]any{"bqgc": "神志清"}, model.NursingKindCondition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged["tmpNbr"] != "36.6" || merged["hsUsrname"] != "李护士" || merged["bqgc"] != "神志清" {
+		t.Fatalf("update must keep existing clinical fields: %#v", merged)
+	}
+	if merged["nursingManagementType"] != string(model.NursingKindCondition) {
+		t.Fatalf("update must keep the nursing management marker: %#v", merged)
+	}
+}
+
 // TestNormalizeNursingAssessmentTime 验证护理评估的预期行为、异常边界和回归约束。
 func TestNormalizeNursingAssessmentTime(t *testing.T) {
 	value, err := normalizeNursingAssessmentTime("2026-07-21 08:30")
