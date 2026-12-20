@@ -171,3 +171,31 @@ func TestPreTriageApplicationMenusRegisterVueComponents(t *testing.T) {
 		}
 	}
 }
+
+// TestRegistrationHomepageConsultationMenusRegisterVueComponents 验证挂号、首页和会诊菜单注册到应用中心。
+func TestRegistrationHomepageConsultationMenusRegisterVueComponents(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "098_registration_homepage_consultation_menus.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'registration'",
+		"'/registration/general-patients'",
+		"'registration-general-patients'",
+		"'/registration/dog-injection'",
+		"'registration-dog-injection'",
+		"'/registration/triage-fever'",
+		"'registration-fever'",
+		"'/home/dashboard'",
+		"'emergency-homepage'",
+		"'/consultation-registration'",
+		"'consultation-registration'",
+		"'DOG_VACCINATION'",
+		"'NOT_MENU_CONSULTATION_REG'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("registration homepage consultation menu migration is missing %q", required)
+		}
+	}
+}
