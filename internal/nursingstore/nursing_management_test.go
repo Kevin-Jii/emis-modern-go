@@ -113,6 +113,31 @@ func TestAdmissionAssessmentReturnsPersistedFieldsAndRecordMetadata(t *testing.T
 	}
 }
 
+// TestNursingManagementCreateRequiresExistingClinicalFields 验证护理记录创建必须带上页面已展示的业务字段。
+func TestNursingManagementCreateRequiresExistingClinicalFields(t *testing.T) {
+	if err := validateNursingManagementCreateFields(model.NursingKindCondition, map[string]any{}); err == nil {
+		t.Fatal("empty condition record must be rejected")
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindCondition, map[string]any{"tmpNbr": "36.7"}); err != nil {
+		t.Fatalf("condition record with temperature should be accepted: %v", err)
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindDrugRegistration, map[string]any{"ypgg": "1ml"}); err == nil {
+		t.Fatal("drug registration without medicine name must be rejected")
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindDrugRegistration, map[string]any{"ypmc": "吗啡"}); err != nil {
+		t.Fatalf("drug registration with medicine name should be accepted: %v", err)
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindHandover, map[string]any{"tempname": "住院交接单"}); err != nil {
+		t.Fatalf("handover with form name should be accepted: %v", err)
+	}
+	if err := validateNursingManagementCreateFields(model.NursingKindSystemAssessment, map[string]any{"xtpgHs": "李护士"}); err == nil {
+		t.Fatal("system assessment without summary must be rejected")
+	}
+	if got := firstNursingOccurredAt("", map[string]any{"fillDate": "2026-12-21 09:00:00"}, model.NursingKindDrugRegistration); got != "2026-12-21 09:00:00" {
+		t.Fatalf("drug registration should use fillDate, got %q", got)
+	}
+}
+
 // TestNormalizeNursingAssessmentTime 验证护理评估的预期行为、异常边界和回归约束。
 func TestNormalizeNursingAssessmentTime(t *testing.T) {
 	value, err := normalizeNursingAssessmentTime("2026-07-21 08:30")
