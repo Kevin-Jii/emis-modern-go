@@ -9,6 +9,7 @@ package personnelapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -132,6 +133,38 @@ func TestPersonnelWeekDatesAcceptSupportedConsecutiveRanges(t *testing.T) {
 	}
 	if _, err := personnelWeekDates(month[1:]); err == nil {
 		t.Fatal("partial month must be rejected")
+	}
+}
+
+// TestPersonnelIncidentAndStandardsHaveNoReviewedREST 验证不良事件与人员标准在缺少本地契约时不会注册推断路由。
+func TestPersonnelIncidentAndStandardsHaveNoReviewedREST(t *testing.T) {
+	server := &Server{}
+	router := chi.NewRouter()
+	router.Route("/api/v1/projects/{projectId}", server.RegisterProjectRoutes)
+	paths := make([]string, 0)
+	if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if method != "" {
+			paths = append(paths, route)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(paths, "\n")
+	for _, blocked := range []string{"/personnel/incidents", "/personnel/standards", "/personnel/incident", "/personnel/standard"} {
+		if strings.Contains(joined, blocked) {
+			t.Fatalf("personnel routes must not invent blocked path %s", blocked)
+		}
+	}
+	openapi, err := os.ReadFile("../../docs/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	openapiText := string(openapi)
+	for _, blocked := range []string{"/personnel/incidents", "/personnel/standards", "PERSONNEL_INCIDENT", "PERSONNEL_STANDARD"} {
+		if strings.Contains(openapiText, blocked) {
+			t.Fatalf("openapi must not invent blocked contract %s", blocked)
+		}
 	}
 }
 

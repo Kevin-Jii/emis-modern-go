@@ -52,7 +52,7 @@ Git 用户：Sigma <jeckwell@126.com>
 | 6 | 护士执行与交接 | `WAITING_EXTERNAL` | 通用在床患者和 10 类 records 已实现；输液贴新增 HIS 列表、排序和 PrintService 预览/打印专用 REST | 17 个菜单使用通用工作台；输液贴使用独立 Vue 3 页面，旧 Vue 2 同步切换新 REST | 输液贴等待真实 HIS 与 PrintService Adapter；LIS 和其他历史同步仍待接入 | 配置生产 Adapter、验证真实处方字段和打印模板、补隔离 MySQL 行为测试 |
 | 7 | 护理文书与评分 | `IMPLEMENTING` | `gradeform_records`、项目/患者/行级隔离、`GRADEFORMS` CRUD、version、事务审计和 OpenAPI 已实现 | 评分首页、Braden 列表、每日综合评估 188 字段及 20 个独立量表已接入 REST；NRS 分项模式读取项目真实 `TTPF_*` 字典 | CA、医院打印/PDF | 配置缺失 NRS 临床字典，接入 CA 与正式打印模板，完成真实院区临床验收后再升级状态 |
 | 8 | 基础管理 | `IMPLEMENTING` | 平台管理资源已存在；`BASIC_DEVICE` 设备台账 CRUD 已完成项目/行级隔离、version 和事务审计 | 设备管理页面已切换 REST；其余基础配置未迁移 | HIS、LIS、PACS、打印 | 迁移其余业务基础资源并补隔离 MySQL 行为测试 |
-| 9 | 人员维护 | `IMPLEMENTING` | `internal/personnelapi` 已注册人员、班次、周排班、护士/医生交接和晨会 REST | 组织配置、护士排班、班次维护已接入；医生交接、不良事件、会议交接、换班、排班文书、人员标准仍为状态页 | HIS | 迁移剩余 6 个页面并补隔离测试 |
+| 9 | 人员维护 | `IMPLEMENTING` | `internal/personnelapi` 已注册人员、班次、周排班、护士/医生交接和晨会 REST；不良事件与人员标准没有本地表、领域模型或 REST | 组织配置、护士排班、班次维护已接入；不良事件、人员标准因缺少可验证本地数据契约保持专用阻塞页；医生交接、会议交接、换班、排班文书仍为状态页 | HIS | 不良事件与人员标准需先补真实表和字段契约；其余页面按已有 REST 迁移并补隔离测试 |
 | 10 | 报表与急救中心 | `IMPLEMENTING` | 急救启动能力、通用动态表单定义/记录 REST、项目隔离、权限和乐观锁已实现；患者与报表资源待迁移 | `first-aid-web`、`dynamic-form-web` 和急诊动态表单入口已接入共享 Vue 包与通用 REST | HIS | 迁移患者主线、质控统计和外部系统 Adapter，完成真实院区验收 |
 | 11 | 会诊登记（not_menu_consultation_reg） | `WAITING_EXTERNAL` | 列表 REST 已实现；金云审签在缺少到站详情契约时返回 `501 EXTERNAL_CONTRACT_NOT_IMPLEMENTED` | Vue 页面和真实 API 适配已完成 | 旧 EMIS/HIS 会诊队列与审签事务 | 提供金云详情、幂等与回滚契约后完成审签 |
 | 12 | 护士执行与交接（menu_workstation_nurse） | `WAITING_EXTERNAL` | `status` 返回 READY；patients、department statistics、10 类 records 及 3 个输液贴专用接口已注册 | 输液贴已迁移患者筛选、状态/日期查询、选择、二维码、拖拽排序、预览和打印；其余菜单保持通用工作台 | HIS/LIS 历史与实时同步；输液贴 HIS/打印 Adapter 未配置 | 完成真实院区输液贴字段、排序与打印机联调；本地 RBAC、行级范围、审计、错误契约和 OpenAPI 已完成 |
@@ -109,4 +109,5 @@ Git 用户：Sigma <jeckwell@126.com>
 - `menu-room-preTriage` 继续按已有真实契约拆分迁移：绿色通道、超时提醒、群伤事件和预检患者列表复用现有项目级 REST；预检登记、患者详情、交接、叫号等仍未迁移，不能标记为完成。
 - `menu-basic-manage`、`menu-manage-basic`、`menu-grab-observation-room`、`menu-manage-nursing`、人员维护和工作站模块仍属于部分迁移或明确阻塞，不得按“存在页面文件”计为全部完成。
 - 2026-12-21 登记编辑：Go 已提供详情、字典、床位、保存和转归 REST；Vue 3 `register-edit` 页面改为真实表单。字典和科室在平台表存在时读取真实目录，急诊独立库缺表时返回空列表并由页面展示真实空状态。模块仍缺隔离 MySQL 验收，不得标 `VERIFIED`。
+- 2026-12-20 人员维护不良事件与人员标准：审查 `migrations`、`internal/personnelapi`、`internal/personnelstore`、`internal/model` 和 `docs/openapi.yaml` 后，确认没有不良事件或人员标准的本地表、领域模型、权限常量 `PERSONNEL_INCIDENT`/`PERSONNEL_STANDARD` 和 REST 路径。前端契约里这两页 `apiModules` 为空，旧接口清单也没有对应请求包装。`personnel_staff_profiles`、`quality_indicator_*`、`mass_casualty_events`、`emergency_coordination_events`、`project_dictionary_*` 和 `base_data_*` 的字段与权限都不能当作这两页的数据契约。因此不新增 CRUD、不写 mock 医疗数据，页面保持迁移阻塞状态。
 - 本轮完成门槛保持不变：旧 Vue 页面与新调用对应；Go handler、权限、OpenAPI、迁移和测试同步；数据来自真实数据库或明确配置；缺少外部契约时返回明确错误，不使用 mock。
