@@ -41,6 +41,8 @@ func (s *Server) RegisterProjectRoutes(project chi.Router) {
 	project.Get("/first-aid/patients/{patientId}/encounters", s.apiProjectFirstAidPatientEncounters)
 	project.Post("/first-aid/patients/{patientId}/encounters", s.apiProjectFirstAidPatientEncounters)
 	project.Post("/first-aid/encounters/{encounterId}/transitions", s.apiProjectFirstAidEncounterTransition)
+	// GET /first-aid/encounters/{encounterId}/events：查询就诊操作时间轴。
+	project.Get("/first-aid/encounters/{encounterId}/events", s.apiProjectFirstAidEncounterEvents)
 	// Deprecated: dynamic-forms / dynamic-form-records（含 first-aid/
 	// 别名）已迁独立 forms 服务（cmd/forms，默认 8900，独立库 emis_forms），
 	// 本服务不再注册；旧 handler 保留至数据迁移完成以便回滚。

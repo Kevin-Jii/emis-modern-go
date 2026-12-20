@@ -41,6 +41,8 @@ tags:
     description: 按院区隔离的犬伤、普通患者、发热和传染病登记 REST 资源。
   - name: Triage
     description: 项目级预检分诊配置与后续分诊业务资源。
+  - name: First Aid
+    description: 急救中心启动、专病患者就诊和就诊操作时间轴资源。
   - name: Emergency Coordination
     description: 患者流转、候诊分诊、绿色通道、危急值、抢救时间轴和转归协同资源。
   - name: Timeline Maintenance
@@ -3110,6 +3112,36 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/first-aid/encounters/{encounterId}/events:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: encounterId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [First Aid]
+      summary: 查询急救就诊操作时间轴
+      description: 返回 first_aid_encounter_events 中该就诊的真实事件行。需要 FIRST_AID_PATIENT Query 权限，并执行项目隔离、院区和数据范围校验。无事件时返回空数组。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 就诊事件列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data]
+                properties:
+                  code: { type: integer, example: 200 }
+                  message: { type: string, example: success }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/FirstAidEncounterEvent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /v1/projects/{projectId}/timeline-maintenance/definitions:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -6420,6 +6452,21 @@ components:
           maxItems: 12
           items: { $ref: '#/components/schemas/TimelineStage' }
         version: { type: integer, format: int64, minimum: 1 }
+    FirstAidEncounterEvent:
+      type: object
+      additionalProperties: false
+      required: [eventId, encounterId, eventType, fromStatus, toStatus, note, actorId, actorName, occurredAt, createdAt]
+      properties:
+        eventId: { type: integer, format: int64, minimum: 1 }
+        encounterId: { type: integer, format: int64, minimum: 1 }
+        eventType: { type: string, example: STATUS_CHANGED }
+        fromStatus: { type: string }
+        toStatus: { type: string }
+        note: { type: string }
+        actorId: { type: integer, format: int64 }
+        actorName: { type: string }
+        occurredAt: { type: string }
+        createdAt: { type: string }
     FirstAidDynamicForm:
       type: object
       additionalProperties: true
