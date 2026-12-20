@@ -458,6 +458,33 @@ func insertFirstAidEncounterEvent(
 	return err
 }
 
+func (s *Store) ListFirstAidEncounterEvents(
+	ctx context.Context,
+	projectID int64,
+	user model.User,
+	encounterID int64,
+) ([]firstaid.FirstAidEncounterEvent, error) {
+	where := []string{"e.project_id=?", "e.encounter_id=?", "e.deleted_at IS NULL", "p.deleted_at IS NULL"}
+	args := []any{projectID, encounterID}
+	campusID, narrowing := authz.CampusFilter(ctx, user, projectID)
+	campusctx.AppendWhere(ctx, s.db, "first_aid_encounters", "e", campusID, narrowing, &where, &args)
+	var departmentID, ownerUserID int64
+	err := s.db.QueryRowContext(ctx, `SELECT e.department_id, e.owner_user_id
+		FROM first_aid_encounters e
+		JOIN first_aid_patients p ON p.project_id=e.project_id AND p.patient_id=e.patient_id
+		WHERE `+strings.Join(where, " AND "), args...).Scan(&departmentID, &ownerUserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !authz.CanAccessRow(user, projectID, departmentID, ownerUserID) {
+		return nil, ErrAccessDenied
+	}
+	return s.listFirstAidEncounterEvents(ctx, projectID, []int64{encounterID})
+}
+
 func (s *Store) listFirstAidEncounterEvents(ctx context.Context, projectID int64, encounterIDs []int64) ([]firstaid.FirstAidEncounterEvent, error) {
 	if len(encounterIDs) == 0 {
 		return []firstaid.FirstAidEncounterEvent{}, nil
