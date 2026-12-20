@@ -29,6 +29,10 @@ func TestPatientOperationRoutesRequireAuthentication(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/v1/projects/12/patients/statistics"},
 		{http.MethodGet, "/api/v1/projects/12/patients/health-education/catalog"},
+		{http.MethodGet, "/api/v1/projects/12/health-education/items"},
+		{http.MethodPost, "/api/v1/projects/12/health-education/items"},
+		{http.MethodPut, "/api/v1/projects/12/health-education/items/9"},
+		{http.MethodDelete, "/api/v1/projects/12/health-education/items/9"},
 		{http.MethodPut, "/api/v1/projects/12/patients/1/signature"},
 		{http.MethodPut, "/api/v1/projects/12/patients/1/green-channel"},
 		{http.MethodPost, "/api/v1/projects/12/patients/1/outcomes"},

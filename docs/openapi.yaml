@@ -878,6 +878,112 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/PatientFieldsResponse' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/patients/health-education/catalog:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Patients]
+      summary: 查询患者健康宣教目录树
+      description: 仅返回 enable_state=1 的目录节点，供患者详情抽屉使用。需要当前项目 PATIENT 查询位权限。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 启用中的健康宣教目录树和宣教字典选项。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuccessResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/projects/{projectId}/health-education/items:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      tags: [Patients]
+      summary: 查询健康教育目录维护列表
+      description: 返回当前项目 patient_health_education_items 的维护字段，包含停用条目。需要 PATIENT 查询位权限。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: keyword, schema: { type: string }, description: 按编号、名称、拼音码或内容模糊查询。 }
+        - { in: query, name: parentNo, schema: { type: string }, description: 按上级编号筛选。 }
+        - { in: query, name: enableState, schema: { type: integer, enum: [0, 1, 3] }, description: 表约束允许的启用状态。1 为启用；0 和 3 按库中原值返回。 }
+      responses:
+        '200':
+          description: 目录条目列表和当前用户操作权限。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthEducationCatalogItemPageResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Patients]
+      summary: 新增健康教育目录条目
+      description: itemNo 在项目内唯一。写入 department_id、owner_user_id，并与审计同事务提交。需要 PATIENT 新增位权限。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HealthEducationCatalogItemCreate' }
+      responses:
+        '201':
+          description: 新增成功。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthEducationCatalogItemResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/projects/{projectId}/health-education/items/{itemId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectId' }
+      - { in: path, name: itemId, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    get:
+      tags: [Patients]
+      summary: 查询健康教育目录条目
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 目录条目详情。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthEducationCatalogItemResponse' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Patients]
+      summary: 更新健康教育目录条目
+      description: 必须提交最近一次查询返回的 version；itemNo 创建后不可改。冲突返回 CONCURRENT_MODIFICATION。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HealthEducationCatalogItemUpdate' }
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthEducationCatalogItemResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Patients]
+      summary: 删除健康教育目录条目
+      description: 必须携带 version。仍有下级条目时返回冲突。表中没有软删除列，删除为物理删除。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: version, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        '204': { description: 删除成功。 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /v1/projects/{projectId}/triage-room/emg-inf-list-by-grn-chl:
     parameters: [{ $ref: '#/components/parameters/ProjectId' }]
     get:
@@ -8350,3 +8456,75 @@ components:
         eventAt: { type: string }
         details: { type: object, additionalProperties: true }
         version: { type: integer, format: int64, minimum: 1 }
+    HealthEducationCatalogItem:
+      type: object
+      required: [itemId, projectId, itemNo, parentNo, itemName, spellCode, enableState, showOrder, content, remark, departmentId, ownerUserId, version]
+      properties:
+        itemId: { type: integer, format: int64 }
+        projectId: { type: integer, format: int64 }
+        itemNo: { type: string, maxLength: 64 }
+        parentNo: { type: string, maxLength: 64 }
+        itemName: { type: string, maxLength: 255 }
+        spellCode: { type: string, maxLength: 100 }
+        enableState: { type: integer, enum: [0, 1, 3] }
+        showOrder: { type: integer }
+        content: { type: string, maxLength: 4000 }
+        remark: { type: string, maxLength: 2000 }
+        departmentId: { type: integer, format: int64 }
+        ownerUserId: { type: integer, format: int64 }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+    HealthEducationCatalogItemCreate:
+      type: object
+      additionalProperties: false
+      required: [itemNo, itemName]
+      properties:
+        itemNo: { type: string, minLength: 1, maxLength: 64 }
+        parentNo: { type: string, maxLength: 64, default: '00100' }
+        itemName: { type: string, minLength: 1, maxLength: 255 }
+        spellCode: { type: string, maxLength: 100 }
+        enableState: { type: integer, enum: [0, 1, 3], default: 1 }
+        showOrder: { type: integer, default: 0 }
+        content: { type: string, maxLength: 4000 }
+        remark: { type: string, maxLength: 2000 }
+    HealthEducationCatalogItemUpdate:
+      type: object
+      additionalProperties: false
+      required: [itemName, enableState, version]
+      properties:
+        itemNo: { type: string, maxLength: 64, description: 若提交则必须与当前编号一致。 }
+        parentNo: { type: string, maxLength: 64 }
+        itemName: { type: string, minLength: 1, maxLength: 255 }
+        spellCode: { type: string, maxLength: 100 }
+        enableState: { type: integer, enum: [0, 1, 3] }
+        showOrder: { type: integer }
+        content: { type: string, maxLength: 4000 }
+        remark: { type: string, maxLength: 2000 }
+        version: { type: integer, format: int64, minimum: 1 }
+    HealthEducationCatalogItemResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: '#/components/schemas/HealthEducationCatalogItem' }
+    HealthEducationCatalogItemPageResponse:
+      allOf:
+        - { $ref: '#/components/schemas/SuccessResponse' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [items, permissions]
+              properties:
+                items: { type: array, items: { $ref: '#/components/schemas/HealthEducationCatalogItem' } }
+                permissions:
+                  type: object
+                  required: [read, create, update, delete]
+                  properties:
+                    read: { type: boolean }
+                    create: { type: boolean }
+                    update: { type: boolean }
+                    delete: { type: boolean }
