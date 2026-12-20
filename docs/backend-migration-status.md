@@ -57,7 +57,7 @@ Git 用户：Sigma <jeckwell@126.com>
 | 11 | 会诊登记（not_menu_consultation_reg） | `WAITING_EXTERNAL` | 列表 REST 已实现；金云审签在缺少到站详情契约时返回 `501 EXTERNAL_CONTRACT_NOT_IMPLEMENTED` | Vue 页面和真实 API 适配已完成 | 旧 EMIS/HIS 会诊队列与审签事务 | 提供金云详情、幂等与回滚契约后完成审签 |
 | 12 | 护士执行与交接（menu_workstation_nurse） | `WAITING_EXTERNAL` | `status` 返回 READY；patients、department statistics、10 类 records 及 3 个输液贴专用接口已注册 | 输液贴已迁移患者筛选、状态/日期查询、选择、二维码、拖拽排序、预览和打印；其余菜单保持通用工作台 | HIS/LIS 历史与实时同步；输液贴 HIS/打印 Adapter 未配置 | 完成真实院区输液贴字段、排序与打印机联调；本地 RBAC、行级范围、审计、错误契约和 OpenAPI 已完成 |
 | 13 | 医生工作站（menu_workstation_doctor） | `FRONTEND_MIGRATED` | `status` 返回 READY；patients、orders、charges 及 stop/revoke/cancel 已注册，三组权限互相隔离 | 三个正式路由、旧组件路径和 `/doctorAdviceTab` 已映射到真实工作区 | HIS/LIS/PACS 同步与打印 | 真实院区业务数据联调；本地共享记录、状态机、RBAC、version、审计和 OpenAPI 已完成 |
-| 14 | 急诊协同 P0 | `API_READY` | 患者流转、候诊复评、绿色通道、危急值、抢救时间轴和转归协同共用版本化记录/事件 REST；六组权限、患者范围、事务审计和危急值通知已完成 | 应用中心和项目菜单元数据已注册，独立业务 Vue 组件待接入 | LIS/PACS 危急值来源、HIS 床位/转归同步、叫号屏和实时消息 | 完成外部事件接入和六个 Vue 工作区后升级状态 |
+| 14 | 急诊协同 P0 | `IMPLEMENTING` | 患者流转、候诊复评、绿色通道、危急值、抢救时间轴和转归协同共用版本化记录/事件 REST；六组权限、患者范围、事务审计和危急值通知已完成 | 六个 Vue 工作区已接入真实 REST，支持列表、新增、更新、时间轴和状态流转 | LIS/PACS 危急值来源、HIS 床位/转归同步、叫号屏和实时消息 | 完成外部事件接入和真实院区验收后升级状态 |
 
 ## 已完成产物
 
@@ -114,4 +114,5 @@ Git 用户：Sigma <jeckwell@126.com>
 - 2026-12-21 疾病字典与手术字典：Vue 3 页面接入项目级 `/disease-dictionary` 与 `/surgery-dictionary` REST，含分页、维护、导入和导出。迁移 `094_disease_surgery_dictionary_menus.sql` 注册系统设置菜单。
 - 2026-12-21 药品管理与床位管理：药品页接入 `/api/v1/admin/medications`，床位页复用 `/room-observation/beds`。迁移 `095_medication_and_bed_menus.sql` 注册系统设置菜单。
 - 2026-12-21 知识库管理：Vue 3 页面接入项目级 `/knowledge-base/management*` REST，覆盖目录、节点、部门授权和 Excel 导入导出。迁移 `096_knowledge_base_manage_menu.sql` 注册系统设置菜单。
+- 2026-12-21 急诊协同：六个 Vue 工作区接入 `/emergency-coordination/{resource}` REST，支持筛选、新增、更新、时间轴和版本化状态流转。外部 LIS/PACS、HIS 和叫号屏仍待接入。
 - 本轮完成门槛保持不变：旧 Vue 页面与新调用对应；Go handler、权限、OpenAPI、迁移和测试同步；数据来自真实数据库或明确配置；缺少外部契约时返回明确错误，不使用 mock。
