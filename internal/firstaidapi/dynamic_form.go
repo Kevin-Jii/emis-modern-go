@@ -86,8 +86,7 @@ func (s *Server) apiProjectFirstAidDynamicForms(w http.ResponseWriter, r *http.R
 
 // ApiGlobalDynamicForms 查询平台级动态表单定义，任何已登录项目均可作为运行时调用方。
 func (s *Server) ApiGlobalDynamicForms(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.currentUser(r); !ok {
-		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
+	if _, ok := s.authenticatedUser(w, r); !ok {
 		return
 	}
 	s.writeDynamicForms(w, r)
@@ -114,9 +113,8 @@ func (s *Server) writeDynamicForms(w http.ResponseWriter, r *http.Request) {
 
 // ApiGlobalDynamicForm 创建、更新或删除平台级动态表单定义。
 func (s *Server) ApiGlobalDynamicForm(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.currentUser(r)
+	user, ok := s.authenticatedUser(w, r)
 	if !ok {
-		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
 		return
 	}
 	formID := strings.TrimSpace(chi.URLParam(r, "formId"))
@@ -333,9 +331,8 @@ func (s *Server) firstAidRequestContext(w http.ResponseWriter, r *http.Request) 
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "项目 ID 无效")
 		return 0, model.User{}, false
 	}
-	user, ok := s.currentUser(r)
+	user, ok := s.authenticatedUser(w, r)
 	if !ok {
-		s.writeAPIError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "登录已失效")
 		return 0, model.User{}, false
 	}
 	if !apihelper.UserCanAccessProject(user, projectID) {
