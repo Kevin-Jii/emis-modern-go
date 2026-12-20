@@ -32,6 +32,8 @@ const documentSelect = `SELECT document_id, project_id, template_id, template_ve
 	 title, patient_id, patient_name, visit_no, content_html,
 	 COALESCE(field_values_json, '{}'), status, signature_status, signed_by, signed_by_name,
 	 COALESCE(DATE_FORMAT(signed_at, '%Y-%m-%dT%H:%i:%s'), ''), COALESCE(signature_image, ''),
+	 amendment_of, base_version, amendment_reason, superseded_by,
+	 COALESCE(template_snapshot_json, 'null'),
 	 version, created_by, updated_by,
 	 DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
 	 FROM documents`
@@ -42,11 +44,15 @@ const documentListSelect = `SELECT document_id, project_id, template_id, templat
 	 COALESCE(field_values_json, '{}'), status, signature_status, signed_by, signed_by_name,
 	 COALESCE(DATE_FORMAT(signed_at, '%Y-%m-%dT%H:%i:%s'), ''),
 	 CASE WHEN signature_image IS NULL OR signature_image='' THEN '' ELSE 'present' END,
+	 amendment_of, base_version, amendment_reason, superseded_by,
+	 'null' AS template_snapshot_json,
 	 version, created_by, updated_by,
 	 DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s')
 	 FROM documents`
 
-const renderJobSelect = `SELECT job_id, project_id, document_id, status, error_code,
+const renderJobSelect = `SELECT job_id, project_id, document_id, status,
+ document_version, template_version, content_hash, page_count, requested_by,
+ render_mode, since_version, top_blank_mm, page_range, error_code,
  error_message, content_type, file_name, COALESCE(OCTET_LENGTH(output_blob), 0),
  DATE_FORMAT(create_time, '%Y-%m-%dT%H:%i:%s'), DATE_FORMAT(update_time, '%Y-%m-%dT%H:%i:%s'),
  COALESCE(DATE_FORMAT(completed_at, '%Y-%m-%dT%H:%i:%s'), '')
@@ -112,15 +118,18 @@ func scanTemplate(scanner interface{ Scan(...any) error }) (model.DocumentTempla
 // scanDocument 扫描并转换文档，并保持调用方约定的输入、输出和错误边界。
 func scanDocument(scanner interface{ Scan(...any) error }) (model.Document, error) {
 	var item model.Document
-	var fieldValues string
+	var fieldValues, templateSnapshot string
 	if err := scanner.Scan(&item.ID, &item.ProjectID, &item.TemplateID, &item.TemplateVersion,
 		&item.Title, &item.PatientID, &item.PatientName, &item.VisitNo, &item.ContentHTML,
 		&fieldValues, &item.Status, &item.SignatureStatus, &item.SignedBy, &item.SignedByName,
 		&item.SignedAt, &item.SignatureImage,
+		&item.AmendmentOf, &item.BaseVersion, &item.AmendmentReason, &item.SupersededBy,
+		&templateSnapshot,
 		&item.Version, &item.CreatedBy, &item.UpdatedBy, &item.CreatedAt, &item.UpdatedAt); err != nil {
 		return model.Document{}, err
 	}
 	item.FieldValues = decodeDocumentFieldValues(fieldValues)
+	item.TemplateSnapshot = decodeDocumentTemplateSnapshot(templateSnapshot)
 	item.SignatureImagePresent = item.SignatureImage != ""
 	if item.SignatureImage == "present" {
 		// 列表查询的占位标记，不把假图片数据回给前端。
@@ -156,6 +165,8 @@ func scanRenderJob(scanner interface{ Scan(...any) error }) (model.RenderJob, er
 	var job model.RenderJob
 	var contentType, fileName, errorCode, errorMessage sql.NullString
 	if err := scanner.Scan(&job.ID, &job.ProjectID, &job.DocumentID, &job.Status,
+		&job.DocumentVersion, &job.TemplateVersion, &job.ContentHash, &job.PageCount,
+		&job.RequestedBy, &job.Mode, &job.SinceVersion, &job.TopBlankMm, &job.PageRange,
 		&errorCode, &errorMessage, &contentType, &fileName, &job.OutputSize,
 		&job.CreatedAt, &job.UpdatedAt, &job.CompletedAt); err != nil {
 		return model.RenderJob{}, err
@@ -602,7 +613,7 @@ func (s *Store) validateDocumentPatient(ctx context.Context, projectID, patientI
 
 // CreateDocument 创建文档：校验结构化字段值、落作者，并同事务写
 // 版本 1 快照。contentHtml 为空但给了 fieldValues 时按模板正文组合。
-func (s *Store) CreateDocument(ctx context.Context, projectID, userID int64, input model.DocumentInput) (model.Document, error) {
+func (s *Store) CreateDocument(ctx context.Context, projectID, userID int64, userName string, input model.DocumentInput) (model.Document, error) {
 	if projectID <= 0 || input.TemplateID <= 0 || strings.TrimSpace(input.Title) == "" ||
 		(strings.TrimSpace(input.ContentHTML) == "" && len(input.FieldValues) == 0) {
 		return model.Document{}, ErrInvalidDocumentCenter
@@ -624,17 +635,21 @@ func (s *Store) CreateDocument(ctx context.Context, projectID, userID int64, inp
 	if !validDocumentStatus(status) {
 		return model.Document{}, ErrInvalidDocumentCenter
 	}
-	contentHTML, fieldValuesJSON, err := prepareDocumentContent(template, input, status == "FINAL")
+	contentHTML, fieldValuesJSON, err := prepareDocumentContent(template, input, status == "FINAL", nil)
 	if err != nil {
 		return model.Document{}, err
+	}
+	templateSnapshotJSON, err := encodeDocumentTemplateSnapshot(model.NewDocumentTemplateSnapshot(template))
+	if err != nil {
+		return model.Document{}, ErrInvalidDocumentCenter
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return model.Document{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `INSERT INTO documents(project_id, template_id, template_version, title, patient_id, patient_name, visit_no, content_html, field_values_json, status, version, created_by, updated_by)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`, projectID, input.TemplateID, template.Version, strings.TrimSpace(input.Title), input.PatientID, strings.TrimSpace(input.PatientName), strings.TrimSpace(input.VisitNo), contentHTML, fieldValuesJSON, status, userID, userID)
+	result, err := tx.ExecContext(ctx, `INSERT INTO documents(project_id, template_id, template_version, title, patient_id, patient_name, visit_no, content_html, field_values_json, template_snapshot_json, status, version, created_by, updated_by)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`, projectID, input.TemplateID, template.Version, strings.TrimSpace(input.Title), input.PatientID, strings.TrimSpace(input.PatientName), strings.TrimSpace(input.VisitNo), contentHTML, fieldValuesJSON, templateSnapshotJSON, status, userID, userID)
 	if err != nil {
 		return model.Document{}, fmt.Errorf("create document: %w", err)
 	}
@@ -642,7 +657,7 @@ func (s *Store) CreateDocument(ctx context.Context, projectID, userID int64, inp
 	if err != nil {
 		return model.Document{}, err
 	}
-	if err := insertDocumentVersionSnapshot(ctx, tx, projectID, id, 1, strings.TrimSpace(input.Title), contentHTML, fieldValuesJSON, status, model.DocumentSignatureUnsigned, userID); err != nil {
+	if err := insertDocumentVersionSnapshot(ctx, tx, projectID, id, 1, strings.TrimSpace(input.Title), contentHTML, fieldValuesJSON, status, model.DocumentSignatureUnsigned, model.DocumentChangeCreate, "", userID, userName); err != nil {
 		return model.Document{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -653,7 +668,7 @@ func (s *Store) CreateDocument(ctx context.Context, projectID, userID int64, inp
 
 // UpdateDocument 更新文档：已签名文书锁定（ErrDocumentSigned），
 // 乐观锁 version 不符返回 ErrConflict；同事务写新版本快照。
-func (s *Store) UpdateDocument(ctx context.Context, projectID, documentID, userID int64, input model.DocumentInput) (model.Document, error) {
+func (s *Store) UpdateDocument(ctx context.Context, projectID, documentID, userID int64, userName string, input model.DocumentInput) (model.Document, error) {
 	if projectID <= 0 || documentID <= 0 || input.TemplateID <= 0 || input.Version <= 0 || strings.TrimSpace(input.Title) == "" ||
 		(strings.TrimSpace(input.ContentHTML) == "" && len(input.FieldValues) == 0) {
 		return model.Document{}, ErrInvalidDocumentCenter
@@ -663,14 +678,22 @@ func (s *Store) UpdateDocument(ctx context.Context, projectID, documentID, userI
 		return model.Document{}, err
 	}
 	if current.SignatureStatus == model.DocumentSignatureSigned {
-		return model.Document{}, ErrDocumentSigned
+		return model.Document{}, &ErrDocumentSignedConflict{DocumentID: documentID, LatestVersion: current.Version}
 	}
 	template, err := s.documentTemplate(ctx, projectID, input.TemplateID)
 	if err != nil {
 		return model.Document{}, err
 	}
-	if input.TemplateVersion > 0 && input.TemplateVersion != template.Version {
-		return model.Document{}, ErrConflict
+	// 同模板编辑以创建时固化的快照为准；换模板才重新固化快照。
+	sameTemplate := input.TemplateID == current.TemplateID
+	effectiveTemplate := template
+	snapshot := model.NewDocumentTemplateSnapshot(template)
+	if sameTemplate && current.TemplateSnapshot != nil {
+		effectiveTemplate = current.TemplateSnapshot.ApplyTo(template)
+		snapshot = current.TemplateSnapshot
+	}
+	if input.TemplateVersion > 0 && input.TemplateVersion != effectiveTemplate.Version {
+		return model.Document{}, &ErrDocumentConflict{LatestVersion: current.Version, DocumentID: documentID}
 	}
 	if err := s.validateDocumentPatient(ctx, projectID, input.PatientID); err != nil {
 		return model.Document{}, err
@@ -682,7 +705,7 @@ func (s *Store) UpdateDocument(ctx context.Context, projectID, documentID, userI
 	if !validDocumentStatus(status) {
 		return model.Document{}, ErrInvalidDocumentCenter
 	}
-	contentHTML, fieldValuesJSON, err := prepareDocumentContent(template, input, status == "FINAL")
+	contentHTML, fieldValuesJSON, err := prepareDocumentContent(effectiveTemplate, input, status == "FINAL", current.FieldValues)
 	if err != nil {
 		return model.Document{}, err
 	}
@@ -691,8 +714,12 @@ func (s *Store) UpdateDocument(ctx context.Context, projectID, documentID, userI
 		return model.Document{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE documents SET template_id=?, template_version=?, title=?, patient_id=?, patient_name=?, visit_no=?, content_html=?, field_values_json=?, status=?, version=version+1, updated_by=?
- WHERE document_id=? AND project_id=? AND version=? AND signature_status<>'SIGNED'`, input.TemplateID, template.Version, strings.TrimSpace(input.Title), input.PatientID, strings.TrimSpace(input.PatientName), strings.TrimSpace(input.VisitNo), contentHTML, fieldValuesJSON, status, userID, documentID, projectID, input.Version)
+	templateSnapshotJSON, err := encodeDocumentTemplateSnapshot(snapshot)
+	if err != nil {
+		return model.Document{}, ErrInvalidDocumentCenter
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE documents SET template_id=?, template_version=?, title=?, patient_id=?, patient_name=?, visit_no=?, content_html=?, field_values_json=?, template_snapshot_json=?, status=?, version=version+1, updated_by=?
+ WHERE document_id=? AND project_id=? AND version=? AND signature_status<>'SIGNED'`, input.TemplateID, effectiveTemplate.Version, strings.TrimSpace(input.Title), input.PatientID, strings.TrimSpace(input.PatientName), strings.TrimSpace(input.VisitNo), contentHTML, fieldValuesJSON, templateSnapshotJSON, status, userID, documentID, projectID, input.Version)
 	if err != nil {
 		return model.Document{}, err
 	}
@@ -702,11 +729,11 @@ func (s *Store) UpdateDocument(ctx context.Context, projectID, documentID, userI
 			return model.Document{}, ErrNotFound
 		}
 		if latest.SignatureStatus == model.DocumentSignatureSigned {
-			return model.Document{}, ErrDocumentSigned
+			return model.Document{}, &ErrDocumentSignedConflict{DocumentID: documentID, LatestVersion: latest.Version}
 		}
-		return model.Document{}, ErrConflict
+		return model.Document{}, &ErrDocumentConflict{DocumentID: documentID, LatestVersion: latest.Version}
 	}
-	if err := insertDocumentVersionSnapshot(ctx, tx, projectID, documentID, input.Version+1, strings.TrimSpace(input.Title), contentHTML, fieldValuesJSON, status, current.SignatureStatus, userID); err != nil {
+	if err := insertDocumentVersionSnapshot(ctx, tx, projectID, documentID, input.Version+1, strings.TrimSpace(input.Title), contentHTML, fieldValuesJSON, status, current.SignatureStatus, model.DocumentChangeEdit, current.AmendmentReason, userID, userName); err != nil {
 		return model.Document{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -716,11 +743,16 @@ func (s *Store) UpdateDocument(ctx context.Context, projectID, documentID, userI
 }
 
 // CreateRenderJob 创建渲染任务，并保持调用方约定的输入、输出和错误边界。
-func (s *Store) CreateRenderJob(ctx context.Context, projectID, documentID, userID int64) (model.RenderJob, error) {
-	if _, err := s.GetDocument(ctx, projectID, documentID); err != nil {
+func (s *Store) CreateRenderJob(ctx context.Context, projectID int64, document model.Document, userID int64, input model.DocumentRenderInput, contentHash string) (model.RenderJob, error) {
+	if _, err := s.GetDocument(ctx, projectID, document.ID); err != nil {
 		return model.RenderJob{}, err
 	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO document_render_jobs(project_id, document_id, status, requested_by) VALUES (?, ?, 'QUEUED', ?)`, projectID, documentID, userID)
+	mode := input.Mode
+	if mode == "" {
+		mode = model.DocumentRenderModeFull
+	}
+	result, err := s.db.ExecContext(ctx, `INSERT INTO document_render_jobs(project_id, document_id, document_version, template_version, content_hash, render_mode, since_version, top_blank_mm, page_range, status, requested_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?)`,
+		projectID, document.ID, document.Version, document.TemplateVersion, contentHash, mode, input.SinceVersion, input.TopBlankMm, input.PageRange, userID)
 	if err != nil {
 		return model.RenderJob{}, err
 	}
@@ -733,7 +765,7 @@ func (s *Store) CreateRenderJob(ctx context.Context, projectID, documentID, user
 
 // CompleteRenderJob 完成渲染任务，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) CompleteRenderJob(ctx context.Context, projectID, jobID int64, rendered integration.RenderedDocument) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE document_render_jobs SET status='COMPLETED', content_type=?, file_name=?, output_blob=?, error_code=NULL, error_message=NULL, completed_at=CURRENT_TIMESTAMP(6) WHERE job_id=? AND project_id=? AND status='QUEUED'`, rendered.ContentType, rendered.FileName, rendered.Content, jobID, projectID)
+	result, err := s.db.ExecContext(ctx, `UPDATE document_render_jobs SET status='COMPLETED', content_type=?, file_name=?, output_blob=?, page_count=?, error_code=NULL, error_message=NULL, completed_at=CURRENT_TIMESTAMP(6) WHERE job_id=? AND project_id=? AND status='QUEUED'`, rendered.ContentType, rendered.FileName, rendered.Content, model.CountPDFPages(rendered.Content), jobID, projectID)
 	if err != nil {
 		return err
 	}

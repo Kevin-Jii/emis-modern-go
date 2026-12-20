@@ -76,6 +76,8 @@ func (s *Server) apiProjectDocumentCenter(w http.ResponseWriter, r *http.Request
 		s.apiDocumentDraft(w, r, projectID, documentID, user)
 	case path == "/documents/"+strconv.FormatInt(documentID, 10)+"/sign" && documentID > 0:
 		s.apiDocumentSign(w, r, projectID, documentID, user)
+	case path == "/documents/"+strconv.FormatInt(documentID, 10)+"/revise" && documentID > 0:
+		s.apiDocumentRevise(w, r, projectID, documentID, user)
 	case path == "/documents/"+strconv.FormatInt(documentID, 10)+"/versions" && documentID > 0:
 		s.apiDocumentVersions(w, r, projectID, documentID, user)
 	case path == "/documents/"+strconv.FormatInt(documentID, 10)+"/versions/"+strconv.FormatInt(version, 10) && documentID > 0 && version > 0:
@@ -273,7 +275,7 @@ func (s *Server) apiDocuments(w http.ResponseWriter, r *http.Request, projectID 
 	if !s.decodeDocumentCenterRequest(w, r, &input) {
 		return
 	}
-	item, err := s.store.CreateDocument(r.Context(), projectID, user.ID, input)
+	item, err := s.store.CreateDocument(r.Context(), projectID, user.ID, user.RealName, input)
 	if err == nil {
 		s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": item})
 		return
@@ -311,7 +313,7 @@ func (s *Server) apiDocument(w http.ResponseWriter, r *http.Request, projectID, 
 	if !s.decodeDocumentCenterRequest(w, r, &input) {
 		return
 	}
-	item, err := s.store.UpdateDocument(r.Context(), projectID, documentID, user.ID, input)
+	item, err := s.store.UpdateDocument(r.Context(), projectID, documentID, user.ID, user.RealName, input)
 	s.writeDocumentCenterStoreError(w, err, "更新文书失败", item)
 }
 
@@ -330,7 +332,11 @@ func (s *Server) decodeDocumentCenterRequest(w http.ResponseWriter, r *http.Requ
 	return true
 }
 
-// apiRenderDocument 处理渲染文档接口请求，完成参数解析、项目权限校验、业务调用和统一响应输出。
+// apiRenderDocument 处理渲染文档接口请求：POST body 可空（全量
+// 打印）；续打传 {mode:"continuation",sinceVersion,topBlankMm,
+// pageRange}，只渲染 sinceVersion 之后新增/变更块、抑制页眉页脚、
+// 页首预留 topBlankMm 空白。生效模板以文书创建快照为准；已签名
+// 文书自动签名入印（正文自带签名占位时只注入参数不追加签名块）。
 func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, projectID, documentID int64, user model.User) {
 	if r.Method != http.MethodPost {
 		documentCenterMethodNotAllowed(w, http.MethodPost)
@@ -343,6 +349,12 @@ func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, proje
 		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
 		return
 	}
+	var input model.DocumentRenderInput
+	if r.ContentLength > 0 {
+		if !s.decodeDocumentCenterRequest(w, r, &input) {
+			return
+		}
+	}
 	document, err := s.store.GetDocument(r.Context(), projectID, documentID)
 	if errors.Is(err, domainerr.ErrNotFound) {
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "文书不存在")
@@ -350,6 +362,18 @@ func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, proje
 	}
 	if err != nil {
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询待渲染文书失败")
+		return
+	}
+	if err := input.Normalize(document.Version); err != nil {
+		if errors.Is(err, model.ErrDocumentContinuationNoNewContent) {
+			s.writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+				"code": http.StatusUnprocessableEntity, "errorCode": "CONTINUATION_NO_NEW_CONTENT",
+				"message": "sinceVersion 已是当前版本，没有新增内容可续打",
+				"data":    map[string]any{"documentId": documentID, "latestVersion": document.Version},
+			})
+			return
+		}
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
 	template, err := s.store.GetDocumentTemplateForRender(r.Context(), projectID, document.TemplateID)
@@ -361,7 +385,75 @@ func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, proje
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询文书模板失败")
 		return
 	}
-	job, failure, err := ExecuteRenderJob(r.Context(), s.store, s.adapters, projectID, document, template, user, nil)
+	if document.TemplateSnapshot != nil {
+		template = document.TemplateSnapshot.ApplyTo(template)
+		document.TemplateVersion = template.Version
+	}
+	// 打印正文以 fieldValues 同步内嵌节点（签印一致）；节点对账
+	// 失败（未知/重复）拒绝渲染，不把错位正文印到纸上。
+	definitions, err := model.ParseDocumentFieldDefinitions(template.ProtectedFields)
+	if err != nil {
+		s.writeAPIError(w, http.StatusUnprocessableEntity, "TEMPLATE_FIELDS_INVALID", "模板字段定义无效："+err.Error())
+		return
+	}
+	syncedBody, _, nodeInvalid := model.SyncDocumentFieldNodes(
+		document.ContentHTML, definitions, document.FieldValues, document.FieldValues, false)
+	if len(nodeInvalid) > 0 {
+		s.writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"code": http.StatusUnprocessableEntity, "errorCode": "DOCUMENT_FIELDS_INCOMPLETE",
+			"message": "内嵌字段节点与字段定义不一致，已阻止打印",
+			"data":    map[string]any{"missing": []string{}, "invalid": nodeInvalid},
+		})
+		return
+	}
+	overrides := map[string]string{}
+	if input.Mode == model.DocumentRenderModeContinuation {
+		since, err := s.store.GetDocumentVersion(r.Context(), projectID, documentID, input.SinceVersion)
+		if errors.Is(err, domainerr.ErrNotFound) {
+			s.writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+				"code": http.StatusUnprocessableEntity, "errorCode": "CONTINUATION_BASE_NOT_FOUND",
+				"message": "sinceVersion 对应的版本快照不存在，无法续打",
+				"data":    map[string]any{"documentId": documentID, "sinceVersion": input.SinceVersion, "latestVersion": document.Version},
+			})
+			return
+		}
+		if err != nil {
+			s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询续打基准版本失败")
+			return
+		}
+		sinceBody, _, _ := model.SyncDocumentFieldNodes(
+			since.ContentHTML, definitions, since.FieldValues, since.FieldValues, false)
+		continuation, changed := model.BuildDocumentContinuationContent(
+			syncedBody, sinceBody, input.SinceVersion, input.TopBlankMm)
+		signatureBlock := ""
+		if document.SignatureStatus == model.DocumentSignatureSigned &&
+			!model.DocumentContentHasSignatureMark(continuation) {
+			signatureBlock = model.DocumentSignatureBlockHTML(
+				document.SignedByName, document.SignedAt, document.SignatureImage)
+		}
+		if !changed && signatureBlock == "" {
+			s.writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+				"code": http.StatusUnprocessableEntity, "errorCode": "CONTINUATION_NO_NEW_CONTENT",
+				"message": "sinceVersion 之后正文无新增/变更块，没有可续打内容",
+				"data":    map[string]any{"documentId": documentID, "sinceVersion": input.SinceVersion, "latestVersion": document.Version},
+			})
+			return
+		}
+		// 续打打在已印纸张上：抑制页眉页脚防重印，模板正文不参与。
+		overrides["bodyHtml"] = continuation + signatureBlock
+		overrides["templateBodyHtml"] = ""
+		overrides["headerHtml"] = ""
+		overrides["footerHtml"] = ""
+	} else {
+		body := syncedBody
+		if document.SignatureStatus == model.DocumentSignatureSigned &&
+			!model.DocumentContentHasSignatureMark(body, template.HeaderHTML, template.FooterHTML) {
+			body += model.DocumentSignatureBlockHTML(
+				document.SignedByName, document.SignedAt, document.SignatureImage)
+		}
+		overrides["bodyHtml"] = body
+	}
+	job, failure, err := ExecuteRenderJobWithOptions(r.Context(), s.store, s.adapters, projectID, document, template, user, overrides, input)
 	if err != nil {
 		if job.ID == 0 {
 			s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "创建渲染任务失败")
@@ -398,6 +490,15 @@ func documentPrintParameters(document model.Document, template model.DocumentTem
 		"date":             document.UpdatedAt,
 		"doctorName":       user.RealName,
 		"hospitalName":     user.HospitalName,
+		// 签名入印参数：模板/正文可用 {{signature.name}}、
+		// {{signature.date}}、{{signature.image}}（及 signedByName/
+		// signedAt/signatureImage 别名）占位；未签名时为空串。
+		"signedByName":    document.SignedByName,
+		"signedAt":        strings.Replace(document.SignedAt, "T", " ", 1),
+		"signatureImage":  document.SignatureImage,
+		"signatureStatus": document.SignatureStatus,
+		"documentVersion": strconv.FormatInt(document.Version, 10),
+		"templateVersion": strconv.FormatInt(template.Version, 10),
 	}
 }
 
@@ -637,6 +738,8 @@ func documentCenterMethodNotAllowed(w http.ResponseWriter, allow string) {
 // writeDocumentCenterStoreError 写入文档中心存储错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeDocumentCenterStoreError(w http.ResponseWriter, err error, fallback string, data any) {
 	var fieldValuesErr *documentstore.ErrDocumentFieldValuesInvalid
+	var conflictErr *documentstore.ErrDocumentConflict
+	var signedErr *documentstore.ErrDocumentSignedConflict
 	switch {
 	case err == nil:
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": data})
@@ -646,12 +749,28 @@ func (s *Server) writeDocumentCenterStoreError(w http.ResponseWriter, err error,
 			"message": fieldValuesErr.Error(),
 			"data":    map[string]any{"missing": fieldValuesErr.Missing, "invalid": fieldValuesErr.Invalid},
 		})
+	case errors.As(err, &signedErr):
+		s.writeJSON(w, http.StatusConflict, map[string]any{
+			"code": http.StatusConflict, "errorCode": "DOCUMENT_SIGNED",
+			"message": "文书已签名锁定，不能再编辑或重复签名",
+			"data":    map[string]any{"documentId": signedErr.DocumentID, "latestVersion": signedErr.LatestVersion, "version": signedErr.LatestVersion},
+		})
 	case errors.Is(err, documentstore.ErrDocumentSigned):
 		s.writeAPIError(w, http.StatusConflict, "DOCUMENT_SIGNED", "文书已签名锁定，不能再编辑或重复签名")
+	case errors.Is(err, documentstore.ErrDocumentSuperseded):
+		s.writeAPIError(w, http.StatusConflict, "DOCUMENT_SUPERSEDED", "文书已被修订件取代，请对最新修订件操作")
+	case errors.Is(err, documentstore.ErrDocumentNotSigned):
+		s.writeAPIError(w, http.StatusConflict, "DOCUMENT_NOT_SIGNED", "只有已签名文书可以发起修订")
 	case errors.Is(err, documentstore.ErrInvalidDocumentCenter):
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "文书中心字段无效")
 	case errors.Is(err, domainerr.ErrNotFound):
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "文书中心资源不存在")
+	case errors.As(err, &conflictErr):
+		s.writeJSON(w, http.StatusConflict, map[string]any{
+			"code": http.StatusConflict, "errorCode": "CONCURRENT_MODIFICATION",
+			"message": "文书已被其他用户修改，请刷新到最新版本后重试",
+			"data":    map[string]any{"documentId": conflictErr.DocumentID, "latestVersion": conflictErr.LatestVersion, "version": conflictErr.LatestVersion},
+		})
 	case errors.Is(err, domainerr.ErrConflict):
 		s.writeAPIError(w, http.StatusConflict, "CONCURRENT_MODIFICATION", "文书中心资源已被其他用户修改，请刷新后重试")
 	default:

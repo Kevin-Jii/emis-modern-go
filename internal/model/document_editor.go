@@ -402,6 +402,24 @@ type DocumentSignInput struct {
 	SignatureImage string `json:"signatureImage"`
 }
 
+// DocumentReviseInput 是已签文书修订请求：reason 必填，version
+// 为原签名文书乐观锁（可空，传了必须与当前版本一致否则 409）。
+type DocumentReviseInput struct {
+	Version int64  `json:"version"`
+	Reason  string `json:"reason"`
+}
+
+// 版本快照变更类型。
+const (
+	DocumentChangeCreate     = "CREATE"
+	DocumentChangeEdit       = "EDIT"
+	DocumentChangeDraft      = "DRAFT"
+	DocumentChangeSign       = "SIGN"
+	DocumentChangeReviseFork = "REVISE_FORK"
+	DocumentChangeReviseSign = "REVISE_SIGN"
+	DocumentChangeSuperseded = "SUPERSEDED"
+)
+
 // DocumentVersionSnapshot 是文书版本历史一项（列表不带正文，详情带）。
 type DocumentVersionSnapshot struct {
 	DocumentID      int64          `json:"documentId"`
@@ -411,8 +429,13 @@ type DocumentVersionSnapshot struct {
 	FieldValues     map[string]any `json:"fieldValues,omitempty"`
 	Status          string         `json:"status"`
 	SignatureStatus string         `json:"signatureStatus"`
-	CreatedBy       int64          `json:"createdBy"`
-	CreatedAt       string         `json:"createdAt"`
+	// ChangeType: CREATE/EDIT/DRAFT/SIGN/REVISE_FORK/REVISE_SIGN/
+	// SUPERSEDED；ChangeReason 为修订原因（修订链版本才有）。
+	ChangeType    string `json:"changeType"`
+	ChangeReason  string `json:"changeReason,omitempty"`
+	CreatedBy     int64  `json:"createdBy"`
+	CreatedByName string `json:"createdByName,omitempty"`
+	CreatedAt     string `json:"createdAt"`
 }
 
 // DocumentEditorOptionSource 告诉编辑器某字段的选项从哪里取：
@@ -436,7 +459,10 @@ type DocumentEditorBootstrap struct {
 	OptionSources []DocumentEditorOptionSource `json:"optionSources"`
 	Document      *Document                    `json:"document,omitempty"`
 	Editable      bool                         `json:"editable"`
-	Print         DocumentEditorPrint          `json:"print"`
+	// CanRevise: 已签名且未被取代的文书可发起修订（POST revisePath）。
+	CanRevise  bool                `json:"canRevise"`
+	RevisePath string              `json:"revisePath,omitempty"`
+	Print      DocumentEditorPrint `json:"print"`
 }
 
 // DocumentEditorPrint 给出保存/签名/打印一体化所需的相对路径模板，
@@ -446,4 +472,195 @@ type DocumentEditorPrint struct {
 	JobPath      string `json:"jobPath"`
 	JobFilePath  string `json:"jobFilePath"`
 	NursingPrint string `json:"nursingPrintPath"`
+}
+
+// --- 内嵌字段节点契约 ---
+//
+// 编辑器把结构化字段内嵌进正文：
+//   <span data-field-key="chiefComplaint">腹痛</span>
+// fieldValues 是唯一真相源：保存（创建/更新/草稿/签名）时服务端
+// 对账节点并以 fieldValues 重新生成节点显示文本（select 显示
+// label、checkbox 顿号连接、HTML 转义），保证签印一致，节点文本
+// 被手改不会落库。校验规则：
+//   - 未知 key 节点、同一 key 重复节点 -> invalid；
+//   - 正文含字段节点时（内嵌模式），签名/定稿要求每个必填字段
+//     都有节点且值非空 -> 缺节点/空值记 missing；草稿不拦截必填；
+//   - 只读字段：已有值（previousValues）或模板默认值一旦确立，
+//     提交不同值 -> invalid；首次填入（系统回填）允许；
+//   - 正文残留 {{field.<key>}} token 一并按 fieldValues 替换。
+// 前端编辑节点文本时必须同步 fieldValues，否则保存后节点文本
+// 会被 fieldValues 覆盖。
+
+var documentFieldNodeOpenPattern = regexp.MustCompile(
+	`(?is)<(span|div|p|td|th|li|strong|em|b|i|u|label|a)\b([^>]*?\bdata-field-key\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*)>`)
+
+var documentFieldVoidNodePattern = regexp.MustCompile(
+	`(?is)<(input|textarea)\b([^>]*?\bdata-field-key\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*)>`)
+
+// syncDocumentFieldNodeElements 扫描内嵌字段节点元素（同名标签嵌套
+// 按深度找闭合标签），逐个回调对账并以 display 文本重写节点内容；
+// 未闭合节点原样保留并记 invalid。
+func syncDocumentFieldNodeElements(contentHTML string, noteNode func(key string) (DocumentFieldDefinition, bool), values map[string]any, invalid *[]string) string {
+	var builder strings.Builder
+	rest := contentHTML
+	for {
+		match := documentFieldNodeOpenPattern.FindStringSubmatchIndex(rest)
+		if match == nil {
+			builder.WriteString(rest)
+			break
+		}
+		tag := rest[match[2]:match[3]]
+		attrs := rest[match[4]:match[5]]
+		key := ""
+		for _, group := range []int{6, 8, 10} {
+			if match[group] >= 0 {
+				key = strings.TrimSpace(rest[match[group]:match[group+1]])
+				break
+			}
+		}
+		innerStart := match[1]
+		closeStart, closeEnd := findDocumentElementClose(rest, innerStart, strings.ToLower(tag))
+		if closeStart < 0 {
+			*invalid = append(*invalid, key+"（内嵌节点未闭合）")
+			builder.WriteString(rest[:innerStart])
+			rest = rest[innerStart:]
+			continue
+		}
+		builder.WriteString(rest[:match[0]])
+		definition, ok := noteNode(key)
+		if !ok {
+			builder.WriteString(rest[match[0]:closeEnd])
+		} else {
+			display := ""
+			if value, exists := values[key]; exists && !documentFieldValueEmpty(value) {
+				display = html.EscapeString(documentFieldDisplayText(definition, value))
+			}
+			builder.WriteString("<" + tag + attrs + ">" + display + "</" + tag + ">")
+		}
+		rest = rest[closeEnd:]
+	}
+	return builder.String()
+}
+
+func findDocumentElementClose(content string, start int, tag string) (int, int) {
+	pattern := regexp.MustCompile(`(?is)</?` + tag + `\b[^>]*>`)
+	depth := 1
+	for _, match := range pattern.FindAllStringIndex(content[start:], -1) {
+		text := content[start+match[0] : start+match[1]]
+		if strings.HasPrefix(text, "</") {
+			depth--
+			if depth == 0 {
+				return start + match[0], start + match[1]
+			}
+		} else if !strings.HasSuffix(text, "/>") {
+			depth++
+		}
+	}
+	return -1, -1
+}
+
+// SyncDocumentFieldNodes 对账并同步内嵌字段节点，返回同步后的正文
+// 与 missing/invalid 明细（格式与 ValidateDocumentFieldValues 一致）。
+// previousValues 为落库前的值（创建时传 nil，只读按默认值校验）。
+func SyncDocumentFieldNodes(contentHTML string, definitions []DocumentFieldDefinition, values, previousValues map[string]any, requireComplete bool) (string, []string, []string) {
+	byKey := make(map[string]DocumentFieldDefinition, len(definitions))
+	for _, definition := range definitions {
+		byKey[definition.Key] = definition
+	}
+	var missing, invalid []string
+	seen := make(map[string]int)
+	nodeKeys := make(map[string]bool)
+
+	noteNode := func(key string) (DocumentFieldDefinition, bool) {
+		nodeKeys[key] = true
+		seen[key]++
+		definition, ok := byKey[key]
+		if !ok {
+			invalid = append(invalid, key+"（内嵌节点未在模板字段定义中）")
+			return definition, false
+		}
+		if seen[key] > 1 {
+			invalid = append(invalid, key+"（内嵌节点重复）")
+			return definition, false
+		}
+		return definition, true
+	}
+
+	synced := syncDocumentFieldNodeElements(contentHTML, noteNode, values, &invalid)
+	// input/textarea 节点只对账不改写（value 由前端表单态维护，
+	// 打印正文不应含表单控件；出现即按节点计入对账）。
+	documentFieldVoidNodePattern.ReplaceAllStringFunc(synced, func(match string) string {
+		parts := documentFieldVoidNodePattern.FindStringSubmatch(match)
+		noteNode(firstNonEmpty(parts[3], parts[4], parts[5]))
+		return match
+	})
+
+	if len(nodeKeys) > 0 && requireComplete {
+		for _, definition := range definitions {
+			if definition.Required && !nodeKeys[definition.Key] {
+				missing = append(missing, definition.Key)
+			}
+		}
+	}
+	for _, definition := range definitions {
+		if !definition.Readonly {
+			continue
+		}
+		baseline, hasBaseline := previousValues[definition.Key]
+		if !hasBaseline || documentFieldValueEmpty(baseline) {
+			baseline, hasBaseline = definition.DefaultValue, definition.DefaultValue != nil
+		}
+		if !hasBaseline || documentFieldValueEmpty(baseline) {
+			continue
+		}
+		if submitted, exists := values[definition.Key]; exists &&
+			!documentFieldValueEmpty(submitted) &&
+			documentFieldDisplayText(definition, submitted) != documentFieldDisplayText(definition, baseline) {
+			invalid = append(invalid, definition.Key+"（只读字段不可修改）")
+		}
+	}
+
+	// 残留 {{field.<key>}} token 按 fieldValues 替换（签印一致）；
+	// 未知 token key 记 invalid，不把占位符印到纸上。
+	synced = documentFieldTokenPattern.ReplaceAllStringFunc(synced, func(match string) string {
+		key := documentFieldTokenPattern.FindStringSubmatch(match)[1]
+		definition, ok := byKey[key]
+		if !ok {
+			invalid = append(invalid, key+"（占位符未在模板字段定义中）")
+			return match
+		}
+		if value, exists := values[key]; exists && !documentFieldValueEmpty(value) {
+			return html.EscapeString(documentFieldDisplayText(definition, value))
+		}
+		if requireComplete && definition.Required {
+			missing = append(missing, key)
+		}
+		return ""
+	})
+
+	missing = uniqueSortedStrings(missing)
+	invalid = uniqueSortedStrings(invalid)
+	return synced, missing, invalid
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func uniqueSortedStrings(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if !seen[value] {
+			seen[value] = true
+			result = append(result, value)
+		}
+	}
+	sort.Strings(result)
+	return result
 }

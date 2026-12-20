@@ -41,6 +41,9 @@ var (
 	pageNumberTokenPattern      = regexp.MustCompile(`(?i)\{\{\s*page\.number\s*\}\}`)
 	pageCountTokenPattern       = regexp.MustCompile(`(?i)\{\{\s*page\.count\s*\}\}`)
 	pageCounterPairPattern      = regexp.MustCompile(`(?i)(?:第\s*)?\{\{\s*page\.number\s*\}\}\s*(?:页\s*)?(?:[/／]|of)\s*(?:共\s*)?\{\{\s*page\.count\s*\}\}(?:\s*页)?`)
+	signatureNameTokenPattern   = regexp.MustCompile(`(?i)\{\{\s*(?:signature\.name|signedbyname)\s*\}\}`)
+	signatureDateTokenPattern   = regexp.MustCompile(`(?i)\{\{\s*(?:signature\.(?:date|time)|signedat)\s*\}\}`)
+	signatureImageTokenPattern  = regexp.MustCompile(`(?i)\{\{\s*(?:signature\.image|signatureimage)\s*\}\}`)
 	pageNumberLabelPattern      = regexp.MustCompile(`(?i)(?:第\s*)?\{\{\s*page\.number\s*\}\}(?:\s*页)?`)
 	pageCountLabelPattern       = regexp.MustCompile(`(?i)(?:共\s*)?\{\{\s*page\.count\s*\}\}(?:\s*页)?`)
 )
@@ -369,10 +372,22 @@ func replaceDocumentPrintTokens(content string, parameters map[string]string) st
 		{patientVisitNoTokenPattern, parameters["visitNo"]},
 		{doctorNameTokenPattern, parameters["doctorName"]},
 		{hospitalNameTokenPattern, parameters["hospitalName"]},
+		{signatureNameTokenPattern, parameters["signedByName"]},
+		{signatureDateTokenPattern, parameters["signedAt"]},
 	} {
 		escaped := html.EscapeString(replacement.value)
 		content = replacement.pattern.ReplaceAllStringFunc(content, func(string) string { return escaped })
 	}
+	// 签名图 token 只接受图片 data URI（签名入印），其它值清空，
+	// 绝不把任意字符串当图片地址注入打印 HTML。
+	content = signatureImageTokenPattern.ReplaceAllStringFunc(content, func(string) string {
+		image := strings.TrimSpace(parameters["signatureImage"])
+		if !strings.HasPrefix(image, "data:image/") {
+			return ""
+		}
+		return `<img alt="签名" style="height:12mm;vertical-align:middle" src="` +
+			html.EscapeString(image) + `"/>`
+	})
 	content = pageCounterPairPattern.ReplaceAllString(content, "")
 	content = pageNumberLabelPattern.ReplaceAllString(content, "")
 	content = pageCountLabelPattern.ReplaceAllString(content, "")

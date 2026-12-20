@@ -413,3 +413,31 @@ func TestDocumentPrintTokensAllowSpacesAndCase(t *testing.T) {
 		t.Fatalf("unresolved token leaked into print HTML: %s", markup)
 	}
 }
+
+func TestDocumentPrintHTMLSignatureTokens(t *testing.T) {
+	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
+		"bodyHtml":       `<p>签名：{{signature.name}} {{signature.date}} {{signature.image}}</p>`,
+		"signedByName":   "王医生",
+		"signedAt":       "2026-12-21 10:00:00",
+		"signatureImage": "data:image/png;base64,AAAA",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(markup, "王医生") || !strings.Contains(markup, "2026-12-21 10:00:00") ||
+		!strings.Contains(markup, `src="data:image/png;base64,AAAA"`) ||
+		strings.Contains(markup, "{{signature") {
+		t.Fatalf("signature tokens not replaced: %s", markup)
+	}
+	// 非 data URI 的签名图值清空，不注入任意地址。
+	markup, err = documentPrintHTML(PrintRequest{Parameters: map[string]string{
+		"bodyHtml":       `<p>{{signature.image}}</p>`,
+		"signatureImage": "https://example.invalid/x.png",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(markup, "example.invalid") {
+		t.Fatalf("non-data-uri signature image must be dropped: %s", markup)
+	}
+}

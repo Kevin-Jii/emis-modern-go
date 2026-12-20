@@ -27,7 +27,7 @@ type Store interface {
 type PrintStore interface {
 	documentapi.RenderStore
 	EnsureDocumentTemplate(ctx context.Context, projectID int64, input model.DocumentTemplateInput) (model.DocumentTemplate, bool, error)
-	CreateDocument(ctx context.Context, projectID, userID int64, input model.DocumentInput) (model.Document, error)
+	CreateDocument(ctx context.Context, projectID, userID int64, userName string, input model.DocumentInput) (model.Document, error)
 	GetDocument(ctx context.Context, projectID, documentID int64) (model.Document, error)
 	GetDocumentTemplate(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error)
 	ReadRenderJobOutput(ctx context.Context, projectID, jobID int64) (model.RenderJob, []byte, error)

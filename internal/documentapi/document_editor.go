@@ -83,6 +83,11 @@ func (s *Server) apiDocumentEditorBootstrap(w http.ResponseWriter, r *http.Reque
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "文书与模板不匹配")
 		return
 	}
+	// 已建文书以创建时固化的模板快照为准（字段定义/正文/打印样式），
+	// 模板改版不回溯；无快照的历史文书回退当前模板。
+	if document != nil && document.TemplateSnapshot != nil {
+		template = document.TemplateSnapshot.ApplyTo(template)
+	}
 	fields, err := model.ParseDocumentFieldDefinitions(template.ProtectedFields)
 	if err != nil {
 		s.writeAPIError(w, http.StatusUnprocessableEntity, "TEMPLATE_FIELDS_INVALID", "模板字段定义无效："+err.Error())
@@ -95,6 +100,9 @@ func (s *Server) apiDocumentEditorBootstrap(w http.ResponseWriter, r *http.Reque
 		OptionSources: documentEditorOptionSources(fields),
 		Document:      document,
 		Editable:      document == nil || (document.SignatureStatus != model.DocumentSignatureSigned && document.Status != "VOID"),
+		CanRevise: document != nil && document.SignatureStatus == model.DocumentSignatureSigned &&
+			document.Status != "VOID" && document.SupersededBy == 0,
+		RevisePath: fmt.Sprintf("/api/v1/projects/%d/document-center/documents/{documentId}/revise", projectID),
 		Print: model.DocumentEditorPrint{
 			RenderPath:   fmt.Sprintf("/api/v1/projects/%d/document-center/documents/{documentId}/render", projectID),
 			JobPath:      fmt.Sprintf("/api/v1/projects/%d/document-center/render-jobs/{jobId}", projectID),
@@ -160,7 +168,7 @@ func (s *Server) apiDocumentDraft(w http.ResponseWriter, r *http.Request, projec
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "version 必填（乐观锁）")
 		return
 	}
-	item, err := s.store.SaveDocumentDraft(r.Context(), projectID, documentID, user.ID, input)
+	item, err := s.store.SaveDocumentDraft(r.Context(), projectID, documentID, user.ID, user.RealName, input)
 	s.writeDocumentCenterStoreError(w, err, "保存文书草稿失败", item)
 }
 
@@ -236,4 +244,45 @@ func (s *Server) apiDocumentVersion(w http.ResponseWriter, r *http.Request, proj
 		return
 	}
 	s.writeDocumentCenterStoreError(w, err, "查询文书版本失败", item)
+}
+
+// apiDocumentRevise POST /document-center/documents/{documentId}/revise
+// 已签文书修订：body {version?, reason}，fork 修订草稿并返回它
+// （201）；已有打开的修订草稿时幂等返回该草稿。权限与签名一致：
+// 文书中心更新权限或自定义 SIGN 动作任一即可。
+func (s *Server) apiDocumentRevise(w http.ResponseWriter, r *http.Request, projectID, documentID int64, user model.User) {
+	if r.Method != http.MethodPost {
+		documentCenterMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if !documentCenterCanAccessProject(user, projectID) {
+		s.writeAPIError(w, http.StatusForbidden, "PROJECT_ACCESS_DENIED", "没有该项目的访问权限")
+		return
+	}
+	if !authz.HasBusinessPermission(user, projectID, documentCenterPermissionModule, authz.PermUpdate) &&
+		!authz.HasCustomBusinessPermission(user, projectID, documentCenterPermissionModule, "SIGN") {
+		s.writeJSON(w, http.StatusForbidden, map[string]any{
+			"code": http.StatusForbidden, "message": "没有该文书中心操作权限", "errorCode": "PERMISSION_DENIED",
+			"projectId": projectID, "permission": authz.BusinessCode(projectID, documentCenterPermissionModule, "SIGN"),
+		})
+		return
+	}
+	if s.store == nil {
+		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
+		return
+	}
+	var input model.DocumentReviseInput
+	if !s.decodeDocumentCenterRequest(w, r, &input) {
+		return
+	}
+	if strings.TrimSpace(input.Reason) == "" {
+		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "reason 必填（修订原因）")
+		return
+	}
+	item, err := s.store.ReviseDocument(r.Context(), projectID, documentID, user.ID, user.RealName, input)
+	if err != nil {
+		s.writeDocumentCenterStoreError(w, err, "发起文书修订失败", item)
+		return
+	}
+	s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": item})
 }

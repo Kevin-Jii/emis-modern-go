@@ -122,12 +122,12 @@ func (s *Server) apiProjectNursingPrint(w http.ResponseWriter, r *http.Request) 
 		PatientName: patientName, VisitNo: visitCard,
 		ContentHTML: content, Status: "FINAL",
 	}
-	document, err := s.printStore.CreateDocument(r.Context(), projectID, user.ID, documentInput)
+	document, err := s.printStore.CreateDocument(r.Context(), projectID, user.ID, user.RealName, documentInput)
 	if errors.Is(err, documentstore.ErrInvalidDocumentCenter) && documentInput.PatientID > 0 {
 		// 旧护理记录的 patient_id 可能不在 patients 表中；打印快照不因
 		// 患者主索引缺失而失败，降级为不挂 patientId（姓名/卡号已落文档）。
 		documentInput.PatientID = 0
-		document, err = s.printStore.CreateDocument(r.Context(), projectID, user.ID, documentInput)
+		document, err = s.printStore.CreateDocument(r.Context(), projectID, user.ID, user.RealName, documentInput)
 	}
 	if err != nil {
 		var fieldValuesErr *documentstore.ErrDocumentFieldValuesInvalid

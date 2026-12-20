@@ -102,11 +102,22 @@ type Document struct {
 	SignedAt              string         `json:"signedAt,omitempty"`
 	SignatureImage        string         `json:"signatureImage,omitempty"`
 	SignatureImagePresent bool           `json:"signatureImagePresent"`
-	Version               int64          `json:"version"`
-	CreatedBy             int64          `json:"createdBy"`
-	UpdatedBy             int64          `json:"updatedBy"`
-	CreatedAt             string         `json:"createdAt"`
-	UpdatedAt             string         `json:"updatedAt"`
+	// 修订链：AmendmentOf>0 表示本文书是该已签文书的修订草稿，
+	// BaseVersion 为 fork 时原签名版本，AmendmentReason 为修订原因；
+	// SupersededBy>0 表示本文书已被该修订文书取代（原签名件保留）。
+	AmendmentOf     int64  `json:"amendmentOf,omitempty"`
+	BaseVersion     int64  `json:"baseVersion,omitempty"`
+	AmendmentReason string `json:"amendmentReason,omitempty"`
+	SupersededBy    int64  `json:"supersededBy,omitempty"`
+	// TemplateSnapshot 为文书创建时固化的模板快照（字段定义/正文/
+	// 打印样式），模板后续改版不影响已建文书的编辑、签名与打印。
+	// 列表接口不返回（体积大），详情/bootstrap 返回。
+	TemplateSnapshot *DocumentTemplateSnapshot `json:"templateSnapshot,omitempty"`
+	Version          int64                     `json:"version"`
+	CreatedBy        int64                     `json:"createdBy"`
+	UpdatedBy        int64                     `json:"updatedBy"`
+	CreatedAt        string                    `json:"createdAt"`
+	UpdatedAt        string                    `json:"updatedAt"`
 }
 
 type DocumentInput struct {
@@ -139,19 +150,31 @@ type DocumentPage struct {
 }
 
 type RenderJob struct {
-	ID           int64  `json:"id"`
-	ProjectID    int64  `json:"projectId"`
-	DocumentID   int64  `json:"documentId"`
-	Status       string `json:"status"`
-	ErrorCode    string `json:"errorCode,omitempty"`
-	ErrorMessage string `json:"errorMessage,omitempty"`
-	ContentType  string `json:"contentType,omitempty"`
-	FileName     string `json:"fileName,omitempty"`
-	OutputSize   int64  `json:"outputSize"`
-	HasOutput    bool   `json:"hasOutput"`
-	CreatedAt    string `json:"createdAt"`
-	UpdatedAt    string `json:"updatedAt"`
-	CompletedAt  string `json:"completedAt,omitempty"`
+	ID         int64  `json:"id"`
+	ProjectID  int64  `json:"projectId"`
+	DocumentID int64  `json:"documentId"`
+	Status     string `json:"status"`
+	// 渲染溯源：渲染时的文书版本/模板版本、正文哈希、PDF 页数与
+	// 请求人；续打参数（mode/sinceVersion/topBlankMm/pageRange）
+	// 一并落 job，事后可复现这次打印打了什么。
+	DocumentVersion int64   `json:"documentVersion"`
+	TemplateVersion int64   `json:"templateVersion"`
+	ContentHash     string  `json:"contentHash,omitempty"`
+	PageCount       int     `json:"pageCount"`
+	RequestedBy     int64   `json:"requestedBy"`
+	Mode            string  `json:"mode"`
+	SinceVersion    int64   `json:"sinceVersion,omitempty"`
+	TopBlankMm      float64 `json:"topBlankMm,omitempty"`
+	PageRange       string  `json:"pageRange,omitempty"`
+	ErrorCode       string  `json:"errorCode,omitempty"`
+	ErrorMessage    string  `json:"errorMessage,omitempty"`
+	ContentType     string  `json:"contentType,omitempty"`
+	FileName        string  `json:"fileName,omitempty"`
+	OutputSize      int64   `json:"outputSize"`
+	HasOutput       bool    `json:"hasOutput"`
+	CreatedAt       string  `json:"createdAt"`
+	UpdatedAt       string  `json:"updatedAt"`
+	CompletedAt     string  `json:"completedAt,omitempty"`
 }
 
 type RenderJobQuery struct {

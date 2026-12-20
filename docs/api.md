@@ -179,6 +179,31 @@ GET    /render-jobs/{jobId}/file
 
 Document Center 使用项目业务模块 `DOCUMENT_CENTER`。查询、新增、修改分别使用掩码位 `1/2/4`；发布、模板权限替换、PDF 渲染使用自定义权限 `PUBLISH`、`PERMISSIONS`、`RENDER`。渲染复用 Go `integration.PrintService`；可启用本地 Chrome HTML-to-PDF 适配器，部署未注入 PDF 适配器时返回 `501 NOT_CONFIGURED`，不会返回假 PDF。任务列表和文件读取均按项目隔离并要求查询权限。
 
+
+### 电子病历编辑器
+
+编辑器结构化支撑（模板段落/字段/下拉选项/知识库引用、草稿/版本/签名/修订/续打/打印一体化）：
+
+```text
+GET    /document-center/editor/bootstrap?templateId=|templateCode=&documentId=
+PUT    /document-center/documents/{documentId}/draft
+POST   /document-center/documents/{documentId}/sign
+GET    /document-center/documents/{documentId}/versions
+GET    /document-center/documents/{documentId}/versions/{version}
+POST   /document-center/documents/{documentId}/revise
+```
+
+- 字段定义存模板 `protectedFields`，每项 `{key,label,type,section,required,readonly,placeholder,defaultValue,options:[{label,value}],dictionaryType,knowledge:{libraryCode,nodeCode}}`；`type` 为 `text/textarea/number/date/datetime/select/radio/checkbox/boolean`，`select/radio/checkbox` 必须给 `options/dictionaryType/knowledge` 之一。旧格式 `{id,locked}` 兼容。模板创建/更新时服务端校验 schema（key 唯一、类型、选项源），无效返回 400。
+- `bootstrap` 一次返回 `template/fields/sections/optionSources/document/editable/canRevise/revisePath/print`。静态选项随 `optionSources` 返回；`dictionary` 选项调平台 `GET /api/v1/projects/{projectId}/dictionaries/items?typeCodes=<dictionaryType>`；`knowledge` 选项调平台知识库节点接口按 `libraryCode/nodeCode` 定位（知识库/字典在平台服务，急诊不跨库校验选项成员）。
+- 文书结构化值存 `fieldValues`（键为字段 `key`）；创建/更新/草稿时校验未知键、类型与静态选项成员，`status=FINAL` 与签名时另校验必填完整，缺失返回 `422 DOCUMENT_FIELDS_INCOMPLETE` 并带 `data.missing/invalid`。`contentHtml` 为空且给了 `fieldValues` 时，服务端按模板正文 `{{field.<key>}}` 组合正文（select 显示 label）。
+- `draft` 为自动保存：乐观锁 `version`，必填可暂缺，状态保持 `DRAFT`。每次创建/更新/草稿/签名同事务写 `document_versions` 快照，`versions` 列表不带正文、详情带正文与 `fieldValues`，快照带 `changeType`（`CREATE/EDIT/DRAFT/SIGN/REVISE_FORK/REVISE_SIGN/SUPERSEDED`）/`changeReason/createdByName`。
+- `sign` 请求 `{version, signatureImage?}`：必填完整才可签，签名后 `status=FINAL`、`signatureStatus=SIGNED` 并锁定（再编辑/重复签名返回 `409 DOCUMENT_SIGNED`）。`signatureImage` 可空（仅记录签名人/时间，不生成假签名图）；非空必须是图片 data URI。权限为文书中心更新位或自定义 `SIGN` 任一。
+- 内嵌字段节点：正文可用 `<span data-field-key="<key>">显示文本</span>` 内嵌字段，`fieldValues` 为唯一真相源——创建/更新/草稿/签名/渲染时服务端对账节点（未知 key、重复节点、只读字段改值返回 `422` 带 `data.invalid`；正文含节点时签名要求每个必填字段都有节点，缺失记 `data.missing`）并以 `fieldValues` 重新生成节点显示文本（select 显示 label、转义 HTML），手改节点文本不落库，前端编辑节点须同步 `fieldValues`。残留 `{{field.<key>}}` 一并替换。
+- 模板快照：文书创建时固化字段定义/`bodyHtml`/`printCss`/页眉页脚/纸张/边距到 `templateSnapshot`，之后 `bootstrap`/编辑/签名/打印以快照为准，模板改版不回溯已建文书（换模板更新才重新固化）；无快照的历史文书回退当前模板。文书详情带 `templateSnapshot`，列表不带。
+- 修订模式：已签文书 `POST /documents/{id}/revise` 请求 `{version?, reason}`（reason 必填）fork 修订草稿并返回 201，草稿带 `amendmentOf/baseVersion/amendmentReason`；已有打开的修订草稿时幂等返回该草稿。修订草稿走正常 draft/sign，重新签名后原签名件 `supersededBy` 指向修订件（原件保留、不可再修订，返回 `409 DOCUMENT_SUPERSEDED`；未签名文书修订返回 `409 DOCUMENT_NOT_SIGNED`）。
+- 续打与签名入印：`render` body 可空（全量）；续打传 `{mode:"continuation", sinceVersion, topBlankMm?, pageRange?}`，只渲染 `sinceVersion` 快照之后新增/变更的顶层正文块，页首预留 `topBlankMm`（0-260）空白，抑制页眉页脚防重印；`sinceVersion` 等于当前版本或无新增块返回 `422 CONTINUATION_NO_NEW_CONTENT`，基准快照不存在返回 `422 CONTINUATION_BASE_NOT_FOUND`。`pageRange` 形如 `"2"`、`"2-3"`、`"2,4-5"`，PDF 只保留选定页（越界/结构不支持明确失败，不静默全量）。已签名文书自动签名入印：正文/页眉/页脚可用 `{{signature.name}}`、`{{signature.date}}`、`{{signature.image}}`（别名 `signedByName/signedAt/signatureImage`）占位，未自带占位时服务端在正文末尾追加签名块（签名图有才印）。render job 落 `documentVersion/templateVersion/contentHash/pageCount/requestedBy/mode/sinceVersion/topBlankMm/pageRange` 做打印溯源。
+- 乐观锁冲突 `409 CONCURRENT_MODIFICATION` 与已签名锁定 `409 DOCUMENT_SIGNED` 的 `data` 带 `documentId/latestVersion/version`，前端可直接提示刷新到最新版本。打印走既有 `POST /documents/{documentId}/render` + `render-jobs/{jobId}` 轮询 + `/file` 取 PDF；`bootstrap.print` 给出路径模板。
+
 ## 评分评估
 
 评分评估使用项目业务模块 `GRADEFORMS`，数据写入 `gradeform_records`，并以 `project_id + emg_seq` 关联真实患者。接口同时应用项目、部门/本人数据范围和 CRUD 权限，不允许跨项目读取或改写量表：

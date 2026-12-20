@@ -21,15 +21,16 @@ type Store interface {
 	ReplaceDocumentTemplatePermissions(ctx context.Context, projectID, templateID int64, permissions []model.DocumentTemplatePermission) ([]model.DocumentTemplatePermission, error)
 	ListDocuments(ctx context.Context, projectID int64, query model.DocumentQuery) (model.DocumentPage, error)
 	GetDocument(ctx context.Context, projectID, documentID int64) (model.Document, error)
-	CreateDocument(ctx context.Context, projectID, userID int64, input model.DocumentInput) (model.Document, error)
-	UpdateDocument(ctx context.Context, projectID, documentID, userID int64, input model.DocumentInput) (model.Document, error)
+	CreateDocument(ctx context.Context, projectID, userID int64, userName string, input model.DocumentInput) (model.Document, error)
+	UpdateDocument(ctx context.Context, projectID, documentID, userID int64, userName string, input model.DocumentInput) (model.Document, error)
 	GetDocumentTemplateForRender(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error)
 	GetDocumentTemplateByCode(ctx context.Context, projectID int64, code string) (model.DocumentTemplate, error)
-	SaveDocumentDraft(ctx context.Context, projectID, documentID, userID int64, input model.DocumentDraftInput) (model.Document, error)
+	SaveDocumentDraft(ctx context.Context, projectID, documentID, userID int64, userName string, input model.DocumentDraftInput) (model.Document, error)
+	ReviseDocument(ctx context.Context, projectID, documentID, userID int64, userName string, input model.DocumentReviseInput) (model.Document, error)
 	SignDocument(ctx context.Context, projectID, documentID, userID int64, userName string, input model.DocumentSignInput) (model.Document, error)
 	ListDocumentVersions(ctx context.Context, projectID, documentID int64) ([]model.DocumentVersionSnapshot, error)
 	GetDocumentVersion(ctx context.Context, projectID, documentID, version int64) (model.DocumentVersionSnapshot, error)
-	CreateRenderJob(ctx context.Context, projectID, documentID, userID int64) (model.RenderJob, error)
+	CreateRenderJob(ctx context.Context, projectID int64, document model.Document, userID int64, input model.DocumentRenderInput, contentHash string) (model.RenderJob, error)
 	CompleteRenderJob(ctx context.Context, projectID, jobID int64, rendered integration.RenderedDocument) error
 	FailRenderJob(ctx context.Context, projectID, jobID int64, errorCode, message string) error
 	ListRenderJobs(ctx context.Context, projectID int64, query model.RenderJobQuery) (model.RenderJobPage, error)
@@ -82,6 +83,7 @@ func (s *Server) RegisterProjectRoutes(project chi.Router) {
 	project.Handle("/document-center/editor/bootstrap", http.HandlerFunc(s.apiProjectDocumentCenter))
 	project.Handle("/document-center/documents/{documentId}/draft", http.HandlerFunc(s.apiProjectDocumentCenter))
 	project.Handle("/document-center/documents/{documentId}/sign", http.HandlerFunc(s.apiProjectDocumentCenter))
+	project.Handle("/document-center/documents/{documentId}/revise", http.HandlerFunc(s.apiProjectDocumentCenter))
 	project.Handle("/document-center/documents/{documentId}/versions", http.HandlerFunc(s.apiProjectDocumentCenter))
 	project.Handle("/document-center/documents/{documentId}/versions/{version}", http.HandlerFunc(s.apiProjectDocumentCenter))
 }

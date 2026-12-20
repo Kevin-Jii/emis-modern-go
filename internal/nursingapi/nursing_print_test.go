@@ -29,12 +29,6 @@ func (stub *nursingPrintStoreStub) GetNursingAdmissionAssessment(context.Context
 func (stub *nursingPrintStoreStub) CreateNursingAdmissionAssessment(context.Context, int64, model.User, model.NursingAdmissionAssessmentInput, model.NursingManagementAuditEvent) (map[string]any, error) {
 	return nil, nil
 }
-func (stub *nursingPrintStoreStub) CreateNursingManagementRecord(context.Context, int64, model.User, model.NursingManagementRecordKind, model.NursingManagementRecordInput, model.NursingManagementAuditEvent) (map[string]any, error) {
-	return nil, nil
-}
-func (stub *nursingPrintStoreStub) UpdateNursingManagementRecord(context.Context, int64, model.User, model.NursingManagementRecordKind, int64, model.NursingManagementRecordInput, model.NursingManagementAuditEvent) (map[string]any, error) {
-	return nil, nil
-}
 func (stub *nursingPrintStoreStub) ListNursingManagementRecords(context.Context, int64, model.User, model.NursingManagementRecordKind, model.NursingManagementQuery) (model.NursingManagementPage, error) {
 	return model.NursingManagementPage{}, nil
 }
@@ -70,7 +64,7 @@ func (stub *nursingPrintDocumentStoreStub) EnsureDocumentTemplate(_ context.Cont
 	stub.template = template
 	return template, true, nil
 }
-func (stub *nursingPrintDocumentStoreStub) CreateDocument(_ context.Context, projectID, _ int64, input model.DocumentInput) (model.Document, error) {
+func (stub *nursingPrintDocumentStoreStub) CreateDocument(_ context.Context, projectID, _ int64, _ string, input model.DocumentInput) (model.Document, error) {
 	stub.createdInput = input
 	stub.document = model.Document{
 		ID: 71, ProjectID: projectID, TemplateID: input.TemplateID, TemplateVersion: input.TemplateVersion,
@@ -91,8 +85,10 @@ func (stub *nursingPrintDocumentStoreStub) GetDocumentTemplate(_ context.Context
 	}
 	return stub.template, nil
 }
-func (stub *nursingPrintDocumentStoreStub) CreateRenderJob(_ context.Context, projectID, documentID, _ int64) (model.RenderJob, error) {
-	stub.job = model.RenderJob{ID: 91, ProjectID: projectID, DocumentID: documentID, Status: "QUEUED"}
+func (stub *nursingPrintDocumentStoreStub) CreateRenderJob(_ context.Context, projectID int64, document model.Document, userID int64, input model.DocumentRenderInput, contentHash string) (model.RenderJob, error) {
+	stub.job = model.RenderJob{ID: 91, ProjectID: projectID, DocumentID: document.ID, Status: "QUEUED",
+		DocumentVersion: document.Version, TemplateVersion: document.TemplateVersion,
+		ContentHash: contentHash, RequestedBy: userID, Mode: input.Mode}
 	return stub.job, nil
 }
 func (stub *nursingPrintDocumentStoreStub) CompleteRenderJob(_ context.Context, _, jobID int64, rendered integration.RenderedDocument) error {

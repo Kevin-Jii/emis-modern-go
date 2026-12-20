@@ -17,13 +17,18 @@ import (
 )
 
 type documentEditorStoreStub struct {
-	template  model.DocumentTemplate
-	document  model.Document
-	draftErr  error
-	signErr   error
-	versions  []model.DocumentVersionSnapshot
-	draftSeen model.DocumentDraftInput
-	signSeen  model.DocumentSignInput
+	template    model.DocumentTemplate
+	document    model.Document
+	draftErr    error
+	signErr     error
+	versions    []model.DocumentVersionSnapshot
+	draftSeen   model.DocumentDraftInput
+	signSeen    model.DocumentSignInput
+	reviseSeen  model.DocumentReviseInput
+	reviseErr   error
+	renderInput model.DocumentRenderInput
+	renderHash  string
+	rendered    integration.RenderedDocument
 }
 
 func (stub *documentEditorStoreStub) ListDocumentTemplates(context.Context, int64) ([]model.DocumentTemplate, error) {
@@ -65,16 +70,16 @@ func (stub *documentEditorStoreStub) GetDocument(_ context.Context, _, documentI
 	}
 	return stub.document, nil
 }
-func (stub *documentEditorStoreStub) CreateDocument(context.Context, int64, int64, model.DocumentInput) (model.Document, error) {
+func (stub *documentEditorStoreStub) CreateDocument(context.Context, int64, int64, string, model.DocumentInput) (model.Document, error) {
 	return model.Document{}, nil
 }
-func (stub *documentEditorStoreStub) UpdateDocument(context.Context, int64, int64, int64, model.DocumentInput) (model.Document, error) {
+func (stub *documentEditorStoreStub) UpdateDocument(context.Context, int64, int64, int64, string, model.DocumentInput) (model.Document, error) {
 	return model.Document{}, nil
 }
 func (stub *documentEditorStoreStub) GetDocumentTemplateForRender(ctx context.Context, projectID, templateID int64) (model.DocumentTemplate, error) {
 	return stub.GetDocumentTemplate(ctx, projectID, templateID)
 }
-func (stub *documentEditorStoreStub) SaveDocumentDraft(_ context.Context, _, _, _ int64, input model.DocumentDraftInput) (model.Document, error) {
+func (stub *documentEditorStoreStub) SaveDocumentDraft(_ context.Context, _, _, _ int64, _ string, input model.DocumentDraftInput) (model.Document, error) {
 	stub.draftSeen = input
 	if stub.draftErr != nil {
 		return model.Document{}, stub.draftErr
@@ -106,17 +111,41 @@ func (stub *documentEditorStoreStub) GetDocumentVersion(_ context.Context, _, _,
 	}
 	return model.DocumentVersionSnapshot{}, documentstore.ErrNotFound
 }
-func (stub *documentEditorStoreStub) CreateRenderJob(context.Context, int64, int64, int64) (model.RenderJob, error) {
-	return model.RenderJob{}, nil
+func (stub *documentEditorStoreStub) CreateRenderJob(_ context.Context, _ int64, document model.Document, userID int64, input model.DocumentRenderInput, contentHash string) (model.RenderJob, error) {
+	stub.renderInput = input
+	stub.renderHash = contentHash
+	return model.RenderJob{ID: 99, DocumentID: document.ID, Status: "QUEUED",
+		DocumentVersion: document.Version, TemplateVersion: document.TemplateVersion,
+		ContentHash: contentHash, RequestedBy: userID, Mode: input.Mode,
+		SinceVersion: input.SinceVersion, TopBlankMm: input.TopBlankMm, PageRange: input.PageRange}, nil
 }
-func (stub *documentEditorStoreStub) CompleteRenderJob(context.Context, int64, int64, integration.RenderedDocument) error {
+func (stub *documentEditorStoreStub) CompleteRenderJob(_ context.Context, _, _ int64, rendered integration.RenderedDocument) error {
+	stub.rendered = rendered
 	return nil
 }
 func (stub *documentEditorStoreStub) FailRenderJob(context.Context, int64, int64, string, string) error {
 	return nil
 }
 func (stub *documentEditorStoreStub) GetRenderJob(context.Context, int64, int64) (model.RenderJob, error) {
-	return model.RenderJob{}, nil
+	if stub.rendered.Content == nil {
+		return model.RenderJob{}, nil
+	}
+	return model.RenderJob{ID: 99, Status: "COMPLETED", HasOutput: true,
+		ContentType: stub.rendered.ContentType, FileName: stub.rendered.FileName,
+		OutputSize: int64(len(stub.rendered.Content)),
+		PageCount:  model.CountPDFPages(stub.rendered.Content),
+		Mode:       stub.renderInput.Mode, SinceVersion: stub.renderInput.SinceVersion,
+		TopBlankMm: stub.renderInput.TopBlankMm, PageRange: stub.renderInput.PageRange,
+		ContentHash: stub.renderHash}, nil
+}
+func (stub *documentEditorStoreStub) ReviseDocument(_ context.Context, _, documentID, _ int64, _ string, input model.DocumentReviseInput) (model.Document, error) {
+	stub.reviseSeen = input
+	if stub.reviseErr != nil {
+		return model.Document{}, stub.reviseErr
+	}
+	return model.Document{ID: 72, TemplateID: stub.document.TemplateID, Title: stub.document.Title,
+		Status: "DRAFT", SignatureStatus: model.DocumentSignatureUnsigned, Version: 1,
+		AmendmentOf: documentID, BaseVersion: stub.document.Version, AmendmentReason: input.Reason}, nil
 }
 func (stub *documentEditorStoreStub) ListRenderJobs(context.Context, int64, model.RenderJobQuery) (model.RenderJobPage, error) {
 	return model.RenderJobPage{}, nil
@@ -257,5 +286,121 @@ func TestDocumentEditorSignedAndIncompleteErrors(t *testing.T) {
 		!strings.Contains(recorder.Body.String(), "DOCUMENT_FIELDS_INCOMPLETE") ||
 		!strings.Contains(recorder.Body.String(), "chiefComplaint") {
 		t.Fatalf("incomplete sign must be explicit: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+type documentPrintStub struct {
+	lastRequest integration.PrintRequest
+	pdf         []byte
+}
+
+func (stub *documentPrintStub) Render(_ context.Context, request integration.PrintRequest) (integration.RenderedDocument, error) {
+	stub.lastRequest = request
+	return integration.RenderedDocument{
+		ContentType: "application/pdf", FileName: "doc.pdf", Content: stub.pdf,
+	}, nil
+}
+func (stub *documentPrintStub) Submit(context.Context, integration.PrintRequest) (integration.PrintJob, error) {
+	return integration.PrintJob{}, nil
+}
+
+func documentEditorRenderHandler(stub *documentEditorStoreStub, printStub *documentPrintStub) http.Handler {
+	user := model.User{
+		ID: 7, RealName: "王医生",
+		ProjectPermissions: map[int64][]string{12: {
+			authz.BusinessCode(12, model.DocumentCenterModuleCode,
+				authz.PermissionMaskCode(authz.PermQuery|authz.PermCreate|authz.PermUpdate)),
+			authz.BusinessCode(12, model.DocumentCenterModuleCode, "RENDER"),
+		}},
+	}
+	server := New(stub, integration.Adapters{Print: printStub},
+		func(*http.Request) (model.User, bool) { return user, true }, nil)
+	router := chi.NewRouter()
+	router.Route("/api/v1/projects/{projectId}", server.RegisterProjectRoutes)
+	return router
+}
+
+func TestDocumentReviseForkAndConflictLatestVersion(t *testing.T) {
+	stub := documentEditorFixture()
+	stub.document.SignatureStatus = model.DocumentSignatureSigned
+	handler := documentEditorTestHandler(stub)
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/v1/projects/12/document-center/documents/71/revise",
+		strings.NewReader(`{"version":3,"reason":"主诉记录有误"}`)))
+	if recorder.Code != http.StatusCreated ||
+		!strings.Contains(recorder.Body.String(), `"amendmentOf":71`) ||
+		!strings.Contains(recorder.Body.String(), `"baseVersion":3`) ||
+		stub.reviseSeen.Reason != "主诉记录有误" {
+		t.Fatalf("revise fork failed: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/v1/projects/12/document-center/documents/71/revise",
+		strings.NewReader(`{"version":3}`)))
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("revise without reason must be 400: status=%d", recorder.Code)
+	}
+
+	// 409 必须带最新 version。
+	stub.draftErr = &documentstore.ErrDocumentConflict{DocumentID: 71, LatestVersion: 9}
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPut,
+		"/api/v1/projects/12/document-center/documents/71/draft",
+		strings.NewReader(`{"version":3,"fieldValues":{}}`)))
+	if recorder.Code != http.StatusConflict ||
+		!strings.Contains(recorder.Body.String(), `"latestVersion":9`) {
+		t.Fatalf("conflict must carry latestVersion: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestDocumentRenderContinuationAndSignatureInjection(t *testing.T) {
+	stub := documentEditorFixture()
+	stub.document.Version = 5
+	stub.document.ContentHTML = `<p>第一段</p><p>新增段：<span data-field-key="chiefComplaint">旧文本</span></p>`
+	stub.document.FieldValues = map[string]any{"chiefComplaint": "腹痛加重"}
+	stub.document.SignatureStatus = model.DocumentSignatureSigned
+	stub.document.SignedByName = "王医生"
+	stub.document.SignedAt = "2026-12-21T10:00:00"
+	stub.versions = []model.DocumentVersionSnapshot{
+		{DocumentID: 71, Version: 3, ContentHTML: `<p>第一段</p>`,
+			FieldValues: map[string]any{"chiefComplaint": "腹痛"}},
+	}
+	printStub := &documentPrintStub{pdf: []byte("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Size 2 >>\n%%EOF\n")}
+	handler := documentEditorRenderHandler(stub, printStub)
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/v1/projects/12/document-center/documents/71/render",
+		strings.NewReader(`{"mode":"continuation","sinceVersion":3,"topBlankMm":40}`)))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("continuation render failed: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	body := printStub.lastRequest.Parameters["bodyHtml"]
+	if strings.Contains(body, "<p>第一段</p>") || !strings.Contains(body, "新增段") ||
+		!strings.Contains(body, "腹痛加重") || strings.Contains(body, "旧文本") ||
+		!strings.Contains(body, "height:40mm") || !strings.Contains(body, "王医生") {
+		t.Fatalf("continuation body wrong: %s", body)
+	}
+	if printStub.lastRequest.Parameters["headerHtml"] != "" ||
+		printStub.lastRequest.Parameters["signedByName"] != "王医生" {
+		t.Fatalf("continuation must suppress header and inject signature: %+v", printStub.lastRequest.Parameters)
+	}
+	if stub.renderInput.Mode != "continuation" || stub.renderHash == "" ||
+		!strings.Contains(recorder.Body.String(), `"mode":"continuation"`) ||
+		!strings.Contains(recorder.Body.String(), `"sinceVersion":3`) {
+		t.Fatalf("render job trace missing: input=%+v body=%s", stub.renderInput, recorder.Body.String())
+	}
+
+	// sinceVersion 等于当前版本：422 无新增。
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/v1/projects/12/document-center/documents/71/render",
+		strings.NewReader(`{"mode":"continuation","sinceVersion":5}`)))
+	if recorder.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(recorder.Body.String(), "CONTINUATION_NO_NEW_CONTENT") {
+		t.Fatalf("continuation without new content must be 422: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
