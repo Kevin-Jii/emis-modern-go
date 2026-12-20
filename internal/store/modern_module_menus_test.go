@@ -102,3 +102,25 @@ func TestDiseaseSurgeryDictionaryMenusRegisterVueComponents(t *testing.T) {
 		}
 	}
 }
+
+// TestMedicationAndBedMenusRegisterVueComponents 验证药品管理和床位管理菜单切换到 Vue 3 组件键。
+func TestMedicationAndBedMenusRegisterVueComponents(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "095_medication_and_bed_menus.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'/medications'",
+		"'medication-manage'",
+		"'/basic-manage-bed'",
+		"'basic-manage-bed'",
+		"'MENU_ROOM_OBSERVATION'",
+		"'views/menu-manage-basic/basic-manage-medical/index.vue'",
+		"'views/menu-manage-basic/basic-manage-bed/index.vue'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("medication and bed menu migration is missing %q", required)
+		}
+	}
+}
