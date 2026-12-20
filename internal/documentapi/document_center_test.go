@@ -87,6 +87,11 @@ func TestDocumentCenterRoutesRequireAuthentication(t *testing.T) {
 		"/api/v1/projects/12/document-center/render-jobs",
 		"/api/v1/projects/12/document-center/render-jobs/1",
 		"/api/v1/projects/12/document-center/render-jobs/1/file",
+		"/api/v1/projects/12/document-center/editor/bootstrap",
+		"/api/v1/projects/12/document-center/documents/1/draft",
+		"/api/v1/projects/12/document-center/documents/1/sign",
+		"/api/v1/projects/12/document-center/documents/1/versions",
+		"/api/v1/projects/12/document-center/documents/1/versions/1",
 	}
 	for _, path := range paths {
 		recorder := httptest.NewRecorder()

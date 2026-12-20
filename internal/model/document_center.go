@@ -85,31 +85,41 @@ type DocumentTemplatePermissionInput struct {
 }
 
 type Document struct {
-	ID              int64  `json:"id"`
-	ProjectID       int64  `json:"projectId"`
-	TemplateID      int64  `json:"templateId"`
-	TemplateVersion int64  `json:"templateVersion"`
-	Title           string `json:"title"`
-	PatientID       int64  `json:"patientId"`
-	PatientName     string `json:"patientName"`
-	VisitNo         string `json:"visitNo"`
-	ContentHTML     string `json:"contentHtml"`
-	Status          string `json:"status"`
-	Version         int64  `json:"version"`
-	CreatedAt       string `json:"createdAt"`
-	UpdatedAt       string `json:"updatedAt"`
+	ID                    int64          `json:"id"`
+	ProjectID             int64          `json:"projectId"`
+	TemplateID            int64          `json:"templateId"`
+	TemplateVersion       int64          `json:"templateVersion"`
+	Title                 string         `json:"title"`
+	PatientID             int64          `json:"patientId"`
+	PatientName           string         `json:"patientName"`
+	VisitNo               string         `json:"visitNo"`
+	ContentHTML           string         `json:"contentHtml"`
+	FieldValues           map[string]any `json:"fieldValues,omitempty"`
+	Status                string         `json:"status"`
+	SignatureStatus       string         `json:"signatureStatus"`
+	SignedBy              int64          `json:"signedBy,omitempty"`
+	SignedByName          string         `json:"signedByName,omitempty"`
+	SignedAt              string         `json:"signedAt,omitempty"`
+	SignatureImage        string         `json:"signatureImage,omitempty"`
+	SignatureImagePresent bool           `json:"signatureImagePresent"`
+	Version               int64          `json:"version"`
+	CreatedBy             int64          `json:"createdBy"`
+	UpdatedBy             int64          `json:"updatedBy"`
+	CreatedAt             string         `json:"createdAt"`
+	UpdatedAt             string         `json:"updatedAt"`
 }
 
 type DocumentInput struct {
-	TemplateID      int64  `json:"templateId"`
-	TemplateVersion int64  `json:"templateVersion"`
-	Title           string `json:"title"`
-	PatientID       int64  `json:"patientId"`
-	PatientName     string `json:"patientName"`
-	VisitNo         string `json:"visitNo"`
-	ContentHTML     string `json:"contentHtml"`
-	Status          string `json:"status"`
-	Version         int64  `json:"version"`
+	TemplateID      int64          `json:"templateId"`
+	TemplateVersion int64          `json:"templateVersion"`
+	Title           string         `json:"title"`
+	PatientID       int64          `json:"patientId"`
+	PatientName     string         `json:"patientName"`
+	VisitNo         string         `json:"visitNo"`
+	ContentHTML     string         `json:"contentHtml"`
+	FieldValues     map[string]any `json:"fieldValues"`
+	Status          string         `json:"status"`
+	Version         int64          `json:"version"`
 }
 
 type DocumentQuery struct {

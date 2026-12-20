@@ -15,8 +15,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"emis-unified-go/internal/authz"
 	"emis-unified-go/docs"
+	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/integration"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/nursingstore"
 )
@@ -55,7 +56,7 @@ func TestNursingManagementPermissionsAreProjectResourceAndBitScoped(t *testing.T
 
 // TestNursingManagementRoutesRequireAuthentication 验证护理管理路由认证的预期行为、异常边界和回归约束。
 func TestNursingManagementRoutesRequireAuthentication(t *testing.T) {
-	server := New(nil, nil)
+	server := New(nil, nil, integration.Adapters{}, nil)
 	router := chi.NewRouter()
 	// 路由组 /api/v1/projects/{projectId}：统一注册项目级接口，其中路径参数用于限定项目或父资源范围。
 	router.Route("/api/v1/projects/{projectId}", server.RegisterProjectRoutes)
@@ -82,6 +83,9 @@ func TestNursingManagementRoutesRequireAuthentication(t *testing.T) {
 		{http.MethodPut, "/api/v1/projects/12/nursing-management/drug-registrations/1"},
 		{http.MethodDelete, "/api/v1/projects/12/nursing-management/drug-registrations/1"},
 		{http.MethodGet, "/api/v1/projects/12/nursing-management/external-forms"},
+		{http.MethodPost, "/api/v1/projects/12/nursing-management/print"},
+		{http.MethodGet, "/api/v1/projects/12/nursing-management/print/jobs/1"},
+		{http.MethodGet, "/api/v1/projects/12/nursing-management/print/jobs/1/file"},
 	}
 	for _, request := range requests {
 		response := httptest.NewRecorder()

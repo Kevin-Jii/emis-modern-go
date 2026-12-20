@@ -43,7 +43,8 @@ func (s *Server) apiProjectDocumentCenter(w http.ResponseWriter, r *http.Request
 	templateID, templateErr := optionalPositiveInt64(chi.URLParam(r, "templateId"))
 	documentID, documentErr := optionalPositiveInt64(chi.URLParam(r, "documentId"))
 	jobID, jobErr := optionalPositiveInt64(chi.URLParam(r, "jobId"))
-	if templateErr != nil || documentErr != nil || jobErr != nil {
+	version, versionErr := optionalPositiveInt64(chi.URLParam(r, "version"))
+	if templateErr != nil || documentErr != nil || jobErr != nil || versionErr != nil {
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "资源 ID 无效")
 		return
 	}
@@ -69,6 +70,16 @@ func (s *Server) apiProjectDocumentCenter(w http.ResponseWriter, r *http.Request
 		s.apiRenderJob(w, r, projectID, jobID, user)
 	case path == "/render-jobs/"+strconv.FormatInt(jobID, 10)+"/file" && jobID > 0:
 		s.apiRenderJobFile(w, r, projectID, jobID, user)
+	case path == "/editor/bootstrap":
+		s.apiDocumentEditorBootstrap(w, r, projectID, user)
+	case path == "/documents/"+strconv.FormatInt(documentID, 10)+"/draft" && documentID > 0:
+		s.apiDocumentDraft(w, r, projectID, documentID, user)
+	case path == "/documents/"+strconv.FormatInt(documentID, 10)+"/sign" && documentID > 0:
+		s.apiDocumentSign(w, r, projectID, documentID, user)
+	case path == "/documents/"+strconv.FormatInt(documentID, 10)+"/versions" && documentID > 0:
+		s.apiDocumentVersions(w, r, projectID, documentID, user)
+	case path == "/documents/"+strconv.FormatInt(documentID, 10)+"/versions/"+strconv.FormatInt(version, 10) && documentID > 0 && version > 0:
+		s.apiDocumentVersion(w, r, projectID, documentID, version, user)
 	default:
 		s.writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Document Center 接口不存在")
 	}
@@ -157,7 +168,7 @@ func (s *Server) apiDocumentTemplates(w http.ResponseWriter, r *http.Request, pr
 		if !s.decodeDocumentCenterRequest(w, r, &input) {
 			return
 		}
-		item, err := s.store.CreateDocumentTemplate(r.Context(), projectID, input)
+		item, err := s.store.CreateDocumentTemplate(r.Context(), projectID, user.ID, input)
 		if errors.Is(err, documentstore.ErrInvalidDocumentCenter) {
 			s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "模板字段无效")
 			return
@@ -172,7 +183,7 @@ func (s *Server) apiDocumentTemplates(w http.ResponseWriter, r *http.Request, pr
 		if !s.decodeDocumentCenterRequest(w, r, &input) {
 			return
 		}
-		item, err := s.store.UpdateDocumentTemplate(r.Context(), projectID, input)
+		item, err := s.store.UpdateDocumentTemplate(r.Context(), projectID, user.ID, input)
 		s.writeDocumentCenterStoreError(w, err, "更新文书模板失败", item)
 	}
 }
@@ -190,7 +201,7 @@ func (s *Server) apiPublishDocumentTemplate(w http.ResponseWriter, r *http.Reque
 		s.writeAPIError(w, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "文书中心数据存储不可用")
 		return
 	}
-	item, err := s.store.PublishDocumentTemplate(r.Context(), projectID, templateID)
+	item, err := s.store.PublishDocumentTemplate(r.Context(), projectID, templateID, user.ID)
 	s.writeDocumentCenterStoreError(w, err, "发布文书模板失败", item)
 }
 
@@ -262,7 +273,7 @@ func (s *Server) apiDocuments(w http.ResponseWriter, r *http.Request, projectID 
 	if !s.decodeDocumentCenterRequest(w, r, &input) {
 		return
 	}
-	item, err := s.store.CreateDocument(r.Context(), projectID, input)
+	item, err := s.store.CreateDocument(r.Context(), projectID, user.ID, input)
 	if err == nil {
 		s.writeJSON(w, http.StatusCreated, map[string]any{"code": 200, "message": "success", "data": item})
 		return
@@ -300,7 +311,7 @@ func (s *Server) apiDocument(w http.ResponseWriter, r *http.Request, projectID, 
 	if !s.decodeDocumentCenterRequest(w, r, &input) {
 		return
 	}
-	item, err := s.store.UpdateDocument(r.Context(), projectID, documentID, input)
+	item, err := s.store.UpdateDocument(r.Context(), projectID, documentID, user.ID, input)
 	s.writeDocumentCenterStoreError(w, err, "更新文书失败", item)
 }
 
@@ -350,39 +361,23 @@ func (s *Server) apiRenderDocument(w http.ResponseWriter, r *http.Request, proje
 		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询文书模板失败")
 		return
 	}
-	job, err := s.store.CreateRenderJob(r.Context(), projectID, documentID, user.ID)
+	job, failure, err := ExecuteRenderJob(r.Context(), s.store, s.adapters, projectID, document, template, user, nil)
 	if err != nil {
-		s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "创建渲染任务失败")
+		if job.ID == 0 {
+			s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "创建渲染任务失败")
+		} else {
+			s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存渲染结果失败")
+		}
 		return
 	}
-	if s.adapters.Print == nil {
-		err = &integration.Error{Kind: integration.ErrorUnavailable, System: "PRINT", Operation: "Render"}
-	} else {
-		err = nil
+	if failure == nil {
+		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": job})
+		return
 	}
-	if err == nil {
-		params := documentPrintParameters(document, template, user)
-		rendered, renderErr := s.adapters.Print.Render(r.Context(), integration.PrintRequest{
-			ProjectID: projectID, TemplateCode: template.Code, DocumentID: strconv.FormatInt(documentID, 10), Parameters: params,
-		})
-		err = renderErr
-		if err == nil && (len(rendered.Content) == 0 || !strings.EqualFold(rendered.ContentType, "application/pdf")) {
-			err = errors.New("render adapter returned no PDF output")
-		}
-		if err == nil {
-			if completeErr := s.store.CompleteRenderJob(r.Context(), projectID, job.ID, rendered); completeErr != nil {
-				s.writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存渲染结果失败")
-				return
-			}
-			job, _ = s.store.GetRenderJob(r.Context(), projectID, job.ID)
-			s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": job})
-			return
-		}
-	}
-	status, errorCode, message := documentRenderFailure(err)
-	_ = s.store.FailRenderJob(r.Context(), projectID, job.ID, errorCode, message)
-	job, _ = s.store.GetRenderJob(r.Context(), projectID, job.ID)
-	s.writeJSON(w, status, map[string]any{"code": status, "message": message, "msg": message, "errorCode": errorCode, "data": job})
+	s.writeJSON(w, failure.HTTPStatus, map[string]any{
+		"code": failure.HTTPStatus, "message": failure.Message, "msg": failure.Message,
+		"errorCode": failure.ErrorCode, "data": job,
+	})
 }
 
 // documentPrintParameters 执行文档打印参数，并保持调用方约定的输入、输出和错误边界。
@@ -641,9 +636,18 @@ func documentCenterMethodNotAllowed(w http.ResponseWriter, allow string) {
 
 // writeDocumentCenterStoreError 写入文档中心存储错误，并保持调用方约定的输入、输出和错误边界。
 func (s *Server) writeDocumentCenterStoreError(w http.ResponseWriter, err error, fallback string, data any) {
+	var fieldValuesErr *documentstore.ErrDocumentFieldValuesInvalid
 	switch {
 	case err == nil:
 		s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": data})
+	case errors.As(err, &fieldValuesErr):
+		s.writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"code": http.StatusUnprocessableEntity, "errorCode": "DOCUMENT_FIELDS_INCOMPLETE",
+			"message": fieldValuesErr.Error(),
+			"data":    map[string]any{"missing": fieldValuesErr.Missing, "invalid": fieldValuesErr.Invalid},
+		})
+	case errors.Is(err, documentstore.ErrDocumentSigned):
+		s.writeAPIError(w, http.StatusConflict, "DOCUMENT_SIGNED", "文书已签名锁定，不能再编辑或重复签名")
 	case errors.Is(err, documentstore.ErrInvalidDocumentCenter):
 		s.writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "文书中心字段无效")
 	case errors.Is(err, domainerr.ErrNotFound):

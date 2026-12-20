@@ -234,8 +234,11 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 		server.currentUser, server.audit,
 	)
 	var documentStore documentapi.Store
+	var nursingPrintStore nursingapi.PrintStore
 	if dataStore != nil {
-		documentStore = documentstore.New(dataStore.DB())
+		concreteDocumentStore := documentstore.New(dataStore.DB())
+		documentStore = concreteDocumentStore
+		nursingPrintStore = concreteDocumentStore
 	}
 	server.documentAPI = documentapi.New(
 		documentStore, adapters,
@@ -254,7 +257,7 @@ func newHandler(cfg config.Config, dataStore *store.Store, adapters integration.
 		nursingStore = nursingstore.New(dataStore.DB(), workstationStore)
 	}
 	server.nursingAPI = nursingapi.New(
-		nursingStore,
+		nursingStore, nursingPrintStore, adapters,
 		server.currentUser,
 	)
 	var roomStore roomapi.Store

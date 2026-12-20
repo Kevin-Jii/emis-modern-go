@@ -389,3 +389,27 @@ func TestChromePrintServiceDoesNotClaimUnsupportedPrintPayloads(t *testing.T) {
 		t.Fatalf("unsupported print payload must remain explicitly unavailable: %v", err)
 	}
 }
+
+// TestDocumentPrintTokensAllowSpacesAndCase 验证编辑器写出的带空格/
+// 大小写 token 与 hospital/page 一致被替换，不原样印到 PDF。
+func TestDocumentPrintTokensAllowSpacesAndCase(t *testing.T) {
+	markup, err := documentPrintHTML(PrintRequest{Parameters: map[string]string{
+		"templateBodyHtml": `<h1>{{ DOCUMENT.TITLE }}</h1><p>{{ patient.name }} {{Patient.VisitNo}} {{ doctor.name }} {{document.date}}</p>`,
+		"title":            "入院护理评估单",
+		"patientName":      "张三",
+		"visitNo":          "V-100",
+		"doctorName":       "李护士",
+		"date":             "2026-07-21 08:00:00",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"入院护理评估单", "张三", "V-100", "李护士", "2026-07-21"} {
+		if !strings.Contains(markup, expected) {
+			t.Fatalf("markup missing %q: %s", expected, markup)
+		}
+	}
+	if strings.Contains(markup, "{{") {
+		t.Fatalf("unresolved token leaked into print HTML: %s", markup)
+	}
+}

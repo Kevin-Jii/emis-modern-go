@@ -33,6 +33,11 @@ const (
 var (
 	documentContentTokenPattern = regexp.MustCompile(`(?i)\{\{\s*document\.content\s*\}\}`)
 	hospitalNameTokenPattern    = regexp.MustCompile(`(?i)\{\{\s*hospital\.name\s*\}\}`)
+	documentTitleTokenPattern   = regexp.MustCompile(`(?i)\{\{\s*document\.title\s*\}\}`)
+	documentDateTokenPattern    = regexp.MustCompile(`(?i)\{\{\s*document\.date\s*\}\}`)
+	patientNameTokenPattern     = regexp.MustCompile(`(?i)\{\{\s*patient\.name\s*\}\}`)
+	patientVisitNoTokenPattern  = regexp.MustCompile(`(?i)\{\{\s*patient\.visitno\s*\}\}`)
+	doctorNameTokenPattern      = regexp.MustCompile(`(?i)\{\{\s*doctor\.name\s*\}\}`)
 	pageNumberTokenPattern      = regexp.MustCompile(`(?i)\{\{\s*page\.number\s*\}\}`)
 	pageCountTokenPattern       = regexp.MustCompile(`(?i)\{\{\s*page\.count\s*\}\}`)
 	pageCounterPairPattern      = regexp.MustCompile(`(?i)(?:第\s*)?\{\{\s*page\.number\s*\}\}\s*(?:页\s*)?(?:[/／]|of)\s*(?:共\s*)?\{\{\s*page\.count\s*\}\}(?:\s*页)?`)
@@ -351,18 +356,23 @@ func documentHTMLSpace(value byte) bool {
 
 // replaceDocumentPrintTokens 执行文档打印令牌，并保持调用方约定的输入、输出和错误边界。
 func replaceDocumentPrintTokens(content string, parameters map[string]string) string {
-	replacements := map[string]string{
-		"{{document.title}}":  parameters["title"],
-		"{{document.date}}":   parameters["date"],
-		"{{patient.name}}":    parameters["patientName"],
-		"{{patient.visitNo}}": parameters["visitNo"],
-		"{{doctor.name}}":     parameters["doctorName"],
+	// 全部 token 与 hospital/page 一致：允许 {{ patient.name }} 空格与
+	// 大小写变体。此前其余 token 只做精确字符串替换，编辑器写出的
+	// 带空格 token 会原样印到 PDF 上。
+	for _, replacement := range []struct {
+		pattern *regexp.Regexp
+		value   string
+	}{
+		{documentTitleTokenPattern, parameters["title"]},
+		{documentDateTokenPattern, parameters["date"]},
+		{patientNameTokenPattern, parameters["patientName"]},
+		{patientVisitNoTokenPattern, parameters["visitNo"]},
+		{doctorNameTokenPattern, parameters["doctorName"]},
+		{hospitalNameTokenPattern, parameters["hospitalName"]},
+	} {
+		escaped := html.EscapeString(replacement.value)
+		content = replacement.pattern.ReplaceAllStringFunc(content, func(string) string { return escaped })
 	}
-	for token, value := range replacements {
-		content = strings.ReplaceAll(content, token, html.EscapeString(value))
-	}
-	hospitalName := html.EscapeString(parameters["hospitalName"])
-	content = hospitalNameTokenPattern.ReplaceAllStringFunc(content, func(string) string { return hospitalName })
 	content = pageCounterPairPattern.ReplaceAllString(content, "")
 	content = pageNumberLabelPattern.ReplaceAllString(content, "")
 	content = pageCountLabelPattern.ReplaceAllString(content, "")
