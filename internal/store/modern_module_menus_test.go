@@ -83,3 +83,22 @@ func TestDataListQualityGrabMenusRegisterVueComponents(t *testing.T) {
 		}
 	}
 }
+
+// TestDiseaseSurgeryDictionaryMenusRegisterVueComponents 验证疾病字典和手术字典菜单切换到 Vue 3 组件键。
+func TestDiseaseSurgeryDictionaryMenusRegisterVueComponents(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "migrations", "094_disease_surgery_dictionary_menus.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlText := string(content)
+	for _, required := range []string{
+		"'/disease-dictionary'",
+		"'disease-dictionary'",
+		"'/surgery-dictionary'",
+		"'surgery-dictionary'",
+	} {
+		if !strings.Contains(sqlText, required) {
+			t.Fatalf("disease surgery dictionary menu migration is missing %q", required)
+		}
+	}
+}
