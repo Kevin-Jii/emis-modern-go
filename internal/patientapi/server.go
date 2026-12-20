@@ -25,6 +25,11 @@ type Store interface {
 	ListPatientHealthEducationCatalog(ctx context.Context, projectID int64) (model.PatientHealthEducationCatalog, error)
 	CreatePatientHealthEducationAudited(ctx context.Context, projectID, emgSeq int64, user model.User, input model.PatientHealthEducationInput, event model.PatientOperationAuditEvent) (model.PatientHealthEducation, error)
 	DeletePatientHealthEducationAudited(ctx context.Context, projectID, emgSeq, educationID, version int64, user model.User, event model.PatientOperationAuditEvent) error
+	ListHealthEducationCatalogItems(ctx context.Context, projectID int64, user model.User, query model.HealthEducationCatalogItemQuery) ([]model.HealthEducationCatalogItem, error)
+	GetHealthEducationCatalogItem(ctx context.Context, projectID, itemID int64, user model.User) (model.HealthEducationCatalogItem, error)
+	CreateHealthEducationCatalogItemAudited(ctx context.Context, projectID int64, user model.User, input model.HealthEducationCatalogItemInput, event model.PatientOperationAuditEvent) (model.HealthEducationCatalogItem, error)
+	UpdateHealthEducationCatalogItemAudited(ctx context.Context, projectID, itemID int64, user model.User, input model.HealthEducationCatalogItemInput, event model.PatientOperationAuditEvent) (model.HealthEducationCatalogItem, error)
+	DeleteHealthEducationCatalogItemAudited(ctx context.Context, projectID, itemID, version int64, user model.User, event model.PatientOperationAuditEvent) error
 	ListPatientVisitHistory(ctx context.Context, projectID, emgSeq int64, user model.User) ([]model.Patient, error)
 	CreatePatientPrintJobAudited(ctx context.Context, projectID, emgSeq int64, user model.User, printType string, event model.PatientOperationAuditEvent) (model.PatientPrintJob, error)
 }
@@ -77,6 +82,7 @@ func New(store Store, registrationStore RegistrationStore, nurseWorkstationServi
 // /api/v1/projects/{projectId} 路由组内）。
 func (s *Server) RegisterProjectRoutes(project chi.Router) {
 	s.registerPatientOperationRoutes(project)
+	s.registerHealthEducationCatalogRoutes(project)
 	// GET /patients：查询患者。
 	project.Get("/patients", s.apiProjectPatients)
 	// GET /patients/fields：查询患者。
