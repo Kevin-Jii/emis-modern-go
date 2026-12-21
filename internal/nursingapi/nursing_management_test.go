@@ -148,9 +148,12 @@ func (s nursingManagementStoreStub) ListNursingManagementRecords(context.Context
 func (s nursingManagementStoreStub) DeleteNursingManagementRecord(context.Context, int64, model.User, model.NursingManagementRecordKind, int64, model.NursingManagementAuditEvent) error {
 	return nil
 }
+func (s nursingManagementStoreStub) GetNursingManagementRecordForPrint(context.Context, int64, model.User, model.NursingManagementRecordKind, int64, int64) (model.NursingPrintRecord, error) {
+	return model.NursingPrintRecord{}, nil
+}
 
 func nursingUpdateRouter(store Store, user model.User) http.Handler {
-	server := New(store, func(*http.Request) (model.User, bool) { return user, true })
+	server := New(store, nil, integration.Adapters{}, func(*http.Request) (model.User, bool) { return user, true })
 	router := chi.NewRouter()
 	router.Route("/api/v1/projects/{projectId}", server.RegisterProjectRoutes)
 	return router
