@@ -29,6 +29,12 @@ func (stub *nursingPrintStoreStub) GetNursingAdmissionAssessment(context.Context
 func (stub *nursingPrintStoreStub) CreateNursingAdmissionAssessment(context.Context, int64, model.User, model.NursingAdmissionAssessmentInput, model.NursingManagementAuditEvent) (map[string]any, error) {
 	return nil, nil
 }
+func (stub *nursingPrintStoreStub) CreateNursingManagementRecord(context.Context, int64, model.User, model.NursingManagementRecordKind, model.NursingManagementRecordInput, model.NursingManagementAuditEvent) (map[string]any, error) {
+	return nil, nil
+}
+func (stub *nursingPrintStoreStub) UpdateNursingManagementRecord(context.Context, int64, model.User, model.NursingManagementRecordKind, int64, model.NursingManagementRecordInput, model.NursingManagementAuditEvent) (map[string]any, error) {
+	return nil, nil
+}
 func (stub *nursingPrintStoreStub) ListNursingManagementRecords(context.Context, int64, model.User, model.NursingManagementRecordKind, model.NursingManagementQuery) (model.NursingManagementPage, error) {
 	return model.NursingManagementPage{}, nil
 }
