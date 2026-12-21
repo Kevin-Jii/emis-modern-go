@@ -65,7 +65,7 @@ func (s *Store) ListBusinessApplications(ctx context.Context, projectID int64, i
 	menuRows, err := s.db.QueryContext(ctx, `SELECT menu_id, project_id, application_id, parent_menu_id,
 		node_type, menu_key, title, COALESCE(path, ''), component_key, icon_key, group_name,
 		permission_module, permission_mask, order_num,
-		enabled, navigation_visible, patient_context_required, version,
+		enabled, navigation_visible, patient_context_required, `+applicationMenuLayoutExpr(ctx, s.db)+`, version,
 		DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s'),
 		DATE_FORMAT(update_time, '%Y-%m-%d %H:%i:%s')
 		FROM project_business_application_menus menu WHERE `+menuWhere+`
@@ -85,7 +85,7 @@ func (s *Store) ListBusinessApplications(ctx context.Context, projectID int64, i
 			&menu.Key, &menu.Title,
 			&menu.Path, &menu.ComponentKey, &menu.IconKey, &menu.GroupName,
 			&menu.PermissionModule, &menu.PermissionMask, &menu.OrderNum, &enabled, &navigationVisible,
-			&patientContextRequired, &menu.Version,
+			&patientContextRequired, &menu.Layout, &menu.Version,
 			&menu.CreatedAt, &menu.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan business application menu: %w", err)

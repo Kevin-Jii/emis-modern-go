@@ -213,7 +213,7 @@ func (s *Store) loadBusinessApplicationCatalogMenus(ctx context.Context, items [
 	menuRows, err := s.db.QueryContext(ctx, `SELECT menu_id, project_id, application_id, parent_menu_id,
 		node_type, menu_key, title, COALESCE(path, ''), component_key, icon_key, group_name,
 		permission_module, permission_mask, order_num, enabled, navigation_visible,
-		patient_context_required, version, DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s'),
+		patient_context_required, `+applicationMenuLayoutExpr(ctx, s.db)+`, version, DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s'),
 		DATE_FORMAT(update_time, '%Y-%m-%d %H:%i:%s')
 		FROM project_business_application_menus
 		WHERE application_id IN (`+placeholders+`)
@@ -231,7 +231,7 @@ func (s *Store) loadBusinessApplicationCatalogMenus(ctx context.Context, items [
 			&menu.ID, &menu.ProjectID, &menu.ApplicationID, &parentMenuID, &menu.NodeType,
 			&menu.Key, &menu.Title, &menu.Path, &menu.ComponentKey, &menu.IconKey, &menu.GroupName,
 			&menu.PermissionModule, &menu.PermissionMask, &menu.OrderNum, &enabled,
-			&navigationVisible, &patientContextRequired, &menu.Version, &menu.CreatedAt, &menu.UpdatedAt,
+			&navigationVisible, &patientContextRequired, &menu.Layout, &menu.Version, &menu.CreatedAt, &menu.UpdatedAt,
 		); err != nil {
 			menuRows.Close()
 			return fmt.Errorf("scan business application catalog menu: %w", err)
@@ -296,7 +296,7 @@ func businessApplicationMenusForCopy(ctx context.Context, tx *sql.Tx, sourceProj
 	rows, err := tx.QueryContext(ctx, `SELECT menu_id, project_id, application_id, parent_menu_id,
 		node_type, menu_key, title, COALESCE(path, ''), component_key, icon_key, group_name,
 		permission_module, permission_mask, order_num, enabled, navigation_visible,
-		patient_context_required, version, DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s'),
+		patient_context_required, `+applicationMenuLayoutExpr(ctx, tx)+`, version, DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s'),
 		DATE_FORMAT(update_time, '%Y-%m-%d %H:%i:%s')
 		FROM project_business_application_menus
 		WHERE project_id=? AND application_id=? ORDER BY order_num, menu_id`, sourceProjectID, sourceApplicationID)
@@ -313,7 +313,7 @@ func businessApplicationMenusForCopy(ctx context.Context, tx *sql.Tx, sourceProj
 			&menu.ID, &menu.ProjectID, &menu.ApplicationID, &parentMenuID, &menu.NodeType,
 			&menu.Key, &menu.Title, &menu.Path, &menu.ComponentKey, &menu.IconKey, &menu.GroupName,
 			&menu.PermissionModule, &menu.PermissionMask, &menu.OrderNum, &enabled,
-			&navigationVisible, &patientContextRequired, &menu.Version, &menu.CreatedAt, &menu.UpdatedAt,
+			&navigationVisible, &patientContextRequired, &menu.Layout, &menu.Version, &menu.CreatedAt, &menu.UpdatedAt,
 		); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan source business application menu: %w", err)
@@ -416,15 +416,28 @@ func insertCopiedBusinessApplicationMenu(ctx context.Context, tx *sql.Tx, target
 	} else {
 		copied.ParentMenuID = nil
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO project_business_application_menus(
+	layoutColumn, err := prepareApplicationMenuLayout(ctx, tx, &copied)
+	if err != nil {
+		return model.BusinessApplicationMenu{}, err
+	}
+	insertSQL := `INSERT INTO project_business_application_menus(
 		project_id, application_id, parent_menu_id, node_type, menu_key, title, path,
 		component_key, icon_key, group_name, permission_module, permission_mask, order_num,
 		enabled, navigation_visible, patient_context_required
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		copied.ProjectID, copied.ApplicationID, parentValue, copied.NodeType, copied.Key,
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	insertArgs := []any{copied.ProjectID, copied.ApplicationID, parentValue, copied.NodeType, copied.Key,
 		copied.Title, applicationMenuPathValue(copied), copied.ComponentKey, copied.IconKey,
 		copied.GroupName, copied.PermissionModule, copied.PermissionMask, copied.OrderNum,
-		copied.Enabled, copied.NavigationVisible, copied.PatientContextRequired)
+		copied.Enabled, copied.NavigationVisible, copied.PatientContextRequired}
+	if layoutColumn {
+		insertSQL = `INSERT INTO project_business_application_menus(
+			project_id, application_id, parent_menu_id, node_type, menu_key, title, path,
+			component_key, icon_key, group_name, permission_module, permission_mask, order_num,
+			enabled, navigation_visible, patient_context_required, layout
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		insertArgs = append(insertArgs, copied.Layout)
+	}
+	result, err := tx.ExecContext(ctx, insertSQL, insertArgs...)
 	if err != nil {
 		return model.BusinessApplicationMenu{}, fmt.Errorf("create copied business application menu: %w", err)
 	}

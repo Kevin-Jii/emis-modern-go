@@ -95,6 +95,7 @@ func menuFromPayload(payload url.Values) model.Menu {
 		OrderNum:     int(int64Value(firstValue(payload, "orderNum", "order_num"))),
 		Visible:      defaultString(firstValue(payload, "visible"), "0"),
 		Status:       defaultString(firstValue(payload, "status"), "0"),
+		Layout:       firstValue(payload, "layout"),
 		CampusIDs:    campusIDsFromPayload(payload),
 	}
 }

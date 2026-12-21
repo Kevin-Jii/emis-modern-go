@@ -22,15 +22,29 @@ func (s *Store) CreateBusinessApplicationMenu(ctx context.Context, menu model.Bu
 	if err := prepareBusinessApplicationMenuParent(ctx, tx, &menu); err != nil {
 		return model.BusinessApplicationMenu{}, err
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO project_business_application_menus(
+	layoutColumn, err := prepareApplicationMenuLayout(ctx, tx, &menu)
+	if err != nil {
+		return model.BusinessApplicationMenu{}, err
+	}
+	insertSQL := `INSERT INTO project_business_application_menus(
 		project_id, application_id, parent_menu_id, node_type, menu_key, title, path,
 		component_key, icon_key, group_name, permission_module, permission_mask, order_num,
 		enabled, navigation_visible, patient_context_required
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, menu.ProjectID, menu.ApplicationID,
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	insertArgs := []any{menu.ProjectID, menu.ApplicationID,
 		applicationMenuParentValue(menu), menu.NodeType, menu.Key, menu.Title, applicationMenuPathValue(menu),
 		menu.ComponentKey, menu.IconKey, menu.GroupName, menu.PermissionModule, menu.PermissionMask,
 		menu.OrderNum, menu.Enabled, menu.NavigationVisible,
-		menu.PatientContextRequired)
+		menu.PatientContextRequired}
+	if layoutColumn {
+		insertSQL = `INSERT INTO project_business_application_menus(
+			project_id, application_id, parent_menu_id, node_type, menu_key, title, path,
+			component_key, icon_key, group_name, permission_module, permission_mask, order_num,
+			enabled, navigation_visible, patient_context_required, layout
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		insertArgs = append(insertArgs, menu.Layout)
+	}
+	result, err := tx.ExecContext(ctx, insertSQL, insertArgs...)
 	if err != nil {
 		return model.BusinessApplicationMenu{}, fmt.Errorf("create business application menu: %w", err)
 	}
@@ -67,15 +81,31 @@ func (s *Store) UpdateBusinessApplicationMenu(ctx context.Context, menu model.Bu
 	if err := prepareBusinessApplicationMenuParent(ctx, tx, &menu); err != nil {
 		return model.BusinessApplicationMenu{}, err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE project_business_application_menus SET
+	layoutColumn, err := prepareApplicationMenuLayout(ctx, tx, &menu)
+	if err != nil {
+		return model.BusinessApplicationMenu{}, err
+	}
+	updateSQL := `UPDATE project_business_application_menus SET
 		parent_menu_id=?, title=?, path=?, component_key=?, icon_key=?, group_name=?,
 		permission_module=?, permission_mask=?, order_num=?, enabled=?, navigation_visible=?,
 		patient_context_required=?, version=version+1
-		WHERE menu_id=? AND application_id=? AND project_id=? AND version=?`,
-		applicationMenuParentValue(menu), menu.Title, applicationMenuPathValue(menu), menu.ComponentKey,
+		WHERE menu_id=? AND application_id=? AND project_id=? AND version=?`
+	updateArgs := []any{applicationMenuParentValue(menu), menu.Title, applicationMenuPathValue(menu), menu.ComponentKey,
 		menu.IconKey, menu.GroupName, menu.PermissionModule, menu.PermissionMask,
 		menu.OrderNum, menu.Enabled, menu.NavigationVisible,
-		menu.PatientContextRequired, menu.ID, menu.ApplicationID, menu.ProjectID, menu.Version)
+		menu.PatientContextRequired, menu.ID, menu.ApplicationID, menu.ProjectID, menu.Version}
+	if layoutColumn {
+		updateSQL = `UPDATE project_business_application_menus SET
+			parent_menu_id=?, title=?, path=?, component_key=?, icon_key=?, group_name=?,
+			permission_module=?, permission_mask=?, order_num=?, enabled=?, navigation_visible=?,
+			patient_context_required=?, layout=?, version=version+1
+			WHERE menu_id=? AND application_id=? AND project_id=? AND version=?`
+		updateArgs = []any{applicationMenuParentValue(menu), menu.Title, applicationMenuPathValue(menu), menu.ComponentKey,
+			menu.IconKey, menu.GroupName, menu.PermissionModule, menu.PermissionMask,
+			menu.OrderNum, menu.Enabled, menu.NavigationVisible,
+			menu.PatientContextRequired, menu.Layout, menu.ID, menu.ApplicationID, menu.ProjectID, menu.Version}
+	}
+	result, err := tx.ExecContext(ctx, updateSQL, updateArgs...)
 	if err != nil {
 		return model.BusinessApplicationMenu{}, fmt.Errorf("update business application menu: %w", err)
 	}
@@ -250,7 +280,7 @@ func (s *Store) businessApplicationMenuByID(ctx context.Context, projectID, appl
 	row := s.db.QueryRowContext(ctx, `SELECT menu_id, project_id, application_id, parent_menu_id,
 		node_type, menu_key, title, COALESCE(path, ''), component_key, icon_key, group_name,
 		permission_module, permission_mask, order_num,
-		enabled, navigation_visible, patient_context_required, version,
+		enabled, navigation_visible, patient_context_required, `+applicationMenuLayoutExpr(ctx, s.db)+`, version,
 		DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s'),
 		DATE_FORMAT(update_time, '%Y-%m-%d %H:%i:%s')
 		FROM project_business_application_menus
@@ -262,7 +292,7 @@ func (s *Store) businessApplicationMenuByID(ctx context.Context, projectID, appl
 		&menu.NodeType, &menu.Key, &menu.Title,
 		&menu.Path, &menu.ComponentKey, &menu.IconKey, &menu.GroupName,
 		&menu.PermissionModule, &menu.PermissionMask, &menu.OrderNum, &enabled, &navigationVisible,
-		&patientContextRequired, &menu.Version,
+		&patientContextRequired, &menu.Layout, &menu.Version,
 		&menu.CreatedAt, &menu.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.BusinessApplicationMenu{}, ErrNotFound

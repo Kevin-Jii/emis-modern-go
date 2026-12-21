@@ -53,6 +53,7 @@ type BusinessApplicationMenu struct {
 	Enabled                bool                                      `json:"enabled"`
 	NavigationVisible      bool                                      `json:"navigationVisible"`
 	PatientContextRequired bool                                      `json:"patientContextRequired"`
+	Layout                 string                                    `json:"layout"`
 	Version                int64                                     `json:"version"`
 	CreatedAt              string                                    `json:"createdAt"`
 	UpdatedAt              string                                    `json:"updatedAt"`

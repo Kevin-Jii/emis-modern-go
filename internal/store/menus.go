@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"emis-unified-go/internal/authz"
+	"emis-unified-go/internal/campusctx"
 	"emis-unified-go/internal/model"
 	"emis-unified-go/internal/storehelper"
 	"errors"
@@ -32,7 +33,19 @@ func (s *Store) CreateMenu(ctx context.Context, menu model.Menu) (model.Menu, er
 	if err := validateMenuParentTx(ctx, tx, menu.ProjectID, menu.ParentID); err != nil {
 		return model.Menu{}, err
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO project_menus(project_id, parent_id, menu_name, path, component, menu_type, module_code, custom_action, permission_code, icon, order_num, visible, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, menu.ProjectID, menu.ParentID, menu.Name, menu.Path, menu.Component, menu.MenuType, menu.ModuleCode, storehelper.NullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, menu.Visible, menu.Status)
+	// 迁移 101 未跑（无 layout 列）时 standard 菜单照常写入；显式
+	// fullscreen/bigscreen 无处落库，报错提示先跑迁移，不静默丢弃。
+	layoutColumn := campusctx.ColumnExistsNamed(ctx, tx, "project_menus", "layout")
+	if !layoutColumn && menu.Layout != model.MenuLayoutStandard {
+		return model.Menu{}, errors.New("layout requires migration 101 (project_menus.layout)")
+	}
+	insertSQL := `INSERT INTO project_menus(project_id, parent_id, menu_name, path, component, menu_type, module_code, custom_action, permission_code, icon, order_num, visible, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	insertArgs := []any{menu.ProjectID, menu.ParentID, menu.Name, menu.Path, menu.Component, menu.MenuType, menu.ModuleCode, storehelper.NullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, menu.Visible, menu.Status}
+	if layoutColumn {
+		insertSQL = `INSERT INTO project_menus(project_id, parent_id, menu_name, path, component, menu_type, module_code, custom_action, permission_code, icon, order_num, visible, status, layout) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		insertArgs = append(insertArgs, menu.Layout)
+	}
+	result, err := tx.ExecContext(ctx, insertSQL, insertArgs...)
 	if err != nil {
 		return model.Menu{}, err
 	}
@@ -96,7 +109,17 @@ func (s *Store) UpdateMenu(ctx context.Context, menu model.Menu) error {
 			return ErrConflict
 		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE project_menus SET parent_id=?, menu_name=?, path=?, component=?, menu_type=?, module_code=?, custom_action=?, permission_code=?, icon=?, order_num=?, visible=?, status=? WHERE menu_id=? AND project_id=?`, menu.ParentID, menu.Name, menu.Path, menu.Component, menu.MenuType, menu.ModuleCode, storehelper.NullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, menu.Visible, menu.Status, menu.ID, menu.ProjectID)
+	layoutColumn := campusctx.ColumnExistsNamed(ctx, tx, "project_menus", "layout")
+	if !layoutColumn && menu.Layout != model.MenuLayoutStandard {
+		return errors.New("layout requires migration 101 (project_menus.layout)")
+	}
+	updateSQL := `UPDATE project_menus SET parent_id=?, menu_name=?, path=?, component=?, menu_type=?, module_code=?, custom_action=?, permission_code=?, icon=?, order_num=?, visible=?, status=? WHERE menu_id=? AND project_id=?`
+	updateArgs := []any{menu.ParentID, menu.Name, menu.Path, menu.Component, menu.MenuType, menu.ModuleCode, storehelper.NullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, menu.Visible, menu.Status, menu.ID, menu.ProjectID}
+	if layoutColumn {
+		updateSQL = `UPDATE project_menus SET parent_id=?, menu_name=?, path=?, component=?, menu_type=?, module_code=?, custom_action=?, permission_code=?, icon=?, order_num=?, visible=?, status=?, layout=? WHERE menu_id=? AND project_id=?`
+		updateArgs = []any{menu.ParentID, menu.Name, menu.Path, menu.Component, menu.MenuType, menu.ModuleCode, storehelper.NullableString(menu.CustomAction), menu.Permission, menu.Icon, menu.OrderNum, menu.Visible, menu.Status, menu.Layout, menu.ID, menu.ProjectID}
+	}
+	_, err = tx.ExecContext(ctx, updateSQL, updateArgs...)
 	if err != nil {
 		return err
 	}
@@ -166,6 +189,11 @@ func prepareMenuPermission(menu *model.Menu) error {
 	if menu.Status != "" && menu.Status != "0" && menu.Status != "1" {
 		return errors.New("invalid status value")
 	}
+	layout, layoutOK := model.NormalizeMenuLayout(menu.Layout)
+	if !layoutOK {
+		return errors.New("invalid layout value")
+	}
+	menu.Layout = layout
 	menu.Visible = defaultValue(menu.Visible, "0")
 	menu.Status = defaultValue(menu.Status, "0")
 	menu.CustomAction = authz.NormalizeBusinessCode(menu.CustomAction)
@@ -298,7 +326,12 @@ func (s *Store) ListProjectMenus(ctx context.Context, projectID int64) ([]model.
 
 // listProjectMenus 查询菜单，并保持调用方约定的输入、输出和错误边界。
 func (s *Store) listProjectMenus(ctx context.Context, projectID int64, activeOnly bool) ([]model.Menu, error) {
-	query := `SELECT menu_id, project_id, parent_id, menu_name, path, COALESCE(component,''), menu_type, COALESCE(module_code,''), COALESCE(custom_action,''), COALESCE(permission_code,''), COALESCE(icon,''), order_num, visible, status FROM project_menus WHERE project_id=?`
+	// 迁移 101 未跑时 layout 降级为 standard，不阻断菜单查询（同一期 campus 口径）。
+	layoutExpr := `'standard'`
+	if campusctx.ColumnExistsNamed(ctx, s.db, "project_menus", "layout") {
+		layoutExpr = `COALESCE(NULLIF(layout,''),'standard')`
+	}
+	query := `SELECT menu_id, project_id, parent_id, menu_name, path, COALESCE(component,''), menu_type, COALESCE(module_code,''), COALESCE(custom_action,''), COALESCE(permission_code,''), COALESCE(icon,''), order_num, visible, status, ` + layoutExpr + ` FROM project_menus WHERE project_id=?`
 	if activeOnly {
 		query += ` AND visible='0' AND status='0'`
 	}
@@ -311,7 +344,7 @@ func (s *Store) listProjectMenus(ctx context.Context, projectID int64, activeOnl
 	menus := make([]model.Menu, 0)
 	for rows.Next() {
 		var menu model.Menu
-		if err := rows.Scan(&menu.ID, &menu.ProjectID, &menu.ParentID, &menu.Name, &menu.Path, &menu.Component, &menu.MenuType, &menu.ModuleCode, &menu.CustomAction, &menu.Permission, &menu.Icon, &menu.OrderNum, &menu.Visible, &menu.Status); err != nil {
+		if err := rows.Scan(&menu.ID, &menu.ProjectID, &menu.ParentID, &menu.Name, &menu.Path, &menu.Component, &menu.MenuType, &menu.ModuleCode, &menu.CustomAction, &menu.Permission, &menu.Icon, &menu.OrderNum, &menu.Visible, &menu.Status, &menu.Layout); err != nil {
 			return nil, err
 		}
 		menus = append(menus, menu)
@@ -339,6 +372,7 @@ func (s *Store) PlatformMenus(ctx context.Context) ([]model.PortalMenu, error) {
 		if err := rows.Scan(&menu.ID, &menu.GroupKey, &menu.GroupName, &menu.Name, &menu.Path, &menu.Permission, &menu.Icon, &menu.OrderNum, &menu.Visible, &menu.Status); err != nil {
 			return nil, err
 		}
+		menu.Layout = model.MenuLayoutStandard
 		menus = append(menus, menu)
 	}
 	return menus, rows.Err()

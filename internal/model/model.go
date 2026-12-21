@@ -6,7 +6,10 @@
 // 记录时间：2026-07-29 03:22:48 +0800
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 type User struct {
 	ID                 int64                      `json:"userId"`
@@ -114,6 +117,29 @@ type Project struct {
 	SystemID    string `json:"systemId"`
 }
 
+// 菜单布局：standard 带左侧菜单的常规页；fullscreen 单页全屏（无左侧菜单）；
+// bigscreen 数据大屏（无左侧菜单，大屏缩放由前端按此标识处理）。
+const (
+	MenuLayoutStandard   = "standard"
+	MenuLayoutFullscreen = "fullscreen"
+	MenuLayoutBigscreen  = "bigscreen"
+)
+
+// NormalizeMenuLayout 归一菜单布局：空值按 standard，大小写/空白不敏感；
+// 非枚举值返回 ok=false，调用方应拒绝写入而不是静默落库。
+func NormalizeMenuLayout(value string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", MenuLayoutStandard:
+		return MenuLayoutStandard, true
+	case MenuLayoutFullscreen:
+		return MenuLayoutFullscreen, true
+	case MenuLayoutBigscreen:
+		return MenuLayoutBigscreen, true
+	default:
+		return "", false
+	}
+}
+
 type Menu struct {
 	ID           int64   `json:"menuId"`
 	ProjectID    int64   `json:"projectId"`
@@ -129,6 +155,7 @@ type Menu struct {
 	OrderNum     int     `json:"orderNum"`
 	Visible      string  `json:"visible"`
 	Status       string  `json:"status"`
+	Layout       string  `json:"layout"`
 	CampusIDs    []int64 `json:"campusIds,omitempty"`
 }
 
@@ -153,6 +180,8 @@ type NotMenuIframeAvailability struct {
 	Reason       string `json:"reason"`
 }
 
+// PortalMenu 是平台门户菜单，恒为 standard 布局（无全屏/大屏形态），
+// Layout 仅为与项目菜单统一的下发字段。
 type PortalMenu struct {
 	ID         int64  `json:"menuId"`
 	GroupKey   string `json:"groupKey"`
@@ -164,6 +193,7 @@ type PortalMenu struct {
 	OrderNum   int    `json:"orderNum"`
 	Visible    string `json:"visible"`
 	Status     string `json:"status"`
+	Layout     string `json:"layout"`
 }
 
 type Token struct {

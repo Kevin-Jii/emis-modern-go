@@ -557,6 +557,14 @@ func validateBusinessApplicationMenu(menu model.BusinessApplicationMenu, creatin
 	if menu.NodeType != model.BusinessApplicationMenuNodeDirectory && menu.NodeType != model.BusinessApplicationMenuNodePage {
 		return errors.New("nodeType 仅支持 DIRECTORY 或 PAGE")
 	}
+	if _, ok := model.NormalizeMenuLayout(menu.Layout); !ok {
+		return errors.New("layout 仅支持 standard、fullscreen 或 bigscreen")
+	}
+	if menu.NodeType == model.BusinessApplicationMenuNodeDirectory {
+		if layout, _ := model.NormalizeMenuLayout(menu.Layout); layout != model.MenuLayoutStandard {
+			return errors.New("目录布局只能是 standard")
+		}
+	}
 	if !applicationCenterKeyPattern.MatchString(strings.TrimSpace(menu.IconKey)) {
 		return errors.New("iconKey 无效")
 	}
@@ -648,6 +656,11 @@ func normalizeBusinessApplicationMenu(menu *model.BusinessApplicationMenu) {
 	menu.IconKey = strings.TrimSpace(menu.IconKey)
 	menu.GroupName = strings.TrimSpace(menu.GroupName)
 	menu.PermissionModule = strings.TrimSpace(menu.PermissionModule)
+	if layout, ok := model.NormalizeMenuLayout(menu.Layout); ok {
+		menu.Layout = layout
+	} else {
+		menu.Layout = strings.ToLower(strings.TrimSpace(menu.Layout))
+	}
 	for index := range menu.ButtonPermissions {
 		menu.ButtonPermissions[index].Code = strings.ToUpper(strings.TrimSpace(menu.ButtonPermissions[index].Code))
 		menu.ButtonPermissions[index].Name = strings.TrimSpace(menu.ButtonPermissions[index].Name)

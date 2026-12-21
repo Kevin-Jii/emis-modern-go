@@ -76,6 +76,9 @@ func (s *Store) ListTable(ctx context.Context, table string) ([]map[string]any, 
 	if scopedQuery, scoped := scopedTableQueries[table]; scoped && campusctx.ColumnExists(ctx, s.db, table) {
 		query = scopedQuery
 	}
+	if table == "project_menus" && campusctx.ColumnExistsNamed(ctx, s.db, table, "layout") {
+		query = `SELECT menu_id, project_id, parent_id, menu_name, path, component, menu_type, module_code, custom_action, permission_code, icon, order_num, visible, status, layout, create_time, update_time FROM project_menus ORDER BY project_id, order_num, menu_id`
+	}
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err

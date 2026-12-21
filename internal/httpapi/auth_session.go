@@ -193,7 +193,11 @@ func buildLegacyMenus(menus []model.Menu) []map[string]any {
 			if strings.EqualFold(menu.MenuType, "F") {
 				continue
 			}
-			item := map[string]any{"path": menu.Path, "name": menu.Name, "hidden": false, "alwaysShow": menu.MenuType == "M", "componentType": "Layout", "componentPath": menu.Component, "meta": map[string]any{"title": menu.Name, "icon": menu.Icon, "role": menu.Permission, "affix": "0", "keepAlive": "0"}}
+			layout, layoutOK := model.NormalizeMenuLayout(menu.Layout)
+			if !layoutOK {
+				layout = model.MenuLayoutStandard
+			}
+			item := map[string]any{"path": menu.Path, "name": menu.Name, "hidden": false, "alwaysShow": menu.MenuType == "M", "componentType": "Layout", "componentPath": menu.Component, "layout": layout, "meta": map[string]any{"title": menu.Name, "icon": menu.Icon, "role": menu.Permission, "affix": "0", "keepAlive": "0", "layout": layout}}
 			if menu.Component != "Layout" {
 				item["componentType"] = "Import"
 			}
