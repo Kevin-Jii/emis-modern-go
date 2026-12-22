@@ -165,7 +165,7 @@ func accessibleProjects(user model.User, projects []model.Project) []model.Proje
 
 // menusAssignableByUser 执行菜单用户，并保持调用方约定的输入、输出和错误边界。
 func menusAssignableByUser(user model.User, projectID int64, menus []model.Menu) []model.Menu {
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+	if apihelper.IsSuperAdmin(user) || user.ProjectAdmins[projectID] {
 		return menus
 	}
 	grants := user.ProjectMenuGrants[projectID]

@@ -86,7 +86,7 @@ func HasBusinessPermission(user appmodel.User, projectID int64, moduleCode strin
 	if projectID <= 0 || requiredBit == 0 {
 		return false
 	}
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+	if IsSuperAdmin(user) || user.ProjectAdmins[projectID] {
 		return true
 	}
 	moduleCode = NormalizeBusinessCode(moduleCode)
@@ -123,7 +123,7 @@ func HasCustomBusinessPermission(user appmodel.User, projectID int64, moduleCode
 	if projectID <= 0 || NormalizeBusinessCode(actionCode) == "" {
 		return false
 	}
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+	if IsSuperAdmin(user) || user.ProjectAdmins[projectID] {
 		return true
 	}
 	wanted := BusinessCode(projectID, moduleCode, actionCode)
@@ -143,7 +143,7 @@ func HasAnyBusinessPermission(user appmodel.User, projectID int64, requiredBit u
 	if projectID <= 0 || requiredBit == 0 {
 		return false
 	}
-	if user.ProjectAdmins[0] || user.ProjectAdmins[projectID] {
+	if IsSuperAdmin(user) || user.ProjectAdmins[projectID] {
 		return true
 	}
 	permissions := append([]string{}, user.ProjectPermissions[0]...)

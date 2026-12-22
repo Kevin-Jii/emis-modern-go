@@ -105,7 +105,7 @@ func (s *Server) ruoyiRouters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scopedUser := scopedUserForCampus(user, project.ID, currentCampusID, requestedCampusID(r))
-	menus = filterMenusByCampus(authorizedProjectMenus(scopedUser, project.ID, menus), currentCampusID)
+	menus = filterMenusByCampus(scopedUser, authorizedProjectMenus(scopedUser, project.ID, menus), currentCampusID)
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "msg": "操作成功", "data": buildRuoYiRoutes(menus), "userId": user.ID, "campusId": currentCampusID, "campuses": s.campusesForUser(r.Context(), user)})
 }
 
@@ -254,7 +254,7 @@ func (s *Server) legacyMenus(r *http.Request, w http.ResponseWriter, payload url
 		return
 	}
 	scopedUser := scopedUserForCampus(user, project.ID, currentCampusID, requestedCampus)
-	menus = filterMenusByCampus(authorizedProjectMenus(scopedUser, project.ID, menus), currentCampusID)
+	menus = filterMenusByCampus(scopedUser, authorizedProjectMenus(scopedUser, project.ID, menus), currentCampusID)
 	buttons := projectPermissionCodes(scopedUser, project.ID, menus)
 	s.writeJSON(w, http.StatusOK, map[string]any{"code": 200, "message": "success", "data": map[string]any{
 		"projectId": project.ID, "campusId": currentCampusID, "campuses": s.campusesForUser(ctx, user),

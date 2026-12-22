@@ -20,8 +20,16 @@ const CampusSummaryPermission = "campus:summary:read"
 // 或 admin 角色 / 平台管理员（ProjectAdmins[0]，与
 // apihelper.IsSuperAdmin 同口径）兼容放行。项目管理员本身不自动
 // 获得跨院区汇总，需显式授 campus:summary:read。
+// IsSuperAdmin 超级管理员判断（全量旁路口径）：平台管理员标记或
+// admin 角色。超级管理员允许查看任何模块，菜单/权限/院区收窄
+// 均不对其过滤（项目管理员不适用，仍按授权与院区限定）。
+func IsSuperAdmin(user appmodel.User) bool {
+	return user.ProjectAdmins[0] || slices.Contains(user.Roles, "admin") ||
+		slices.Contains(user.ProjectRoles[0], "admin")
+}
+
 func HasCampusSummaryPermission(user appmodel.User, projectID int64) bool {
-	if user.ProjectAdmins[0] || slices.Contains(user.Roles, "admin") {
+	if IsSuperAdmin(user) {
 		return true
 	}
 	permissions := make([]string, 0, len(user.Permissions)+len(user.ProjectPermissions[0])+len(user.ProjectPermissions[projectID]))

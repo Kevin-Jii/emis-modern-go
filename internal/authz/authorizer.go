@@ -33,11 +33,17 @@ m = (r.sub == "admin" || g(r.sub, "admin") || g(r.sub, p.sub)) && (p.obj == "*" 
 
 // Authorize 使用用户已加载的全局角色和权限执行授权判断，不合并任何项目级授权数据。
 func Authorize(user appmodel.User, resource, action string) (bool, error) {
+	if IsSuperAdmin(user) {
+		return true, nil
+	}
 	return authorize(user, resource, action)
 }
 
 // AuthorizeForProject 只合并平台级授权与指定项目授权；若调用方仍使用未分项目的旧用户结构，则回退到全局授权逻辑。
 func AuthorizeForProject(user appmodel.User, projectID int64, resource, action string) (bool, error) {
+	if IsSuperAdmin(user) {
+		return true, nil
+	}
 	if projectID <= 0 {
 		return Authorize(user, resource, action)
 	}

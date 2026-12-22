@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -221,7 +220,7 @@ func ResourcePermissionAllowedForProject(user model.User, resource, action strin
 }
 
 func IsSuperAdmin(user model.User) bool {
-	return user.ProjectAdmins[0] || slices.Contains(user.Roles, "admin")
+	return authz.IsSuperAdmin(user)
 }
 
 func PositivePageValue(value string, fallback, maximum int) (int, error) {

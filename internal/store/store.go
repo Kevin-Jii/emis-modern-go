@@ -490,6 +490,24 @@ func (s *Store) finalizeAuthorizationSeed(ctx context.Context) error {
 			return err
 		}
 	}
+	// 跨院区汇总种子角色：campus:summary:read 只授此角色，不默认给
+	// 管理员（管理员不默认跨院区），需要汇总的用户显式绑此角色。
+	// 注意 001 的历史兼容清理会删 campus:% 权限行，此处与迁移 102
+	// 是该权限行的唯二合法来源，勿提前种入早期迁移。
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO roles(project_id, role_name, role_key, is_admin, can_delegate, data_scope, status, remark) VALUES (0, '跨院区汇总', 'campus-summary', 0, 0, 'ALL', '0', '显式授权跨院区汇总查询（campus:summary:read）') ON DUPLICATE KEY UPDATE role_name=VALUES(role_name), status='0', remark=VALUES(remark)`); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO permissions(permission_code, description) VALUES ('campus:summary:read', '跨院区汇总查询') ON DUPLICATE KEY UPDATE description=VALUES(description)`); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT IGNORE INTO role_permissions(role_id, permission_id) SELECT r.role_id, p.permission_id FROM roles r JOIN permissions p ON p.permission_code='campus:summary:read' WHERE r.project_id=0 AND r.role_key='campus-summary'`); err != nil {
+		return err
+	}
+	// permissions 行对账：平台菜单声明的权限码必须有对应 permissions
+	// 行，否则角色授权界面选不到、introspection 下发缺失。
+	if _, err := s.db.ExecContext(ctx, `INSERT IGNORE INTO permissions(permission_code, description) SELECT DISTINCT permission_code, menu_name FROM platform_menus WHERE permission_code IS NOT NULL AND permission_code<>''`); err != nil {
+		return err
+	}
 	_, err := s.db.ExecContext(ctx, `UPDATE departments SET dept_code=CONCAT(project_id, ':', dept_id) WHERE dept_code IS NULL OR dept_code=''`)
 	return err
 }
@@ -536,18 +554,18 @@ func (s *Store) Seed(ctx context.Context, defaultPassword string) error {
 		if err != nil {
 			return err
 		}
-		roleResult, err := s.db.ExecContext(ctx, `INSERT INTO roles(project_id, role_name, role_key, status, remark) VALUES (0, '平台管理员', 'admin', '0', '统一身份认证平台管理员')`)
-		if err != nil {
+		// admin 角色已由迁移 001 前置种入，此处幂等复用不重复建。
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO roles(project_id, role_name, role_key, is_admin, can_delegate, data_scope, status, remark) VALUES (0, '平台管理员', 'admin', 1, 1, 'ALL', '0', '统一身份认证平台管理员') ON DUPLICATE KEY UPDATE role_name=VALUES(role_name), is_admin=1, can_delegate=1, data_scope='ALL', status='0'`); err != nil {
 			return err
 		}
-		roleID, err := roleResult.LastInsertId()
-		if err != nil {
+		var roleID int64
+		if err := s.db.QueryRowContext(ctx, `SELECT role_id FROM roles WHERE project_id=0 AND role_key='admin'`).Scan(&roleID); err != nil {
 			return err
 		}
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO user_roles(user_id, role_id) VALUES (?, ?)`, userID, roleID); err != nil {
 			return err
 		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO projects(code, name, description, base_url, system_id, enabled) VALUES ('emis-unified', '急诊综合系统', '急诊业务平台', 'http://127.0.0.1:9522', '2001705', 1), ('manager', '项目管理平台', '项目管理与配置平台', 'http://127.0.0.1:9527', 'manager', 1), ('first-aid', '急救中心', '急救专病与患者协同管理平台', 'http://127.0.0.1:8711', 'first-aid-web', 1), ('dynamic-form', '动态表单平台', '跨业务项目复用的动态表单设计与运行平台', 'http://127.0.0.1:8712', 'dynamic-form-web', 1)`); err != nil {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO projects(code, name, description, base_url, system_id, enabled) VALUES ('emis-unified', '急诊综合系统', '急诊业务平台', 'http://127.0.0.1:9522', '2001705', 1), ('manager', '项目管理平台', '项目管理与配置平台', 'http://127.0.0.1:9527', 'manager', 1), ('first-aid', '急救中心', '急救专病与患者协同管理平台', 'http://127.0.0.1:8711', 'first-aid-web', 1), ('dynamic-form', '动态表单平台', '跨业务项目复用的动态表单设计与运行平台', 'http://127.0.0.1:8712', 'dynamic-form-web', 1) ON DUPLICATE KEY UPDATE code=VALUES(code)`); err != nil {
 			return err
 		}
 		if _, err := s.db.ExecContext(ctx, `INSERT IGNORE INTO campus_projects(campus_id, project_id) SELECT c.campus_id, p.project_id FROM campuses c JOIN projects p ON p.system_id IN ('2001705', 'manager', 'first-aid-web', 'dynamic-form-web') WHERE c.code='00000001'`); err != nil {

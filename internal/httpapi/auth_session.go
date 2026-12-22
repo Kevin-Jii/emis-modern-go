@@ -224,7 +224,7 @@ func authorizedProjectMenus(user model.User, projectID int64, menus []model.Menu
 
 // projectPermissionCodes 执行权限编码，严格限定当前项目和用户数据范围，避免跨项目或越权访问。
 func projectPermissionCodes(user model.User, projectID int64, menus []model.Menu) []string {
-	administrator := user.ProjectAdmins[0] || user.ProjectAdmins[projectID]
+	administrator := apihelper.IsSuperAdmin(user) || user.ProjectAdmins[projectID]
 	grants := user.ProjectMenuGrants[projectID]
 	codes := make([]string, 0)
 	for _, menu := range menus {

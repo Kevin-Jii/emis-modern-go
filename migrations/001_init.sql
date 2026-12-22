@@ -182,10 +182,29 @@ INSERT INTO campuses(code, name, description, enabled)
 VALUES ('00000001', '示例院区', '用于承接已有示例项目的默认院区', 1)
 ON DUPLICATE KEY UPDATE name = VALUES(name), enabled = 1;
 
+-- 清库重建种子前置：项目必须在后续菜单/应用种子迁移（003 起按
+-- system_id 匹配 projects）之前存在，否则空库跑迁移时种子全部
+-- 匹配不到项目、静默插入 0 行。运行时 Store.Seed 只补管理员用户，
+-- 项目插入走 ON DUPLICATE KEY 与此处及 077 幂等共存。
+INSERT INTO projects(code, name, description, base_url, system_id, enabled)
+VALUES
+  ('emis-unified', '急诊综合系统', '急诊业务平台', 'http://127.0.0.1:9522', '2001705', 1),
+  ('manager', '项目管理平台', '项目管理与配置平台', 'http://127.0.0.1:9527', 'manager', 1),
+  ('first-aid', '急救中心', '急救专病与患者协同管理平台', 'http://127.0.0.1:8711', 'first-aid-web', 1),
+  ('dynamic-form', '动态表单平台', '跨业务项目复用的动态表单设计与运行平台', 'http://127.0.0.1:8712', 'dynamic-form-web', 1)
+ON DUPLICATE KEY UPDATE code = VALUES(code);
+
+-- 平台管理员角色前置种入，Seed 建 admin 用户时按 role_key 复用，
+-- 后续迁移的角色-菜单授权种子也能匹配到管理员角色。
+INSERT INTO roles(project_id, role_name, role_key, is_admin, can_delegate, data_scope, status, remark)
+VALUES (0, '平台管理员', 'admin', 1, 1, 'ALL', '0', '统一身份认证平台管理员')
+ON DUPLICATE KEY UPDATE role_name = VALUES(role_name), is_admin = 1,
+  can_delegate = 1, data_scope = 'ALL', status = '0';
+
 INSERT IGNORE INTO campus_projects(campus_id, project_id)
 SELECT c.campus_id, p.project_id
 FROM campuses c
-JOIN projects p ON p.system_id IN ('2001705', 'manager')
+JOIN projects p ON p.system_id IN ('2001705', 'manager', 'first-aid-web', 'dynamic-form-web')
 WHERE c.code = '00000001';
 
 CREATE TABLE IF NOT EXISTS project_menus (

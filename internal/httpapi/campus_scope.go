@@ -56,8 +56,8 @@ func (s *Server) writeCampusError(w http.ResponseWriter, err error) {
 
 // filterMenusByCampus 按适用院区过滤菜单：campusID=0 不过滤；菜单适用院区
 // 为空 = 全部院区适用；父级目录因下级可见而保留（补齐祖先链）。
-func filterMenusByCampus(menus []model.Menu, campusID int64) []model.Menu {
-	if campusID <= 0 {
+func filterMenusByCampus(user model.User, menus []model.Menu, campusID int64) []model.Menu {
+	if campusID <= 0 || apihelper.IsSuperAdmin(user) {
 		return menus
 	}
 	byID := make(map[int64]model.Menu, len(menus))
@@ -226,6 +226,10 @@ func roleAppliesToCampus(campusIDs []int64, campusID int64) bool {
 // 数据范围与权限码随之重算。平台级（projectID=0）与目标项目一并收窄。
 // 无逐角色明细（旧 Principal）时原样返回，兼容降级不收窄。
 func scopedUserForCampus(user model.User, projectID, campusID int64, requested string) model.User {
+	// 超级管理员全量旁路：不按院区收窄角色/菜单/权限。
+	if apihelper.IsSuperAdmin(user) {
+		return user
+	}
 	if !campusNarrowingApplies(user, campusID, requested) || len(user.ProjectRoleGrants) == 0 {
 		return user
 	}

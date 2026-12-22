@@ -194,7 +194,7 @@ func (s *Server) apiProjectDetail(w http.ResponseWriter, r *http.Request) {
 		// 二期：当前院区下只生效本院区+通用角色，菜单授权随之收窄；
 		// 无当前院区/无归属且未声明不收窄（scopedUserForCampus 口径）。
 		scopedUser := scopedUserForCampus(user, projectID, currentCampusID, requestedCampusID(r))
-		menus = filterMenusByCampus(authorizedProjectMenus(scopedUser, projectID, menus), currentCampusID)
+		menus = filterMenusByCampus(scopedUser, authorizedProjectMenus(scopedUser, projectID, menus), currentCampusID)
 		permissions := scopedUser.ProjectPermissions[projectID]
 		if campusNarrowingApplies(user, currentCampusID, requestedCampusID(r)) {
 			// 收窄后业务权限码按生效角色菜单授权重算，避免其他院区角色

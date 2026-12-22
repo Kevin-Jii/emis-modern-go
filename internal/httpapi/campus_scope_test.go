@@ -32,16 +32,16 @@ func TestFilterMenusByCampus(t *testing.T) {
 		{ID: 5, ParentID: 0, Name: "C院区目录", MenuType: "M", CampusIDs: []int64{3}},
 		{ID: 6, ParentID: 5, Name: "C院区页面", MenuType: "C", CampusIDs: []int64{3}},
 	}
-	if got := campusMenuIDs(filterMenusByCampus(menus, 1)); !slices.Equal(got, []int64{1, 2, 4}) {
+	if got := campusMenuIDs(filterMenusByCampus(model.User{}, menus, 1)); !slices.Equal(got, []int64{1, 2, 4}) {
 		t.Fatalf("campus 1 menus=%v, want [1 2 4]（父目录 1 因下级可见保留）", got)
 	}
-	if got := campusMenuIDs(filterMenusByCampus(menus, 2)); !slices.Equal(got, []int64{1, 3, 4}) {
+	if got := campusMenuIDs(filterMenusByCampus(model.User{}, menus, 2)); !slices.Equal(got, []int64{1, 3, 4}) {
 		t.Fatalf("campus 2 menus=%v, want [1 3 4]", got)
 	}
-	if got := campusMenuIDs(filterMenusByCampus(menus, 3)); !slices.Equal(got, []int64{1, 4, 5, 6}) {
+	if got := campusMenuIDs(filterMenusByCampus(model.User{}, menus, 3)); !slices.Equal(got, []int64{1, 4, 5, 6}) {
 		t.Fatalf("campus 3 menus=%v, want [1 4 5 6]（通用菜单与祖先保留）", got)
 	}
-	if got := campusMenuIDs(filterMenusByCampus(menus, 0)); !slices.Equal(got, []int64{1, 2, 3, 4, 5, 6}) {
+	if got := campusMenuIDs(filterMenusByCampus(model.User{}, menus, 0)); !slices.Equal(got, []int64{1, 2, 3, 4, 5, 6}) {
 		t.Fatalf("campus 0 menus=%v, want all", got)
 	}
 }
@@ -407,5 +407,24 @@ func TestLegacyRequestedCampusIDHeaderPriority(t *testing.T) {
 	}
 	if got := legacyRequestedCampusID(request, url.Values{}); got != "" {
 		t.Fatalf("legacyRequestedCampusID=%q, want empty", got)
+	}
+}
+
+func TestSuperAdminSeesAllMenusAndModules(t *testing.T) {
+	menus := []model.Menu{
+		{ID: 1, CampusIDs: []int64{1}},
+		{ID: 2, CampusIDs: []int64{2}},
+		{ID: 3},
+	}
+	super := model.User{Roles: []string{"admin"}, CampusIDs: []int64{1}}
+	if got := campusMenuIDs(filterMenusByCampus(super, menus, 1)); !slices.Equal(got, []int64{1, 2, 3}) {
+		t.Fatalf("super admin menu campus filter = %v, want all", got)
+	}
+	if got := authorizedProjectMenus(super, 101, menus); len(got) != 3 {
+		t.Fatalf("super admin authorized menus = %d, want 3", len(got))
+	}
+	scoped := scopedUserForCampus(super, 101, 1, "1")
+	if len(scoped.Roles) != 1 || scoped.Roles[0] != "admin" {
+		t.Fatalf("super admin must not be campus-narrowed: %+v", scoped.Roles)
 	}
 }
