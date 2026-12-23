@@ -79,3 +79,7 @@ MPI 未配置时返回 `503 EXTERNAL_SYSTEM_UNAVAILABLE`，超时返回 `504 EXT
 
 基础设备页和租借工作台仍是两个独立导航页面，分别使用 `BASIC_DEVICE` 与 `PRE_TRIAGE_LEASE` 菜单权限。
 这不是院区变体；默认院区与非默认院区通过同一项目上下文、字典和 Adapter 运行。
+
+旧路由还登记了 `basic-Instrument-maintenance` 与 `basic-Instrument-nursing`。这两页与
+`basic-device-manage` 分开注册，当前设备域没有仪器维护或仪器护理表、字段、权限模块和 REST。
+`equipment_devices` 只保存租借库存台账，不能当作这两页的数据契约。
